@@ -125,4 +125,4 @@ networks:
   app-network:
     driver: bridge
 
-volumes: # using host bind mounts via ${DATA_ROOT} for persistence
+# Using host bind mounts via ${DATA_ROOT} for persistence (no named volumes defined)

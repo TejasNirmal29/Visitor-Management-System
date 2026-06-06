@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node index.js",
     "dev": "node --watch index.js",
+    "build": "echo \"No build step for server\"",
     "db:init": "node db/init.js",
     "db:seed": "node Seed/seed.js",
     "db:setup": "npm run db:init && npm run db:seed",
