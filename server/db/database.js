@@ -10,11 +10,20 @@ dotenv.config({
   override: true,
 });
 
+// Safety: decode URL-encoded passwords (e.g., %21 → !)
+const decode = (val = "") => {
+  try {
+    return decodeURIComponent(val.trim());
+  } catch {
+    return val.trim(); // fallback if not URL-encoded
+  }
+};
+
 const required = {
   POSTGRES_HOST:     (process.env.POSTGRES_HOST     || process.env.DB_HOST     || "").trim(),
   POSTGRES_DB:       (process.env.POSTGRES_DB       || process.env.DB_NAME     || "").trim(),
   POSTGRES_USER:     (process.env.POSTGRES_USER     || process.env.DB_USER     || "").trim(),
-  POSTGRES_PASSWORD: (process.env.POSTGRES_PASSWORD || process.env.DB_PASSWORD || "").trim(),
+  POSTGRES_PASSWORD: decode(process.env.POSTGRES_PASSWORD || process.env.DB_PASSWORD || ""),
 };
 
 const missing = Object.entries(required)

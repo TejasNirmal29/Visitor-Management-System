@@ -92,6 +92,7 @@ jobs:
 
           DB_NAME_ESCAPED="$(escape_dollars "${DB_NAME_RAW}")"
           DB_USER_ESCAPED="$(escape_dollars "${DB_USER_RAW}")"
+          # Password is already raw in GitHub secret — just escape $ for Docker
           POSTGRES_PASSWORD_ESCAPED="$(escape_dollars "${POSTGRES_PASSWORD_RAW}")"
           DATABASE_URL_ESCAPED="$(escape_dollars "${DATABASE_URL_RAW}")"
           JWT_SECRET_ESCAPED="$(escape_dollars "${JWT_SECRET_RAW}")"
@@ -109,43 +110,44 @@ jobs:
           SEED_ADMIN2_ROLE_ESCAPED="$(escape_dollars "${SEED_ADMIN2_ROLE_RAW}")"
           SEED_ADMIN2_PASSWORD_ESCAPED="$(escape_dollars "${SEED_ADMIN2_PASSWORD_RAW}")"
 
+          # Use single cat > (not >>)  to prevent duplication
           cat > .deploy/.env.production <<EOF
-          NODE_ENV=production
-          PORT=5000
-          POSTGRES_HOST=database
-          POSTGRES_PORT=5432
-          DB_NAME=${DB_NAME_ESCAPED}
-          DB_USER=${DB_USER_ESCAPED}
-          POSTGRES_DB=${DB_NAME_ESCAPED}
-          POSTGRES_USER=${DB_USER_ESCAPED}
-          POSTGRES_PASSWORD=${POSTGRES_PASSWORD_ESCAPED}
-          POSTGRES_URL=postgresql://${DB_USER_ESCAPED}:${POSTGRES_PASSWORD_ESCAPED}@database:5432/${DB_NAME_ESCAPED}
-          DATABASE_URL=${DATABASE_URL_ESCAPED}
-          APP_URL=${{ vars.APP_URL || secrets.APP_URL || 'https://visitmi.iravya.ai' }}
-          BACKEND_URL=${{ vars.BACKEND_URL || secrets.BACKEND_URL || 'https://visitmi.iravya.ai' }}
-          BACKEND_DEV_URL=${{ vars.BACKEND_DEV_URL || secrets.BACKEND_DEV_URL || 'http://backend:5000' }}
-          ALLOWED_ORIGINS=${{ vars.ALLOWED_ORIGINS || secrets.ALLOWED_ORIGINS || 'https://visitmi.iravya.ai' }}
-          JWT_SECRET=${JWT_SECRET_ESCAPED}
-          SMTP_HOST=${{ secrets.SMTP_HOST || secrets.EMAIL_HOST || 'smtp.gmail.com' }}
-          SMTP_PORT=${{ secrets.SMTP_PORT || secrets.EMAIL_PORT || '587' }}
-          SMTP_SECURE=${{ secrets.SMTP_SECURE || secrets.EMAIL_SECURE || 'false' }}
-          SMTP_USER=${{ secrets.SMTP_USER || secrets.EMAIL_USER || '' }}
-          SMTP_PASS=${SMTP_PASS_ESCAPED}
-          SEED_ADMIN1_FIRST_NAME=${SEED_ADMIN1_FIRST_NAME_ESCAPED}
-          SEED_ADMIN1_LAST_NAME=${SEED_ADMIN1_LAST_NAME_ESCAPED}
-          SEED_ADMIN1_EMAIL=${SEED_ADMIN1_EMAIL_ESCAPED}
-          SEED_ADMIN1_PHONE=${SEED_ADMIN1_PHONE_ESCAPED}
-          SEED_ADMIN1_ROLE=${SEED_ADMIN1_ROLE_ESCAPED}
-          SEED_ADMIN1_PASSWORD=${SEED_ADMIN1_PASSWORD_ESCAPED}
-          SEED_ADMIN2_FIRST_NAME=${SEED_ADMIN2_FIRST_NAME_ESCAPED}
-          SEED_ADMIN2_LAST_NAME=${SEED_ADMIN2_LAST_NAME_ESCAPED}
-          SEED_ADMIN2_EMAIL=${SEED_ADMIN2_EMAIL_ESCAPED}
-          SEED_ADMIN2_PHONE=${SEED_ADMIN2_PHONE_ESCAPED}
-          SEED_ADMIN2_ROLE=${SEED_ADMIN2_ROLE_ESCAPED}
-          SEED_ADMIN2_PASSWORD=${SEED_ADMIN2_PASSWORD_ESCAPED}
-          UPLOAD_BASE_DIR=/app/data/uploads
-          VITE_API_BASE_URL=/
-          EOF
+NODE_ENV=production
+PORT=5000
+POSTGRES_HOST=database
+POSTGRES_PORT=5432
+DB_NAME=${DB_NAME_ESCAPED}
+DB_USER=${DB_USER_ESCAPED}
+POSTGRES_DB=${DB_NAME_ESCAPED}
+POSTGRES_USER=${DB_USER_ESCAPED}
+POSTGRES_PASSWORD=${POSTGRES_PASSWORD_ESCAPED}
+POSTGRES_URL=postgresql://${DB_USER_ESCAPED}:${POSTGRES_PASSWORD_ESCAPED}@database:5432/${DB_NAME_ESCAPED}
+DATABASE_URL=${DATABASE_URL_ESCAPED}
+APP_URL=${{ vars.APP_URL || secrets.APP_URL || 'https://visitmi.iravya.ai' }}
+BACKEND_URL=${{ vars.BACKEND_URL || secrets.BACKEND_URL || 'https://visitmi.iravya.ai' }}
+BACKEND_DEV_URL=${{ vars.BACKEND_DEV_URL || secrets.BACKEND_DEV_URL || 'http://backend:5000' }}
+ALLOWED_ORIGINS=${{ vars.ALLOWED_ORIGINS || secrets.ALLOWED_ORIGINS || 'https://visitmi.iravya.ai' }}
+JWT_SECRET=${JWT_SECRET_ESCAPED}
+SMTP_HOST=${{ secrets.SMTP_HOST || secrets.EMAIL_HOST || 'smtp.gmail.com' }}
+SMTP_PORT=${{ secrets.SMTP_PORT || secrets.EMAIL_PORT || '587' }}
+SMTP_SECURE=${{ secrets.SMTP_SECURE || secrets.EMAIL_SECURE || 'false' }}
+SMTP_USER=${{ secrets.SMTP_USER || secrets.EMAIL_USER || '' }}
+SMTP_PASS=${SMTP_PASS_ESCAPED}
+SEED_ADMIN1_FIRST_NAME=${SEED_ADMIN1_FIRST_NAME_ESCAPED}
+SEED_ADMIN1_LAST_NAME=${SEED_ADMIN1_LAST_NAME_ESCAPED}
+SEED_ADMIN1_EMAIL=${SEED_ADMIN1_EMAIL_ESCAPED}
+SEED_ADMIN1_PHONE=${SEED_ADMIN1_PHONE_ESCAPED}
+SEED_ADMIN1_ROLE=${SEED_ADMIN1_ROLE_ESCAPED}
+SEED_ADMIN1_PASSWORD=${SEED_ADMIN1_PASSWORD_ESCAPED}
+SEED_ADMIN2_FIRST_NAME=${SEED_ADMIN2_FIRST_NAME_ESCAPED}
+SEED_ADMIN2_LAST_NAME=${SEED_ADMIN2_LAST_NAME_ESCAPED}
+SEED_ADMIN2_EMAIL=${SEED_ADMIN2_EMAIL_ESCAPED}
+SEED_ADMIN2_PHONE=${SEED_ADMIN2_PHONE_ESCAPED}
+SEED_ADMIN2_ROLE=${SEED_ADMIN2_ROLE_ESCAPED}
+SEED_ADMIN2_PASSWORD=${SEED_ADMIN2_PASSWORD_ESCAPED}
+UPLOAD_BASE_DIR=/app/data/uploads
+VITE_API_BASE_URL=/
+EOF
 
           # Trim any accidental leading whitespace from generated env keys/values.
           sed -i 's/^[[:space:]]*//' .deploy/.env.production
