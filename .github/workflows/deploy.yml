@@ -167,7 +167,7 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
-          source: "compose.yaml,client,server,infra/nginx/sites-available/visitmi.conf"
+          source: "compose.yaml,client,server,infra/nginx/sites-available/visitmi.conf,infra/nginx/nginx.conf"
           target: "/opt/visitor-management-system"
           strip_components: 0
 
