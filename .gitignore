@@ -21,3 +21,5 @@ tmp/
 gooleApis.json
 server/tokens.json
 client_secret.json
+/uploads/*
+uploads/*

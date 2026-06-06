@@ -147,6 +147,9 @@ jobs:
           VITE_API_BASE_URL=/
           EOF
 
+          # Trim any accidental leading whitespace from generated env keys/values.
+          sed -i 's/^[[:space:]]*//' .deploy/.env.production
+
       - name: Prepare deploy directory on host
         uses: appleboy/ssh-action@v1.0.3
         with:
