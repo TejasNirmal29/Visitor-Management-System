@@ -13,6 +13,7 @@ FROM node:${NODE_VERSION}-alpine
 # Use production node environment by default.
 ENV NODE_ENV production
 
+RUN apk add --no-cache curl
 
 WORKDIR /usr/src/app
 
