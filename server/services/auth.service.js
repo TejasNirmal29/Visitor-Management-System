@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
+import { auditService } from "./audit.service.js";
 
 const getMeService = async (id) => {
   const me = await sql`
@@ -11,6 +12,7 @@ const getMeService = async (id) => {
             u.email,
             u.last_login,
             u.created_at,
+            u.google_calendar_connected,
             u.phone,
             DATE(u.birth_date AT TIME ZONE 'Asia/Kolkata') AS birth_date,
             u.role,
@@ -68,13 +70,25 @@ const registerUserService = async (userData) => {
   return newUser[0];
 };
 
-const loginUserService = async (email, password) => {
+const loginUserService = async (email, password, ip) => {
   const users = await sql`
         SELECT 
             *
         FROM "Users" WHERE "email" = ${email}
     `;
   if (!users || users.length === 0) {
+    const audit_data = {
+      ip: ip,
+      action: "signin_failed",
+      audit_record: {
+        email,
+        password,
+        error: "Invalid credentials",
+      },
+      message: "Invalid credentials",
+    };
+
+    await auditService(audit_data);
     throw new ApiError(401, "Invalid credentials");
   }
 
@@ -83,6 +97,15 @@ const loginUserService = async (email, password) => {
   const isMatch = await bcrypt.compare(password, user.password);
 
   if (!isMatch) {
+    const audit_data = {
+      ip: ip,
+      action: "signin_failed",
+      audit_record: {
+        email: email,
+        password: password,
+        error: "Invalid credentials",
+      },
+    };
     throw new ApiError(401, "Invalid credentials");
   }
 
@@ -99,6 +122,7 @@ const loginUserService = async (email, password) => {
         u.last_name,
         u.email,
         u.role,
+        u.google_calendar_connected,
         u.phone,
         u.birth_date,
         u.last_login,
@@ -130,39 +154,87 @@ const userExistbyemailService = async (email) => {
   return userExists;
 };
 
-const changePasswordService = async ({ old_pass, new_pass }, id) => {
-  const user = await sql`
+const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
+  const user_ = await sql`
         SELECT password
         FROM "Users"
-        WHERE id = ${id}
+        WHERE id = ${user.id}
     `;
 
-  if (!user || user.length === 0) {
+  if (!user_ || user_.length === 0) {
+    const audit_data = {
+      ip: ip,
+      action: "change_password_failed",
+      audit_record: {
+        updated_by: {
+          email: user.email,
+          name: `${user.first_name} ${user.last_name}`,
+          phone: user.phone,
+        },
+        old_pass: old_pass,
+        new_pass: new_pass,
+
+        message: "User not found",
+      },
+    };
+    await auditService(audit_data);
     throw new ApiError(404, "User not found");
   }
 
-  const isPasswordCorrect = await bcrypt.compare(old_pass, user[0].password);
+  const isPasswordCorrect = await bcrypt.compare(old_pass, user_[0].password);
 
   if (!isPasswordCorrect) {
+    const audit_data = {
+      ip: ip,
+      action: "change_password_failed",
+      audit_record: {
+        updated_by: {
+          email: user.email,
+          name: `${user.first_name} ${user.last_name}`,
+          phone: user.phone,
+        },
+        old_pass: old_pass,
+        new_pass: new_pass,
+
+        message: "Old password is incorrect",
+      },
+    };
+    await auditService(audit_data);
     throw new ApiError(400, "Old password is incorrect");
   }
 
   if (old_pass === new_pass) {
+    const audit_data = {
+      ip: ip,
+      action: "change_password_failed",
+      audit_record: {
+        updated_by: {
+          email: user.email,
+          name: `${user.first_name} ${user.last_name}`,
+          phone: user.phone,
+        },
+        old_pass: old_pass,
+        new_pass: new_pass,
+
+        message: "Old and new password should not be the same",
+      },
+    };
+    await auditService(audit_data);
     throw new ApiError(400, "Old and new password should not be the same");
   }
 
   const hashedPassword = await bcrypt.hash(new_pass, 10);
 
-  const user_ = await sql`
+  const user__ = await sql`
         UPDATE "Users"
         SET password = ${hashedPassword}
-        WHERE id = ${id}
+        WHERE id = ${user.id}
         RETURNING "first_name", "last_name", "email", "phone"
     `;
-  return user_;
+  return user__;
 };
 
-const updateMeService = async (data, id, role) => {
+const updateMeService = async (data, user, ip) => {
   const {
     first_name = null,
     last_name = null,
@@ -173,13 +245,29 @@ const updateMeService = async (data, id, role) => {
     department = null,
   } = data;
 
-  const user = await sql`
+  const user_ = await sql`
         SELECT id, role
         FROM "Users"
-        WHERE id = ${id}
+        WHERE id = ${user.id}
     `;
 
-  if (!user.length) {
+  if (!user_.length) {
+    const audit_data = {
+      ip: ip,
+      action: "update_profile",
+      audit_record: {
+        updated_by: {
+          email: user.email,
+          name: `${user.first_name} ${user.last_name}`,
+          phone: user.phone,
+        },
+        ...data,
+
+        error: "User not found",
+      },
+    };
+
+    await auditService(audit_data);
     throw new ApiError(404, "User not found");
   }
 
@@ -190,17 +278,17 @@ const updateMeService = async (data, id, role) => {
             last_name = COALESCE(${last_name}, last_name),
             phone = COALESCE(${phone}, phone),
             birth_date = COALESCE(${birth_date}, birth_date)
-        WHERE id = ${id}
+        WHERE id = ${user.id}
     `;
-  if (role !== "super_admin") {
+  if (user.role !== "super_admin") {
     await sql`
-            UPDATE "Employee"
-            SET
-                position = COALESCE(${position}, position),
-                company = COALESCE(${company}, company),
-                department = COALESCE(${department}, department)
-            WHERE user_id = ${id}
-        `;
+        UPDATE "Employee"
+        SET
+            position = COALESCE(${position}, position),
+            company = COALESCE(${company}, company),
+            department = COALESCE(${department}, department)
+        WHERE user_id = ${user.id}
+    `;
   }
 
   const profile = await sql`
@@ -225,7 +313,7 @@ const updateMeService = async (data, id, role) => {
         LEFT JOIN "Departments" d
             ON d.id = e.department
 
-        WHERE u.id = ${id}
+        WHERE u.id = ${user.id}
     `;
 
   return profile[0];

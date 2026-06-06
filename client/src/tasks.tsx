@@ -1,6 +1,8 @@
 import {
   CalendarClock,
   ChartNoAxesCombined,
+  Search,
+  Settings,
   // Settings,
   UserRound,
   UsersRound,
@@ -38,14 +40,20 @@ export const SUPER_ADMIN_TASKS = [
     bg: "bg-yellow-700 shadow-lg shadow-yellow-700/40",
     path: "/admin/analytics",
   },
-
-  // {
-  //   key: "settings",
-  //   label: "Settings",
-  //   icon: Settings,
-  //   bg: "bg-green-500 shadow-lg shadow-green-500/40",
-  //   path: "/admin/settings",
-  // },
+  {
+    key: "audit",
+    label: "Audit",
+    icon: Search,
+    bg: "bg-violet-600 shadow-lg shadow-violet-600/40",
+    path: "/admin/audit",
+  },
+  {
+    key: "settings",
+    label: "Settings",
+    icon: Settings,
+    bg: "bg-green-500 shadow-lg shadow-green-500/40",
+    path: "/admin/settings",
+  },
 ] as const;
 
 export const RECEPTIONIST_TASKS = [
@@ -63,6 +71,13 @@ export const RECEPTIONIST_TASKS = [
     icon: CalendarClock,
     bg: "bg-cyan-700 shadow-lg shadow-cyan-700/40",
     path: "/user/check-in",
+  },
+  {
+    key: "settings",
+    label: "Settings",
+    icon: Settings,
+    bg: "bg-green-500 shadow-lg shadow-green-500/40",
+    path: "/user/settings",
   },
 
   // {

@@ -1,564 +1,629 @@
 import { Button } from "@/components/ui/button";
+import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import {
-    usePreScheduleVisitorMutation,
-    useSendOtpMutation,
-    useVerifyOtpMutation,
+  useEmpoyeeSendOtpMutation,
+  useEmpoyeeVerifyOtpMutation,
+  usePreScheduleVisitorMutation,
 } from "@/lib/features/visitor-check-in/visitorApi";
 import z from "zod";
 import { useEffect, useState } from "react";
 
-import {
-    CalendarIcon,
-    Clock3,
-    Plus,
-} from "lucide-react";
+import { CalendarIcon, Clock3, Plus } from "lucide-react";
 
 import { format } from "date-fns";
 
 import { Calendar } from "@/components/ui/calendar";
 
 import {
-    Popover,
-    PopoverContent,
-    PopoverTrigger,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
 } from "@/components/ui/popover";
 
 import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
 } from "@/components/ui/select";
 
 import { FormLabel } from "@/components/form/FormFields";
-import { Link } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import VisitorCard from "./VisitorCard";
 import { visitorSchema } from "@/schema/visitorSchema";
-
+import OTPVerification from "@/components/OTPVerification";
+import { useGetGoogleCalendarStatusQuery } from "@/lib/features/employee/employeeApi";
 
 const singleVisitorSchema = visitorSchema.pick({
-    first_name: true,
-    last_name: true,
-    phone: true,
-    email: true,
-    position: true,
-    company: true,
+  first_name: true,
+  last_name: true,
+  phone: true,
+  email: true,
+  position: true,
+  company: true,
 });
 
 const formSchema = z.object({
-    visitors: z.array(singleVisitorSchema),
+  visitors: z.array(singleVisitorSchema),
 });
 
 export type FormValues = z.infer<typeof formSchema>;
 
 export default function PreSchedule() {
-    const [date, setDate] = useState<Date>();
-    const [time, setTime] = useState("");
-    const [empEmail, setEmpEmail] = useState("");
-    const [otp, setOtp] = useState(["", "", "", "", "", ""]);
-    const [otpSent, setOtpSent] = useState(false);
-    const [otpVerified, setOtpVerified] = useState(false);
-    // const [sendOtpLoading, setSendOtpLoading] = useState(false);
-    // const [verifyOtpLoading, setVerifyOtpLoading] = useState(false);
-    const [resendLoading, setResendLoading] = useState(false);
-    const [resendTimer, setResendTimer] = useState(30);
-    const [sendOtp, { isLoading: sendOtpLoading }] = useSendOtpMutation();
-    const [verifyOtp, { isLoading: verifyOtpLoading }] = useVerifyOtpMutation();
+  const [date, setDate] = useState<Date>();
+  const [time, setTime] = useState("");
+  const [empEmail, setEmpEmail] = useState("");
+  const [otp, setOtp] = useState(["", "", "", "", "", ""]);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [resendLoading, setResendLoading] = useState(false);
+  const [debouncedEmail, setDebouncedEmail] = useState("");
+  const [resendTimer, setResendTimer] = useState(30);
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const status = searchParams.get("status");
+  const [sendOtp, { isLoading: sendOtpLoading }] = useEmpoyeeSendOtpMutation();
+  const [verifyOtp, { isLoading: verifyOtpLoading }] =
+    useEmpoyeeVerifyOtpMutation();
 
-    const {
-        control,
-        handleSubmit,
-        reset,
-        watch,
-        formState: { isSubmitting, isValid }
-    } = useForm<FormValues>({
-        resolver: zodResolver(formSchema),
-        mode: "onChange",
-        defaultValues: {
-            visitors: [
-                {
-                    first_name: "",
-                    last_name: "",
-                    phone: "",
-                    email: "",
-                    position: "",
-                    company: "",
-                },
-            ],
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedEmail(empEmail);
+    }, 700);
+
+    return () => clearTimeout(timer);
+  }, [empEmail]);
+
+  const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(debouncedEmail);
+
+  const {
+    data: googleStatus,
+    isLoading: googleStatusLoading,
+    error: googleStatusError,
+  } = useGetGoogleCalendarStatusQuery(debouncedEmail, {
+    skip: !isValidEmail,
+  });
+
+  const isGoogleConnected = googleStatus?.data?.google_calendar_connected;
+
+  const isEmployeeNotFound =
+    googleStatusError &&
+    "status" in googleStatusError &&
+    googleStatusError.status === 404;
+
+  const {
+    control,
+    handleSubmit,
+    reset,
+    watch,
+    formState: { isSubmitting, isValid },
+  } = useForm<FormValues>({
+    resolver: zodResolver(formSchema),
+    mode: "onChange",
+    defaultValues: {
+      visitors: [
+        {
+          first_name: "",
+          last_name: "",
+          phone: "",
+          email: "",
+          position: "",
+          company: "",
         },
-    });
+      ],
+    },
+  });
 
-    const isScheduleDisabled =
-        !date || !time || !empEmail || !isValid || isSubmitting;
+  const isScheduleDisabled =
+    !date || !time || !empEmail || !isValid || isSubmitting;
 
-    const { fields, append, remove } = useFieldArray({
-        control,
-        name: "visitors",
-    });
+  const { fields, append, remove } = useFieldArray({
+    control,
+    name: "visitors",
+  });
 
-    const [preScheduleVisitor] = usePreScheduleVisitorMutation();
+  const [preScheduleVisitor] = usePreScheduleVisitorMutation();
 
-    const onSubmit = async (data: FormValues) => {
-        if (!date || !time) return;
+  const onSubmit = async (data: FormValues) => {
+    if (!date || !time) return;
 
-        const date_time = new Date(
-            `${format(date, "yyyy-MM-dd")}T${time}`
-        ).toISOString();
+    const date_time = new Date(
+      `${format(date, "yyyy-MM-dd")}T${time}`,
+    ).toISOString();
 
-        try {
-            await preScheduleVisitor({
-                date_time,
-                employee_email: empEmail,
-                visitors: data.visitors,
-            }).unwrap();
-          
-            reset();
-        } catch (err) {
-            console.log(err);
-        }
-    };
+    try {
+      await preScheduleVisitor({
+        date_time,
+        employee_email: empEmail,
+        visitors: data.visitors,
+        login_user: "",
+      }).unwrap();
 
-    const handleSendOtp = async () => {
-        try {
-            // call backend api here
-            await sendOtp({
-                employee_email: empEmail,
-            }).unwrap();
+      reset();
 
-            setOtpSent(true);
+      setDate(undefined);
+      setTime("");
+      setEmpEmail("");
+      setDebouncedEmail("");
 
-            // reset timer
-            setResendTimer(30);
+      setOtp(["", "", "", "", "", ""]);
+      setOtpSent(false);
+      setOtpVerified(false);
 
-        } catch (error) {
-            console.log(error);
-        }
-    };
+      setResendTimer(30);
+    } catch (err) {
+      console.log(err);
+    }
+  };
 
-    const handleResendOtp = async () => {
-        try {
-            setResendLoading(true);
+  const handleSendOtp = async () => {
+    try {
+      // call backend api here
+      await sendOtp({
+        employee_email: empEmail,
+      }).unwrap();
 
-             await sendOtp({
-            employee_email: empEmail,
-        }).unwrap();
+      setOtpSent(true);
 
-            // reset otp boxes
-            setOtp(["", "", "", "", "", ""]);
+      // reset timer
+      setResendTimer(30);
+    } catch (error) {
+      console.log(error);
+    }
+  };
 
-            // restart timer
-            setResendTimer(30);
+  const handleResendOtp = async () => {
+    try {
+      setResendLoading(true);
 
-            // focus first box
-            const firstInput = document.getElementById(
-                "otp-0"
-            ) as HTMLInputElement;
+      await sendOtp({
+        employee_email: empEmail,
+      }).unwrap();
 
-            firstInput?.focus();
+      // reset otp boxes
+      setOtp(["", "", "", "", "", ""]);
 
-        } catch (error) {
-            console.log(error);
-        } finally {
-            setResendLoading(false);
-        }
-    };
+      // restart timer
+      setResendTimer(30);
 
-    const handleVerifyOtp = async () => {
-        try {
-            const enteredOtp = otp.join("");
+      // focus first box
+      const firstInput = document.getElementById("otp-0") as HTMLInputElement;
 
-            await verifyOtp({
-                email: empEmail,
-                otp: enteredOtp,
-            }).unwrap();
-            setOtpVerified(true);
+      firstInput?.focus();
+    } catch (error) {
+      console.log(error);
+    } finally {
+      setResendLoading(false);
+    }
+  };
 
-        } catch (error) {
-            console.log(error);
-        }
-    };
+  const handleVerifyOtp = async () => {
+    try {
+      const enteredOtp = otp.join("");
 
-    useEffect(() => {
-        let interval: NodeJS.Timeout;
+      await verifyOtp({
+        email: empEmail,
+        otp: enteredOtp,
+      }).unwrap();
+      setOtpVerified(true);
+    } catch (error) {
+      console.log(error);
+    }
+  };
 
-        if (otpSent && resendTimer > 0) {
-            interval = setInterval(() => {
-                setResendTimer((prev) => prev - 1);
-            }, 1000);
-        }
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
 
-        return () => clearInterval(interval);
-    }, [otpSent, resendTimer]);
+    if (otpSent && resendTimer > 0) {
+      interval = setInterval(() => {
+        setResendTimer((prev) => prev - 1);
+      }, 1000);
+    }
 
-    return (
-        <div className="min-h-screen bg-gray-50">
-            {/* Sticky Header */}
-            <div className="sticky top-0 z-10 w-full border-b bg-white">
-                <nav className="w-full px-4 lg:px-6 h-14 flex items-center justify-between bg-maroon shadow-lg"
-                    style={{
-                        background: 'linear-gradient(90deg, rgb(112, 26, 64) 0%, rgb(84, 11, 40) 100%)'
-                    }}>
+    return () => clearInterval(interval);
+  }, [otpSent, resendTimer]);
 
-                    <div className="flex items-center gap-3">
-                        <img src={'/app.png'} width={40} height={40} className='text-center mx-auto mb-2 bg-white rounded-full' />
-                        {/* <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-amber-500 text-maroon border-2 border-orange-200 font-bold text-lg shadow-md">
+  useEffect(() => {
+    if (status) {
+      const timer = setTimeout(() => {
+        navigate("/employee", {
+          replace: true,
+        });
+      }, 4000);
+
+      return () => clearTimeout(timer);
+    }
+  }, [status, navigate]);
+
+  const canSchedule = otpVerified && isGoogleConnected;
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      {/* Sticky Header */}
+      <div className="sticky top-0 z-10 w-full border-b bg-white">
+        <nav
+          className="w-full px-4 lg:px-6 h-14 flex items-center justify-between bg-maroon shadow-lg"
+          style={{
+            background:
+              "linear-gradient(90deg, rgb(112, 26, 64) 0%, rgb(84, 11, 40) 100%)",
+          }}
+        >
+          <div className="flex items-center gap-3">
+            <img
+              src={getPublicAssetUrl("/app.png")}
+              alt="VisitMi logo"
+              width={40}
+              height={40}
+              loading="eager"
+              decoding="async"
+              className="text-center mx-auto mb-2 bg-white rounded-full"
+            />
+            {/* <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-amber-500 text-maroon border-2 border-orange-200 font-bold text-lg shadow-md">
                             I
                         </div> */}
 
-                        <Link to="/employee" className="flex flex-col leading-tight">
-                            <span className="font-bold text-white text-lg">
-                                VisitMi
-                            </span>
+            <Link to="/employee" className="flex flex-col leading-tight">
+              <span className="font-bold text-white text-lg">VisitMi</span>
+            </Link>
+          </div>
+        </nav>
+      </div>
 
-                        </Link>
-                    </div>
+      <div className="mx-auto max-w-xl p-4 overflow-visible">
+        {status === "success" && (
+          <div className="rounded-md bg-green-100 text-green-700 border border-green-200 p-3 text-sm">
+            Google Calendar connected successfully. Future visitor schedules and
+            reminders will now sync with your calendar.
+          </div>
+        )}
 
-                </nav>
+        {status === "failed" && (
+          <div className="rounded-md bg-red-100 text-red-700 border border-red-200 p-3 text-sm">
+            Failed to connect Google Calendar. Please try again.
+          </div>
+        )}
+        <form onSubmit={handleSubmit(onSubmit)}>
+          <div className="space-y-6">
+            <div className="border-b p-4">
+              <h2 className="text-lg font-semibold">Pre Schedule Visitors</h2>
+
+              <p className="text-sm text-muted-foreground mt-1">
+                Add one or multiple visitors
+              </p>
             </div>
 
-            <div className="mx-auto max-w-xl p-4 overflow-visible">
-                <form onSubmit={handleSubmit(onSubmit)}>
-                    <div className="space-y-6">
-                        <div className="border-b p-4">
-                            <h2 className="text-lg font-semibold">
-                                Pre Schedule Visitors
-                            </h2>
+            {/* Schedule Section */}
+            <div className="rounded-2xl border bg-white p-4 space-y-4">
+              <div>
+                <h2 className="text-lg font-semibold">Schedule Visit</h2>
 
-                            <p className="text-sm text-muted-foreground mt-1">
-                                Add one or multiple visitors
-                            </p>
-                        </div>
+                <p className="text-sm text-muted-foreground">
+                  Select date, time of vist and your work email first
+                </p>
+              </div>
 
-                        {/* Schedule Section */}
-                        <div className="rounded-2xl border bg-white p-4 space-y-4">
-                            <div>
-                                <h2 className="text-lg font-semibold">
-                                    Schedule Visit
-                                </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Date */}
+                <div className="space-y-2">
+                  <FormLabel htmlFor="visit-date" label="Visit Date" required />
 
-                                <p className="text-sm text-muted-foreground">
-                                    Select date, time of vist and your work email first
-                                </p>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-
-                                {/* Date */}
-                                <div className="space-y-2">
-                                    <FormLabel
-                                        htmlFor="visit-date"
-                                        label="Visit Date"
-                                        required
-                                    />
-
-                                    <Popover>
-                                        <PopoverTrigger asChild>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                className="
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="
               h-9 w-full justify-start rounded-md
               border-gray-200 bg-white text-left font-normal
             "
-                                            >
-                                                <CalendarIcon className="mr-2 h-4 w-4 text-[#8b1a30]" />
+                      >
+                        <CalendarIcon className="mr-2 h-4 w-4 text-[#8b1a30]" />
 
-                                                {date ? (
-                                                    format(date, "PPP")
-                                                ) : (
-                                                    <span className="text-gray-400">
-                                                        Select visit date
-                                                    </span>
-                                                )}
-                                            </Button>
-                                        </PopoverTrigger>
-
-                                        <PopoverContent
-                                            side="bottom"
-                                            align="start"
-                                            sideOffset={4}
-                                            avoidCollisions={false}
-                                            className="w-auto rounded-2xl p-0 bg-white shadow-xl border z-9999"
-                                        >
-                                            <Calendar
-                                                mode="single"
-                                                selected={date}
-                                                onSelect={setDate}
-                                                disabled={(date) => {
-                                                    const today = new Date();
-                                                    today.setHours(0, 0, 0, 0);
-
-                                                    // 4 weeks from today
-                                                    const maxDate = new Date(today);
-                                                    maxDate.setDate(today.getDate() + 36);
-
-                                                    return date < today || date > maxDate;
-                                                }}
-                                                captionLayout="dropdown"
-                                            />
-                                        </PopoverContent>
-                                    </Popover>
-                                </div>
-
-                                {/* Time */}
-                                <div className="space-y-2">
-                                    <FormLabel
-                                        htmlFor="visit-time"
-                                        label="Visit Time"
-                                        required
-                                    />
-
-                                    <Select value={time} onValueChange={setTime}>
-                                        <SelectTrigger className="h-11 w-full rounded-md">
-                                            <div className="flex items-center gap-2">
-                                                <Clock3 className="h-4 w-4 text-[#8b1a30]" />
-
-                                                <SelectValue placeholder="Select time" />
-                                            </div>
-                                        </SelectTrigger>
-
-                                        <SelectContent className="max-h-72">
-                                            {Array.from({ length: 48 }).map((_, index) => {
-                                                const hour = Math.floor(index / 2);
-
-                                                const minute =
-                                                    index % 2 === 0 ? "00" : "30";
-
-                                                const time24 = `${String(hour).padStart(
-                                                    2,
-                                                    "0"
-                                                )}:${minute}`;
-
-                                                const hour12 =
-                                                    hour === 0
-                                                        ? 12
-                                                        : hour > 12
-                                                            ? hour - 12
-                                                            : hour;
-
-                                                const ampm =
-                                                    hour >= 12 ? "PM" : "AM";
-
-                                                return (
-                                                    <SelectItem
-                                                        key={time24}
-                                                        value={time24}
-                                                    >
-                                                        {`${String(hour12).padStart(
-                                                            2,
-                                                            "0"
-                                                        )}:${minute} ${ampm}`}
-                                                    </SelectItem>
-                                                );
-                                            })}
-                                        </SelectContent>
-                                    </Select>
-                                </div>
-
-                                {/* Employee Email */}
-                                <div className="space-y-2">
-                                    <FormLabel htmlFor="employee_email" label="Employee email" required={true} />
-                                    <Input
-                                        name="employee_email"
-                                        type="email"
-                                        placeholder="john@iravya.com"
-                                        value={empEmail}
-                                        onChange={(e) => setEmpEmail(e.target.value)}
-                                        className="rounded-md text-sm text-[#1a1a2e] bg-[#fafafa] transition-all duration-200 border border-[#e8e8f0]"
-                                    />
-
-                                </div>
-                            </div>
-                        </div>
-
-                        {date && time && empEmail && (
-                            <div className="space-y-5">
-                                {fields.map((field, index) => (
-                                    <VisitorCard
-                                        key={field.id}
-                                        field={field}
-                                        index={index}
-                                        control={control}
-                                        watch={watch}
-                                        remove={remove}
-                                        fieldsLength={fields.length}
-                                    />
-                                ))}
-
-                                {/* Add Visitor */}
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    className="w-full border border-gray-300 hover:border-gray-400"
-                                    onClick={() =>
-                                        append({
-                                            first_name: "",
-                                            last_name: "",
-                                            phone: "",
-                                            email: "",
-                                            position: "",
-                                            company: "",
-                                        })
-                                    }
-                                >
-                                    <Plus className="h-4 w-4 mr-2" />
-                                    Add Another Visitor
-                                </Button>
-                            </div>
+                        {date ? (
+                          format(date, "PPP")
+                        ) : (
+                          <span className="text-gray-400">
+                            Select visit date
+                          </span>
                         )}
+                      </Button>
+                    </PopoverTrigger>
 
+                    <PopoverContent
+                      side="bottom"
+                      align="start"
+                      sideOffset={4}
+                      avoidCollisions={false}
+                      className="w-auto rounded-2xl p-0 bg-white shadow-xl border z-9999"
+                    >
+                      <Calendar
+                        mode="single"
+                        selected={date}
+                        onSelect={setDate}
+                        disabled={(date) => {
+                          const today = new Date();
+                          today.setHours(0, 0, 0, 0);
 
-                        {/* OTP Verification */}
-                        {otpSent && !otpVerified && (
-                            <div className="rounded-2xl border bg-white p-5 space-y-5">
-                                <div>
-                                    <h3 className="font-semibold text-lg">
-                                        Verify OTP
-                                    </h3>
+                          // 4 weeks from today
+                          const maxDate = new Date(today);
+                          maxDate.setDate(today.getDate() + 36);
 
-                                    <p className="text-sm text-muted-foreground">
-                                        Enter the 6 digit OTP sent to employee email
-                                    </p>
-                                </div>
+                          return date < today || date > maxDate;
+                        }}
+                        captionLayout="dropdown"
+                      />
+                    </PopoverContent>
+                  </Popover>
+                </div>
 
-                                <div className="flex items-center gap-2">
-                                    {otp.map((digit, index) => (
-                                        <Input
-                                            key={index}
-                                            id={`otp-${index}`}
-                                            value={digit}
-                                            maxLength={1}
-                                            className="w-12 h-12 text-center border-[#c5c5ce] font-semibold rounded-md text-sm text-[#1a1a2e] bg-[#fafafa] transition-all duration-200"
-                                            onChange={(e) => {
-                                                const value = e.target.value.replace(/\D/g, "");
+                {/* Time */}
+                {/* Time */}
+                <div className="space-y-2">
+                  <FormLabel htmlFor="visit-time" label="Visit Time" required />
 
-                                                const newOtp = [...otp];
-                                                newOtp[index] = value;
+                  <Select value={time || ""} onValueChange={setTime}>
+                    <SelectTrigger className="h-11 w-full rounded-md">
+                      <div className="flex items-center gap-2">
+                        <Clock3 className="h-4 w-4 text-[#8b1a30]" />
+                        <SelectValue placeholder="Select time" />
+                      </div>
+                    </SelectTrigger>
 
-                                                setOtp(newOtp);
+                    <SelectContent className="max-h-72">
+                      {Array.from({ length: 48 }).map((_, index) => {
+                        const hour = Math.floor(index / 2);
+                        const minute = index % 2 === 0 ? "00" : "30";
+                        const time24 = `${String(hour).padStart(2, "0")}:${minute}`;
+                        const hour12 =
+                          hour === 0 ? 12 : hour > 12 ? hour - 12 : hour;
+                        const ampm = hour >= 12 ? "PM" : "AM";
 
-                                                // move forward
-                                                if (value && index < 5) {
-                                                    const next = document.getElementById(
-                                                        `otp-${index + 1}`
-                                                    );
+                        return (
+                          <SelectItem key={time24} value={time24}>
+                            {`${String(hour12).padStart(2, "0")}:${minute} ${ampm}`}
+                          </SelectItem>
+                        );
+                      })}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-                                                    (next as HTMLInputElement)?.focus();
-                                                }
-                                            }}
-                                            onKeyDown={(e) => {
-                                                // backspace handling
-                                                if (e.key === "Backspace") {
+                {/* Employee Email */}
+                <div className="space-y-2">
+                  <FormLabel
+                    htmlFor="employee_email"
+                    label="Employee email"
+                    required={true}
+                  />
+                  <Input
+                    name="employee_email"
+                    type="email"
+                    placeholder="john@iravya.com"
+                    value={empEmail}
+                    onChange={(e) => setEmpEmail(e.target.value)}
+                    className="rounded-md text-sm text-[#1a1a2e] bg-[#fafafa] transition-all duration-200 border border-[#e8e8f0]"
+                  />
 
-                                                    // if current box has value -> clear it
-                                                    if (otp[index]) {
-                                                        const newOtp = [...otp];
-                                                        newOtp[index] = "";
+                  <div className="min-h-5">
+                    {/* LOADING */}
+                    {debouncedEmail && googleStatusLoading && (
+                      <p className="text-xs text-muted-foreground">
+                        Checking Google Calendar status...
+                      </p>
+                    )}
 
-                                                        setOtp(newOtp);
+                    {/* EMPLOYEE NOT FOUND */}
+                    {debouncedEmail &&
+                      !googleStatusLoading &&
+                      isEmployeeNotFound && (
+                        <div className="flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                          <div className="h-2 w-2 rounded-full bg-red-600" />
 
-                                                        return;
-                                                    }
-
-                                                    // move to previous box
-                                                    if (index > 0) {
-                                                        const prev = document.getElementById(
-                                                            `otp-${index - 1}`
-                                                        ) as HTMLInputElement;
-
-                                                        prev?.focus();
-
-                                                        const newOtp = [...otp];
-                                                        newOtp[index - 1] = "";
-
-                                                        setOtp(newOtp);
-                                                    }
-                                                }
-                                            }}
-                                        />
-                                    ))}
-
-                                    <Button
-                                        type="button"
-                                        onClick={handleVerifyOtp}
-                                        disabled={
-                                            otp.join("").length !== 6 ||
-                                            verifyOtpLoading
-                                        }
-                                        className="bg-maroon hover:bg-maroon-dark"
-                                    >
-                                        {verifyOtpLoading
-                                            ? "Verifying..."
-                                            : "Verify OTP"}
-                                    </Button>
-                                </div>
-
-
-                                <div className="flex items-center gap-3">
-                                    <p className="text-sm text-muted-foreground">
-                                        Didn&apos;t receive OTP?
-                                    </p>
-
-                                    <Button
-                                        type="button"
-                                        variant="link"
-                                        onClick={handleResendOtp}
-                                        disabled={resendTimer > 0 || resendLoading}
-                                        className="p-0 h-auto text-[#8b1a30]"
-                                    >
-                                        {resendLoading
-                                            ? "Resending..."
-                                            : resendTimer > 0
-                                                ? `Resend in ${resendTimer}s`
-                                                : "Resend OTP"}
-                                    </Button>
-                                </div>
-
-                            </div>
-                        )}
-
-                        {/* Footer */}
-                        <div className="border-t p-4 flex justify-end">
-
-                            {!otpSent ? (
-                                <Button
-                                    type="button"
-                                    disabled={isScheduleDisabled}
-                                    onClick={handleSendOtp}
-                                    className="bg-maroon hover:bg-maroon-dark"
-                                >
-                                    {sendOtpLoading
-                                        ? "Sending OTP..."
-                                        : "Send OTP"}
-                                </Button>
-                            ) : !otpVerified ? (
-                                <Button
-                                    type="button"
-                                    disabled
-                                    className="bg-maroon hover:bg-maroon-dark"
-                                >
-                                    Verify OTP First
-                                </Button>
-                            ) : (
-                                <Button
-                                    type="submit"
-                                    disabled={isSubmitting}
-                                    className="bg-maroon hover:bg-maroon-dark"
-                                >
-                                    {isSubmitting
-                                        ? "Submitting..."
-                                        : "Schedule Visit"}
-                                </Button>
-                            )}
+                          <span>Employee not found</span>
                         </div>
-                    </div>
-                </form>
+                      )}
+
+                    {/* GOOGLE CONNECTED */}
+                    {debouncedEmail &&
+                      !googleStatusLoading &&
+                      !isEmployeeNotFound &&
+                      isGoogleConnected && (
+                        <div className="flex items-center gap-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded-md px-3 py-2">
+                          <div className="h-2 w-2 rounded-full bg-green-600" />
+
+                          <span>Google Calendar Connected</span>
+                        </div>
+                      )}
+
+                    {/* GOOGLE NOT CONNECTED */}
+                    {debouncedEmail &&
+                      !googleStatusLoading &&
+                      !isEmployeeNotFound &&
+                      googleStatus &&
+                      !isGoogleConnected && (
+                        <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+                          <div className="h-2 w-2 rounded-full bg-amber-500" />
+
+                          <span>Google Calendar Not Connected</span>
+                        </div>
+                      )}
+                  </div>
+                </div>
+              </div>
             </div>
-        </div>
-    );
+
+            {date && time && empEmail && isGoogleConnected && (
+              <div className="space-y-5">
+                {fields.map((field, index) => (
+                  <VisitorCard
+                    key={field.id}
+                    field={field}
+                    index={index}
+                    control={control}
+                    watch={watch}
+                    remove={remove}
+                    fieldsLength={fields.length}
+                  />
+                ))}
+
+                {/* Add Visitor */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="w-full border border-gray-300 hover:border-gray-400"
+                  onClick={() =>
+                    append({
+                      first_name: "",
+                      last_name: "",
+                      phone: "",
+                      email: "",
+                      position: "",
+                      company: "",
+                    })
+                  }
+                >
+                  <Plus className="h-4 w-4 mr-2" />
+                  Add Another Visitor
+                </Button>
+              </div>
+            )}
+
+            {otpSent && !otpVerified && (
+              <div
+                className={`
+                rounded-2xl
+                border
+                bg-white
+                p-5
+                space-y-5
+            `}
+              >
+                <div>
+                  <h3 className={`font-semibold text-lg`}>Verify OTP</h3>
+
+                  <p className={`text-sm text-muted-foreground leading-5`}>
+                    Enter the 6 digit OTP sent to employee email
+                  </p>
+                </div>
+
+                <OTPVerification
+                  otp={otp}
+                  setOtp={setOtp}
+                  //                     title="Verify OTP"
+
+                  //                     description="
+                  // Enter the 6 digit OTP sent to employee email
+                  // "
+
+                  handleVerifyOtp={handleVerifyOtp}
+                  handleResendOtp={handleResendOtp}
+                  verifyOtpLoading={verifyOtpLoading}
+                  resendLoading={resendLoading}
+                  resendTimer={resendTimer}
+                />
+              </div>
+            )}
+
+            {/* {otpVerified && (
+                            <>
+                                {
+                                    status === "success" && (
+                                        <div className="rounded-md bg-green-100 text-green-700 p-3 text-sm">
+                                            Google Calendar connected successfully, now all future appointments will be directly available on your calender with reminders.
+                                        </div>
+                                    )
+                                }
+
+                                {
+                                    status === "failed" && (
+                                        <div className="rounded-md bg-red-100 text-red-700 p-3 text-sm">
+                                            Failed to connect Google Calendar, but you can still schedule appointment.
+                                        </div>
+                                    )
+                                }
+
+                                <div className="rounded-2xl border bg-white p-5 space-y-4">
+
+                                    <div>
+                                        <h3 className="font-semibold text-lg">
+                                            Connect Google Calendar
+                                        </h3>
+
+                                        <p className="text-sm text-muted-foreground">
+                                            Connect your Google Calendar to automatically receive
+                                            meeting reminders and future visitor schedules.
+                                        </p>
+                                    </div>
+                                </div>
+
+                            </>
+
+
+                        )} */}
+
+            <div className="border-t p-4 flex justify-end">
+              {/* GOOGLE NOT CONNECTED */}
+              {isValidEmail &&
+                !googleStatusLoading &&
+                debouncedEmail &&
+                !isEmployeeNotFound &&
+                !isGoogleConnected && (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      window.location.href = `http://localhost:5000/?email=${encodeURIComponent(empEmail)}&redirect=/employee`;
+                    }}
+                    className="bg-[#4285F4] hover:bg-[#3367d6] text-white"
+                  >
+                    Connect Google Calendar
+                  </Button>
+                )}
+
+              {/* GOOGLE CONNECTED -> SEND OTP */}
+              {isValidEmail &&
+                !isEmployeeNotFound &&
+                isGoogleConnected &&
+                !otpSent && (
+                  <Button
+                    type="button"
+                    disabled={isScheduleDisabled}
+                    onClick={handleSendOtp}
+                    className="bg-maroon hover:bg-maroon-dark"
+                  >
+                    {sendOtpLoading ? "Sending OTP..." : "Send OTP"}
+                  </Button>
+                )}
+
+              {/* OTP NOT VERIFIED */}
+              {otpSent && !otpVerified && (
+                <Button
+                  type="button"
+                  disabled
+                  className="bg-maroon hover:bg-maroon-dark"
+                >
+                  Verify OTP First
+                </Button>
+              )}
+
+              {/* FINAL SUBMIT */}
+              {canSchedule && (
+                <Button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="bg-maroon hover:bg-maroon-dark"
+                >
+                  {isSubmitting ? "Submitting..." : "Schedule Visit"}
+                </Button>
+              )}
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
 }

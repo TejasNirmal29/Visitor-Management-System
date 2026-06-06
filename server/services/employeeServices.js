@@ -3,18 +3,49 @@ import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
 import { sendEmail } from "../utils/mailer.js";
 import { userExistbyemailService } from "./auth.service.js";
+import { scheduleEvent } from "../config/googleCalender.js";
+import { auditService } from "./audit.service.js";
 
-const chekIsApproveService = async (is_approve, appointment_id) => {
+const chekIsApproveService = async (is_approve, appointment_id, ip) => {
   const [amp] = await sql`
-        UPDATE "Appointments"
-        SET 
-            "is_approve" = ${is_approve},
-            "is_rejected" = ${!is_approve}
-        WHERE "id" = ${appointment_id}
-        RETURNING *
-    `;
+    WITH updated AS (
+      UPDATE "Appointments"
+      SET 
+        "is_approve" = ${is_approve},
+        "is_rejected" = ${!is_approve}
+      WHERE "id" = ${appointment_id}
+      RETURNING *
+    )
+
+    SELECT 
+      updated.*,
+
+      u."first_name" AS employee_first_name,
+      u."last_name" AS employee_last_name,
+      u."email" AS employee_email,
+      u."phone" AS employee_phone
+
+    FROM updated
+      LEFT JOIN "Employee" e 
+        ON e."id" = updated."employee_id"
+
+      LEFT JOIN "Users" u 
+        ON u."id" = e."user_id"
+  `;
 
   if (!amp) {
+    const audit_data = {
+      ip: ip,
+      action: "checkin_approval_failed",
+      audit_record: {
+        updated_by: "employee",
+        approval_status: is_approve,
+        appointment_id: appointment_id,
+        message: "Appointment not found",
+      },
+    };
+
+    await auditService(audit_data);
     throw new ApiError(404, "Appointment not found");
   }
 
@@ -32,13 +63,32 @@ const chekIsApproveService = async (is_approve, appointment_id) => {
     `;
 
   if (!visitor) {
+    const audit_data = {
+      ip: ip,
+      action: "checkin_approval_failed",
+      audit_record: {
+        updated_by: {
+          email: amp.employee_email,
+          name: `${amp.employee_first_name} ${amp.employee_email}`,
+          phone: amp.employee_phone,
+        },
+        approval_status: is_approve,
+        ...amp,
+        message: "Visitor not found",
+      },
+    };
+
+    await auditService(audit_data);
     throw new ApiError(404, "Visitor not found");
   }
 
   return { amp, visitor };
 };
 
-const preScheduleService = async ({ visitors, date_time, employee_email }) => {
+const preScheduleService = async (
+  { visitors, date_time, employee_email, login_user },
+  ip,
+) => {
   let amp = [];
   let vs = [];
 
@@ -60,7 +110,23 @@ const preScheduleService = async ({ visitors, date_time, employee_email }) => {
         WHERE u.email = ${employee_email}
     `;
 
+  const preschedule_by = login_user ? login_user : employee_email;
   if (!employee) {
+    const audit_data = {
+      ip: ip,
+      action: "preschedule_failed",
+      audit_record: {
+        updated_by: {
+          email: preschedule_by,
+        },
+        ...visitors,
+        date_time,
+        employee_email,
+        message: "Employee not found",
+      },
+    };
+
+    await auditService(audit_data);
     throw new ApiError(404, "Employee not found");
   }
 
@@ -94,13 +160,13 @@ const preScheduleService = async ({ visitors, date_time, employee_email }) => {
                 INSERT INTO "Appointments"
                 ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position")
                 VALUES (
-                    ${employee.employee_id},
-                    ${existingVisitor.id},
-                    ${true},
-                    ${date_time},
-                    'true',
-                    ${v.company},
-                    ${v.position}
+                  ${employee.employee_id},
+                  ${existingVisitor.id},
+                  ${true},
+                  ${date_time},
+                  ${true},
+                  ${v.company},
+                  ${v.position}
                 )
                 RETURNING *
             `;
@@ -146,13 +212,13 @@ const preScheduleService = async ({ visitors, date_time, employee_email }) => {
                 INSERT INTO "Appointments"
                 ("employee_id", "visitor_id", "is_preschedule", "date_time","is_approve", "visitor_company", "visitor_position")
                 VALUES (
-                    ${employee.employee_id},
-                    ${visitor.id},
-                    ${true},
-                    ${date_time},
-                    'true',
-                    ${v.company},
-                    ${v.position}
+                  ${employee.employee_id},
+                  ${visitor.id},
+                  ${true},
+                  ${date_time},
+                  ${true},
+                  ${v.company},
+                  ${v.position}
                 )
                 RETURNING *
             `;
@@ -164,10 +230,50 @@ const preScheduleService = async ({ visitors, date_time, employee_email }) => {
     }
   }
 
+  const descriptions = `
+    Visitor Details:
+
+    ${visitors
+      .map(
+        (visitor, index) => `
+      Visitor ${index + 1}:
+
+      Name: ${visitor.first_name} ${visitor.last_name}
+      Email: ${visitor.email}
+      Phone: ${visitor.phone}
+      Company: ${visitor.company}
+    `,
+      )
+      .join("\n")}
+`;
+
+  const event = {
+    summary: "Visitor Meeting",
+
+    description: descriptions,
+
+    startDateTime: new Date(date_time).toISOString(),
+
+    endDateTime: new Date(
+      new Date(date_time).getTime() + 30 * 60000,
+    ).toISOString(),
+
+    attendees: [
+      // Employee
+      employee_email,
+
+      // Visitors
+      ...visitors.map((visitor) => visitor.email),
+    ],
+  };
+  const credentialID = login_user ? login_user : employee.user_id;
+  const response = await scheduleEvent(event, credentialID);
+
   return {
     amp,
     employee,
     vs,
+    response,
   };
 };
 
@@ -192,6 +298,24 @@ const allSuperAdminService = async () => {
     `;
   return super_admin;
 };
+
+export const getGoogleCalendarStatusService = async (email) => {
+  const [emp] = await sql`
+        SELECT
+            u.id,
+            u.email,
+            u.google_calendar_connected,
+            u.role
+        FROM "Users" u
+        WHERE 
+          u.email = ${email}
+          AND u.role = 'employee'
+    `;
+  // console.log(emp);
+
+  return emp;
+};
+
 export {
   chekIsApproveService,
   preScheduleService,
