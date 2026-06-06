@@ -1,12 +1,12 @@
 import { io, Socket } from "socket.io-client";
-
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL ?? window.location.origin;
+import { getSocketUrl } from "./urlConfig";
 
 let socket: Socket | null = null;
 
 export function getSocket(): Socket {
   if (socket) return socket;
 
+  const SOCKET_URL = getSocketUrl();
   socket = io(SOCKET_URL, {
     path: "/socket.io",
     transports: ["websocket"],

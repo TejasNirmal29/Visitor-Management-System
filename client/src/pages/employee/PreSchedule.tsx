@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -254,9 +255,12 @@ export default function PreSchedule() {
         >
           <div className="flex items-center gap-3">
             <img
-              src={"/app.png"}
+              src={getPublicAssetUrl("/app.png")}
+              alt="VisitMi logo"
               width={40}
               height={40}
+              loading="eager"
+              decoding="async"
               className="text-center mx-auto mb-2 bg-white rounded-full"
             />
             {/* <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-amber-500 text-maroon border-2 border-orange-200 font-bold text-lg shadow-md">

@@ -1,32 +1,45 @@
-import supabase from "../config/supabase.js"
+/**
+ * @param {{ originalname: string, mimetype: string, buffer: Buffer }} file
+ * @param {string} folder
+ */
+import fs from "fs";
+import path from "path";
+import supabase, { isSupabaseConfigured } from "../config/supabase.js";
 
 export const uploadFile = async (file, folder) => {
+  if (!file) {
+    throw new Error("No file uploaded");
+  }
 
-    if (!file) {
-        throw new Error("No file uploaded")
-    }
+  const cleanName = file.originalname
+    .replace(/\s+/g, "-")
+    .replace(/[^a-zA-Z0-9.\-_]/g, "");
 
-    // sanitize filename
-    const cleanName = file.originalname
-        .replace(/\s+/g, "-")
-        .replace(/[^a-zA-Z0-9.-]/g, "");
+  const fileName = `${Date.now()}-${cleanName}`;
+  const remotePath = `${folder}/${fileName}`;
 
-    const fileName =
-        `${folder}/${Date.now()}-${file.originalname}`
+  if (isSupabaseConfigured()) {
+    const { error } = await supabase.storage
+      .from("documents")
+      .upload(remotePath, file.buffer, {
+        contentType: file.mimetype,
+      });
 
-    const { error } = await supabase
-        .storage
-        .from("documents")
-        .upload(fileName, file.buffer, {
-            contentType: file.mimetype
-        })
+    if (error) throw error;
 
-    if (error) throw error
+    const { data } = supabase.storage
+      .from("documents")
+      .getPublicUrl(remotePath);
 
-    const { data } = supabase
-        .storage
-        .from("documents")
-        .getPublicUrl(fileName)
+    return data.publicUrl;
+  }
 
-    return data.publicUrl
-}
+  const baseUploadDir = process.env.UPLOAD_BASE_DIR || "./uploads";
+  const uploadDir = path.join(baseUploadDir, folder);
+  await fs.promises.mkdir(uploadDir, { recursive: true });
+
+  const localPath = path.join(uploadDir, fileName);
+  await fs.promises.writeFile(localPath, file.buffer);
+
+  return `/uploads/${folder}/${fileName}`;
+};

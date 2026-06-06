@@ -5,24 +5,10 @@ import {
   fetchBaseQuery,
 } from "@reduxjs/toolkit/query/react";
 import { showErrorToast, showSuccessToast } from "../utils/toasts";
-
-const normalizeBaseUrl = (url: string | undefined) => {
-  if (!url) return "";
-
-  let v = url.trim().replace(/\/+$/, "");
-
-  // If env is set to /api or /api/v1, endpoints already include /api/v1.
-  if (/^\/?api(\/v\d+)?$/i.test(v)) {
-    return "";
-  }
-
-  // If env is a full origin ending in /api or /api/v1, keep only the origin.
-  v = v.replace(/\/api(\/v\d+)?$/i, "");
-  return v;
-};
+import { getApiUrl } from "../utils/urlConfig";
 
 const baseQuery = fetchBaseQuery({
-  baseUrl: normalizeBaseUrl(import.meta.env.VITE_SERVER_URL),
+  baseUrl: getApiUrl(),
   credentials: "include",
 });
 

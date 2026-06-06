@@ -38,7 +38,7 @@ jobs:
       - name: Build client
         working-directory: ./client
         env:
-          VITE_SERVER_URL: /api/v1
+          VITE_API_BASE_URL: /
         run: npm run build
 
       - name: Install server dependencies
@@ -63,9 +63,24 @@ jobs:
       - name: Prepare production env file
         shell: bash
         env:
-          DATABASE_URL_RAW: ${{ secrets.DATABASE_URL }}
+          DB_NAME_RAW: ${{ vars.DB_NAME || secrets.DB_NAME || vars.POSTGRES_DB || secrets.POSTGRES_DB || 'visitmi' }}
+          DB_USER_RAW: ${{ vars.DB_USER || secrets.DB_USER || vars.POSTGRES_USER || secrets.POSTGRES_USER || 'visitmi' }}
+          POSTGRES_PASSWORD_RAW: ${{ secrets.POSTGRES_PASSWORD || secrets.DB_PASSWORD || '' }}
+          DATABASE_URL_RAW: ${{ secrets.DATABASE_URL || secrets.PROD_DATABASE_URL || '' }}
           JWT_SECRET_RAW: ${{ secrets.JWT_SECRET || 'change_me' }}
           SMTP_PASS_RAW: ${{ secrets.SMTP_PASS || secrets.EMAIL_PASS || '' }}
+          SEED_ADMIN1_FIRST_NAME_RAW: ${{ vars.SEED_ADMIN1_FIRST_NAME || secrets.SEED_ADMIN1_FIRST_NAME || 'Super' }}
+          SEED_ADMIN1_LAST_NAME_RAW: ${{ vars.SEED_ADMIN1_LAST_NAME || secrets.SEED_ADMIN1_LAST_NAME || 'Admin' }}
+          SEED_ADMIN1_EMAIL_RAW: ${{ vars.SEED_ADMIN1_EMAIL || secrets.SEED_ADMIN1_EMAIL || 'admin@visitmi.com' }}
+          SEED_ADMIN1_PHONE_RAW: ${{ vars.SEED_ADMIN1_PHONE || secrets.SEED_ADMIN1_PHONE || '9999999991' }}
+          SEED_ADMIN1_ROLE_RAW: ${{ vars.SEED_ADMIN1_ROLE || secrets.SEED_ADMIN1_ROLE || 'super_admin' }}
+          SEED_ADMIN1_PASSWORD_RAW: ${{ vars.SEED_ADMIN1_PASSWORD || secrets.SEED_ADMIN1_PASSWORD || 'Admin@123' }}
+          SEED_ADMIN2_FIRST_NAME_RAW: ${{ vars.SEED_ADMIN2_FIRST_NAME || secrets.SEED_ADMIN2_FIRST_NAME || 'System' }}
+          SEED_ADMIN2_LAST_NAME_RAW: ${{ vars.SEED_ADMIN2_LAST_NAME || secrets.SEED_ADMIN2_LAST_NAME || 'Admin' }}
+          SEED_ADMIN2_EMAIL_RAW: ${{ vars.SEED_ADMIN2_EMAIL || secrets.SEED_ADMIN2_EMAIL || 'admin2@visitmi.com' }}
+          SEED_ADMIN2_PHONE_RAW: ${{ vars.SEED_ADMIN2_PHONE || secrets.SEED_ADMIN2_PHONE || '9999999992' }}
+          SEED_ADMIN2_ROLE_RAW: ${{ vars.SEED_ADMIN2_ROLE || secrets.SEED_ADMIN2_ROLE || 'super_admin' }}
+          SEED_ADMIN2_PASSWORD_RAW: ${{ vars.SEED_ADMIN2_PASSWORD || secrets.SEED_ADMIN2_PASSWORD || 'Admin@456' }}
         run: |
           set -euo pipefail
           mkdir -p .deploy
@@ -75,13 +90,36 @@ jobs:
             printf '%s' "$1" | sed 's/\$/$$/g'
           }
 
+          DB_NAME_ESCAPED="$(escape_dollars "${DB_NAME_RAW}")"
+          DB_USER_ESCAPED="$(escape_dollars "${DB_USER_RAW}")"
+          POSTGRES_PASSWORD_ESCAPED="$(escape_dollars "${POSTGRES_PASSWORD_RAW}")"
           DATABASE_URL_ESCAPED="$(escape_dollars "${DATABASE_URL_RAW}")"
           JWT_SECRET_ESCAPED="$(escape_dollars "${JWT_SECRET_RAW}")"
           SMTP_PASS_ESCAPED="$(escape_dollars "${SMTP_PASS_RAW}")"
+          SEED_ADMIN1_FIRST_NAME_ESCAPED="$(escape_dollars "${SEED_ADMIN1_FIRST_NAME_RAW}")"
+          SEED_ADMIN1_LAST_NAME_ESCAPED="$(escape_dollars "${SEED_ADMIN1_LAST_NAME_RAW}")"
+          SEED_ADMIN1_EMAIL_ESCAPED="$(escape_dollars "${SEED_ADMIN1_EMAIL_RAW}")"
+          SEED_ADMIN1_PHONE_ESCAPED="$(escape_dollars "${SEED_ADMIN1_PHONE_RAW}")"
+          SEED_ADMIN1_ROLE_ESCAPED="$(escape_dollars "${SEED_ADMIN1_ROLE_RAW}")"
+          SEED_ADMIN1_PASSWORD_ESCAPED="$(escape_dollars "${SEED_ADMIN1_PASSWORD_RAW}")"
+          SEED_ADMIN2_FIRST_NAME_ESCAPED="$(escape_dollars "${SEED_ADMIN2_FIRST_NAME_RAW}")"
+          SEED_ADMIN2_LAST_NAME_ESCAPED="$(escape_dollars "${SEED_ADMIN2_LAST_NAME_RAW}")"
+          SEED_ADMIN2_EMAIL_ESCAPED="$(escape_dollars "${SEED_ADMIN2_EMAIL_RAW}")"
+          SEED_ADMIN2_PHONE_ESCAPED="$(escape_dollars "${SEED_ADMIN2_PHONE_RAW}")"
+          SEED_ADMIN2_ROLE_ESCAPED="$(escape_dollars "${SEED_ADMIN2_ROLE_RAW}")"
+          SEED_ADMIN2_PASSWORD_ESCAPED="$(escape_dollars "${SEED_ADMIN2_PASSWORD_RAW}")"
 
           cat > .deploy/.env.production <<EOF
           NODE_ENV=production
           PORT=5000
+          POSTGRES_HOST=database
+          POSTGRES_PORT=5432
+          DB_NAME=${DB_NAME_ESCAPED}
+          DB_USER=${DB_USER_ESCAPED}
+          POSTGRES_DB=${DB_NAME_ESCAPED}
+          POSTGRES_USER=${DB_USER_ESCAPED}
+          POSTGRES_PASSWORD=${POSTGRES_PASSWORD_ESCAPED}
+          POSTGRES_URL=postgresql://${DB_USER_ESCAPED}:${POSTGRES_PASSWORD_ESCAPED}@database:5432/${DB_NAME_ESCAPED}
           DATABASE_URL=${DATABASE_URL_ESCAPED}
           APP_URL=${{ vars.APP_URL || secrets.APP_URL || 'https://visitmi.iravya.ai' }}
           BACKEND_URL=${{ vars.BACKEND_URL || secrets.BACKEND_URL || 'https://visitmi.iravya.ai' }}
@@ -93,10 +131,20 @@ jobs:
           SMTP_SECURE=${{ secrets.SMTP_SECURE || secrets.EMAIL_SECURE || 'false' }}
           SMTP_USER=${{ secrets.SMTP_USER || secrets.EMAIL_USER || '' }}
           SMTP_PASS=${SMTP_PASS_ESCAPED}
-          SUPABASE_URL=${{ secrets.SUPABASE_URL || '' }}
-          SUPABASE_SERVICE_ROLE_KEY=${{ secrets.SUPABASE_SERVICE_ROLE_KEY || '' }}
-          VITE_SERVER_URL=/api/v1
-          VITE_SOCKET_URL=${{ vars.APP_URL || secrets.APP_URL || 'https://visitmi.iravya.ai' }}
+          SEED_ADMIN1_FIRST_NAME=${SEED_ADMIN1_FIRST_NAME_ESCAPED}
+          SEED_ADMIN1_LAST_NAME=${SEED_ADMIN1_LAST_NAME_ESCAPED}
+          SEED_ADMIN1_EMAIL=${SEED_ADMIN1_EMAIL_ESCAPED}
+          SEED_ADMIN1_PHONE=${SEED_ADMIN1_PHONE_ESCAPED}
+          SEED_ADMIN1_ROLE=${SEED_ADMIN1_ROLE_ESCAPED}
+          SEED_ADMIN1_PASSWORD=${SEED_ADMIN1_PASSWORD_ESCAPED}
+          SEED_ADMIN2_FIRST_NAME=${SEED_ADMIN2_FIRST_NAME_ESCAPED}
+          SEED_ADMIN2_LAST_NAME=${SEED_ADMIN2_LAST_NAME_ESCAPED}
+          SEED_ADMIN2_EMAIL=${SEED_ADMIN2_EMAIL_ESCAPED}
+          SEED_ADMIN2_PHONE=${SEED_ADMIN2_PHONE_ESCAPED}
+          SEED_ADMIN2_ROLE=${SEED_ADMIN2_ROLE_ESCAPED}
+          SEED_ADMIN2_PASSWORD=${SEED_ADMIN2_PASSWORD_ESCAPED}
+          UPLOAD_BASE_DIR=/app/data/uploads
+          VITE_API_BASE_URL=/
           EOF
 
       - name: Prepare deploy directory on host

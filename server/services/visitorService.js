@@ -24,19 +24,18 @@ const checkInService = async (
     vehicle_no,
     employee_id,
     purpose,
-    loggedin_user
   },
   file,
-  
+  ip,
+  loggedin_user,
 ) => {
   // console.log("loggedin_user", loggedin_user);
-  const loggedInUserId = loggedin_user.id ?? null;
+  const loggedInUserId = loggedin_user?.id ?? null;
 
-  const checkin_by = loggedin_user? loggedin_user :{first_name,
-    last_name,
-    email,
-    phone,}
-  
+  const checkin_by = loggedin_user
+    ? loggedin_user
+    : { first_name, last_name, email, phone };
+
   const [visitorexist] = await userExistbyemailService(email);
   const date_time = new Date();
   const photo_url = await uploadFile(file, "visitor_photos");
@@ -59,33 +58,33 @@ const checkInService = async (
     `;
   if (!employee) {
     const audit_data = {
-        "ip": req.ip,
-        "action" : 'checkin',
-        "audit_record" :{
-            "updated_by" : checkin_by,
-            first_name,
-            last_name,
-            email,
-            phone,
-            position,
-            is_laptop,
-            company,
-            make,
-            model,
-            serial_no,
-            is_vehicle,
-            vehicle_no,
-            employee_id,
-            purpose,
-            "message" : "Employee not found"
-        },
-    }
-    await auditService(audit_data)
+      ip: ip,
+      action: "checkin",
+      audit_record: {
+        updated_by: checkin_by,
+        first_name,
+        last_name,
+        email,
+        phone,
+        position,
+        is_laptop,
+        company,
+        make,
+        model,
+        serial_no,
+        is_vehicle,
+        vehicle_no,
+        employee_id,
+        purpose,
+        message: "Employee not found",
+      },
+    };
+    await auditService(audit_data);
     throw new ApiError(404, "Employee not found");
   }
-  
+
   let appointment, visitor;
-  
+
   if (visitorexist) {
     visitor = await sql`
         UPDATE "Visitors"
@@ -102,9 +101,18 @@ const checkInService = async (
         RETURNING *
     `;
 
-    
-    
-    
+    if (!visitor || visitor.length === 0) {
+      const [newVisitor] = await sql`
+        INSERT INTO "Visitors"
+        ("is_laptop", "laptop_make", "laptop_model", "laptop_serial_no", "is_vehicle", "vehicle_no", "position", "company", "user_id", "photo")
+        VALUES
+        (${is_laptop}, ${make}, ${model}, ${serial_no}, ${is_vehicle}, ${vehicle_no}, ${position}, ${company}, ${visitorexist.id}, ${photo_url})
+        RETURNING *
+      `;
+
+      visitor = [newVisitor];
+    }
+
     appointment = await sql`
             INSERT INTO "Appointments" ("employee_id", "visitor_id", "check_in", "date_time","is_laptop", "make", "model", "serial_no", "is_vehicle", "vehicle_no", "visitor_company", "visitor_position", "visitor_img", "purpose", "schedule_by")
             values(${employee_id}, ${visitor[0].id}, ${date_time}, ${date_time}, ${is_laptop}, ${make}, ${model}, ${serial_no}, ${is_vehicle}, ${vehicle_no}, ${company}, ${position}, ${photo_url}, ${purpose}, ${loggedInUserId} )
@@ -167,7 +175,7 @@ const checkInService = async (
         `;
     // user logging removed
     console.log(user);
-    
+
     const backendUrl = getBackendUrl();
     // if (!user || !user[0]) {
     //   throw new ApiError(500, "Failed to create user");
@@ -192,7 +200,6 @@ const checkInService = async (
             values(${employee.employee_id}, ${visitor[0].id}, ${date_time}, ${date_time} ,${is_laptop}, ${make}, ${model}, ${serial_no}, ${is_vehicle}, ${vehicle_no}, ${company}, ${position}, ${photo_url}, ${loggedInUserId})
             RETURNING *
         `;
-    
 
     await sendEmail({
       to: employee.email,

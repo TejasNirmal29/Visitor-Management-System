@@ -10,11 +10,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { Button } from "@/components/ui/button";
+import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
 
-import {
-  Avatar,
-  AvatarFallback,
-} from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { useSelector } from "react-redux";
 import { ROLES } from "@/contants";
@@ -27,43 +25,51 @@ export default function Header() {
   const navigate = useNavigate();
 
   const handleLogout = async () => {
-    console.log('logout');
+    console.log("logout");
 
     try {
       await signOut().unwrap();
-      navigate('/')
+      navigate("/");
     } catch (err) {
       console.error("Error while logging out: ", err);
-
     }
-  }
+  };
 
   return (
     <div className="bg-zinc-100 sticky top-0 z-50">
       {/* Navbar */}
-      <nav className="w-full px-4 lg:px-6 h-16 flex items-center justify-between bg-maroon shadow-lg"
+      <nav
+        className="w-full px-4 lg:px-6 h-16 flex items-center justify-between bg-maroon shadow-lg"
         style={{
-          background: 'linear-gradient(90deg, rgb(112, 26, 64) 0%, rgb(84, 11, 40) 100%)'
+          background:
+            "linear-gradient(90deg, rgb(112, 26, 64) 0%, rgb(84, 11, 40) 100%)",
         }}
       >
-
         {/* Left: Logo */}
         <div className="flex items-center gap-3">
-          <img src={'/app.png'} width={40} height={40} className='text-center mx-auto mb-2 bg-white rounded-full' />
+          <img
+            src={getPublicAssetUrl("/app.png")}
+            alt="VisitMi logo"
+            width={40}
+            height={40}
+            loading="eager"
+            decoding="async"
+            className="text-center mx-auto mb-2 bg-white rounded-full"
+          />
 
           {/* <div className="w-10 h-10 rounded-full flex items-center justify-center bg-amber-500 text-maroon border-2 border-orange-200 font-bold text-lg shadow-md">
             V
           </div> */}
 
-          <Link to={`${isSuperAdmin ? '/admin' : '/user'}`} className="flex flex-col leading-tight">
-            <span className="font-bold text-white text-lg">
-              Iravya
-            </span>
+          <Link
+            to={`${isSuperAdmin ? "/admin" : "/user"}`}
+            className="flex flex-col leading-tight"
+          >
+            <span className="font-bold text-white text-lg">Iravya</span>
           </Link>
         </div>
 
         <div className="flex items-center gap-3">
-
           {/* <Link to={alertPath} className="relative">
                 <Bell size={20} stroke="white" />
                 {
@@ -78,31 +84,26 @@ export default function Header() {
             <DropdownMenuTrigger asChild>
               <div className="flex items-center gap-2">
                 <span className="hidden sm:block text-sm font-semibold text-white tracking-wide">
-                  {user ?
-                    `${user.first_name} ${user.last_name} (${ROLES[user.role].text})`
-                    :
-                    "Admin Manager"
-                  }
+                  {user
+                    ? `${user.first_name} ${user.last_name} (${ROLES[user.role].text})`
+                    : "Admin Manager"}
                 </span>
                 <Button
                   variant="ghost"
                   className="flex items-center gap-2 px-2 py-1.5 hover:bg-transparent focus-visible:ring-0"
                 >
-
                   <Avatar className="w-9 h-9">
                     <AvatarFallback className="bg-amber-500 text-maroon font-bold border-2 border-orange-200">
                       {/* SA */}
-                      {user?.first_name.charAt(0) || "A"}{user?.last_name.charAt(0) || "M"}
+                      {user?.first_name.charAt(0) || "A"}
+                      {user?.last_name.charAt(0) || "M"}
                     </AvatarFallback>
                   </Avatar>
                 </Button>
               </div>
             </DropdownMenuTrigger>
 
-            <DropdownMenuContent
-              align="end"
-              className="w-44 mt-2"
-            >
+            <DropdownMenuContent align="end" className="w-44 mt-2">
               {/* Optional user info */}
               {/* 
             <div className="px-3 py-2 text-sm">
@@ -125,23 +126,18 @@ export default function Header() {
                 </Link>
               </DropdownMenuItem> */}
 
-
-
               {/* <DropdownMenuSeparator /> */}
 
               <DropdownMenuItem
                 onClick={handleLogout}
-                className="text-red-500 focus:text-red-600">
-
+                className="text-red-500 focus:text-red-600"
+              >
                 <LogOut className="mr-2 h-4 w-4" />
                 <span>Logout</span>
               </DropdownMenuItem>
-
-
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-
       </nav>
     </div>
   );

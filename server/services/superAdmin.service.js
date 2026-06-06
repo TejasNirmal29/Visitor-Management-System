@@ -91,7 +91,10 @@ const getALLEmployeesservice = async ({
                 ${department}::varchar IS NULL
                 OR d.name = ${department}
             )
-    `;
+            AND (
+                u.role = 'employee'
+                OR u.role = 'user'
+            )    `;
 
   const total = Number(total_count.total_count);
 
@@ -192,40 +195,44 @@ const getAllUserService = async ({
   };
 };
 
-const addEmployeeService = async ({
-  first_name,
-  last_name,
-  email,
-  phone,
-  company,
-  department,
-  position,
-  role,
-  birth_date,
-}, user, ip) => {
+const addEmployeeService = async (
+  {
+    first_name,
+    last_name,
+    email,
+    phone,
+    company,
+    department,
+    position,
+    role,
+    birth_date,
+  },
+  user,
+  ip,
+) => {
   const userExist = await userExistbyemailService(email);
 
   if (userExist.length) {
     const audit_data = {
-        "ip": req.ip,
-        "action" : 'add_employee',
-        "audit_record" :{
-            "updated_by" : {
-                ...user, 
-            },
-            first_name,
-            last_name,
-            email,
-            phone,
-            company,
-            department,
-            position,
-            role,
-            birth_date,
-            "message" : "Employee already exists"
+      ip: ip,
+      action: "add_employee",
+      audit_record: {
+        updated_by: {
+          ...user,
         },
-    }
-    await auditService(audit_data)
+        first_name,
+        last_name,
+        email,
+        phone,
+        company,
+        department,
+        position,
+        role,
+        birth_date,
+        message: "Employee already exists",
+      },
+    };
+    await auditService(audit_data);
     throw new ApiError(409, "Employee already exists");
   }
 
@@ -246,7 +253,7 @@ const addEmployeeService = async ({
         INSERT INTO "Employee"
         ("company", "department", "position", "user_id")
         VALUES
-        (${company}, ${department}, ${position}, ${user.id})
+        (${company}, ${department}, ${position}, ${user_.id})
         RETURNING *
     `;
   const publicAppUrl = getPublicAppUrl();
@@ -288,7 +295,9 @@ const addDepartmentService = async ({ name }) => {
 
 const updateEmployeeService = async (
   id,
-  { first_name, last_name, email, phone, company, department, position, role }, user, ip
+  { first_name, last_name, email, phone, company, department, position, role },
+  user,
+  ip,
 ) => {
   // Check user exists
   const [existingUser] = await sql`
@@ -299,18 +308,25 @@ const updateEmployeeService = async (
 
   if (!existingUser) {
     const audit_data = {
-        "ip": ip,
-        "action" : 'update_employee',
-        "audit_record" :{
-            "updated_by" : {
-                ...user, 
-            },
-            first_name, last_name, email, phone, company, department, position, role,
-            id,
-            "message" : "Employee not found"
+      ip: ip,
+      action: "update_employee",
+      audit_record: {
+        updated_by: {
+          ...user,
         },
-    }
-    await auditService(audit_data)
+        first_name,
+        last_name,
+        email,
+        phone,
+        company,
+        department,
+        position,
+        role,
+        id,
+        message: "Employee not found",
+      },
+    };
+    await auditService(audit_data);
     throw new ApiError(404, "Employee not found");
   }
 
@@ -402,9 +418,9 @@ const deleteEmployeeService = async (id) => {
   return emp;
 };
 
-
-const getEmpbySearchService = async(search) => {
-  const page = 1, limit = 10;
+const getEmpbySearchService = async (search) => {
+  const page = 1,
+    limit = 10;
   const offset = (page - 1) * limit;
 
   const users = await sql`
@@ -426,37 +442,34 @@ const getEmpbySearchService = async(search) => {
       ON d.id = e.department 
 
     WHERE
-      u.role = 'employee'
-            AND (
-                CONCAT(u.first_name, ' ', u.last_name)
-                    ILIKE ${`%${search}%`}
+      (
+        u.role = 'employee'
+        OR u.role = 'user'
+      )
+      AND (
+        CONCAT(u.first_name, ' ', u.last_name)
+          ILIKE ${`%${search}%`}
 
-                OR u.first_name ILIKE ${`%${search}%`}
+        OR u.first_name ILIKE ${`%${search}%`}
 
-                OR u.last_name ILIKE ${`%${search}%`}
+        OR u.last_name ILIKE ${`%${search}%`}
 
-                OR u.email ILIKE ${`%${search}%`}
+        OR u.email ILIKE ${`%${search}%`}
 
-                OR CAST(u.phone AS TEXT)
-                    ILIKE ${`%${search}%`}
-            )
+        OR CAST(u.phone AS TEXT)
+          ILIKE ${`%${search}%`}
+      )
 
-        ORDER BY u.first_name ASC
+    ORDER BY u.first_name ASC
 
         LIMIT ${limit}
         OFFSET ${offset}
-  `
+  `;
 
   return users;
-}
+};
 
-
-const getAllAuditService = async ({
-  page = 1,
-  limit = 10,
-  action,
-  date,
-}) => {
+const getAllAuditService = async ({ page = 1, limit = 10, action, date }) => {
   const offset = (page - 1) * limit;
 
   const audits = await sql`
@@ -518,5 +531,5 @@ export {
   deleteDeparmentService,
   deleteEmployeeService,
   getEmpbySearchService,
-  getAllAuditService
+  getAllAuditService,
 };
