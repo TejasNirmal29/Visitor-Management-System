@@ -71,28 +71,35 @@ jobs:
           DB_USER_SECRET: ${{ secrets.DB_USER }}
           POSTGRES_USER_VAR: ${{ vars.POSTGRES_USER }}
           POSTGRES_USER_SECRET: ${{ secrets.POSTGRES_USER }}
+          POSTGRES_PASSWORD_VAR: ${{ vars.POSTGRES_PASSWORD }}
           POSTGRES_PASSWORD_SECRET: ${{ secrets.POSTGRES_PASSWORD }}
+          DB_PASSWORD_VAR: ${{ vars.DB_PASSWORD }}
           DB_PASSWORD_SECRET: ${{ secrets.DB_PASSWORD }}
+          DATABASE_URL_VAR: ${{ vars.DATABASE_URL }}
           DATABASE_URL_SECRET: ${{ secrets.DATABASE_URL }}
+          PROD_DATABASE_URL_VAR: ${{ vars.PROD_DATABASE_URL }}
           PROD_DATABASE_URL_SECRET: ${{ secrets.PROD_DATABASE_URL }}
+          JWT_SECRET_VAR: ${{ vars.JWT_SECRET }}
           JWT_SECRET_SECRET: ${{ secrets.JWT_SECRET }}
+          SMTP_PASS_VAR: ${{ vars.SMTP_PASS }}
           SMTP_PASS_SECRET: ${{ secrets.SMTP_PASS }}
+          EMAIL_PASS_VAR: ${{ vars.EMAIL_PASS }}
           EMAIL_PASS_SECRET: ${{ secrets.EMAIL_PASS }}
-          APP_URL_VAR: ${{ vars.APP_URL }}
-          APP_URL_SECRET: ${{ secrets.APP_URL }}
-          BACKEND_URL_VAR: ${{ vars.BACKEND_URL }}
-          BACKEND_URL_SECRET: ${{ secrets.BACKEND_URL }}
-          BACKEND_DEV_URL_VAR: ${{ vars.BACKEND_DEV_URL }}
-          BACKEND_DEV_URL_SECRET: ${{ secrets.BACKEND_DEV_URL }}
-          ALLOWED_ORIGINS_VAR: ${{ vars.ALLOWED_ORIGINS }}
-          ALLOWED_ORIGINS_SECRET: ${{ secrets.ALLOWED_ORIGINS }}
+          SMTP_HOST_VAR: ${{ vars.SMTP_HOST }}
           SMTP_HOST_SECRET: ${{ secrets.SMTP_HOST }}
+          EMAIL_HOST_VAR: ${{ vars.EMAIL_HOST }}
           EMAIL_HOST_SECRET: ${{ secrets.EMAIL_HOST }}
+          SMTP_PORT_VAR: ${{ vars.SMTP_PORT }}
           SMTP_PORT_SECRET: ${{ secrets.SMTP_PORT }}
+          EMAIL_PORT_VAR: ${{ vars.EMAIL_PORT }}
           EMAIL_PORT_SECRET: ${{ secrets.EMAIL_PORT }}
+          SMTP_SECURE_VAR: ${{ vars.SMTP_SECURE }}
           SMTP_SECURE_SECRET: ${{ secrets.SMTP_SECURE }}
+          EMAIL_SECURE_VAR: ${{ vars.EMAIL_SECURE }}
           EMAIL_SECURE_SECRET: ${{ secrets.EMAIL_SECURE }}
+          SMTP_USER_VAR: ${{ vars.SMTP_USER }}
           SMTP_USER_SECRET: ${{ secrets.SMTP_USER }}
+          EMAIL_USER_VAR: ${{ vars.EMAIL_USER }}
           EMAIL_USER_SECRET: ${{ secrets.EMAIL_USER }}
           SEED_ADMIN1_FIRST_NAME_VAR: ${{ vars.SEED_ADMIN1_FIRST_NAME }}
           SEED_ADMIN1_FIRST_NAME_SECRET: ${{ secrets.SEED_ADMIN1_FIRST_NAME }}
@@ -140,28 +147,28 @@ jobs:
           DB_NAME="${DB_NAME:-$(resolve_value "" "$POSTGRES_DB_SECRET" "visitmi")}"
           DB_USER="$(resolve_value "$DB_USER_VAR" "$DB_USER_SECRET" "$POSTGRES_USER_VAR")"
           DB_USER="${DB_USER:-$(resolve_value "" "$POSTGRES_USER_SECRET" "visitmi")}"
-          POSTGRES_PASSWORD="$(resolve_value "" "$POSTGRES_PASSWORD_SECRET" "")"
-          POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$DB_PASSWORD_SECRET}"
-          DATABASE_URL="$(resolve_value "" "$DATABASE_URL_SECRET" "")"
-          DATABASE_URL="${DATABASE_URL:-$PROD_DATABASE_URL_SECRET}"
-          JWT_SECRET="$(resolve_value "" "$JWT_SECRET_SECRET" "change_me")"
-          SMTP_PASS="$(resolve_value "" "$SMTP_PASS_SECRET" "")"
-          SMTP_PASS="${SMTP_PASS:-$EMAIL_PASS_SECRET}"
+          POSTGRES_PASSWORD="$(resolve_value "$POSTGRES_PASSWORD_VAR" "$POSTGRES_PASSWORD_SECRET" "")"
+          POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(resolve_value "$DB_PASSWORD_VAR" "$DB_PASSWORD_SECRET" "")}"
+          DATABASE_URL="$(resolve_value "$DATABASE_URL_VAR" "$DATABASE_URL_SECRET" "")"
+          DATABASE_URL="${DATABASE_URL:-$(resolve_value "$PROD_DATABASE_URL_VAR" "$PROD_DATABASE_URL_SECRET" "")}"
+          JWT_SECRET="$(resolve_value "$JWT_SECRET_VAR" "$JWT_SECRET_SECRET" "change_me")"
+          SMTP_PASS="$(resolve_value "$SMTP_PASS_VAR" "$SMTP_PASS_SECRET" "")"
+          SMTP_PASS="${SMTP_PASS:-$(resolve_value "$EMAIL_PASS_VAR" "$EMAIL_PASS_SECRET" "")}"
           APP_URL="$(resolve_value "$APP_URL_VAR" "$APP_URL_SECRET" "https://visitmi.iravya.ai")"
           BACKEND_URL="$(resolve_value "$BACKEND_URL_VAR" "$BACKEND_URL_SECRET" "https://visitmi.iravya.ai")"
           BACKEND_DEV_URL="$(resolve_value "$BACKEND_DEV_URL_VAR" "$BACKEND_DEV_URL_SECRET" "http://backend:5000")"
           ALLOWED_ORIGINS="$(resolve_value "$ALLOWED_ORIGINS_VAR" "$ALLOWED_ORIGINS_SECRET" "https://visitmi.iravya.ai")"
-          SMTP_HOST="$(resolve_value "" "$SMTP_HOST_SECRET" "")"
-          SMTP_HOST="${SMTP_HOST:-$EMAIL_HOST_SECRET}"
+          SMTP_HOST="$(resolve_value "$SMTP_HOST_VAR" "$SMTP_HOST_SECRET" "")"
+          SMTP_HOST="${SMTP_HOST:-$(resolve_value "$EMAIL_HOST_VAR" "$EMAIL_HOST_SECRET" "")}"
           SMTP_HOST="${SMTP_HOST:-smtp.gmail.com}"
-          SMTP_PORT="$(resolve_value "" "$SMTP_PORT_SECRET" "")"
-          SMTP_PORT="${SMTP_PORT:-$EMAIL_PORT_SECRET}"
+          SMTP_PORT="$(resolve_value "$SMTP_PORT_VAR" "$SMTP_PORT_SECRET" "")"
+          SMTP_PORT="${SMTP_PORT:-$(resolve_value "$EMAIL_PORT_VAR" "$EMAIL_PORT_SECRET" "")}"
           SMTP_PORT="${SMTP_PORT:-587}"
-          SMTP_SECURE="$(resolve_value "" "$SMTP_SECURE_SECRET" "")"
-          SMTP_SECURE="${SMTP_SECURE:-$EMAIL_SECURE_SECRET}"
+          SMTP_SECURE="$(resolve_value "$SMTP_SECURE_VAR" "$SMTP_SECURE_SECRET" "")"
+          SMTP_SECURE="${SMTP_SECURE:-$(resolve_value "$EMAIL_SECURE_VAR" "$EMAIL_SECURE_SECRET" "")}"
           SMTP_SECURE="${SMTP_SECURE:-false}"
-          SMTP_USER="$(resolve_value "" "$SMTP_USER_SECRET" "")"
-          SMTP_USER="${SMTP_USER:-$EMAIL_USER_SECRET}"
+          SMTP_USER="$(resolve_value "$SMTP_USER_VAR" "$SMTP_USER_SECRET" "")"
+          SMTP_USER="${SMTP_USER:-$(resolve_value "$EMAIL_USER_VAR" "$EMAIL_USER_SECRET" "")}"
           SEED_ADMIN1_FIRST_NAME="$(resolve_value "$SEED_ADMIN1_FIRST_NAME_VAR" "$SEED_ADMIN1_FIRST_NAME_SECRET" "Super")"
           SEED_ADMIN1_LAST_NAME="$(resolve_value "$SEED_ADMIN1_LAST_NAME_VAR" "$SEED_ADMIN1_LAST_NAME_SECRET" "Admin")"
           SEED_ADMIN1_EMAIL="$(resolve_value "$SEED_ADMIN1_EMAIL_VAR" "$SEED_ADMIN1_EMAIL_SECRET" "admin@visitmi.com")"
