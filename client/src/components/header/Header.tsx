@@ -1,11 +1,10 @@
 import { Link, useNavigate } from "react-router-dom";
-import { KeyRound, LogOut, UserRound } from "lucide-react";
+import { LogOut } from "lucide-react";
 // import logo from "./iravya-logo.png"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
-  DropdownMenuSeparator,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 

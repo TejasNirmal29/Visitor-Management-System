@@ -706,7 +706,7 @@ import type {
     FieldErrors,
 } from "react-hook-form";
 
-import z from "zod";
+// zod not used in this component (using WalkinFormValues instead)
 
 import {
     FieldGroup,
@@ -720,11 +720,8 @@ import {
 
 import { Button } from "@/components/ui/button";
 
-import {
-    CustomInputField,
-    FormLabel,
-} from "../form/FormFields";
-import { visitorSchema } from "@/schema/visitorSchema";
+import { CustomInputField } from "../form/FormFields";
+// FormLabel and visitorSchema are unused here; WalkinFormValues is used instead
 import { useSearchEmployeesQuery, type SearchEmployee } from "@/lib/features/employee/employeeApi";
 import EmployeeSearchSelect from "../EmployeeSearchSelect";
 import OTPVerification from "../OTPVerification";
