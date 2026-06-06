@@ -69,6 +69,14 @@ jobs:
           DATABASE_URL_RAW: ${{ secrets.DATABASE_URL || secrets.PROD_DATABASE_URL || '' }}
           JWT_SECRET_RAW: ${{ secrets.JWT_SECRET || 'change_me' }}
           SMTP_PASS_RAW: ${{ secrets.SMTP_PASS || secrets.EMAIL_PASS || '' }}
+          APP_URL_RAW: ${{ vars.APP_URL || secrets.APP_URL || 'https://visitmi.iravya.ai' }}
+          BACKEND_URL_RAW: ${{ vars.BACKEND_URL || secrets.BACKEND_URL || 'https://visitmi.iravya.ai' }}
+          BACKEND_DEV_URL_RAW: ${{ vars.BACKEND_DEV_URL || secrets.BACKEND_DEV_URL || 'http://backend:5000' }}
+          ALLOWED_ORIGINS_RAW: ${{ vars.ALLOWED_ORIGINS || secrets.ALLOWED_ORIGINS || 'https://visitmi.iravya.ai' }}
+          SMTP_HOST_RAW: ${{ secrets.SMTP_HOST || secrets.EMAIL_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT_RAW: ${{ secrets.SMTP_PORT || secrets.EMAIL_PORT || '587' }}
+          SMTP_SECURE_RAW: ${{ secrets.SMTP_SECURE || secrets.EMAIL_SECURE || 'false' }}
+          SMTP_USER_RAW: ${{ secrets.SMTP_USER || secrets.EMAIL_USER || '' }}
           SEED_ADMIN1_FIRST_NAME_RAW: ${{ vars.SEED_ADMIN1_FIRST_NAME || secrets.SEED_ADMIN1_FIRST_NAME || 'Super' }}
           SEED_ADMIN1_LAST_NAME_RAW: ${{ vars.SEED_ADMIN1_LAST_NAME || secrets.SEED_ADMIN1_LAST_NAME || 'Admin' }}
           SEED_ADMIN1_EMAIL_RAW: ${{ vars.SEED_ADMIN1_EMAIL || secrets.SEED_ADMIN1_EMAIL || 'admin@visitmi.com' }}
@@ -85,72 +93,78 @@ jobs:
           set -euo pipefail
           mkdir -p .deploy
 
-          # Escape $ for Docker Compose env-file parsing.
+          # Escape $ signs for Docker Compose env-file parsing.
           escape_dollars() {
             printf '%s' "$1" | sed 's/\$/$$/g'
           }
 
-          DB_NAME_ESCAPED="$(escape_dollars "${DB_NAME_RAW}")"
-          DB_USER_ESCAPED="$(escape_dollars "${DB_USER_RAW}")"
-          # Password is already raw in GitHub secret — just escape $ for Docker
-          POSTGRES_PASSWORD_ESCAPED="$(escape_dollars "${POSTGRES_PASSWORD_RAW}")"
-          DATABASE_URL_ESCAPED="$(escape_dollars "${DATABASE_URL_RAW}")"
-          JWT_SECRET_ESCAPED="$(escape_dollars "${JWT_SECRET_RAW}")"
-          SMTP_PASS_ESCAPED="$(escape_dollars "${SMTP_PASS_RAW}")"
-          SEED_ADMIN1_FIRST_NAME_ESCAPED="$(escape_dollars "${SEED_ADMIN1_FIRST_NAME_RAW}")"
-          SEED_ADMIN1_LAST_NAME_ESCAPED="$(escape_dollars "${SEED_ADMIN1_LAST_NAME_RAW}")"
-          SEED_ADMIN1_EMAIL_ESCAPED="$(escape_dollars "${SEED_ADMIN1_EMAIL_RAW}")"
-          SEED_ADMIN1_PHONE_ESCAPED="$(escape_dollars "${SEED_ADMIN1_PHONE_RAW}")"
-          SEED_ADMIN1_ROLE_ESCAPED="$(escape_dollars "${SEED_ADMIN1_ROLE_RAW}")"
-          SEED_ADMIN1_PASSWORD_ESCAPED="$(escape_dollars "${SEED_ADMIN1_PASSWORD_RAW}")"
-          SEED_ADMIN2_FIRST_NAME_ESCAPED="$(escape_dollars "${SEED_ADMIN2_FIRST_NAME_RAW}")"
-          SEED_ADMIN2_LAST_NAME_ESCAPED="$(escape_dollars "${SEED_ADMIN2_LAST_NAME_RAW}")"
-          SEED_ADMIN2_EMAIL_ESCAPED="$(escape_dollars "${SEED_ADMIN2_EMAIL_RAW}")"
-          SEED_ADMIN2_PHONE_ESCAPED="$(escape_dollars "${SEED_ADMIN2_PHONE_RAW}")"
-          SEED_ADMIN2_ROLE_ESCAPED="$(escape_dollars "${SEED_ADMIN2_ROLE_RAW}")"
-          SEED_ADMIN2_PASSWORD_ESCAPED="$(escape_dollars "${SEED_ADMIN2_PASSWORD_RAW}")"
+          DB_NAME_ESC="$(escape_dollars "${DB_NAME_RAW}")"
+          DB_USER_ESC="$(escape_dollars "${DB_USER_RAW}")"
+          POSTGRES_PASSWORD_ESC="$(escape_dollars "${POSTGRES_PASSWORD_RAW}")"
+          DATABASE_URL_ESC="$(escape_dollars "${DATABASE_URL_RAW}")"
+          JWT_SECRET_ESC="$(escape_dollars "${JWT_SECRET_RAW}")"
+          SMTP_PASS_ESC="$(escape_dollars "${SMTP_PASS_RAW}")"
+          APP_URL_ESC="$(escape_dollars "${APP_URL_RAW}")"
+          BACKEND_URL_ESC="$(escape_dollars "${BACKEND_URL_RAW}")"
+          BACKEND_DEV_URL_ESC="$(escape_dollars "${BACKEND_DEV_URL_RAW}")"
+          ALLOWED_ORIGINS_ESC="$(escape_dollars "${ALLOWED_ORIGINS_RAW}")"
+          SMTP_HOST_ESC="$(escape_dollars "${SMTP_HOST_RAW}")"
+          SMTP_PORT_ESC="$(escape_dollars "${SMTP_PORT_RAW}")"
+          SMTP_SECURE_ESC="$(escape_dollars "${SMTP_SECURE_RAW}")"
+          SMTP_USER_ESC="$(escape_dollars "${SMTP_USER_RAW}")"
+          SEED_ADMIN1_FIRST_NAME_ESC="$(escape_dollars "${SEED_ADMIN1_FIRST_NAME_RAW}")"
+          SEED_ADMIN1_LAST_NAME_ESC="$(escape_dollars "${SEED_ADMIN1_LAST_NAME_RAW}")"
+          SEED_ADMIN1_EMAIL_ESC="$(escape_dollars "${SEED_ADMIN1_EMAIL_RAW}")"
+          SEED_ADMIN1_PHONE_ESC="$(escape_dollars "${SEED_ADMIN1_PHONE_RAW}")"
+          SEED_ADMIN1_ROLE_ESC="$(escape_dollars "${SEED_ADMIN1_ROLE_RAW}")"
+          SEED_ADMIN1_PASSWORD_ESC="$(escape_dollars "${SEED_ADMIN1_PASSWORD_RAW}")"
+          SEED_ADMIN2_FIRST_NAME_ESC="$(escape_dollars "${SEED_ADMIN2_FIRST_NAME_RAW}")"
+          SEED_ADMIN2_LAST_NAME_ESC="$(escape_dollars "${SEED_ADMIN2_LAST_NAME_RAW}")"
+          SEED_ADMIN2_EMAIL_ESC="$(escape_dollars "${SEED_ADMIN2_EMAIL_RAW}")"
+          SEED_ADMIN2_PHONE_ESC="$(escape_dollars "${SEED_ADMIN2_PHONE_RAW}")"
+          SEED_ADMIN2_ROLE_ESC="$(escape_dollars "${SEED_ADMIN2_ROLE_RAW}")"
+          SEED_ADMIN2_PASSWORD_ESC="$(escape_dollars "${SEED_ADMIN2_PASSWORD_RAW}")"
 
-          # Use single cat > (not >>)  to prevent duplication
-          cat > .deploy/.env.production <<EOF
-NODE_ENV=production
-PORT=5000
-POSTGRES_HOST=database
-POSTGRES_PORT=5432
-DB_NAME=${DB_NAME_ESCAPED}
-DB_USER=${DB_USER_ESCAPED}
-POSTGRES_DB=${DB_NAME_ESCAPED}
-POSTGRES_USER=${DB_USER_ESCAPED}
-POSTGRES_PASSWORD=${POSTGRES_PASSWORD_ESCAPED}
-POSTGRES_URL=postgresql://${DB_USER_ESCAPED}:${POSTGRES_PASSWORD_ESCAPED}@database:5432/${DB_NAME_ESCAPED}
-DATABASE_URL=${DATABASE_URL_ESCAPED}
-APP_URL=${{ vars.APP_URL || secrets.APP_URL || 'https://visitmi.iravya.ai' }}
-BACKEND_URL=${{ vars.BACKEND_URL || secrets.BACKEND_URL || 'https://visitmi.iravya.ai' }}
-BACKEND_DEV_URL=${{ vars.BACKEND_DEV_URL || secrets.BACKEND_DEV_URL || 'http://backend:5000' }}
-ALLOWED_ORIGINS=${{ vars.ALLOWED_ORIGINS || secrets.ALLOWED_ORIGINS || 'https://visitmi.iravya.ai' }}
-JWT_SECRET=${JWT_SECRET_ESCAPED}
-SMTP_HOST=${{ secrets.SMTP_HOST || secrets.EMAIL_HOST || 'smtp.gmail.com' }}
-SMTP_PORT=${{ secrets.SMTP_PORT || secrets.EMAIL_PORT || '587' }}
-SMTP_SECURE=${{ secrets.SMTP_SECURE || secrets.EMAIL_SECURE || 'false' }}
-SMTP_USER=${{ secrets.SMTP_USER || secrets.EMAIL_USER || '' }}
-SMTP_PASS=${SMTP_PASS_ESCAPED}
-SEED_ADMIN1_FIRST_NAME=${SEED_ADMIN1_FIRST_NAME_ESCAPED}
-SEED_ADMIN1_LAST_NAME=${SEED_ADMIN1_LAST_NAME_ESCAPED}
-SEED_ADMIN1_EMAIL=${SEED_ADMIN1_EMAIL_ESCAPED}
-SEED_ADMIN1_PHONE=${SEED_ADMIN1_PHONE_ESCAPED}
-SEED_ADMIN1_ROLE=${SEED_ADMIN1_ROLE_ESCAPED}
-SEED_ADMIN1_PASSWORD=${SEED_ADMIN1_PASSWORD_ESCAPED}
-SEED_ADMIN2_FIRST_NAME=${SEED_ADMIN2_FIRST_NAME_ESCAPED}
-SEED_ADMIN2_LAST_NAME=${SEED_ADMIN2_LAST_NAME_ESCAPED}
-SEED_ADMIN2_EMAIL=${SEED_ADMIN2_EMAIL_ESCAPED}
-SEED_ADMIN2_PHONE=${SEED_ADMIN2_PHONE_ESCAPED}
-SEED_ADMIN2_ROLE=${SEED_ADMIN2_ROLE_ESCAPED}
-SEED_ADMIN2_PASSWORD=${SEED_ADMIN2_PASSWORD_ESCAPED}
-UPLOAD_BASE_DIR=/app/data/uploads
-VITE_API_BASE_URL=/
-EOF
-
-          # Trim any accidental leading whitespace from generated env keys/values.
-          sed -i 's/^[[:space:]]*//' .deploy/.env.production
+          # Write env file using printf to avoid any heredoc YAML parsing issues.
+          # All values are already expanded shell variables — no ${{ }} expressions here.
+          {
+            printf 'NODE_ENV=production\n'
+            printf 'PORT=5000\n'
+            printf 'POSTGRES_HOST=database\n'
+            printf 'POSTGRES_PORT=5432\n'
+            printf 'DB_NAME=%s\n'                   "${DB_NAME_ESC}"
+            printf 'DB_USER=%s\n'                   "${DB_USER_ESC}"
+            printf 'POSTGRES_DB=%s\n'               "${DB_NAME_ESC}"
+            printf 'POSTGRES_USER=%s\n'             "${DB_USER_ESC}"
+            printf 'POSTGRES_PASSWORD=%s\n'         "${POSTGRES_PASSWORD_ESC}"
+            printf 'POSTGRES_URL=postgresql://%s:%s@database:5432/%s\n' \
+                   "${DB_USER_ESC}" "${POSTGRES_PASSWORD_ESC}" "${DB_NAME_ESC}"
+            printf 'DATABASE_URL=%s\n'              "${DATABASE_URL_ESC}"
+            printf 'APP_URL=%s\n'                   "${APP_URL_ESC}"
+            printf 'BACKEND_URL=%s\n'               "${BACKEND_URL_ESC}"
+            printf 'BACKEND_DEV_URL=%s\n'           "${BACKEND_DEV_URL_ESC}"
+            printf 'ALLOWED_ORIGINS=%s\n'           "${ALLOWED_ORIGINS_ESC}"
+            printf 'JWT_SECRET=%s\n'                "${JWT_SECRET_ESC}"
+            printf 'SMTP_HOST=%s\n'                 "${SMTP_HOST_ESC}"
+            printf 'SMTP_PORT=%s\n'                 "${SMTP_PORT_ESC}"
+            printf 'SMTP_SECURE=%s\n'               "${SMTP_SECURE_ESC}"
+            printf 'SMTP_USER=%s\n'                 "${SMTP_USER_ESC}"
+            printf 'SMTP_PASS=%s\n'                 "${SMTP_PASS_ESC}"
+            printf 'SEED_ADMIN1_FIRST_NAME=%s\n'   "${SEED_ADMIN1_FIRST_NAME_ESC}"
+            printf 'SEED_ADMIN1_LAST_NAME=%s\n'    "${SEED_ADMIN1_LAST_NAME_ESC}"
+            printf 'SEED_ADMIN1_EMAIL=%s\n'         "${SEED_ADMIN1_EMAIL_ESC}"
+            printf 'SEED_ADMIN1_PHONE=%s\n'         "${SEED_ADMIN1_PHONE_ESC}"
+            printf 'SEED_ADMIN1_ROLE=%s\n'          "${SEED_ADMIN1_ROLE_ESC}"
+            printf 'SEED_ADMIN1_PASSWORD=%s\n'      "${SEED_ADMIN1_PASSWORD_ESC}"
+            printf 'SEED_ADMIN2_FIRST_NAME=%s\n'   "${SEED_ADMIN2_FIRST_NAME_ESC}"
+            printf 'SEED_ADMIN2_LAST_NAME=%s\n'    "${SEED_ADMIN2_LAST_NAME_ESC}"
+            printf 'SEED_ADMIN2_EMAIL=%s\n'         "${SEED_ADMIN2_EMAIL_ESC}"
+            printf 'SEED_ADMIN2_PHONE=%s\n'         "${SEED_ADMIN2_PHONE_ESC}"
+            printf 'SEED_ADMIN2_ROLE=%s\n'          "${SEED_ADMIN2_ROLE_ESC}"
+            printf 'SEED_ADMIN2_PASSWORD=%s\n'      "${SEED_ADMIN2_PASSWORD_ESC}"
+            printf 'UPLOAD_BASE_DIR=/app/data/uploads\n'
+            printf 'VITE_API_BASE_URL=/\n'
+          } > .deploy/.env.production
 
       - name: Prepare deploy directory on host
         uses: appleboy/ssh-action@v1.0.3
@@ -187,12 +201,10 @@ EOF
           target: "/opt/visitor-management-system"
           strip_components: 1
 
-      - name: Cleanup deploy file
+      - name: Cleanup deploy artifacts
         if: always()
         run: rm -rf .deploy
 
-      # FIX 1: Indentation was wrong — this step was a child of "Cleanup deploy file"
-      #         and was silently skipped. Now correctly indented as a sibling step.
       - name: Deploy stack on server
         uses: appleboy/ssh-action@v1.0.3
         with:
