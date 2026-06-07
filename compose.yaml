@@ -6,23 +6,23 @@ x-service-defaults: &service-defaults
     - app-network
 
 services:
-  database:
-    <<: *service-defaults
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: ${DB_NAME:-visitmi}
-      POSTGRES_USER: ${DB_USER:-visitmi}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-visitmi}
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - ${DATA_ROOT:-/mnt/racca-data/visitmi}/database:/var/lib/postgresql/data
-      - ./server/db/init:/docker-entrypoint-initdb.d:ro
-    healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB" ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+database:
+  <<: *service-defaults
+  image: postgres:16-alpine
+  environment:
+    POSTGRES_DB: ${DB_NAME:-visitmi}
+    POSTGRES_USER: ${DB_USER:-visitmi}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-visitmi}
+  # no ports — internal only via app-network
+  volumes:
+    - ${DATA_ROOT:-/mnt/racca-data/visitmi}/database:/var/lib/postgresql/data
+    - ./server/db/init:/docker-entrypoint-initdb.d:ro
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+    interval: 10s
+    timeout: 5s
+    retries: 10
+  
 
   backend:
     <<: *service-defaults

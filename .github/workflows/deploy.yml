@@ -227,7 +227,6 @@ jobs:
           SEED_ADMIN2_ROLE_ESC="$(escape_dollars "$SEED_ADMIN2_ROLE")"
           SEED_ADMIN2_PASSWORD_ESC="$(escape_dollars "$SEED_ADMIN2_PASSWORD")"
 
-          # Write env file via printf — no heredoc, no ${{ }} inside run blocks
           {
             printf 'NODE_ENV=production\n'
             printf 'PORT=5000\n'
@@ -238,8 +237,7 @@ jobs:
             printf 'POSTGRES_DB=%s\n'              "${DB_NAME_ESC}"
             printf 'POSTGRES_USER=%s\n'            "${DB_USER_ESC}"
             printf 'POSTGRES_PASSWORD=%s\n'        "${POSTGRES_PASSWORD_ESC}"
-            printf 'POSTGRES_URL=postgresql://%s:%s@database:5432/%s\n' \
-                   "${DB_USER_ESC}" "${POSTGRES_PASSWORD_ESC}" "${DB_NAME_ESC}"
+            printf 'POSTGRES_URL=postgresql://%s:%s@database:5432/%s\n' "${DB_USER_ESC}" "${POSTGRES_PASSWORD_ESC}" "${DB_NAME_ESC}"
             printf 'DATABASE_URL=%s\n'             "${DATABASE_URL_ESC}"
             printf 'DATA_ROOT=%s\n'               "${DATA_ROOT_ESC}"
             printf 'APP_URL=%s\n'                  "${APP_URL_ESC}"
@@ -318,13 +316,11 @@ jobs:
             set -euo pipefail
             cd /opt/visitor-management-system
 
-            # Load .env.production if present so DATA_ROOT is available for host setup
-            if [ -f .env.production ]; then
-              set -a
-              . .env.production
-              set +a
-            fi
+            # Safely extract DATA_ROOT only — don't source whole file (special chars in passwords break it)
+            DATA_ROOT="$(grep '^DATA_ROOT=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
+            DATA_ROOT="${DATA_ROOT:-/mnt/racca-data/visitmi}"
 
+          
             # Install/update nginx site config if present
             if [ -f infra/nginx/sites-available/visitmi.conf ]; then
               sudo mkdir -p /etc/nginx/sites-available
@@ -334,15 +330,14 @@ jobs:
             fi
 
             # Ensure host DATA_ROOT directories exist and have sensible ownership/permissions
-            : "Preparing host data directories (DATA_ROOT=${DATA_ROOT:-/mnt/visitmi})"
-            sudo mkdir -p "${DATA_ROOT:-/mnt/visitmi}/database" "${DATA_ROOT:-/mnt/visitmi}/uploads" "${DATA_ROOT:-/mnt/visitmi}/backups" || true
-            sudo chown -R 70:70 "${DATA_ROOT:-/mnt/visitmi}/database" || true
-            sudo chown -R 1001:1001 "${DATA_ROOT:-/mnt/visitmi}/uploads" || true
-            sudo chown -R 1001:1001 "${DATA_ROOT:-/mnt/visitmi}/backups" || true
-            sudo chmod 700 "${DATA_ROOT:-/mnt/visitmi}/database" || true
-            sudo chmod -R u+rwX,go+rX "${DATA_ROOT:-/mnt/visitmi}/uploads" || true
-            sudo chmod -R u+rwX,go+rX "${DATA_ROOT:-/mnt/visitmi}/backups" || true
-
+            echo "Preparing data directories at ${DATA_ROOT}..."
+            sudo mkdir -p "${DATA_ROOT}/database" "${DATA_ROOT}/uploads" "${DATA_ROOT}/backups"
+            sudo chown -R 70:70    "${DATA_ROOT}/database"  || true
+            sudo chown -R 1001:1001 "${DATA_ROOT}/uploads"  || true
+            sudo chown -R 1001:1001 "${DATA_ROOT}/backups"  || true
+            sudo chmod 700           "${DATA_ROOT}/database" || true
+            sudo chmod -R u+rwX,go+rX "${DATA_ROOT}/uploads" || true
+            sudo chmod -R u+rwX,go+rX "${DATA_ROOT}/backups" || true
             docker compose -f compose.yaml --env-file .env.production up -d --build --remove-orphans
 
             docker compose -f compose.yaml --env-file .env.production ps
