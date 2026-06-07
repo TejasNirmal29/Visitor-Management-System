@@ -39,7 +39,7 @@ services:
       POSTGRES_USER: ${DB_USER:-visitmi}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-visitmi}
       POSTGRES_URL: ${POSTGRES_URL:-postgresql://visitmi:visitmi@database:5432/visitmi}
-      DATABASE_URL: ${DATABASE_URL:-}
+      # DATABASE_URL intentionally omitted — services should use POSTGRES_* env vars
       APP_URL: ${APP_URL:-https://visitmi.iravya.ai}
       BACKEND_URL: ${BACKEND_URL:-https://visitmi.iravya.ai}
       BACKEND_DEV_URL: ${BACKEND_DEV_URL:-http://backend:5000}

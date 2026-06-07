@@ -10,7 +10,7 @@ dotenv.config({
 
 const getConnectionString = () => {
   if (process.env.POSTGRES_URL) return process.env.POSTGRES_URL;
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
+  // Do not use DATABASE_URL; prefer explicit POSTGRES_* env vars for security
 
   const host = process.env.POSTGRES_HOST || process.env.DB_HOST || "localhost";
   const port = process.env.POSTGRES_PORT || process.env.DB_PORT || "5432";

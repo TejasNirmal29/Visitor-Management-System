@@ -77,10 +77,6 @@ jobs:
           DB_PASSWORD_SECRET: ${{ secrets.DB_PASSWORD }}
           DATA_ROOT_VAR: ${{ vars.DATA_ROOT }}
           DATA_ROOT_SECRET: ${{ secrets.DATA_ROOT }}
-          DATABASE_URL_VAR: ${{ vars.DATABASE_URL }}
-          DATABASE_URL_SECRET: ${{ secrets.DATABASE_URL }}
-          PROD_DATABASE_URL_VAR: ${{ vars.PROD_DATABASE_URL }}
-          PROD_DATABASE_URL_SECRET: ${{ secrets.PROD_DATABASE_URL }}
           JWT_SECRET_VAR: ${{ vars.JWT_SECRET }}
           JWT_SECRET_SECRET: ${{ secrets.JWT_SECRET }}
           APP_URL_VAR: ${{ vars.APP_URL }}
@@ -161,9 +157,7 @@ jobs:
           DB_USER="$(resolve_value "$DB_USER_VAR" "$DB_USER_SECRET" "$POSTGRES_USER_VAR")"
           DB_USER="${DB_USER:-$(resolve_value "" "$POSTGRES_USER_SECRET" "visitmi")}"
           POSTGRES_PASSWORD="$(resolve_value "$POSTGRES_PASSWORD_VAR" "$POSTGRES_PASSWORD_SECRET" "")"
-          POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(resolve_value "$DB_PASSWORD_VAR" "$DB_PASSWORD_SECRET" "")}"
-          DATABASE_URL="$(resolve_value "$DATABASE_URL_VAR" "$DATABASE_URL_SECRET" "")"
-          DATABASE_URL="${DATABASE_URL:-$(resolve_value "$PROD_DATABASE_URL_VAR" "$PROD_DATABASE_URL_SECRET" "")}"
+          POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(resolve_value "$DB_PASSWORD_VAR" "$DB_PASSWORD_SECRET" "") }"
           JWT_SECRET="$(resolve_value "$JWT_SECRET_VAR" "$JWT_SECRET_SECRET" "change_me")"
           APP_URL="$(resolve_value "$APP_URL_VAR" "$APP_URL_SECRET" "https://visitmi.iravya.ai")"
           BACKEND_URL="$(resolve_value "$BACKEND_URL_VAR" "$BACKEND_URL_SECRET" "https://visitmi.iravya.ai")"
@@ -196,7 +190,7 @@ jobs:
           DB_NAME_ESC="$(escape_dollars "$DB_NAME")"
           DB_USER_ESC="$(escape_dollars "$DB_USER")"
           POSTGRES_PASSWORD_ESC="$(escape_dollars "$POSTGRES_PASSWORD")"
-          DATABASE_URL_ESC="$(escape_dollars "$DATABASE_URL")"
+          # DATABASE_URL_ESC removed
           JWT_SECRET_ESC="$(escape_dollars "$JWT_SECRET")"
           DATA_ROOT_ESC="$(escape_dollars "$DATA_ROOT")"
           APP_URL_ESC="$(escape_dollars "$APP_URL")"
@@ -231,9 +225,9 @@ jobs:
             printf 'POSTGRES_DB=%s\n'              "${DB_NAME_ESC}"
             printf 'POSTGRES_USER=%s\n'            "${DB_USER_ESC}"
             printf 'POSTGRES_PASSWORD=%s\n'        "${POSTGRES_PASSWORD_ESC}"
-            printf 'POSTGRES_URL=postgresql://%s:%s@database:5432/%s\n' \
+                 printf 'POSTGRES_URL=postgresql://%s:%s@database:5432/%s\n' \
                    "${DB_USER_ESC}" "${POSTGRES_PASSWORD_ESC}" "${DB_NAME_ESC}"
-            printf 'DATABASE_URL=%s\n'             "${DATABASE_URL_ESC}"
+                 # DATABASE_URL intentionally not written to .env.production
             printf 'DATA_ROOT=%s\n'                "${DATA_ROOT_ESC}"
             printf 'APP_URL=%s\n'                  "${APP_URL_ESC}"
             printf 'BACKEND_URL=%s\n'              "${BACKEND_URL_ESC}"
