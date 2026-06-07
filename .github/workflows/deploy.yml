@@ -158,6 +158,27 @@ jobs:
             fi
           }
 
+          decode_percent() {
+            python - <<'PY'
+import sys, urllib.parse
+s = sys.argv[1] if len(sys.argv) > 1 else ''
+try:
+    sys.stdout.write(urllib.parse.unquote(s))
+except Exception:
+    sys.stdout.write(s)
+PY
+"$1"
+          }
+
+          urlencode() {
+            python - <<'PY'
+import sys, urllib.parse
+s = sys.argv[1] if len(sys.argv) > 1 else ''
+sys.stdout.write(urllib.parse.quote(s, safe=''))
+PY
+"$1"
+          }
+
           # Resolve all values with fallbacks
           DB_NAME="$(resolve_value "$DB_NAME_VAR" "$DB_NAME_SECRET" "$POSTGRES_DB_VAR")"
           DB_NAME="${DB_NAME:-$(resolve_value "" "$POSTGRES_DB_SECRET" "visitmi")}"
@@ -198,70 +219,83 @@ jobs:
           # DATA_ROOT (host path for DB, uploads, backups)
           DATA_ROOT="$(resolve_value "$DATA_ROOT_VAR" "$DATA_ROOT_SECRET" "/mnt/racca-data/visitmi")"
 
-          # Escape all values for Docker Compose env-file
-          DB_NAME_ESC="$(escape_dollars "$DB_NAME")"
-          DB_USER_ESC="$(escape_dollars "$DB_USER")"
-          POSTGRES_PASSWORD_ESC="$(escape_dollars "$POSTGRES_PASSWORD")"
-          DATABASE_URL_ESC="$(escape_dollars "$DATABASE_URL")"
-          JWT_SECRET_ESC="$(escape_dollars "$JWT_SECRET")"
-          DATA_ROOT_ESC="$(escape_dollars "$DATA_ROOT")"
-          APP_URL_ESC="$(escape_dollars "$APP_URL")"
-          BACKEND_URL_ESC="$(escape_dollars "$BACKEND_URL")"
-          BACKEND_DEV_URL_ESC="$(escape_dollars "$BACKEND_DEV_URL")"
-          ALLOWED_ORIGINS_ESC="$(escape_dollars "$ALLOWED_ORIGINS")"
-          SMTP_HOST_ESC="$(escape_dollars "$SMTP_HOST")"
-          SMTP_PORT_ESC="$(escape_dollars "$SMTP_PORT")"
-          SMTP_SECURE_ESC="$(escape_dollars "$SMTP_SECURE")"
-          SMTP_USER_ESC="$(escape_dollars "$SMTP_USER")"
-          SMTP_PASS_ESC="$(escape_dollars "$SMTP_PASS")"
-          SEED_ADMIN1_FIRST_NAME_ESC="$(escape_dollars "$SEED_ADMIN1_FIRST_NAME")"
-          SEED_ADMIN1_LAST_NAME_ESC="$(escape_dollars "$SEED_ADMIN1_LAST_NAME")"
-          SEED_ADMIN1_EMAIL_ESC="$(escape_dollars "$SEED_ADMIN1_EMAIL")"
-          SEED_ADMIN1_PHONE_ESC="$(escape_dollars "$SEED_ADMIN1_PHONE")"
-          SEED_ADMIN1_ROLE_ESC="$(escape_dollars "$SEED_ADMIN1_ROLE")"
-          SEED_ADMIN1_PASSWORD_ESC="$(escape_dollars "$SEED_ADMIN1_PASSWORD")"
-          SEED_ADMIN2_FIRST_NAME_ESC="$(escape_dollars "$SEED_ADMIN2_FIRST_NAME")"
-          SEED_ADMIN2_LAST_NAME_ESC="$(escape_dollars "$SEED_ADMIN2_LAST_NAME")"
-          SEED_ADMIN2_EMAIL_ESC="$(escape_dollars "$SEED_ADMIN2_EMAIL")"
-          SEED_ADMIN2_PHONE_ESC="$(escape_dollars "$SEED_ADMIN2_PHONE")"
-          SEED_ADMIN2_ROLE_ESC="$(escape_dollars "$SEED_ADMIN2_ROLE")"
-          SEED_ADMIN2_PASSWORD_ESC="$(escape_dollars "$SEED_ADMIN2_PASSWORD")"
+          # Quote values for dotenv-compatible .env files
+          quote_env_value() {
+            python - <<'PY'
+import sys, json
+value = sys.stdin.read()
+sys.stdout.write(json.dumps(value))
+PY
+"$1"
+          }
+
+          DB_NAME_ENV="$(quote_env_value "$DB_NAME")"
+          DB_USER_ENV="$(quote_env_value "$DB_USER")"
+          DB_USER_URLENC="$(urlencode "$DB_USER")"
+          DB_NAME_URLENC="$(urlencode "$DB_NAME")"
+          POSTGRES_PASSWORD_ENV="$(quote_env_value "$POSTGRES_PASSWORD")"
+          POSTGRES_PASSWORD_URLENC="$(urlencode "$POSTGRES_PASSWORD")"
+          POSTGRES_URL_ENV="$(quote_env_value "postgresql://${DB_USER_URLENC}:${POSTGRES_PASSWORD_URLENC}@database:5432/${DB_NAME_URLENC}")"
+          DATABASE_URL_ENV="$(quote_env_value "$DATABASE_URL")"
+          JWT_SECRET_ENV="$(quote_env_value "$JWT_SECRET")"
+          DATA_ROOT_ENV="$(quote_env_value "$DATA_ROOT")"
+          APP_URL_ENV="$(quote_env_value "$APP_URL")"
+          BACKEND_URL_ENV="$(quote_env_value "$BACKEND_URL")"
+          BACKEND_DEV_URL_ENV="$(quote_env_value "$BACKEND_DEV_URL")"
+          ALLOWED_ORIGINS_ENV="$(quote_env_value "$ALLOWED_ORIGINS")"
+          SMTP_HOST_ENV="$(quote_env_value "$SMTP_HOST")"
+          SMTP_PORT_ENV="$(quote_env_value "$SMTP_PORT")"
+          SMTP_SECURE_ENV="$(quote_env_value "$SMTP_SECURE")"
+          SMTP_USER_ENV="$(quote_env_value "$SMTP_USER")"
+          SMTP_PASS_ENV="$(quote_env_value "$SMTP_PASS")"
+          SEED_ADMIN1_FIRST_NAME_ENV="$(quote_env_value "$SEED_ADMIN1_FIRST_NAME")"
+          SEED_ADMIN1_LAST_NAME_ENV="$(quote_env_value "$SEED_ADMIN1_LAST_NAME")"
+          SEED_ADMIN1_EMAIL_ENV="$(quote_env_value "$SEED_ADMIN1_EMAIL")"
+          SEED_ADMIN1_PHONE_ENV="$(quote_env_value "$SEED_ADMIN1_PHONE")"
+          SEED_ADMIN1_ROLE_ENV="$(quote_env_value "$SEED_ADMIN1_ROLE")"
+          SEED_ADMIN1_PASSWORD_ENV="$(quote_env_value "$SEED_ADMIN1_PASSWORD")"
+          SEED_ADMIN2_FIRST_NAME_ENV="$(quote_env_value "$SEED_ADMIN2_FIRST_NAME")"
+          SEED_ADMIN2_LAST_NAME_ENV="$(quote_env_value "$SEED_ADMIN2_LAST_NAME")"
+          SEED_ADMIN2_EMAIL_ENV="$(quote_env_value "$SEED_ADMIN2_EMAIL")"
+          SEED_ADMIN2_PHONE_ENV="$(quote_env_value "$SEED_ADMIN2_PHONE")"
+          SEED_ADMIN2_ROLE_ENV="$(quote_env_value "$SEED_ADMIN2_ROLE")"
+          SEED_ADMIN2_PASSWORD_ENV="$(quote_env_value "$SEED_ADMIN2_PASSWORD")"
 
           {
             printf 'NODE_ENV=production\n'
             printf 'PORT=5000\n'
             printf 'POSTGRES_HOST=database\n'
             printf 'POSTGRES_PORT=5432\n'
-            printf 'DB_NAME=%s\n'                  "${DB_NAME_ESC}"
-            printf 'DB_USER=%s\n'                  "${DB_USER_ESC}"
-            printf 'POSTGRES_DB=%s\n'              "${DB_NAME_ESC}"
-            printf 'POSTGRES_USER=%s\n'            "${DB_USER_ESC}"
-            printf 'POSTGRES_PASSWORD=%s\n'        "${POSTGRES_PASSWORD_ESC}"
-            printf 'POSTGRES_URL=postgresql://%s:%s@database:5432/%s\n' "${DB_USER_ESC}" "${POSTGRES_PASSWORD_ESC}" "${DB_NAME_ESC}"
-            printf 'DATABASE_URL=%s\n'             "${DATABASE_URL_ESC}"
-            printf 'DATA_ROOT=%s\n'               "${DATA_ROOT_ESC}"
-            printf 'APP_URL=%s\n'                  "${APP_URL_ESC}"
-            printf 'BACKEND_URL=%s\n'              "${BACKEND_URL_ESC}"
-            printf 'BACKEND_DEV_URL=%s\n'          "${BACKEND_DEV_URL_ESC}"
-            printf 'ALLOWED_ORIGINS=%s\n'          "${ALLOWED_ORIGINS_ESC}"
-            printf 'JWT_SECRET=%s\n'               "${JWT_SECRET_ESC}"
-            printf 'SMTP_HOST=%s\n'                "${SMTP_HOST_ESC}"
-            printf 'SMTP_PORT=%s\n'                "${SMTP_PORT_ESC}"
-            printf 'SMTP_SECURE=%s\n'              "${SMTP_SECURE_ESC}"
-            printf 'SMTP_USER=%s\n'                "${SMTP_USER_ESC}"
-            printf 'SMTP_PASS=%s\n'                "${SMTP_PASS_ESC}"
-            printf 'SEED_ADMIN1_FIRST_NAME=%s\n'  "${SEED_ADMIN1_FIRST_NAME_ESC}"
-            printf 'SEED_ADMIN1_LAST_NAME=%s\n'   "${SEED_ADMIN1_LAST_NAME_ESC}"
-            printf 'SEED_ADMIN1_EMAIL=%s\n'        "${SEED_ADMIN1_EMAIL_ESC}"
-            printf 'SEED_ADMIN1_PHONE=%s\n'        "${SEED_ADMIN1_PHONE_ESC}"
-            printf 'SEED_ADMIN1_ROLE=%s\n'         "${SEED_ADMIN1_ROLE_ESC}"
-            printf 'SEED_ADMIN1_PASSWORD=%s\n'     "${SEED_ADMIN1_PASSWORD_ESC}"
-            printf 'SEED_ADMIN2_FIRST_NAME=%s\n'  "${SEED_ADMIN2_FIRST_NAME_ESC}"
-            printf 'SEED_ADMIN2_LAST_NAME=%s\n'   "${SEED_ADMIN2_LAST_NAME_ESC}"
-            printf 'SEED_ADMIN2_EMAIL=%s\n'        "${SEED_ADMIN2_EMAIL_ESC}"
-            printf 'SEED_ADMIN2_PHONE=%s\n'        "${SEED_ADMIN2_PHONE_ESC}"
-            printf 'SEED_ADMIN2_ROLE=%s\n'         "${SEED_ADMIN2_ROLE_ESC}"
-            printf 'SEED_ADMIN2_PASSWORD=%s\n'     "${SEED_ADMIN2_PASSWORD_ESC}"
+            printf 'DB_NAME=%s\n'                  "${DB_NAME_ENV}"
+            printf 'DB_USER=%s\n'                  "${DB_USER_ENV}"
+            printf 'POSTGRES_DB=%s\n'              "${DB_NAME_ENV}"
+            printf 'POSTGRES_USER=%s\n'            "${DB_USER_ENV}"
+            printf 'POSTGRES_PASSWORD=%s\n'        "${POSTGRES_PASSWORD_ENV}"
+            printf 'POSTGRES_URL=%s\n'             "${POSTGRES_URL_ENV}"
+            printf 'DATABASE_URL=%s\n'             "${DATABASE_URL_ENV}"
+            printf 'DATA_ROOT=%s\n'               "${DATA_ROOT_ENV}"
+            printf 'APP_URL=%s\n'                  "${APP_URL_ENV}"
+            printf 'BACKEND_URL=%s\n'              "${BACKEND_URL_ENV}"
+            printf 'BACKEND_DEV_URL=%s\n'          "${BACKEND_DEV_URL_ENV}"
+            printf 'ALLOWED_ORIGINS=%s\n'          "${ALLOWED_ORIGINS_ENV}"
+            printf 'JWT_SECRET=%s\n'               "${JWT_SECRET_ENV}"
+            printf 'SMTP_HOST=%s\n'                "${SMTP_HOST_ENV}"
+            printf 'SMTP_PORT=%s\n'                "${SMTP_PORT_ENV}"
+            printf 'SMTP_SECURE=%s\n'              "${SMTP_SECURE_ENV}"
+            printf 'SMTP_USER=%s\n'                "${SMTP_USER_ENV}"
+            printf 'SMTP_PASS=%s\n'                "${SMTP_PASS_ENV}"
+            printf 'SEED_ADMIN1_FIRST_NAME=%s\n'  "${SEED_ADMIN1_FIRST_NAME_ENV}"
+            printf 'SEED_ADMIN1_LAST_NAME=%s\n'   "${SEED_ADMIN1_LAST_NAME_ENV}"
+            printf 'SEED_ADMIN1_EMAIL=%s\n'        "${SEED_ADMIN1_EMAIL_ENV}"
+            printf 'SEED_ADMIN1_PHONE=%s\n'        "${SEED_ADMIN1_PHONE_ENV}"
+            printf 'SEED_ADMIN1_ROLE=%s\n'         "${SEED_ADMIN1_ROLE_ENV}"
+            printf 'SEED_ADMIN1_PASSWORD=%s\n'     "${SEED_ADMIN1_PASSWORD_ENV}"
+            printf 'SEED_ADMIN2_FIRST_NAME=%s\n'  "${SEED_ADMIN2_FIRST_NAME_ENV}"
+            printf 'SEED_ADMIN2_LAST_NAME=%s\n'   "${SEED_ADMIN2_LAST_NAME_ENV}"
+            printf 'SEED_ADMIN2_EMAIL=%s\n'        "${SEED_ADMIN2_EMAIL_ENV}"
+            printf 'SEED_ADMIN2_PHONE=%s\n'        "${SEED_ADMIN2_PHONE_ENV}"
+            printf 'SEED_ADMIN2_ROLE=%s\n'         "${SEED_ADMIN2_ROLE_ENV}"
+            printf 'SEED_ADMIN2_PASSWORD=%s\n'     "${SEED_ADMIN2_PASSWORD_ENV}"
             printf 'UPLOAD_BASE_DIR=/app/data/uploads\n'
             printf 'VITE_API_BASE_URL=/\n'
           } > .deploy/.env.production
@@ -279,6 +313,7 @@ jobs:
             sudo chown -R "$(id -un):$(id -gn)" /opt/visitor-management-system
             sudo chmod 775 /opt/visitor-management-system
 
+            
       - name: Copy app files
         uses: appleboy/scp-action@v0.1.7
         with:
