@@ -24,6 +24,7 @@ services:
 
   backend:
     <<: *service-defaults
+    image: visitor-management-system-backend:latest
     build:
       context: ./server
       dockerfile: Dockerfile
@@ -75,6 +76,7 @@ services:
 
   frontend:
     <<: *service-defaults
+    image: visitor-management-system-frontend:latest
     build:
       context: ./client
       dockerfile: Dockerfile

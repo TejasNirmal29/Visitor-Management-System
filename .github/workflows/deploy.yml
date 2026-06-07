@@ -290,6 +290,14 @@ jobs:
           target: "/opt/visitor-management-system"
           strip_components: 0
 
+      - name: Build Docker images for remote host
+        run: |
+          mkdir -p .deploy
+          docker build -t visitor-management-system-backend:latest ./server
+          docker build -t visitor-management-system-frontend:latest ./client
+          docker save visitor-management-system-backend:latest -o .deploy/backend.tar
+          docker save visitor-management-system-frontend:latest -o .deploy/frontend.tar
+
       - name: Copy production env file
         uses: appleboy/scp-action@v0.1.7
         with:
@@ -298,6 +306,17 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
           source: ".deploy/.env.production"
+          target: "/opt/visitor-management-system"
+          strip_components: 1
+
+      - name: Copy built service images to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: 22
+          source: ".deploy/backend.tar,.deploy/frontend.tar"
           target: "/opt/visitor-management-system"
           strip_components: 1
 
@@ -339,9 +358,18 @@ jobs:
             sudo chmod -R u+rwX,go+rX "${DATA_ROOT}/uploads" || true
             sudo chmod -R u+rwX,go+rX "${DATA_ROOT}/backups" || true
 
+            if [ -f backend.tar ]; then
+              docker load -i backend.tar
+              rm -f backend.tar
+            fi
+            if [ -f frontend.tar ]; then
+              docker load -i frontend.tar
+              rm -f frontend.tar
+            fi
+
             docker compose -f compose.yaml --env-file .env.production config --quiet
 
-            DOCKER_BUILDKIT=1 docker compose -f compose.yaml --env-file .env.production up -d --build --remove-orphans
+            DOCKER_BUILDKIT=1 docker compose -f compose.yaml --env-file .env.production up -d --no-build --remove-orphans
 
             docker compose -f compose.yaml --env-file .env.production ps
 
