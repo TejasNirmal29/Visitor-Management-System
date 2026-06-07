@@ -96,7 +96,7 @@ services:
   uploads_init:
     image: alpine:3.20
     restart: "no"
-    command: sh -c "mkdir -p /uploads/visitor_photos /uploads/appointment_proofs && chown -R 1001:1001 /uploads"
+    command: sh -c "mkdir -p /uploads/visitor_photos /uploads/appointment_proofs && chown -R 1000:1000 /uploads"
     volumes:
       - ${DATA_ROOT:-/mnt/racca-data/visitmi}/uploads:/uploads
     networks:
