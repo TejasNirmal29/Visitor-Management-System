@@ -338,7 +338,10 @@ jobs:
             sudo chmod 700           "${DATA_ROOT}/database" || true
             sudo chmod -R u+rwX,go+rX "${DATA_ROOT}/uploads" || true
             sudo chmod -R u+rwX,go+rX "${DATA_ROOT}/backups" || true
-            docker compose -f compose.yaml --env-file .env.production up -d --build --remove-orphans
+
+            docker compose -f compose.yaml --env-file .env.production config --quiet
+
+            DOCKER_BUILDKIT=1 docker compose -f compose.yaml --env-file .env.production up -d --build --remove-orphans
 
             docker compose -f compose.yaml --env-file .env.production ps
 
