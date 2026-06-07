@@ -6,23 +6,21 @@ x-service-defaults: &service-defaults
     - app-network
 
 services:
-database:
-  <<: *service-defaults
-  image: postgres:16-alpine
-  environment:
-    POSTGRES_DB: ${DB_NAME:-visitmi}
-    POSTGRES_USER: ${DB_USER:-visitmi}
-    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-visitmi}
-  # no ports — internal only via app-network
-  volumes:
-    - ${DATA_ROOT:-/mnt/racca-data/visitmi}/database:/var/lib/postgresql/data
-    - ./server/db/init:/docker-entrypoint-initdb.d:ro
-  healthcheck:
-    test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
-    interval: 10s
-    timeout: 5s
-    retries: 10
-  
+  database:
+    <<: *service-defaults
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:-visitmi}
+      POSTGRES_USER: ${DB_USER:-visitmi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-visitmi}
+    volumes:
+      - ${DATA_ROOT:-/mnt/racca-data/visitmi}/database:/var/lib/postgresql/data
+      - ./server/db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   backend:
     <<: *service-defaults
@@ -39,7 +37,7 @@ database:
       POSTGRES_DB: ${DB_NAME:-visitmi}
       POSTGRES_USER: ${DB_USER:-visitmi}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-visitmi}
-      POSTGRES_URL: ${POSTGRES_URL:-postgresql://${POSTGRES_USER:-visitmi}:${POSTGRES_PASSWORD:-visitmi}@${POSTGRES_HOST:-database}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-visitmi}}
+      POSTGRES_URL: ${POSTGRES_URL:-postgresql://visitmi:visitmi@database:5432/visitmi}
       DATABASE_URL: ${DATABASE_URL:-}
       APP_URL: ${APP_URL:-https://visitmi.iravya.ai}
       BACKEND_URL: ${BACKEND_URL:-https://visitmi.iravya.ai}
@@ -70,7 +68,7 @@ database:
     volumes:
       - ${DATA_ROOT:-/mnt/racca-data/visitmi}/uploads:/app/data/uploads
     healthcheck:
-      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:5000/health >/dev/null" ]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5000/health >/dev/null"]
       interval: 15s
       timeout: 5s
       retries: 10
@@ -81,8 +79,6 @@ database:
       context: ./client
       dockerfile: Dockerfile
       args:
-        # Production: Set to "/" to use window.location.origin for all URLs
-        # Local dev uses http://localhost:5000 from client/.env
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/}
     depends_on:
       backend:
@@ -90,7 +86,7 @@ database:
     ports:
       - "127.0.0.1:3003:80"
     healthcheck:
-      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1/health >/dev/null" ]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/health >/dev/null"]
       interval: 15s
       timeout: 5s
       retries: 10
@@ -116,7 +112,7 @@ database:
     ports:
       - "127.0.0.1:5004:80"
     healthcheck:
-      test: [ "CMD-SHELL", "wget -q --spider http://127.0.0.1/health || exit 1" ]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
