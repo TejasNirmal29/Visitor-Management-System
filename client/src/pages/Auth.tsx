@@ -215,6 +215,7 @@ import { CREDENTIALS } from "@/contants";
 import { Button } from "@/components/ui/button";
 
 import { CustomInputField } from "@/components/form/FormFields";
+import { Spinner } from "@/components/ui/spinner";
 
 import { signInSchema } from "@/schema/signInSchema";
 import OTPVerification from "@/components/OTPVerification";
@@ -450,6 +451,7 @@ export default function Auth() {
               {/* SUBMIT */}
               <Button
                 type="submit"
+                disabled={isLoading}
                 className="
                                     btn-signin
                                     w-full
@@ -471,7 +473,14 @@ export default function Auth() {
                   boxShadow: "0 4px 18px rgba(139,26,48,0.32)",
                 }}
               >
-                {isLoading ? "Please wait..." : "Sign In"}
+                {isLoading ? (
+                  <div className="flex items-center justify-center gap-2">
+                    <Spinner className="text-white" />
+                    Signing in...
+                  </div>
+                ) : (
+                  "Sign In"
+                )}
               </Button>
             </form>
 
