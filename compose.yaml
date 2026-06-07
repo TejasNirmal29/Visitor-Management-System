@@ -17,7 +17,7 @@ services:
       - ${DATA_ROOT:-/mnt/racca-data/visitmi}/database:/var/lib/postgresql/data
       - ./server/db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB" ]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -69,7 +69,7 @@ services:
     volumes:
       - ${DATA_ROOT:-/mnt/racca-data/visitmi}/uploads:/app/data/uploads
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5000/health >/dev/null"]
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:5000/health >/dev/null" ]
       interval: 15s
       timeout: 5s
       retries: 10
@@ -88,7 +88,7 @@ services:
     ports:
       - "127.0.0.1:3003:80"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/health >/dev/null"]
+      test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1/health >/dev/null" ]
       interval: 15s
       timeout: 5s
       retries: 10
@@ -114,7 +114,7 @@ services:
     ports:
       - "127.0.0.1:5004:80"
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/health || exit 1"]
+      test: [ "CMD-SHELL", "wget -q --spider http://127.0.0.1/health || exit 1" ]
       interval: 15s
       timeout: 5s
       retries: 5
