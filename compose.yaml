@@ -16,7 +16,7 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - ${DATA_ROOT:-/mnt/visitmi}/database:/var/lib/postgresql/data
+      - ${DATA_ROOT:-/mnt/racca-data/visitmi}/database:/var/lib/postgresql/data
       - ./server/db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB" ]
@@ -68,7 +68,7 @@ services:
       uploads_init:
         condition: service_completed_successfully
     volumes:
-      - ${DATA_ROOT:-/mnt/visitmi}/uploads:/app/data/uploads
+      - ${DATA_ROOT:-/mnt/racca-data/visitmi}/uploads:/app/data/uploads
     healthcheck:
       test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:5000/health >/dev/null" ]
       interval: 15s
@@ -100,7 +100,7 @@ services:
     restart: "no"
     command: sh -c "mkdir -p /uploads/visitor_photos /uploads/appointment_proofs && chown -R 1001:1001 /uploads"
     volumes:
-      - ${DATA_ROOT:-/mnt/visitmi}/uploads:/uploads
+      - ${DATA_ROOT:-/mnt/racca-data/visitmi}/uploads:/uploads
     networks:
       - app-network
 
@@ -109,7 +109,7 @@ services:
     restart: unless-stopped
     user: "101:101"
     volumes:
-      - ${DATA_ROOT:-/mnt/visitmi}/uploads:/usr/share/nginx/html/uploads:ro
+      - ${DATA_ROOT:-/mnt/racca-data/visitmi}/uploads:/usr/share/nginx/html/uploads:ro
       - ./infra/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     networks:
       - app-network
@@ -126,3 +126,8 @@ networks:
     driver: bridge
 
 # Using host bind mounts via ${DATA_ROOT} for persistence (no named volumes defined)
+# Volume layout:
+#   ${DATA_ROOT}/database   — PostgreSQL data
+#   ${DATA_ROOT}/uploads    — User file uploads (visitor photos, proofs, etc.)
+#   ${DATA_ROOT}/backups    — Backup archives (reserved for future backup service)
+# Default host data root: /mnt/racca-data/visitmi
