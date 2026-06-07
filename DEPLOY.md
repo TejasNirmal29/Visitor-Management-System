@@ -8,32 +8,32 @@ Using environment variables and GitHub Secrets for VisitMi
 2. GitHub Actions / Secrets (recommended for CI-based deploy)
 
 - In your GitHub repo Settings → Secrets → Actions, add secrets such as:
- - In your GitHub repo Settings → Secrets → Actions, add secrets such as:
-  - `PROD_DB_HOST`, `PROD_DB_USER`, `PROD_DB_PASSWORD`, `PROD_DB_NAME` (or a single `PROD_DB_CONN` secret)
-  - `PROD_APP_URL`
-  - `PROD_JWT_SECRET`
-  - `PROD_SMTP_HOST`, `PROD_SMTP_PORT`, `PROD_SMTP_USER`, `PROD_SMTP_PASS`
-  - `SSH_HOST`, `SSH_USER`, `SSH_KEY` (for deploy via SSH)
+- In your GitHub repo Settings → Secrets → Actions, add secrets such as:
+- `PROD_DB_HOST`, `PROD_DB_USER`, `PROD_DB_PASSWORD`, `PROD_DB_NAME` (or a single `PROD_DB_CONN` secret)
+- `PROD_APP_URL`
+- `PROD_JWT_SECRET`
+- `PROD_SMTP_HOST`, `PROD_SMTP_PORT`, `PROD_SMTP_USER`, `PROD_SMTP_PASS`
+- `SSH_HOST`, `SSH_USER`, `SSH_KEY` (for deploy via SSH)
 
 - Example job step that writes an env file on the runner/remote server using secrets (careful with logs):
 
 ```yaml
- - name: Build .env.production (recommended)
-   run: |
-     cat > .env.production <<EOF
-     NODE_ENV=production
-     PORT=5000
-     POSTGRES_HOST=${{ secrets.PROD_DB_HOST }}
-     POSTGRES_USER=${{ secrets.PROD_DB_USER }}
-     POSTGRES_PASSWORD=${{ secrets.PROD_DB_PASSWORD }}
-     POSTGRES_DB=${{ secrets.PROD_DB_NAME }}
-     APP_URL=${{ secrets.PROD_APP_URL }}
-     JWT_SECRET=${{ secrets.PROD_JWT_SECRET }}
-     EMAIL_USER=${{ secrets.PROD_SMTP_USER }}
-     EMAIL_PASS=${{ secrets.PROD_SMTP_PASS }}
-     EOF
-   env:
-     # Do not print secrets in logs; they are masked automatically
+- name: Build .env.production (recommended)
+  run: |
+    cat > .env.production <<EOF
+    NODE_ENV=production
+    PORT=5000
+    POSTGRES_HOST=${{ secrets.PROD_DB_HOST }}
+    POSTGRES_USER=${{ secrets.PROD_DB_USER }}
+    POSTGRES_PASSWORD=${{ secrets.PROD_DB_PASSWORD }}
+    POSTGRES_DB=${{ secrets.PROD_DB_NAME }}
+    APP_URL=${{ secrets.PROD_APP_URL }}
+    JWT_SECRET=${{ secrets.PROD_JWT_SECRET }}
+    EMAIL_USER=${{ secrets.PROD_SMTP_USER }}
+    EMAIL_PASS=${{ secrets.PROD_SMTP_PASS }}
+    EOF
+  env:
+    # Do not print secrets in logs; they are masked automatically
 ```
 
 3. SSH deploy snippet (copy site file and env to server)

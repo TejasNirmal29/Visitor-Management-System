@@ -29,10 +29,10 @@ const getConnectionString = () => {
 const pool = new Pool({
   connectionString: getConnectionString(),
 });
-  console.log(
-    "Using database connection string:",
-    process.env.POSTGRES_URL || "constructed string",
-  );
+console.log(
+  "Using database connection string:",
+  process.env.POSTGRES_URL || "constructed string",
+);
 
 async function seed() {
   try {
