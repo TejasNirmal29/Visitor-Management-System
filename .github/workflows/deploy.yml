@@ -260,7 +260,7 @@ jobs:
             printf 'UPLOAD_BASE_DIR=/app/data/uploads\n'
             printf 'VITE_API_BASE_URL=/\n'
           } > .deploy/.env.production
-          chmod 600 .deploy/.env.production
+          chmod 644 .deploy/.env.production
 
       - name: Prepare deploy directory on host
         uses: appleboy/ssh-action@v1.0.3
