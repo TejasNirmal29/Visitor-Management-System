@@ -320,7 +320,7 @@ jobs:
             DATA_ROOT="$(grep '^DATA_ROOT=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
             DATA_ROOT="${DATA_ROOT:-/mnt/racca-data/visitmi}"
 
-          
+
             # Install/update nginx site config if present
             if [ -f infra/nginx/sites-available/visitmi.conf ]; then
               sudo mkdir -p /etc/nginx/sites-available
