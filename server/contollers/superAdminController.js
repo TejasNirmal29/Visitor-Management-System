@@ -26,6 +26,7 @@ import { sendEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import { getAllAuditService } from "../services/superAdmin.service.js";
+import { auditService } from "../services/audit.service.js";
 
 const parseExcel = (buffer) => {
     const workbook = XLSX.read(buffer, {
@@ -451,8 +452,6 @@ const updateUser = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Failed to update user");
     }
 });
-
-
 
 const getEmpbySearch = asyncHandler(async (req, res) => {
     const { search = null } = req.query;

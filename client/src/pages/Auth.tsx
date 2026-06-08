@@ -22,7 +22,6 @@
 //     pass: string;
 // }
 
-
 // export default function Auth() {
 //     const [login, { isLoading }] = useSignInMutation()
 //     const dispatch = useDispatch();
@@ -79,7 +78,6 @@
 //                 }}
 
 //             >
-               
 
 //                 {/* Card */}
 //                 <div
@@ -87,7 +85,7 @@
 
 //                 >
 //                     <img src={'/iravya-logo.png'} width={160} height={160} className='text-center mx-auto' />
-                    
+
 //                     <p className="text-sm text-[#7a7a8a] text-center mb-7 font-normal">
 //                         Enter your credentials to continue
 //                     </p>
@@ -102,7 +100,6 @@
 //                             control={control}
 //                             icon={UserRound}
 //                         />
-
 
 //                         <CustomInputField<SignFormValues>
 //                             name="password"
@@ -130,7 +127,6 @@
 //                                 </button>
 //                             }
 //                         />
-                        
 
 //                         {/* Sign In button */}
 //                         <Button
@@ -192,268 +188,168 @@
 //     )
 // }
 
+import { Eye, EyeOff, UserRound, Lock } from "lucide-react";
 
+import { useEffect, useState } from "react";
 
+import { useForm } from "react-hook-form";
 
+import { useNavigate } from "react-router-dom";
 
-
-
-
-import {
-    Eye,
-    EyeOff,
-    UserRound,
-    Lock,
-} from 'lucide-react';
-
-import { useEffect, useState } from 'react';
-
-import { useForm } from 'react-hook-form';
-
-import { useNavigate } from 'react-router-dom';
-
-import z from 'zod';
+import z from "zod";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import {
-    useSendOtpMutation,
-    useSignInMutation,
-    useVerifyOtpMutation,
+  useSendOtpMutation,
+  useSignInMutation,
+  useVerifyOtpMutation,
 } from "@/lib/features/auth/authApi";
 
-import { useDispatch } from 'react-redux';
+import { useDispatch } from "react-redux";
 
-import { setUser } from '@/lib/features/auth/authSlice';
+import { setUser } from "@/lib/features/auth/authSlice";
 
-import { CREDENTIALS } from '@/contants';
+import { CREDENTIALS } from "@/contants";
 
-import { Button } from '@/components/ui/button';
+import { Button } from "@/components/ui/button";
 
-import { CustomInputField } from '@/components/form/FormFields';
+import { CustomInputField } from "@/components/form/FormFields";
+import { Spinner } from "@/components/ui/spinner";
 
-import { signInSchema } from '@/schema/signInSchema';
-import OTPVerification from '@/components/OTPVerification';
+import { signInSchema } from "@/schema/signInSchema";
+import OTPVerification from "@/components/OTPVerification";
+import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
 
-
-type SignFormValues =
-    z.infer<typeof signInSchema>;
+type SignFormValues = z.infer<typeof signInSchema>;
 
 type UseMeCred = {
-    role: string;
-    badge: string;
-    badgeClass: string;
-    email: string;
-    pass: string;
+  role: string;
+  badge: string;
+  badgeClass: string;
+  email: string;
+  pass: string;
 };
 
 export default function Auth() {
+  const navigate = useNavigate();
 
-    const navigate = useNavigate();
+  const dispatch = useDispatch();
 
-    const dispatch = useDispatch();
+  const [showPw, setShowPw] = useState(false);
 
-    const [showPw, setShowPw] =
-        useState(false);
+  // MFA STATES
+  const [step, setStep] = useState<"login" | "otp">("login");
 
-    // MFA STATES
-    const [step, setStep] =
-        useState<"login" | "otp">("login");
+  const [email, setEmail] = useState("");
 
-    const [email, setEmail] =
-        useState("");
+  const [otp, setOtp] = useState(["", "", "", "", "", ""]);
 
-    const [otp, setOtp] =
-        useState(["", "", "", "", "", ""]);
+  const [resendTimer, setResendTimer] = useState(30);
 
-    const [resendTimer, setResendTimer] =
-        useState(30);
+  // API
+  const [login, { isLoading }] = useSignInMutation();
 
-    // API
-    const [login, { isLoading }] =
-        useSignInMutation();
+  const [verifyOtp, { isLoading: verifyOtpLoading }] = useVerifyOtpMutation();
 
-    const [
-    verifyOtp,
-    {
-        isLoading: verifyOtpLoading
-    }
-] = useVerifyOtpMutation();
+  const [resendOtp, { isLoading: resendLoading }] = useSendOtpMutation();
 
-const [
-    resendOtp,
-    {
-        isLoading: resendLoading
-    }
-] = useSendOtpMutation();
+  // FORM
+  const { handleSubmit, setValue, control } = useForm<SignFormValues>({
+    resolver: zodResolver(signInSchema),
 
-    // FORM
-    const {
-        handleSubmit,
-        setValue,
-        control,
-    } = useForm<SignFormValues>({
-        resolver:
-            zodResolver(signInSchema),
+    defaultValues: {
+      email: "",
+      password: "",
+    },
+  });
 
-        defaultValues: {
-            email: "",
-            password: ""
-        }
-    });
+  // AUTO FILL
+  const handleUse = (cred: UseMeCred) => {
+    setValue("email", cred.email);
 
-    // AUTO FILL
-    const handleUse = (
-        cred: UseMeCred
-    ) => {
+    setValue("password", cred.pass);
+  };
 
-        setValue(
-            "email",
-            cred.email
-        );
-
-        setValue(
-            "password",
-            cred.pass
-        );
-    };
-
-    // LOGIN
-    async function onSubmit(
-        data: SignFormValues
-    ) {
-
-        try {
-
-            const response =
-                await login(data).unwrap();
-
-            if (
-                response?.data?.otpRequired
-            ) {
-
-                setEmail(data.email);
-
-                setStep("otp");
-
-                setResendTimer(30);
-            }
-
-        } catch (err) {
-
-            console.error(
-                'Failed to login:',
-                err
-            );
-        }
-    }
-
-    // VERIFY OTP
-    const handleVerifyOtp =
-        async () => {
-
-            try {
-
-                const response =
-                    await verifyOtp({
-                        email,
-                        otp: otp.join("")
-                    }).unwrap();
-
-                dispatch(
-                    setUser(response.data)
-                );
-
-                if (
-                    response?.data?.role ===
-                    'super_admin'
-                ) {
-
-                    navigate('/admin', {
-                        replace: true
-                    });
-
-                } else {
-
-                    navigate('/user', {
-                        replace: true
-                    });
-                }
-
-            } catch (err) {
-
-                console.error(
-                    "OTP verification failed",
-                    err
-                );
-            }
-        };
-
-    // RESEND OTP
-    const handleResendOtp = async () => {
-
+  // LOGIN
+  async function onSubmit(data: SignFormValues) {
     try {
+      const response = await login(data).unwrap();
 
-        await resendOtp({
-            email
-        }).unwrap();
+      if (response?.data?.otpRequired) {
+        setEmail(data.email);
 
-        // clear otp
-        setOtp([
-            "",
-            "",
-            "",
-            "",
-            "",
-            ""
-        ]);
+        setStep("otp");
 
-        // restart timer
         setResendTimer(30);
-
-        // focus first input
-        const firstInput =
-            document.getElementById(
-                "otp-0"
-            ) as HTMLInputElement;
-
-        firstInput?.focus();
-
+      }
     } catch (err) {
-
-        console.log(err);
+      console.error("Failed to login:", err);
     }
-};
+  }
 
-    // TIMER
-    useEffect(() => {
+  // VERIFY OTP
+  const handleVerifyOtp = async () => {
+    try {
+      const response = await verifyOtp({
+        email,
+        otp: otp.join(""),
+      }).unwrap();
 
-        let interval:
-            NodeJS.Timeout;
+      dispatch(setUser(response.data));
 
-        if (step === "otp" &&
-            resendTimer > 0
-        ) {
+      if (response?.data?.role === "super_admin") {
+        navigate("/admin", {
+          replace: true,
+        });
+      } else {
+        navigate("/user", {
+          replace: true,
+        });
+      }
+    } catch (err) {
+      console.error("OTP verification failed", err);
+    }
+  };
 
-            interval =
-                setInterval(() => {
+  // RESEND OTP
+  const handleResendOtp = async () => {
+    try {
+      await resendOtp({
+        email,
+      }).unwrap();
 
-                    setResendTimer(
-                        (prev) => prev - 1
-                    );
+      // clear otp
+      setOtp(["", "", "", "", "", ""]);
 
-                }, 1000);
-        }
+      // restart timer
+      setResendTimer(30);
 
-        return () =>
-            clearInterval(interval);
+      // focus first input
+      const firstInput = document.getElementById("otp-0") as HTMLInputElement;
 
-    }, [step, resendTimer]);
+      firstInput?.focus();
+    } catch (err) {
+      console.log(err);
+    }
+  };
 
-    return (
+  // TIMER
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
 
-        <div
-            className="
+    if (step === "otp" && resendTimer > 0) {
+      interval = setInterval(() => {
+        setResendTimer((prev) => prev - 1);
+      }, 1000);
+    }
+
+    return () => clearInterval(interval);
+  }, [step, resendTimer]);
+
+  return (
+    <div
+      className="
                 w-full
                 min-h-screen
                 bg-linear-to-br
@@ -469,20 +365,19 @@ const [
                 px-4
                 py-6
             "
-            style={{
-                background: `
+      style={{
+        background: `
                     radial-gradient(
                         circle at 50% 0%,
                         var(--color-maroon) 0%,
                         var(--color-maroon-dark) 100%
                     )
-                `
-            }}
-        >
-
-            {/* CARD */}
-            <div
-                className="
+                `,
+      }}
+    >
+      {/* CARD */}
+      <div
+        className="
                     bg-white
                     rounded-2xl
                     w-full
@@ -490,96 +385,74 @@ const [
                     animate-fade-up
                     p-6
                 "
-            >
+      >
+        {step === "login" && (
+          <img
+            src={getPublicAssetUrl("/iravya-logo.png")}
+            alt="Iravya logo"
+            width={160}
+            height={160}
+            loading="eager"
+            decoding="async"
+            className="text-center mx-auto"
+          />
+        )}
 
-                {
-                    step === 'login' && (
-                        <img
-                    src={'/iravya-logo.png'}
-                    width={160}
-                    height={160}
-                    className='text-center mx-auto'
-                />
-                    )
-                }
-
-                
-
-                {/* LOGIN STEP */}
-                {step === "login" && (
-                    <>
-
-                        <p
-                            className="
+        {/* LOGIN STEP */}
+        {step === "login" && (
+          <>
+            <p
+              className="
                                 text-sm
                                 text-[#7a7a8a]
                                 text-center
                                 mb-7
                                 font-normal
                             "
-                        >
-                            Enter your credentials to continue
-                        </p>
+            >
+              Enter your credentials to continue
+            </p>
 
-                        <form
-                            onSubmit={
-                                handleSubmit(
-                                    onSubmit
-                                )
-                            }
-                            className='space-y-2'
-                        >
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-2">
+              {/* EMAIL */}
+              <CustomInputField<SignFormValues>
+                name="email"
+                label="Email"
+                type="email"
+                placeholder="arjun.j@gmail.com"
+                control={control}
+                icon={UserRound}
+              />
 
-                            {/* EMAIL */}
-                            <CustomInputField<SignFormValues>
-                                name="email"
-                                label="Email"
-                                type='email'
-                                placeholder="arjun.j@gmail.com"
-                                control={control}
-                                icon={UserRound}
-                            />
-
-                            {/* PASSWORD */}
-                            <CustomInputField<SignFormValues>
-                                name="password"
-                                label="Password"
-                                type={
-                                    showPw
-                                        ? "text"
-                                        : "password"
-                                }
-                                placeholder="Password"
-                                control={control}
-                                icon={Lock}
-                                rightElement={
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            setShowPw(
-                                                (v) => !v
-                                            )
-                                        }
-                                        className="
+              {/* PASSWORD */}
+              <CustomInputField<SignFormValues>
+                name="password"
+                label="Password"
+                type={showPw ? "text" : "password"}
+                placeholder="Password"
+                control={control}
+                icon={Lock}
+                rightElement={
+                  <button
+                    type="button"
+                    onClick={() => setShowPw((v) => !v)}
+                    className="
                                             flex
                                             items-center
                                             text-gray-400
                                             hover:text-maroon
                                         "
-                                    >
-                                        {showPw ? (
-                                            <Eye size={18} />
-                                        ) : (
-                                            <EyeOff size={18} />
-                                        )}
-                                    </button>
-                                }
-                            />
+                  >
+                    {showPw ? <Eye size={18} /> : <EyeOff size={18} />}
+                  </button>
+                }
+              />
 
-                            {/* SUBMIT */}
-                            <Button
-                                type="submit"
-                                className="
+              {/* SUBMIT */}
+              <Button
+                type="submit"
+                disabled={isLoading}
+                className="
                                     btn-signin
                                     w-full
                                     py-3.5
@@ -594,67 +467,66 @@ const [
                                     transition-all
                                     duration-150
                                 "
-                                style={{
-                                    background:
-                                        "linear-gradient(135deg, #8b1a30, #6b1223)",
+                style={{
+                  background: "linear-gradient(135deg, #8b1a30, #6b1223)",
 
-                                    boxShadow:
-                                        "0 4px 18px rgba(139,26,48,0.32)",
-                                }}
-                            >
-                                {isLoading
-                                    ? 'Please wait...'
-                                    : 'Sign In'}
-                            </Button>
+                  boxShadow: "0 4px 18px rgba(139,26,48,0.32)",
+                }}
+              >
+                {isLoading ? (
+                  <div className="flex items-center justify-center gap-2">
+                    <Spinner className="text-white" />
+                    Signing in...
+                  </div>
+                ) : (
+                  "Sign In"
+                )}
+              </Button>
+            </form>
 
-                        </form>
-
-                        {/* DIVIDER */}
-                        <div
-                            className="
+            {/* DIVIDER */}
+            <div
+              className="
                                 flex
                                 items-center
                                 gap-3
                                 my-5
                             "
-                        >
-
-                            <div
-                                className="
+            >
+              <div
+                className="
                                     flex-1
                                     h-px
                                     bg-[#e8e8f0]
                                 "
-                            />
+              />
 
-                            <span
-                                className="
+              <span
+                className="
                                     text-xs
                                     font-semibold
                                     tracking-[0.5px]
                                     uppercase
                                     text-[#b0b0c0]
                                 "
-                            >
-                                Default Credentials
-                            </span>
+              >
+                Default Credentials
+              </span>
 
-                            <div
-                                className="
+              <div
+                className="
                                     flex-1
                                     h-px
                                     bg-[#e8e8f0]
                                 "
-                            />
+              />
+            </div>
 
-                        </div>
-
-                        {/* CREDENTIALS */}
-                        {CREDENTIALS.map((cred) => (
-
-                            <div
-                                key={cred.role}
-                                className="
+            {/* CREDENTIALS */}
+            {CREDENTIALS.map((cred) => (
+              <div
+                key={cred.role}
+                className="
                                     cred-card
                                     flex
                                     items-center
@@ -670,36 +542,33 @@ const [
                                     duration-150
                                     cursor-default
                                 "
-                            >
-
-                                <div
-                                    className="
+              >
+                <div
+                  className="
                                         flex
                                         flex-col
                                         gap-1
                                     "
-                                >
-
-                                    <div
-                                        className="
+                >
+                  <div
+                    className="
                                             flex
                                             items-center
                                             gap-2
                                         "
-                                    >
-
-                                        <span
-                                            className="
+                  >
+                    <span
+                      className="
                                                 text-xs
                                                 font-semibold
                                                 text-[#1a1a2e]
                                             "
-                                        >
-                                            {cred.role}
-                                        </span>
+                    >
+                      {cred.role}
+                    </span>
 
-                                        <span
-                                            className={`
+                    <span
+                      className={`
                                                 text-xs
                                                 font-semibold
                                                 px-2
@@ -709,31 +578,27 @@ const [
                                                 border
                                                 ${cred.badgeClass}
                                             `}
-                                        >
-                                            {cred.badge}
-                                        </span>
+                    >
+                      {cred.badge}
+                    </span>
+                  </div>
 
-                                    </div>
-
-                                    <span
-                                        className="
+                  <span
+                    className="
                                             text-xs
                                             text-[#9090a0]
                                         "
-                                    >
-                                        {cred.email}
-                                        {" / "}
-                                        {cred.pass}
-                                    </span>
+                  >
+                    {cred.email}
+                    {" / "}
+                    {cred.pass}
+                  </span>
+                </div>
 
-                                </div>
-
-                                <button
-                                    type="button"
-                                    onClick={() =>
-                                        handleUse(cred)
-                                    }
-                                    className="
+                <button
+                  type="button"
+                  onClick={() => handleUse(cred)}
+                  className="
                                         use-btn
                                         text-xs
                                         font-semibold
@@ -746,103 +611,77 @@ const [
                                         duration-150
                                         p-0
                                     "
-                                >
-                                    Use →
-                                </button>
+                >
+                  Use →
+                </button>
+              </div>
+            ))}
+          </>
+        )}
 
-                            </div>
-
-                        ))}
-
-                    </>
-                )}
-
-                {/* OTP STEP */}
-                {step === "otp" && (
-                     <div
-                                className={`
+        {/* OTP STEP */}
+        {step === "otp" && (
+          <div
+            className={`
                 rounded-2xl
                 border
                 bg-white
                 p-5
                 space-y-5
             `}
-                            >
+          >
+            <div>
+              <h3 className={`text-center font-semibold text-lg`}>
+                Verify OTP
+              </h3>
 
-                                <div>
+              <p
+                className={`text-center ext-sm text-muted-foreground leading-5`}
+              >
+                Enter the 6 digit OTP sent to {email}
+              </p>
+            </div>
 
-                                    <h3 className={`text-center font-semibold text-lg`}>
-                                        Verify OTP
-                                    </h3>
+            <OTPVerification
+              otp={otp}
+              setOtp={setOtp}
+              // title="Verify OTP"
 
-                                    <p className={`text-center ext-sm text-muted-foreground leading-5`}>
-                                        Enter the 6 digit OTP
-                            sent to {email}
-                                    </p>
+              // description={`
+              //     Enter the 6 digit OTP
+              //     sent to ${email}
+              // `}
 
-                                </div>
-
-                    <OTPVerification
-                        otp={otp}
-                        setOtp={setOtp}
-
-                        // title="Verify OTP"
-
-                        // description={`
-                        //     Enter the 6 digit OTP
-                        //     sent to ${email}
-                        // `}
-
-                        handleVerifyOtp={
-                            handleVerifyOtp
-                        }
-
-                        handleResendOtp={
-                            handleResendOtp
-                        }
-                        verifyButtonText="Verify"
-
-                        verifyOtpLoading={
-                            verifyOtpLoading
-                        }
-
-                        resendLoading={resendLoading}
-
-                        resendTimer={
-                            resendTimer
-                        }
-
-                        className="
+              handleVerifyOtp={handleVerifyOtp}
+              handleResendOtp={handleResendOtp}
+              verifyButtonText="Verify"
+              verifyOtpLoading={verifyOtpLoading}
+              resendLoading={resendLoading}
+              resendTimer={resendTimer}
+              className="
                             border-0
                             p-0
                             justify-center
                             text-center
                         "
-                    />
-                    </div>
+            />
+          </div>
+        )}
 
-                )}
-
-                {/* FOOTER */}
-                <p
-                    className='
+        {/* FOOTER */}
+        <p
+          className="
                         text-xs
                         text-center
                         font-semibold
                         text-muted-foreground
                         mt-5
-                    '
-                >
-                    Powered by
-                    <span
-                        className='text-maroon-dark'
-                    >
-                        {" "}Iravya
-                    </span>
-                </p>
-
-            </div>
-
-        </div>
-    );
+                    "
+        >
+          Powered by
+          <span className="text-maroon-dark"> Iravya</span>
+        </p>
+      </div>
+    </div>
+  );
 }

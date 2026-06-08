@@ -272,7 +272,7 @@ export default function EmployeeForm({
                 control={control}
                 type="email"
                 icon={Mail}
-                disabled={isEdit}
+                // disabled={isEdit}
               />
 
               <CustomInputField<EmployeeFormValues>

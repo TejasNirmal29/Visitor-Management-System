@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
@@ -37,6 +38,7 @@ import VisitorCard from "./VisitorCard";
 import { visitorSchema } from "@/schema/visitorSchema";
 import OTPVerification from "@/components/OTPVerification";
 import { useGetGoogleCalendarStatusQuery } from "@/lib/features/employee/employeeApi";
+import { getBaseUrl } from "@/lib/utils/urlConfig";
 
 const singleVisitorSchema = visitorSchema.pick({
   first_name: true,
@@ -254,9 +256,12 @@ export default function PreSchedule() {
         >
           <div className="flex items-center gap-3">
             <img
-              src={"/app.png"}
+              src={getPublicAssetUrl("/app.png")}
+              alt="VisitMi logo"
               width={40}
               height={40}
+              loading="eager"
+              decoding="async"
               className="text-center mx-auto mb-2 bg-white rounded-full"
             />
             {/* <div className="w-9 h-9 rounded-lg flex items-center justify-center bg-amber-500 text-maroon border-2 border-orange-200 font-bold text-lg shadow-md">
@@ -572,7 +577,7 @@ export default function PreSchedule() {
                   <Button
                     type="button"
                     onClick={() => {
-                      window.location.href = `http://localhost:5000/?email=${encodeURIComponent(empEmail)}&redirect=/employee`;
+                      window.location.href = `${getBaseUrl()}/api/v1/auth/google/?email=${encodeURIComponent(empEmail)}&redirect=/employee`;
                     }}
                     className="bg-[#4285F4] hover:bg-[#3367d6] text-white"
                   >

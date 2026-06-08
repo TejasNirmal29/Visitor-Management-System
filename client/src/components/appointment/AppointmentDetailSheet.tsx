@@ -1,8 +1,8 @@
 import {
-    Sheet,
-    SheetContent,
-    SheetHeader,
-    SheetTitle,
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
 } from "@/components/ui/sheet";
 import { useRef } from "react";
 import { useReactToPrint } from "react-to-print";
@@ -11,403 +11,378 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 import {
-    User,
-    Mail,
-    Phone,
-    Building2,
-    Briefcase,
-    Laptop,
-    Car,
-    CalendarDays,
-    Clock,
-    BadgeCheck,
-    CheckCircle2,
-    // XCircle,
-    LogOut,
-    // ShieldCheck,
-    IdCard,
+  User,
+  Mail,
+  Phone,
+  Building2,
+  Briefcase,
+  Laptop,
+  Car,
+  CalendarDays,
+  Clock,
+  BadgeCheck,
+  CheckCircle2,
+  // XCircle,
+  LogOut,
+  // ShieldCheck,
+  IdCard,
 } from "lucide-react";
 
 import { format, parseISO } from "date-fns";
 import type { AppointmentRow } from "@/types";
+import { resolveImageUrl } from "@/lib/utils/helperFunctions";
 
 type Props = {
-    appointment: AppointmentRow | null;
-    open: boolean;
-    onClose: (open: boolean) => void;
+  appointment: AppointmentRow | null;
+  open: boolean;
+  onClose: (open: boolean) => void;
 };
 
 function DetailRow({
-    icon: Icon,
-    label,
-    value,
+  icon: Icon,
+  label,
+  value,
 }: {
-    icon: any;
-    label: string;
-    value: React.ReactNode;
+  icon: any;
+  label: string;
+  value: React.ReactNode;
 }) {
-    return (
-       <div className="flex items-start gap-3 py-3 border-b last:border-0">
-            <div className="w-9 h-9 rounded-lg bg-gold flex items-center justify-center shrink-0">
-                <Icon size={16} className="text-white" />
-            </div>
+  return (
+    <div className="flex items-start gap-3 py-3 border-b last:border-0">
+      <div className="w-9 h-9 rounded-lg bg-gold flex items-center justify-center shrink-0">
+        <Icon size={16} className="text-white" />
+      </div>
 
-            <div className="flex-1 min-w-0">
-                <p className="text-xs uppercase tracking-wider text-maroon font-bold mb-1">
-                    {label}
-                </p>
+      <div className="flex-1 min-w-0">
+        <p className="text-xs uppercase tracking-wider text-maroon font-bold mb-1">
+          {label}
+        </p>
 
-                <div className="text-sm font-medium text-gray-800 wrap-break-words">
-                    {value || "—"}
-                </div>
-            </div>
+        <div className="text-sm font-medium text-gray-800 wrap-break-words">
+          {value || "—"}
         </div>
-    );
+      </div>
+    </div>
+  );
 }
 
 export default function AppointmentDetailSheet({
-    appointment,
-    open,
-    onClose,
+  appointment,
+  open,
+  onClose,
 }: Props) {
-    if (!appointment) return null;
+  if (!appointment) return null;
 
-    const printRef = useRef<HTMLDivElement>(null);
+  const printRef = useRef<HTMLDivElement>(null);
 
-    const visitorName = `${appointment.visitor_first_name} ${appointment.visitor_last_name}`;
+  const visitorName = `${appointment.visitor_first_name} ${appointment.visitor_last_name}`;
 
-    const employeeName = `${appointment.employee_first_name} ${appointment.employee_last_name}`;
+  const employeeName = `${appointment.employee_first_name} ${appointment.employee_last_name}`;
+  const visitorImageUrl = resolveImageUrl(appointment.visitor_img);
 
+  function handleImageClick(url: string) {
+    window.open(url, "_blank");
+  }
 
-    function handleImageClick(url: string) {
-        window.open(
-            url,
-            "_blank"
-        );
-    }
+  const handlePrint = useReactToPrint({
+    contentRef: printRef,
+    documentTitle: "Appointment Details",
+  });
 
-    const handlePrint = useReactToPrint({
-        contentRef: printRef,
-        documentTitle: 'Appointment Details'
+  return (
+    <Sheet open={open} onOpenChange={onClose}>
+      <SheetContent className="sheet-print w-full sm:max-w-xl p-0 bg-white overflow-y-auto">
+        <div ref={printRef}>
+          {/* HEADER */}
+          <SheetHeader className="border-b p-4">
+            <div className="flex items-center gap-4">
+              <div className="min-w-0">
+                <SheetTitle className="text-xl font-bold">
+                  Appointment Details
+                </SheetTitle>
 
-    })
-
-    return (
-        <Sheet open={open} onOpenChange={onClose}>
-            <SheetContent className="sheet-print w-full sm:max-w-xl p-0 bg-white overflow-y-auto">
-                <div ref={printRef}>
-                {/* HEADER */}
-                <SheetHeader className="border-b p-4">
-                    <div className="flex items-center gap-4">
-
-                        <div className="min-w-0">
-                            <SheetTitle className="text-xl font-bold">
-                                Appointment Details
-                            </SheetTitle>
-
-                            {/* <p className="text-sm text-gray-500 mt-1 break-all">
+                {/* <p className="text-sm text-gray-500 mt-1 break-all">
                                 ID: {appointment.appointment_id}
                             </p> */}
-                        </div>
+              </div>
 
-                        <Badge
-                            className={
-                                appointment.check_out
-                                    ? "bg-gray-100 text-gray-600"
-                                    : appointment.is_approve
-                                        ? "bg-green-100 text-green-700"
-                                        : appointment.is_rejected
-                                            ? "bg-red-100 text-red-700"
-                                            : "bg-amber-100 text-amber-700"
-                            }
-                        >
-                            {appointment.check_out
-                                ? "Checked out"
-                                : appointment.is_approve
-                                    ? "Approved"
-                                    : appointment.is_rejected
-                                        ? "Rejected"
-                                        : "Pending"}
-                        </Badge>
-                    </div>
+              <Badge
+                className={
+                  appointment.check_out
+                    ? "bg-gray-100 text-gray-600"
+                    : appointment.is_approve
+                      ? "bg-green-100 text-green-700"
+                      : appointment.is_rejected
+                        ? "bg-red-100 text-red-700"
+                        : "bg-amber-100 text-amber-700"
+                }
+              >
+                {appointment.check_out
+                  ? "Checked out"
+                  : appointment.is_approve
+                    ? "Approved"
+                    : appointment.is_rejected
+                      ? "Rejected"
+                      : "Pending"}
+              </Badge>
+            </div>
 
-                    {/* QUICK STATS */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-5">
+            {/* QUICK STATS */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-5">
+              <div className="rounded-xl border bg-gray-50 p-3">
+                <p className="text-xs text-gray-400 mb-1">Type</p>
 
-                        <div className="rounded-xl border bg-gray-50 p-3">
-                            <p className="text-xs text-gray-400 mb-1">
-                                Type
-                            </p>
+                <p className="text-xs font-semibold">
+                  {appointment.is_preschedule ? "Pre-Schedule" : "Walk-In"}
+                </p>
+              </div>
 
-                            <p className="text-xs font-semibold">
-                                {appointment.is_preschedule
-                                    ? "Pre-Schedule"
-                                    : "Walk-In"}
-                            </p>
-                        </div>
+              <div className="rounded-xl border bg-gray-50 p-3">
+                <p className="text-xs text-gray-400 mb-1">Laptop</p>
 
-                        <div className="rounded-xl border bg-gray-50 p-3">
-                            <p className="text-xs text-gray-400 mb-1">
-                                Laptop
-                            </p>
+                <p className="text-xs font-semibold">
+                  {appointment.is_laptop ? "Yes" : "No"}
+                </p>
+              </div>
 
-                            <p className="text-xs font-semibold">
-                                {appointment.is_laptop ? "Yes" : "No"}
-                            </p>
-                        </div>
+              <div className="rounded-xl border bg-gray-50 p-3">
+                <p className="text-xs text-gray-400 mb-1">Vehicle</p>
 
-                        <div className="rounded-xl border bg-gray-50 p-3">
-                            <p className="text-xs text-gray-400 mb-1">
-                                Vehicle
-                            </p>
+                <p className="text-xs font-semibold">
+                  {appointment.is_vehicle ? "Yes" : "No"}
+                </p>
+              </div>
 
-                            <p className="text-xs font-semibold">
-                                {appointment.is_vehicle ? "Yes" : "No"}
-                            </p>
-                        </div>
+              <div className="rounded-xl border bg-gray-50 p-3">
+                <p className="text-xs text-gray-400 mb-1">Visitor ID</p>
 
-                        <div className="rounded-xl border bg-gray-50 p-3">
-                            <p className="text-xs text-gray-400 mb-1">
-                                Visitor ID
-                            </p>
+                <p className="text-xs font-semibold">
+                  {appointment.pass_id || "Not set"}
+                </p>
+              </div>
+            </div>
+          </SheetHeader>
 
-                            <p className="text-xs font-semibold">
-                                {appointment.pass_id || "Not set"}
-                            </p>
-                        </div>
-                    </div>
-                </SheetHeader>
+          <div className="p-4 bg-white">
+            {/* VISITOR */}
+            <section className="print-section mb-6">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
+                Visitor Information
+              </h3>
 
-                <div className="p-4 bg-white">
+              <div className="rounded-2xl border bg-white p-4 print-card">
+                {appointment.visitor_img && (
+                  <img
+                    src={visitorImageUrl}
+                    alt={`${visitorName} profile photo`}
+                    width={200}
+                    height={200}
+                    loading="lazy"
+                    decoding="async"
+                    onClick={() => handleImageClick(visitorImageUrl)}
+                    className="border border-gray-200 rounded-md cursor-pointer"
+                  />
+                )}
 
-                    {/* VISITOR */}
-                    <section  className="print-section mb-6">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
-                            Visitor Information
-                        </h3>
+                <DetailRow
+                  icon={User}
+                  label="Visitor Name"
+                  value={visitorName}
+                />
 
-                        <div className="rounded-2xl border bg-white p-4 print-card">
-                            {
-                                appointment.visitor_img &&
-                                <img
-                                    src={appointment.visitor_img}
-                                    width={200}
-                                    height={200}
-                                    onClick={() => handleImageClick(appointment.visitor_img)}
-                                    className="border border-gray-200 rounded-md cursor-pointer"
-                                />
-                            }
+                <DetailRow
+                  icon={Mail}
+                  label="Visitor Email"
+                  value={appointment.visitor_email}
+                />
 
-                            <DetailRow
-                                icon={User}
-                                label="Visitor Name"
-                                value={visitorName}
-                            />
+                <DetailRow
+                  icon={Phone}
+                  label="Visitor Phone"
+                  value={appointment.visitor_phone}
+                />
 
-                            <DetailRow
-                                icon={Mail}
-                                label="Visitor Email"
-                                value={appointment.visitor_email}
-                            />
+                <DetailRow
+                  icon={Briefcase}
+                  label="Position"
+                  value={appointment.visitor_position}
+                />
 
-                            <DetailRow
-                                icon={Phone}
-                                label="Visitor Phone"
-                                value={appointment.visitor_phone}
-                            />
+                <DetailRow
+                  icon={Building2}
+                  label="Company"
+                  value={appointment.company}
+                />
+              </div>
+            </section>
 
-                            <DetailRow
-                                icon={Briefcase}
-                                label="Position"
-                                value={appointment.visitor_position}
-                            />
+            {/* HOST */}
+            <section className="print-section mb-6">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
+                Host Information
+              </h3>
 
-                            <DetailRow
-                                icon={Building2}
-                                label="Company"
-                                value={appointment.company}
-                            />
-                        </div>
-                    </section>
+              <div className="rounded-2xl border bg-white px-4 print-card">
+                <DetailRow
+                  icon={User}
+                  label="Employee Name"
+                  value={employeeName}
+                />
 
-                    {/* HOST */}
-                    <section  className="print-section mb-6">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
-                            Host Information
-                        </h3>
+                <DetailRow
+                  icon={Mail}
+                  label="Employee Email"
+                  value={appointment.employee_email}
+                />
 
-                        <div className="rounded-2xl border bg-white px-4 print-card">
+                <DetailRow
+                  icon={Phone}
+                  label="Employee Phone"
+                  value={appointment.employee_phone}
+                />
 
-                            <DetailRow
-                                icon={User}
-                                label="Employee Name"
-                                value={employeeName}
-                            />
+                <DetailRow
+                  icon={Briefcase}
+                  label="Employee Position"
+                  value={appointment.employee_position}
+                />
 
-                            <DetailRow
-                                icon={Mail}
-                                label="Employee Email"
-                                value={appointment.employee_email}
-                            />
-
-                            <DetailRow
-                                icon={Phone}
-                                label="Employee Phone"
-                                value={appointment.employee_phone}
-                            />
-
-                            <DetailRow
-                                icon={Briefcase}
-                                label="Employee Position"
-                                value={appointment.employee_position}
-                            />
-
-                            {/* <DetailRow
+                {/* <DetailRow
                                 icon={ShieldCheck}
                                 label="Department ID"
                                 value={appointment.department}
                             /> */}
-                        </div>
-                    </section>
+              </div>
+            </section>
 
-                    {/* VISIT INFO */}
-                    <section  className="print-section mb-6">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
-                            Visit Information
-                        </h3>
+            {/* VISIT INFO */}
+            <section className="print-section mb-6">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
+                Visit Information
+              </h3>
 
-                        <div className="rounded-2xl border bg-white px-4">
+              <div className="rounded-2xl border bg-white px-4">
+                <DetailRow
+                  icon={CalendarDays}
+                  label="Scheduled Date"
+                  value={
+                    appointment.date_time
+                      ? format(parseISO(appointment.date_time), "dd MMM yyyy")
+                      : "—"
+                  }
+                />
 
-                            <DetailRow
-                                icon={CalendarDays}
-                                label="Scheduled Date"
-                                value={
-                                    appointment.date_time
-                                        ? format(
-                                            parseISO(appointment.date_time),
-                                            "dd MMM yyyy"
-                                        )
-                                        : "—"
-                                }
-                            />
+                <DetailRow
+                  icon={Clock}
+                  label="Scheduled Time"
+                  value={
+                    appointment.date_time
+                      ? format(parseISO(appointment.date_time), "hh:mm a")
+                      : "—"
+                  }
+                />
 
-                            <DetailRow
-                                icon={Clock}
-                                label="Scheduled Time"
-                                value={
-                                    appointment.date_time
-                                        ? format(
-                                            parseISO(appointment.date_time),
-                                            "hh:mm a"
-                                        )
-                                        : "—"
-                                }
-                            />
+                <DetailRow
+                  icon={CheckCircle2}
+                  label="Check In"
+                  value={
+                    appointment.check_in
+                      ? `${format(
+                          parseISO(appointment.check_in),
+                          "dd MMM yyyy hh:mm a",
+                        )}`
+                      : "Not checked in"
+                  }
+                />
 
-                            <DetailRow
-                                icon={CheckCircle2}
-                                label="Check In"
-                                value={
-                                    appointment.check_in
-                                        ? `${format(
-                                            parseISO(appointment.check_in),
-                                            "dd MMM yyyy hh:mm a"
-                                        )}`
-                                        : "Not checked in"
-                                }
-                            />
+                <DetailRow
+                  icon={LogOut}
+                  label="Check Out"
+                  value={
+                    appointment.check_out
+                      ? `${format(
+                          parseISO(appointment.check_out),
+                          "dd MMM yyyy hh:mm a",
+                        )}`
+                      : "Not checked out"
+                  }
+                />
 
-                            <DetailRow
-                                icon={LogOut}
-                                label="Check Out"
-                                value={
-                                    appointment.check_out
-                                        ? `${format(
-                                            parseISO(appointment.check_out),
-                                            "dd MMM yyyy hh:mm a"
-                                        )}`
-                                        : "Not checked out"
-                                }
-                            />
+                <DetailRow
+                  icon={BadgeCheck}
+                  label="Approval Status"
+                  value={
+                    appointment.is_approve
+                      ? "Approved"
+                      : appointment.is_rejected
+                        ? "Rejected"
+                        : "Pending"
+                  }
+                />
+              </div>
+            </section>
 
-                            <DetailRow
-                                icon={BadgeCheck}
-                                label="Approval Status"
-                                value={
-                                    appointment.is_approve
-                                        ? "Approved"
-                                        : appointment.is_rejected
-                                            ? "Rejected"
-                                            : "Pending"
-                                }
-                            />
-                        </div>
-                    </section>
+            {/* ASSETS */}
+            {(appointment.is_laptop || appointment.is_vehicle) && (
+              <section className="print-section mb-6">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
+                  Assets
+                </h3>
 
-                    {/* ASSETS */}
-                    {(appointment.is_laptop || appointment.is_vehicle) && (
-                        <section className="print-section mb-6">
-                            <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
-                                Assets
-                            </h3>
+                <div className="rounded-2xl border bg-white px-4 print-card">
+                  {appointment.is_laptop && (
+                    <>
+                      <DetailRow
+                        icon={Laptop}
+                        label="Laptop Make"
+                        value={appointment.laptop_make}
+                      />
 
-                            <div className="rounded-2xl border bg-white px-4 print-card">
+                      <DetailRow
+                        icon={Laptop}
+                        label="Laptop Model"
+                        value={appointment.laptop_model}
+                      />
 
-                                {appointment.is_laptop && (
-                                    <>
-                                        <DetailRow
-                                            icon={Laptop}
-                                            label="Laptop Make"
-                                            value={appointment.laptop_make}
-                                        />
+                      <DetailRow
+                        icon={IdCard}
+                        label="Laptop Serial Number"
+                        value={appointment.laptop_serial_no}
+                      />
+                    </>
+                  )}
 
-                                        <DetailRow
-                                            icon={Laptop}
-                                            label="Laptop Model"
-                                            value={appointment.laptop_model}
-                                        />
-
-                                        <DetailRow
-                                            icon={IdCard}
-                                            label="Laptop Serial Number"
-                                            value={appointment.laptop_serial_no}
-                                        />
-                                    </>
-                                )}
-
-                                {appointment.is_vehicle && (
-                                    <DetailRow
-                                        icon={Car}
-                                        label="Vehicle Number"
-                                        value={appointment.vehicle_no}
-                                    />
-                                )}
-                            </div>
-                        </section>
-                    )}
-
+                  {appointment.is_vehicle && (
+                    <DetailRow
+                      icon={Car}
+                      label="Vehicle Number"
+                      value={appointment.vehicle_no}
+                    />
+                  )}
                 </div>
-                </div>
+              </section>
+            )}
+          </div>
+        </div>
 
-                {/* FOOTER */}
-                <div className="sticky bottom-0 border-t bg-white p-4 flex gap-3">
-                    <Button
-                        variant="outline"
-                        className="flex-1 bg-maroon text-white hover:bg-maroon-dark hover:text-white"
-                        onClick={handlePrint}
-                    >
-                        Print / Download
-                    </Button>
-                    <Button
-                        variant="outline"
-                        className="flex-1"
-                        onClick={() => onClose(false)}
-                    >
-                        Close
-                    </Button>
-                </div>
-
-            </SheetContent>
-        </Sheet>
-    );
+        {/* FOOTER */}
+        <div className="sticky bottom-0 border-t bg-white p-4 flex gap-3">
+          <Button
+            variant="outline"
+            className="flex-1 bg-maroon text-white hover:bg-maroon-dark hover:text-white"
+            onClick={handlePrint}
+          >
+            Print / Download
+          </Button>
+          <Button
+            variant="outline"
+            className="flex-1"
+            onClick={() => onClose(false)}
+          >
+            Close
+          </Button>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
 }

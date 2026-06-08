@@ -1,31 +1,31 @@
 import ApiResponse from "../utils/ApiResponse.js";
 import bcrypt from "bcryptjs";
-import sql from '../db/database.js'
-import asyncHandler from "../utils/asyncHandler.js"
+import sql from "../db/database.js";
+import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
-import crypto from 'crypto';
+import crypto from "crypto";
 import sendResponse from "../utils/sendResponse.js";
 import {
-    chekIsApproveService,
-    preScheduleService,
-    allSuperAdminService,
-    employeeEsistService,
-    getGoogleCalendarStatusService
+  chekIsApproveService,
+  preScheduleService,
+  allSuperAdminService,
+  employeeEsistService,
+  getGoogleCalendarStatusService,
 } from "../services/employeeServices.js";
 import { getIO } from "../config/socket.js";
 import { userExistbyemailService } from "../services/auth.service.js";
 import { sendEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "../services/audit.service.js";
+import { log } from "console";
 
 const sendEmailToSuperAdmin = asyncHandler(async (employee) => {
-    const super_admin = await allSuperAdminService()
-    for (let s of super_admin) {
-
-        await sendEmail({
-            to: s.email,
-            subject: "Appoiment Check-In Missed-use",
-            html: `
+  const super_admin = await allSuperAdminService();
+  for (let s of super_admin) {
+    await sendEmail({
+      to: s.email,
+      subject: "Appoiment Check-In Missed-use",
+      html: `
                 html
             <!DOCTYPE html>
             <html lang="en">
@@ -116,11 +116,15 @@ const sendEmailToSuperAdmin = asyncHandler(async (employee) => {
 
                     <div class="user-info">
 
-                        ${Object.values(employee).map(value => `
+                        ${Object.values(employee)
+                          .map(
+                            (value) => `
 
                             <p>${escapeHtml(value)}</p>
 
-                        `).join('')}
+                        `,
+                          )
+                          .join("")}
                         
                     </div>
                     <p>
@@ -138,38 +142,43 @@ const sendEmailToSuperAdmin = asyncHandler(async (employee) => {
 
             </body>
             </html>
-            `
-
-        })
-    }
-
-})
+            `,
+    });
+  }
+});
 
 const generateOTP = () => {
-    return Math.floor(100000 + Math.random() * 900000).toString();
+  return Math.floor(100000 + Math.random() * 900000).toString();
 };
 
 const chekIsApprove = asyncHandler(async (req, res) => {
-    const is_approve = req.query.is_approve === "true"
-    const { appointment_id } = req.params
-    const appoinment = await chekIsApproveService(is_approve, appointment_id, req.ip)
+  const is_approve = req.query.is_approve === "true";
+  const { appointment_id } = req.params;
+  const appoinment = await chekIsApproveService(
+    is_approve,
+    appointment_id,
+    req.ip,
+  );
+  console.log(req.user.email);
 
-    const audit_data = {
-        "ip": req.ip,
-        "action": 'checkin_approval',
-        "audit_record": {
-            "updated_by": {
-                "email": req.user.email,
-                "name": `${req.user.first_name} ${req.user.last_name}`,
-                "phone": req.user.phone
-            },
-            ...appoinment,
-            "message": "Data is updated successfully"
-        },
-    }
+  const user = req.body.user;
 
-    await auditService(audit_data)
-    res.send(`'
+  const audit_data = {
+    ip: req.ip,
+    action: "checkin_approval",
+    audit_record: {
+      updated_by: {
+        email: user.email || appoinment.employee_email,
+        name: `${user.first_name || appoinment.employee_first_name} ${user.last_name || appoinment.employee_last_name}`,
+        phone: user.phone || appoinment.employee_phone,
+      },
+      ...appoinment,
+      message: "Data is updated successfully",
+    },
+  };
+
+  await auditService(audit_data);
+  res.send(`'
         <!DOCTYPE html>
             <html lang="en">
             <head>
@@ -259,8 +268,9 @@ const chekIsApprove = asyncHandler(async (req, res) => {
                 margin-bottom: 28px;
 
                 background: ${is_approve ? "#ecfdf3" : "#fef2f2"};
-                box-shadow: 0 0 0 12px ${is_approve ? "#dcfce766" : "#fee2e255"
-        };
+                box-shadow: 0 0 0 12px ${
+                  is_approve ? "#dcfce766" : "#fee2e255"
+                };
                 }
 
                 h1 {
@@ -399,8 +409,9 @@ const chekIsApprove = asyncHandler(async (req, res) => {
 
                 <div class="icon-wrap">
 
-                ${is_approve
-            ? `
+                ${
+                  is_approve
+                    ? `
                     <svg width="44" height="44" fill="none" stroke="#16a34a"
                     stroke-width="2.5" stroke-linecap="round"
                     stroke-linejoin="round" viewBox="0 0 24 24">
@@ -410,7 +421,7 @@ const chekIsApprove = asyncHandler(async (req, res) => {
 
                     </svg>
                 `
-            : `
+                    : `
                     <svg width="44" height="44" fill="none" stroke="#dc2626"
                     stroke-width="2.5" stroke-linecap="round"
                     stroke-linejoin="round" viewBox="0 0 24 24">
@@ -421,7 +432,7 @@ const chekIsApprove = asyncHandler(async (req, res) => {
 
                     </svg>
                 `
-        }
+                }
 
                 </div>
 
@@ -432,10 +443,11 @@ const chekIsApprove = asyncHandler(async (req, res) => {
 
                 <p class="subtitle">
                 Your response has been recorded successfully.
-                ${is_approve
-            ? "The visitor has been notified about the approval."
-            : "The visitor has been notified about the denial."
-        }
+                ${
+                  is_approve
+                    ? "The visitor has been notified about the approval."
+                    : "The visitor has been notified about the denial."
+                }
                 </p>
 
                 <div class="visitor-card">
@@ -486,33 +498,26 @@ const chekIsApprove = asyncHandler(async (req, res) => {
             </body>
             </html>
         
-    `)
+    `);
 
-    const io = getIO();
+  const io = getIO();
 
-    io.emit("appointment_updated", {
-        type: is_approve ? "approved" : "denied",
-        data: appoinment
-    });
-    // sendResponse(res, 200, appoinment, is_approve?"Approved Meet":"Deny Meet")
-
-})
-
-
-
+  io.emit("appointment_updated", {
+    type: is_approve ? "approved" : "denied",
+    data: appoinment,
+  });
+  // sendResponse(res, 200, appoinment, is_approve?"Approved Meet":"Deny Meet")
+});
 
 const sendOtp = asyncHandler(async (req, res) => {
+  const { employee_email } = req.body;
 
-    const { employee_email } = req.body;
+  const userExist = await employeeEsistService(employee_email);
 
-    const userExist =
-        await employeeEsistService(employee_email);
+  if (userExist) {
+    const otp = generateOTP();
 
-    if (userExist) {
-
-        const otp = generateOTP();
-
-        await sql`
+    await sql`
 
             INSERT INTO email_otp
             (
@@ -536,10 +541,10 @@ const sendOtp = asyncHandler(async (req, res) => {
 
         `;
 
-        await sendEmail({
-            to: employee_email,
-            subject: "OTP for prescheduling appointment",
-            html: `
+    await sendEmail({
+      to: employee_email,
+      subject: "OTP for prescheduling appointment",
+      html: `
                 <div style="
                     font-family: Arial;
                     max-width:500px;
@@ -566,36 +571,21 @@ const sendOtp = asyncHandler(async (req, res) => {
                     </p>
 
                 </div>
-            `
-        });
+            `,
+    });
 
-        sendResponse(
-            res,
-            200,
-            [],
-            "OTP sent successfully"
-        );
+    sendResponse(res, 200, [], "OTP sent successfully");
+  } else {
+    await sendEmailToSuperAdmin(req.body);
 
-    }
-    else {
-
-        await sendEmailToSuperAdmin(req.body);
-
-        sendResponse(
-            res,
-            404,
-            [],
-            "Employee not exist"
-        );
-    }
-
+    sendResponse(res, 404, [], "Employee not exist");
+  }
 });
 
-
 const verifyOtp = asyncHandler(async (req, res) => {
-    const { otp, email } = req.body
+  const { otp, email } = req.body;
 
-    const result = await sql`
+  const result = await sql`
 
         SELECT *
 
@@ -610,127 +600,111 @@ const verifyOtp = asyncHandler(async (req, res) => {
         LIMIT 1
     `;
 
-    if (result.length === 0) {
-        const userExist = await employeeEsistService(email)
+  if (result.length === 0) {
+    const userExist = await employeeEsistService(email);
 
-        await sendEmailToSuperAdmin({
-            "full_name": `${userExist.first_name} ${userExist.last_name}`,
-            "email": userExist.email, "phone": userExist.phone, "company": userExist.company, "position": userExist.position
-        })
-        throw new ApiError(401, "OTP is invalid or Expired")
+    await sendEmailToSuperAdmin({
+      full_name: `${userExist.first_name} ${userExist.last_name}`,
+      email: userExist.email,
+      phone: userExist.phone,
+      company: userExist.company,
+      position: userExist.position,
+    });
+    throw new ApiError(401, "OTP is invalid or Expired");
+  }
+  const employee = await employeeEsistService(email);
 
-    }
-    const employee = await employeeEsistService(email);
-
-    return sendResponse(
-        res,
-        200,
-        {
-            otpVerified: true,
-            google_calendar_connected: employee.google_calendar_connected,
-        },
-        "OTP is verified"
-    );
-})
-
+  return sendResponse(
+    res,
+    200,
+    {
+      otpVerified: true,
+      google_calendar_connected: employee.google_calendar_connected,
+    },
+    "OTP is verified",
+  );
+});
 
 const preSchedule = asyncHandler(async (req, res) => {
-    const { employee_email } = req.body;
-    const {login_user} = req.body
-    // removed debug log for employee_email
-    const preschedule_by = login_user? login_user: employee_email
-    const appoinment = await preScheduleService(req.body, req.ip)
-    if (appoinment) {
-        const audit_data = {
-            "ip": req.ip,
-            "action": 'preschedule',
-            "audit_record": {
-                "updated_by": {
-                    "email": preschedule_by,
+  const { employee_email } = req.body;
+  const { login_user } = req.body;
+  // removed debug log for employee_email
+  const preschedule_by = login_user ? login_user : employee_email;
+  const appoinment = await preScheduleService(req.body, req.ip);
+  if (appoinment) {
+    const audit_data = {
+      ip: req.ip,
+      action: "preschedule",
+      audit_record: {
+        updated_by: {
+          email: preschedule_by,
+        },
+        ...req.body,
+        message: "Appointment schedule successfully",
+      },
+    };
 
-                },
-                ...req.body,
-                "message": "Appointment schedule successfully"
-            },
-        }
+    await auditService(audit_data);
+    const io = getIO();
 
-        await auditService(audit_data)
-        const io = getIO();
+    io.emit("appointment_updated", {
+      type: "preschedule_created",
+      data: appoinment,
+    });
+    sendResponse(res, 200, appoinment, "Appointment schedule successfully");
+  } else {
+    const audit_data = {
+      ip: req.ip,
+      action: "preschedule_failed",
+      audit_record: {
+        updated_by: {
+          email: preschedule_by,
+        },
+        ...req.body,
+        message: "Failed to schedule",
+      },
+    };
 
-        io.emit("appointment_updated", {
-            type: "preschedule_created",
-            data: appoinment
-        });
-        sendResponse(res, 200, appoinment, "Appointment schedule successfully")
+    await auditService(audit_data);
+    throw new ApiError(400, "Failed to schedule");
+  }
+});
+
+export const getGoogleCalendarStatus = async (req, res) => {
+  try {
+    const email = req.query.email;
+    console.log(email);
+
+    if (!email) {
+      return res.status(400).json({
+        success: false,
+        message: "Employee email is required",
+      });
     }
 
-    else {
-        const audit_data = {
-            "ip": req.ip,
-            "action": 'preschedule_failed',
-            "audit_record": {
-                "updated_by": {
-                    "email": preschedule_by,
+    const employee = await getGoogleCalendarStatusService(email);
 
-                },
-                ...req.body,
-                "message": "Failed to schedule"
-            },
-        }
+    // console.log(employee);
 
-        await auditService(audit_data)
-        throw new ApiError(400, "Failed to schedule")
+    if (!employee) {
+      return res.status(404).json({
+        success: false,
+        message: "Employee not found",
+      });
     }
 
+    return res.status(200).json({
+      success: true,
+      data: employee,
+    });
+  } catch (error) {
+    console.log(error);
 
-})
-
-
-export const getGoogleCalendarStatus = async (
-    req, res
-) => {
-    try {
-        const email = req.query.email
-        console.log(email);
-
-
-        if (!email) {
-            return res.status(400).json({
-                success: false,
-                message: "Employee email is required",
-            });
-        }
-
-        const employee =
-            await getGoogleCalendarStatusService(email);
-
-        // console.log(employee);
-
-        if (!employee) {
-            return res.status(404).json({
-                success: false,
-                message: "Employee not found",
-            });
-        }
-
-        return res.status(200).json({
-            success: true,
-            data: employee,
-        });
-    } catch (error) {
-        console.log(error);
-
-        return res.status(500).json({
-            success: false,
-            message: "Internal server error",
-        });
-    }
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
 };
 
-export {
-
-    chekIsApprove,
-    preSchedule,
-    sendOtp,
-    verifyOtp
-}
+export { chekIsApprove, preSchedule, sendOtp, verifyOtp };

@@ -135,17 +135,25 @@ export const appointmentApi = api.injectEndpoints({
       {
         appointment_id: string;
         is_approve: boolean;
+        user: {
+          first_name: string;
+          last_name: string;
+          email: string;
+          phone: string;
+        } | null
       }
     >({
       query: ({
         appointment_id,
         is_approve,
+        user
       }) => ({
         url: `/api/v1/receptionist/is-approve/${appointment_id}`,
         method: "PUT",
 
         body: {
           is_approve,
+          user
         },
       }),
 

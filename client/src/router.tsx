@@ -3,21 +3,25 @@ import { lazy } from "react";
 import { ROLES } from "./contants";
 import ProtectedRoute from "./ProtectedRoute";
 import PublicRoute from "./PublicRoute";
-import Settings from "./pages/settings/Settings";
-import Audit from "./pages/audit/Audit";
 
 const Auth = lazy(() => import("@/pages/Auth"));
 const AuthLayout = lazy(() => import("@/layouts/AuthLayout"));
 const AdminLayout = lazy(() => import("@/layouts/AdminLayout"));
 const DashHome = lazy(() => import("@/components/dash/DashHome"));
-const AnalyticsPage = lazy(() => import("@/pages/analytics/AnalyticsPage"))
-const ManageAppointment = lazy(() => import("@/pages/appointment/ManageAppointment"))
-const VisitorCheckIn = lazy(() => import("@/components/visitor/VisitorCheckIn"));
-const PreSchedule = lazy(() => import("@/pages/employee/PreSchedule"))
-const ManageTeam = lazy(() => import("@/components/team/ManageTeam"))
-const ChangePassword = lazy(() => import("@/pages/settings/ChangePassword"))
-const Profile = lazy(() => import("@/pages/settings/Profile"))
-const CheckIn = lazy(() => import("@/pages/admin-check-in/CheckIn"))
+const AnalyticsPage = lazy(() => import("@/pages/analytics/AnalyticsPage"));
+const ManageAppointment = lazy(
+  () => import("@/pages/appointment/ManageAppointment"),
+);
+const VisitorCheckIn = lazy(
+  () => import("@/components/visitor/VisitorCheckIn"),
+);
+const PreSchedule = lazy(() => import("@/pages/employee/PreSchedule"));
+const ManageTeam = lazy(() => import("@/components/team/ManageTeam"));
+const ChangePassword = lazy(() => import("@/pages/settings/ChangePassword"));
+const Profile = lazy(() => import("@/pages/settings/Profile"));
+const CheckIn = lazy(() => import("@/pages/admin-check-in/CheckIn"));
+const Settings = lazy(() => import("@/pages/settings/Settings"));
+const Audit = lazy(() => import("@/pages/audit/Audit"));
 
 const router = createBrowserRouter([
   //Auth Routes
@@ -59,11 +63,11 @@ const router = createBrowserRouter([
           },
           {
             path: "audit",
-            element: <Audit/>
+            element: <Audit />,
           },
           {
-              path: "settings",
-              element: <Settings/>
+            path: "settings",
+            element: <Settings />,
           },
           {
             path: "check-in",
@@ -115,8 +119,8 @@ const router = createBrowserRouter([
             element: <Profile />,
           },
           {
-              path: "settings",
-              element: <Settings/>
+            path: "settings",
+            element: <Settings />,
           },
         ],
       },

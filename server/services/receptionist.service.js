@@ -19,7 +19,7 @@ const setPassIdService = async (appointment_id, data) => {
   return amp;
 };
 
-const checkOutService = asyncHandler(async (appointment_id, user) => {
+const checkOutService = asyncHandler(async (appointment_id, user, ip) => {
   const date_time = new Date();
 
   const [amp] = await sql`
@@ -31,26 +31,25 @@ const checkOutService = asyncHandler(async (appointment_id, user) => {
 
   if (!amp) {
     const audit_data = {
-        "ip": req.ip,
-        "action" : 'checkout_failed',
-        "audit_record" :{
-            "updated_by" : {
-                ...user,
-                
-            },
-            appointment_id,
-            "message" : "Appointment not found"
+      ip: ip,
+      action: "checkout_failed",
+      audit_record: {
+        updated_by: {
+          ...user,
         },
-    }
+        appointment_id,
+        message: "Appointment not found",
+      },
+    };
 
-    await auditService(audit_data)
+    await auditService(audit_data);
     throw new ApiError(404, "Appointment not found");
   }
 
   return amp;
 });
 
-const chekIsApproveService = async (is_approve, appointment_id, ip, user) => {
+const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
   const [amp] = await sql`
     WITH updated AS (
       UPDATE "Appointments"
@@ -79,19 +78,19 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, user) => {
 
   if (!amp) {
     const audit_data = {
-        "ip": ip,
-        "action" : 'checkin_approval_failed',
-        "audit_record" :{
-            "updated_by" : {
-              ...user
-            },
-            "approval_status" : is_approve,
-            "appointment_id" : appointment_id,
-            "message" : "Appointment not found"
+      ip: ip,
+      action: "checkin_approval_failed",
+      audit_record: {
+        updated_by: {
+          ...user,
         },
-    }
+        approval_status: is_approve,
+        appointment_id: appointment_id,
+        message: "Appointment not found",
+      },
+    };
 
-    await auditService(audit_data)
+    await auditService(audit_data);
     throw new ApiError(404, "Appointment not found");
   }
 
@@ -110,26 +109,23 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, user) => {
 
   if (!visitor) {
     const audit_data = {
-        "ip": ip,
-        "action" : 'checkin_approval_failed',
-        "audit_record" :{
-            "updated_by" : {
-              ...user
-            },
-            "approval_status" : is_approve,
-            ...amp,
-            "message" : "Visitor not found"
+      ip: ip,
+      action: "checkin_approval_failed",
+      audit_record: {
+        updated_by: {
+          ...user,
         },
-    }
+        approval_status: is_approve,
+        ...amp,
+        message: "Visitor not found",
+      },
+    };
 
-    await auditService(audit_data)
+    await auditService(audit_data);
     throw new ApiError(404, "Visitor not found");
   }
 
   return { amp, visitor };
 };
 
-export { setPassIdService, 
-  checkOutService,
-  chekIsApproveService
-};
+export { setPassIdService, checkOutService, chekIsApproveService };

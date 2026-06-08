@@ -1,5 +1,3 @@
-# syntax=docker/dockerfile:1
-
 FROM node:24-alpine AS build
 WORKDIR /app
 
@@ -8,10 +6,8 @@ RUN npm ci
 
 COPY . .
 
-ARG VITE_SERVER_URL=/api/v1
-ARG VITE_SOCKET_URL=
-ENV VITE_SERVER_URL=${VITE_SERVER_URL}
-ENV VITE_SOCKET_URL=${VITE_SOCKET_URL}
+ARG VITE_API_BASE_URL=/
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 
 RUN npm run build
 
