@@ -577,7 +577,7 @@ export default function PreSchedule() {
                   <Button
                     type="button"
                     onClick={() => {
-                      window.location.href = `${getBaseUrl()}/api/v1/auth/?email=${encodeURIComponent(empEmail)}&redirect=/employee`;
+                      window.location.href = `${getBaseUrl()}/api/v1/auth/google/?email=${encodeURIComponent(empEmail)}&redirect=/employee`;
                     }}
                     className="bg-[#4285F4] hover:bg-[#3367d6] text-white"
                   >
