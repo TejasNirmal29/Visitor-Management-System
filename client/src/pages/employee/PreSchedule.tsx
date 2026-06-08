@@ -576,7 +576,7 @@ export default function PreSchedule() {
                   <Button
                     type="button"
                     onClick={() => {
-                      window.location.href = `http://localhost:5000/?email=${encodeURIComponent(empEmail)}&redirect=/employee`;
+                      window.location.href = `${import.meta.env.VITE_SERVER_URL}/?email=${encodeURIComponent(empEmail)}&redirect=/employee`;
                     }}
                     className="bg-[#4285F4] hover:bg-[#3367d6] text-white"
                   >
