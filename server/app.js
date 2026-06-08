@@ -52,6 +52,13 @@ app.use(cookieParser());
 app.set('trust proxy', true);
 app.use('/uploads', express.static('uploads'));
 
+app.use(
+    "/export",
+    express.static(
+        path.join(process.cwd(), "static", "export")
+    )
+);
+
 // Uploads served by nginx in production
 if (!IS_PRODUCTION) {
   app.use("/uploads", express.static("uploads"));

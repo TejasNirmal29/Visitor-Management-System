@@ -22,7 +22,7 @@ const setPassIdService = async (appointment_id, data) => {
 const checkOutService = asyncHandler(async (appointment_id, user, ip) => {
   const date_time = new Date();
 
-  const [amp] = await sql`
+  const amp = await sql`
         UPDATE "Appointments" 
         SET "check_out" = ${date_time}
         WHERE id = ${appointment_id}
@@ -38,12 +38,12 @@ const checkOutService = asyncHandler(async (appointment_id, user, ip) => {
           ...user,
         },
         appointment_id,
-        message: "Appointment not found",
+        message: "Appointment has already been approved/rejected.",
       },
     };
 
     await auditService(audit_data);
-    throw new ApiError(404, "Appointment not found");
+    throw new ApiError(404, "Appointment has already been approved/rejected.");
   }
 
   return amp;
