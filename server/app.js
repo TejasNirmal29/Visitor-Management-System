@@ -49,6 +49,8 @@ app.use(express.json({ limit: "16kb" }));
 app.use(express.urlencoded({ extended: true, limit: "16kb" }));
 app.use(express.static("public"));
 app.use(cookieParser());
+app.set('trust proxy', true);
+app.use('/uploads', express.static('uploads'));
 
 // Uploads served by nginx in production
 if (!IS_PRODUCTION) {

@@ -17,6 +17,7 @@ import { userExistbyemailService } from "../services/auth.service.js";
 import { sendEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "../services/audit.service.js";
+import { log } from "console";
 
 const sendEmailToSuperAdmin = asyncHandler(async (employee) => {
   const super_admin = await allSuperAdminService();
@@ -156,18 +157,20 @@ const chekIsApprove = asyncHandler(async (req, res) => {
   const appoinment = await chekIsApproveService(
     is_approve,
     appointment_id,
-    req.user,
     req.ip,
   );
+  console.log(req.user.email);
+
+  const user = req.body.user;
 
   const audit_data = {
     ip: req.ip,
     action: "checkin_approval",
     audit_record: {
       updated_by: {
-        email: req.user.email,
-        name: `${req.user.first_name} ${req.user.last_name}`,
-        phone: req.user.phone,
+        email: user.email || appoinment.employee_email,
+        name: `${user.first_name || appoinment.employee_first_name} ${user.last_name || appoinment.employee_last_name}`,
+        phone: user.phone || appoinment.employee_phone,
       },
       ...appoinment,
       message: "Data is updated successfully",
