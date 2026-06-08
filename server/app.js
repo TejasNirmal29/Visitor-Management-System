@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
-import { createProxyMiddleware } from "http-proxy-middleware";
+import rateLimit from "express-rate-limit";
 import { globalErrorHandler } from "./middlewares/globalErrorHandler.js";
 import authRoute from "./routers/authRoutes.js";
 import visitorRoutes from "./routers/visitorRoutes.js";
@@ -13,128 +13,177 @@ import analyticsRoutes from "./routers/analyticsRoutes.js";
 import superAdminsRoutes from "./routers/superAdminsRoutes.js";
 import { getAllowedOrigins } from "./config/runtimeUrls.js";
 import { oauth2Client } from "./config/googleCalender.js";
-import fs from "fs";
-import sendResponse from "./utils/sendResponse.js";
 import sql from "./db/database.js";
-import { log } from "console";
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+
+const IS_PRODUCTION = process.env.NODE_ENV === "production";
+const FRONTEND_URL  = process.env.FRONTEND_URL || "http://localhost:5173";
+
+// ─── App ──────────────────────────────────────────────────────────────────────
 
 const app = express();
-const allowedOrigins = getAllowedOrigins();
 
-app.use(
-  cors({
-    origin: allowedOrigins,
-    credentials: true,
-  }),
-);
+// ─── Core Middleware ──────────────────────────────────────────────────────────
+
+app.set("trust proxy", 1);
+
+app.use(cors({
+  origin:      getAllowedOrigins(),
+  credentials: true,
+}));
+
+app.use(rateLimit({
+  windowMs:       15 * 60 * 1000,
+  max:            100,
+  standardHeaders: true,
+  legacyHeaders:  false,
+  message:        { error: "Too many requests, please try again later." },
+}));
+
 app.use(express.json({ limit: "16kb" }));
 app.use(express.urlencoded({ extended: true, limit: "16kb" }));
 app.use(express.static("public"));
-
-// Serve uploaded files locally (for local dev; production uses nginx)
-app.use("/uploads", express.static("uploads"));
-
 app.use(cookieParser());
-app.set("trust proxy", true);
 
-app.get("/health", (req, res) => {
+// Uploads served by nginx in production
+if (!IS_PRODUCTION) {
+  app.use("/uploads", express.static("uploads"));
+}
+
+// ─── Health Checks ────────────────────────────────────────────────────────────
+
+app.get("/health", (_req, res) => {
   res.status(200).json({ status: "OK" });
 });
 
-app.get("/api/v1/health", (req, res) => {
-  res.status(200).json({ status: "OK" });
+app.get("/api/v1/health", async (_req, res) => {
+  try {
+    await sql`SELECT 1`;
+    res.status(200).json({ status: "OK" });
+  } catch {
+    res.status(503).json({ status: "DB unavailable" });
+  }
 });
 
-app.use("/api/v1/auth", authRoute);
-app.use("/api/v1/visitors", visitorRoutes);
-app.use("/api/v1/employee", employeeRoutes);
-app.use("/api/v1/dashboard", dashboardRoutes);
-app.use("/api/v1/appointments", appointmentRoutes);
-app.use("/api/v1/receptionist", receptionistRoutes);
+// ─── API Routes ───────────────────────────────────────────────────────────────
+
+app.use("/api/v1/auth",        authRoute);
+app.use("/api/v1/visitors",    visitorRoutes);
+app.use("/api/v1/employee",    employeeRoutes);
+app.use("/api/v1/dashboard",   dashboardRoutes);
+app.use("/api/v1/appointments",appointmentRoutes);
+app.use("/api/v1/receptionist",receptionistRoutes);
 app.use("/api/v1/super-admin", superAdminsRoutes);
-app.use("/api/v1/analytics", analyticsRoutes);
+app.use("/api/v1/analytics",   analyticsRoutes);
 
-app.get("/test", (req, res) => {
-  console.log(req.ip);
+// ─── Google OAuth ─────────────────────────────────────────────────────────────
 
-  // const ip =
-  //     req.headers['x-forwarded-for']?.split(',')
-  const ip = req.ip;
-
-  const userAgent = req.get("User-Agent") || "Unknown";
-
-  res.json({
-    ip,
-    userAgent,
-  });
-});
-
-app.get("/", (req, res) => {
+// Initiate OAuth flow
+app.get("/api/auth/google", (req, res) => {
   const { email, redirect } = req.query;
 
-  console.log("akjfdsf", email);
+  if (!email || typeof email !== "string" || !email.includes("@")) {
+    return res.status(400).json({ error: "Valid email is required." });
+  }
 
-  const state = JSON.stringify({
-    email,
-    redirect,
-  });
+  // Only allow relative paths to prevent open redirect attacks
+  const safePath = typeof redirect === "string" && redirect.startsWith("/")
+    ? redirect
+    : "/";
 
   const authUrl = oauth2Client.generateAuthUrl({
     access_type: "offline",
-    scope: ["https://www.googleapis.com/auth/calendar"],
-    prompt: "consent",
-    state,
+    scope:       ["https://www.googleapis.com/auth/calendar"],
+    prompt:      "consent",
+    state:       JSON.stringify({ email, redirect: safePath }),
   });
 
   res.redirect(authUrl);
 });
 
+// OAuth callback
 app.get("/api/auth/google/callback", async (req, res) => {
-  let url = "http://localhost:5173",
-    status = "failed";
+  let status       = "failed";
   let redirectPath = "";
+
   try {
-    const code = req.query.code;
-    const parsedState = JSON.parse(req.query.state);
+    const { code, state } = req.query;
 
-    const email = parsedState.email;
-    redirectPath = parsedState.redirect;
+    if (!code || !state) {
+      return res.redirect(`${FRONTEND_URL}?status=failed`);
+    }
 
+    // Parse and validate state
+    let parsedState;
+    try {
+      parsedState = JSON.parse(state);
+      if (!parsedState?.email || !parsedState.email.includes("@")) {
+        throw new Error("Invalid state");
+      }
+    } catch {
+      return res.redirect(`${FRONTEND_URL}?status=failed`);
+    }
+
+    const { email } = parsedState;
+
+    // Only allow relative paths to prevent open redirect
+    redirectPath = typeof parsedState.redirect === "string" &&
+      parsedState.redirect.startsWith("/")
+        ? parsedState.redirect
+        : "";
+
+    // Exchange code for tokens
     const { tokens } = await oauth2Client.getToken(code);
 
+    if (!tokens?.access_token) {
+      throw new Error("No access token returned from Google");
+    }
+
+    // Find user
     const [user] = await sql`
-      SELECT id
-      FROM "Users"
-      WHERE email = ${email}
+      SELECT id FROM "Users" WHERE email = ${email}
     `;
 
     if (!user) {
-      throw new Error("User not found");
+      throw new Error(`User not found: ${email}`);
     }
 
+    // Persist tokens — preserve existing refresh token if Google omits it
     await sql`
-  UPDATE "Users"
-  SET
-    google_access_token = ${tokens.access_token},
-    google_token_expiry = ${tokens.expiry_date},
-    google_calendar_connected = ${true},
-    google_refresh_token = COALESCE(
-      ${tokens.refresh_token},
-      google_refresh_token
-    )
-  WHERE id = ${user.id}
-`;
+      UPDATE "Users"
+      SET
+        google_access_token       = ${tokens.access_token},
+        google_token_expiry       = ${tokens.expiry_date},
+        google_calendar_connected = true,
+        google_refresh_token      = COALESCE(
+          ${tokens.refresh_token ?? null},
+          google_refresh_token
+        )
+      WHERE id = ${user.id}
+    `;
 
     status = "success";
   } catch (err) {
-    console.error(err);
+    console.error("OAuth callback error:", err.message);
     status = "failed";
-    // res.send('OAuth failed');
   } finally {
-    // res.redirect(`${url}`)
-    res.redirect(`${url}${redirectPath}?status=${status}`);
+    res.redirect(`${FRONTEND_URL}${redirectPath}?status=${status}`);
   }
 });
+
+// ─── Dev Only ─────────────────────────────────────────────────────────────────
+
+if (!IS_PRODUCTION) {
+  app.get("/test", (req, res) => {
+    res.json({
+      ip:        req.ip,
+      userAgent: req.get("User-Agent"),
+    });
+  });
+}
+
+// ─── Global Error Handler ─────────────────────────────────────────────────────
 
 app.use(globalErrorHandler);
 
