@@ -8,7 +8,7 @@ export default function GoogleCalendarSettings() {
 
     const handleConnect = () => {
         window.location.href =
-            `${import.meta.env.VITE_SERVER_URL}/?email=${encodeURIComponent(user?.email ?? "")}&redirect=/admin/settings`
+            `${import.meta.env.VITE_SERVER_URL}/api/v1/auth/google/?email=${encodeURIComponent(user?.email ?? "")}&redirect=/admin/settings`
             // `${import.meta.env.VITE_SERVER_URL}/?email=${encodeURIComponent(user?.email)}`
     }
 

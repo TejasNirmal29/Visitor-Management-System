@@ -80,7 +80,7 @@ app.use("/api/v1/analytics",   analyticsRoutes);
 // ─── Google OAuth ─────────────────────────────────────────────────────────────
 
 // Initiate OAuth flow
-app.get("/api/auth/google", (req, res) => {
+app.get("/api/v1/auth/google", (req, res) => {
   const { email, redirect } = req.query;
 
   if (!email || typeof email !== "string" || !email.includes("@")) {
@@ -103,7 +103,7 @@ app.get("/api/auth/google", (req, res) => {
 });
 
 // OAuth callback
-app.get("/api/auth/google/callback", async (req, res) => {
+app.get("/api/v1/auth/google/callback", async (req, res) => {
   let status       = "failed";
   let redirectPath = "";
 
