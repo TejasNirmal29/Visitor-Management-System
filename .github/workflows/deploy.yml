@@ -131,6 +131,13 @@ jobs:
           SEED_ADMIN2_ROLE_SECRET: ${{ secrets.SEED_ADMIN2_ROLE }}
           SEED_ADMIN2_PASSWORD_VAR: ${{ vars.SEED_ADMIN2_PASSWORD }}
           SEED_ADMIN2_PASSWORD_SECRET: ${{ secrets.SEED_ADMIN2_PASSWORD }}
+          # Google OAuth
+          GOOGLE_CLIENT_ID_VAR: ${{ vars.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_ID_SECRET: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET_VAR: ${{ vars.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_CLIENT_SECRET_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REDIRECT_URI_VAR: ${{ vars.GOOGLE_REDIRECT_URI }}
+          GOOGLE_REDIRECT_URI_SECRET: ${{ secrets.GOOGLE_REDIRECT_URI }}
         run: |
           set -euo pipefail
           mkdir -p .deploy
@@ -186,11 +193,13 @@ jobs:
           SEED_ADMIN2_ROLE="$(resolve_value "$SEED_ADMIN2_ROLE_VAR" "$SEED_ADMIN2_ROLE_SECRET" "super_admin")"
           SEED_ADMIN2_PASSWORD="$(resolve_value "$SEED_ADMIN2_PASSWORD_VAR" "$SEED_ADMIN2_PASSWORD_SECRET" "Admin@456")"
           DATA_ROOT="$(resolve_value "$DATA_ROOT_VAR" "$DATA_ROOT_SECRET" "/mnt/racca-data/visitmi")"
+          GOOGLE_CLIENT_ID="$(resolve_value "$GOOGLE_CLIENT_ID_VAR" "$GOOGLE_CLIENT_ID_SECRET" "")"
+          GOOGLE_CLIENT_SECRET="$(resolve_value "$GOOGLE_CLIENT_SECRET_VAR" "$GOOGLE_CLIENT_SECRET_SECRET" "")"
+          GOOGLE_REDIRECT_URI="$(resolve_value "$GOOGLE_REDIRECT_URI_VAR" "$GOOGLE_REDIRECT_URI_SECRET" "")"
 
           DB_NAME_ESC="$(escape_dollars "$DB_NAME")"
           DB_USER_ESC="$(escape_dollars "$DB_USER")"
           POSTGRES_PASSWORD_ESC="$(escape_dollars "$POSTGRES_PASSWORD")"
-          # DATABASE_URL_ESC removed
           JWT_SECRET_ESC="$(escape_dollars "$JWT_SECRET")"
           DATA_ROOT_ESC="$(escape_dollars "$DATA_ROOT")"
           APP_URL_ESC="$(escape_dollars "$APP_URL")"
@@ -214,6 +223,9 @@ jobs:
           SEED_ADMIN2_PHONE_ESC="$(escape_dollars "$SEED_ADMIN2_PHONE")"
           SEED_ADMIN2_ROLE_ESC="$(escape_dollars "$SEED_ADMIN2_ROLE")"
           SEED_ADMIN2_PASSWORD_ESC="$(escape_dollars "$SEED_ADMIN2_PASSWORD")"
+          GOOGLE_CLIENT_ID_ESC="$(escape_dollars "$GOOGLE_CLIENT_ID")"
+          GOOGLE_CLIENT_SECRET_ESC="$(escape_dollars "$GOOGLE_CLIENT_SECRET")"
+          GOOGLE_REDIRECT_URI_ESC="$(escape_dollars "$GOOGLE_REDIRECT_URI")"
 
           {
             printf 'NODE_ENV=production\n'
@@ -225,9 +237,8 @@ jobs:
             printf 'POSTGRES_DB=%s\n'              "${DB_NAME_ESC}"
             printf 'POSTGRES_USER=%s\n'            "${DB_USER_ESC}"
             printf 'POSTGRES_PASSWORD=%s\n'        "${POSTGRES_PASSWORD_ESC}"
-                 printf 'POSTGRES_URL=postgresql://%s:%s@database:5432/%s\n' \
-                   "${DB_USER_ESC}" "${POSTGRES_PASSWORD_ESC}" "${DB_NAME_ESC}"
-                 # DATABASE_URL intentionally not written to .env.production
+            printf 'POSTGRES_URL=postgresql://%s:%s@database:5432/%s\n' \
+              "${DB_USER_ESC}" "${POSTGRES_PASSWORD_ESC}" "${DB_NAME_ESC}"
             printf 'DATA_ROOT=%s\n'                "${DATA_ROOT_ESC}"
             printf 'APP_URL=%s\n'                  "${APP_URL_ESC}"
             printf 'BACKEND_URL=%s\n'              "${BACKEND_URL_ESC}"
@@ -253,6 +264,9 @@ jobs:
             printf 'SEED_ADMIN2_PASSWORD=%s\n'     "${SEED_ADMIN2_PASSWORD_ESC}"
             printf 'UPLOAD_BASE_DIR=/app/data/uploads\n'
             printf 'VITE_API_BASE_URL=/\n'
+            printf 'GOOGLE_CLIENT_ID=%s\n'         "${GOOGLE_CLIENT_ID_ESC}"
+            printf 'GOOGLE_CLIENT_SECRET=%s\n'     "${GOOGLE_CLIENT_SECRET_ESC}"
+            printf 'GOOGLE_REDIRECT_URI=%s\n'      "${GOOGLE_REDIRECT_URI_ESC}"
           } > .deploy/.env.production
           chmod 644 .deploy/.env.production
 
@@ -371,9 +385,9 @@ jobs:
             wait_for_url "http://127.0.0.1:3003/health" "frontend" 40 3
 
             echo ""
-              echo "Host nginx check via VisitMi site"
-             if curl -fsS -H "Host: visitmi.iravya.ai" http://127.0.0.1/health >/dev/null 2>&1; then
+            echo "Host nginx check via VisitMi site"
+            if curl -fsS -H "Host: visitmi.iravya.ai" http://127.0.0.1/health >/dev/null 2>&1; then
               echo "host nginx is healthy"
-             else
-               echo "Warning: host nginx health check failed — containers are healthy, check nginx config manually"
-             fi
+            else
+              echo "Warning: host nginx health check failed — containers are healthy, check nginx config manually"
+            fi
