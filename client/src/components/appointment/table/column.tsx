@@ -25,6 +25,8 @@ import {
 import SetPassIdDialog from "../SetPassIdDialog";
 import { useState } from "react";
 import { useApproveAppointmentMutation, useCheckOutMutation } from "@/lib/features/appointment/appointmentApi";
+import { useSelector } from "react-redux";
+import { selectUser } from "@/lib/features/auth/authSlice";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 // const AVATAR_COLORS = [
@@ -95,7 +97,7 @@ function ActionsCell({
 }) {
   const appt: AppointmentRow = row.original;
   const { setSelectedApp, setOpenDetailSheet } = table.options.meta || {}
-  // const user = useSelector(selectUser);
+  const user = useSelector(selectUser);
   // const isReceptionist = user?.role === "receptionist";
   const [actionType, setActionType] = useState<
     "approve" | "reject" | null
@@ -122,10 +124,20 @@ function ActionsCell({
   const handleApprove = async () => {
     try {
       setActionType("approve");
+      let login_user = null;
+      if(user){
+        login_user = {
+          first_name: user?.first_name,
+          last_name: user?.last_name,
+          email: user?.email,
+          phone: user?.phone
+        }
+      }
 
       await approveAppointment({
         appointment_id: appt.appointment_id,
         is_approve: true,
+        user: login_user
       }).unwrap();
 
     } catch (error) {
@@ -138,10 +150,20 @@ function ActionsCell({
   const handleReject = async () => {
     try {
       setActionType("reject");
+      let login_user = null;
+      if(user){
+        login_user = {
+          first_name: user?.first_name,
+          last_name: user?.last_name,
+          email: user?.email,
+          phone: user?.phone
+        }
+      }
 
       await approveAppointment({
         appointment_id: appt.appointment_id,
         is_approve: false,
+        user: login_user
       }).unwrap();
 
     } catch (error) {
