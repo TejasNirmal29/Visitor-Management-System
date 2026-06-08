@@ -6,7 +6,7 @@
  * Production: VITE_API_BASE_URL=/ (uses window.location.origin)
  */
 
-const getBaseUrl = (): string => {
+export const getBaseUrl = (): string => {
   const env = import.meta.env.VITE_API_BASE_URL?.trim();
 
   if (env && /^https?:\/\//i.test(env)) {
