@@ -1,6 +1,7 @@
 export const CREDENTIALS = [
     { role: "Super Admin", badge: "super_admin", badgeClass: "super_admin", email: "manjusha.racca@gmail.com", pass: "Password123" },
-    { role: "User", badge: "user", badgeClass: "user", email: "rashmika@gmail.com", pass: "Password123" },
+    { role: "User", badge: "user", badgeClass: "user", email: "manjushagk55@gmail.com", pass: "Pass@123" },
+    { role: "Super Admin", badge: "super_admin", badgeClass: "super_admin", email: "khyati@raccainfotech.com", pass: "Password123" },
     // { role: "Employee", badge: "employee", badgeClass: "employee", email: "mgkcode@gmail.com", pass: "Password123" },
 ] as const;
 
