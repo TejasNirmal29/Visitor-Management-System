@@ -18,7 +18,7 @@ import sql from "./db/database.js";
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
-const FRONTEND_URL  = process.env.FRONTEND_URL || "http://localhost:5173";
+const FRONTEND_URL = process.env.APP_URL;
 
 // ─── App ──────────────────────────────────────────────────────────────────────
 
@@ -28,18 +28,22 @@ const app = express();
 
 app.set("trust proxy", 1);
 
-app.use(cors({
-  origin:      getAllowedOrigins(),
-  credentials: true,
-}));
+app.use(
+  cors({
+    origin: getAllowedOrigins(),
+    credentials: true,
+  }),
+);
 
-app.use(rateLimit({
-  windowMs:       15 * 60 * 1000,
-  max:            100,
-  standardHeaders: true,
-  legacyHeaders:  false,
-  message:        { error: "Too many requests, please try again later." },
-}));
+app.use(
+  rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many requests, please try again later." },
+  }),
+);
 
 app.use(express.json({ limit: "16kb" }));
 app.use(express.urlencoded({ extended: true, limit: "16kb" }));
@@ -68,19 +72,19 @@ app.get("/api/v1/health", async (_req, res) => {
 
 // ─── API Routes ───────────────────────────────────────────────────────────────
 
-app.use("/api/v1/auth",        authRoute);
-app.use("/api/v1/visitors",    visitorRoutes);
-app.use("/api/v1/employee",    employeeRoutes);
-app.use("/api/v1/dashboard",   dashboardRoutes);
-app.use("/api/v1/appointments",appointmentRoutes);
-app.use("/api/v1/receptionist",receptionistRoutes);
+app.use("/api/v1/auth", authRoute);
+app.use("/api/v1/visitors", visitorRoutes);
+app.use("/api/v1/employee", employeeRoutes);
+app.use("/api/v1/dashboard", dashboardRoutes);
+app.use("/api/v1/appointments", appointmentRoutes);
+app.use("/api/v1/receptionist", receptionistRoutes);
 app.use("/api/v1/super-admin", superAdminsRoutes);
-app.use("/api/v1/analytics",   analyticsRoutes);
+app.use("/api/v1/analytics", analyticsRoutes);
 
 // ─── Google OAuth ─────────────────────────────────────────────────────────────
 
 // Initiate OAuth flow
-app.get("/api/auth/google", (req, res) => {
+app.get("/api/v1/auth/google", (req, res) => {
   const { email, redirect } = req.query;
 
   if (!email || typeof email !== "string" || !email.includes("@")) {
@@ -88,23 +92,22 @@ app.get("/api/auth/google", (req, res) => {
   }
 
   // Only allow relative paths to prevent open redirect attacks
-  const safePath = typeof redirect === "string" && redirect.startsWith("/")
-    ? redirect
-    : "/";
+  const safePath =
+    typeof redirect === "string" && redirect.startsWith("/") ? redirect : "/";
 
   const authUrl = oauth2Client.generateAuthUrl({
     access_type: "offline",
-    scope:       ["https://www.googleapis.com/auth/calendar"],
-    prompt:      "consent",
-    state:       JSON.stringify({ email, redirect: safePath }),
+    scope: ["https://www.googleapis.com/auth/calendar"],
+    prompt: "consent",
+    state: JSON.stringify({ email, redirect: safePath }),
   });
 
   res.redirect(authUrl);
 });
 
 // OAuth callback
-app.get("/api/auth/google/callback", async (req, res) => {
-  let status       = "failed";
+app.get("/api/v1/auth/google/callback", async (req, res) => {
+  let status = "failed";
   let redirectPath = "";
 
   try {
@@ -128,7 +131,8 @@ app.get("/api/auth/google/callback", async (req, res) => {
     const { email } = parsedState;
 
     // Only allow relative paths to prevent open redirect
-    redirectPath = typeof parsedState.redirect === "string" &&
+    redirectPath =
+      typeof parsedState.redirect === "string" &&
       parsedState.redirect.startsWith("/")
         ? parsedState.redirect
         : "";
@@ -177,7 +181,7 @@ app.get("/api/auth/google/callback", async (req, res) => {
 if (!IS_PRODUCTION) {
   app.get("/test", (req, res) => {
     res.json({
-      ip:        req.ip,
+      ip: req.ip,
       userAgent: req.get("User-Agent"),
     });
   });
