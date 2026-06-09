@@ -351,9 +351,9 @@ jobs:
             echo "Preparing data directories at ${DATA_ROOT}..."
             sudo mkdir -p "${DATA_ROOT}/database" "${DATA_ROOT}/uploads" "${DATA_ROOT}/export" "${DATA_ROOT}/backups"
             sudo chown -R 70:70     "${DATA_ROOT}/database"  || true
-            sudo chown -R 1001:1001 "${DATA_ROOT}/uploads"   || true
-            sudo chown -R 1001:1001 "${DATA_ROOT}/export"    || true
-            sudo chown -R 1001:1001 "${DATA_ROOT}/backups"   || true
+            sudo chown -R 1000:1000 "${DATA_ROOT}/uploads"   || true
+            sudo chown -R 1000:1000 "${DATA_ROOT}/export"    || true
+            sudo chown -R 1000:1000 "${DATA_ROOT}/backups"   || true
             sudo chmod 700              "${DATA_ROOT}/database"  || true
             sudo chmod -R u+rwX,go+rX  "${DATA_ROOT}/uploads"   || true
             sudo chmod -R u+rwX,go+rX  "${DATA_ROOT}/export"    || true

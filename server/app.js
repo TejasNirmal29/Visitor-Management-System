@@ -29,12 +29,7 @@ const app = express();
 
 app.set("trust proxy", 1);
 
-app.use(
-  cors({
-    origin: getAllowedOrigins(),
-    credentials: true,
-  }),
-);
+app.use(cors({ origin: getAllowedOrigins(), credentials: true }));
 
 app.use(
   rateLimit({
@@ -50,15 +45,9 @@ app.use(express.json({ limit: "16kb" }));
 app.use(express.urlencoded({ extended: true, limit: "16kb" }));
 app.use(express.static("public"));
 app.use(cookieParser());
-app.set('trust proxy', true);
-app.use('/uploads', express.static('uploads'));
 
-app.use(
-    "/export",
-    express.static(
-        path.join(process.cwd(), "static", "export")
-    )
-);
+// Static file serving
+app.use("/export", express.static(path.join(process.cwd(), "data", "export")));
 
 // Uploads served by nginx in production
 if (!IS_PRODUCTION) {
@@ -93,7 +82,6 @@ app.use("/api/v1/analytics", analyticsRoutes);
 
 // ─── Google OAuth ─────────────────────────────────────────────────────────────
 
-// Initiate OAuth flow
 app.get("/api/v1/auth/google", (req, res) => {
   const { email, redirect } = req.query;
 
@@ -115,7 +103,6 @@ app.get("/api/v1/auth/google", (req, res) => {
   res.redirect(authUrl);
 });
 
-// OAuth callback
 app.get("/api/v1/auth/google/callback", async (req, res) => {
   let status = "failed";
   let redirectPath = "";
@@ -127,7 +114,6 @@ app.get("/api/v1/auth/google/callback", async (req, res) => {
       return res.redirect(`${FRONTEND_URL}?status=failed`);
     }
 
-    // Parse and validate state
     let parsedState;
     try {
       parsedState = JSON.parse(state);
@@ -147,14 +133,12 @@ app.get("/api/v1/auth/google/callback", async (req, res) => {
         ? parsedState.redirect
         : "";
 
-    // Exchange code for tokens
     const { tokens } = await oauth2Client.getToken(code);
 
     if (!tokens?.access_token) {
       throw new Error("No access token returned from Google");
     }
 
-    // Find user
     const [user] = await sql`
       SELECT id FROM "Users" WHERE email = ${email}
     `;
@@ -163,7 +147,7 @@ app.get("/api/v1/auth/google/callback", async (req, res) => {
       throw new Error(`User not found: ${email}`);
     }
 
-    // Persist tokens — preserve existing refresh token if Google omits it
+    // Preserve existing refresh token if Google omits it
     await sql`
       UPDATE "Users"
       SET
@@ -190,10 +174,7 @@ app.get("/api/v1/auth/google/callback", async (req, res) => {
 
 if (!IS_PRODUCTION) {
   app.get("/test", (req, res) => {
-    res.json({
-      ip: req.ip,
-      userAgent: req.get("User-Agent"),
-    });
+    res.json({ ip: req.ip, userAgent: req.get("User-Agent") });
   });
 }
 
