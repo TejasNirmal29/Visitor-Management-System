@@ -47,7 +47,7 @@ const checkInService = async (
     if (file) {
 
         photo_url =
-            `${BACKEND_DEV_URL}${file.path.replace(/\\/g, '/')}`;
+            `${BACKEND_URL}${file.path.replace(/\\/g, '/')}`;
     }
     const [employee] = await sql`
         SELECT

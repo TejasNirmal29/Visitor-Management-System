@@ -68,6 +68,7 @@ services:
         condition: service_completed_successfully
     volumes:
       - ${DATA_ROOT:-/mnt/racca-data/visitmi}/uploads:/app/data/uploads
+      - ${DATA_ROOT:-/mnt/racca-data/visitmi}/export:/app/data/export
     healthcheck:
       test: [ "CMD-SHELL", "curl -fsS http://127.0.0.1:5000/health >/dev/null" ]
       interval: 15s
@@ -96,9 +97,10 @@ services:
   uploads_init:
     image: alpine:3.20
     restart: "no"
-    command: sh -c "mkdir -p /uploads/visitor_photos /uploads/appointment_proofs && chown -R 1000:1000 /uploads"
+    command: sh -c "mkdir -p /uploads/visitor_photos /uploads/appointment_proofs && mkdir -p /export && chown -R 1000:1000 /uploads /export"
     volumes:
       - ${DATA_ROOT:-/mnt/racca-data/visitmi}/uploads:/uploads
+      - ${DATA_ROOT:-/mnt/racca-data/visitmi}/export:/export
     networks:
       - app-network
 
@@ -122,9 +124,8 @@ networks:
   app-network:
     driver: bridge
 
-# Using host bind mounts via ${DATA_ROOT} for persistence (no named volumes defined)
 # Volume layout:
 #   ${DATA_ROOT}/database   — PostgreSQL data
 #   ${DATA_ROOT}/uploads    — User file uploads (visitor photos, proofs, etc.)
+#   ${DATA_ROOT}/export     — Generated export files
 #   ${DATA_ROOT}/backups    — Backup archives (reserved for future backup service)
-# Default host data root: /mnt/racca-data/visitmi
