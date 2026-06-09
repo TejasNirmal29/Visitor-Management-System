@@ -161,15 +161,20 @@ export const appointmentApi = api.injectEndpoints({
     }),
 
 
-    downloadAppointments: builder.mutation<
-    DownloadAppointmentsResponse,
-    DownloadAppointmentsPayload
+   downloadAppointments: builder.mutation<
+  DownloadAppointmentsResponse,
+  DownloadAppointmentsPayload
 >({
-    query: (body) => ({
-        url: "/api/v1/dashboard/get-reports",
-        method: "POST",
-        body,
-    }),
+  query: ({ from_date, to_date, format }) => ({
+    url: "/api/v1/dashboard/get-reports",
+    method: "GET",
+    params: {
+      from_date,
+      to_date,
+      format,
+    },
+    responseHandler: async (response) => response.blob(),
+  }),
 }),
 
   }),
