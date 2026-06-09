@@ -22,7 +22,7 @@ const setPassIdService = async (appointment_id, data) => {
 const checkOutService = asyncHandler(async (appointment_id, user, ip) => {
   const date_time = new Date();
 
-  const amp = await sql`
+  const [amp] = await sql`
         UPDATE "Appointments" 
         SET "check_out" = ${date_time}
         WHERE id = ${appointment_id}

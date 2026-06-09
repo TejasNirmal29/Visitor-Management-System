@@ -9,7 +9,7 @@ import { pastAppointments,
 const router = express.Router();
 
 router.get("/past",protect, authorize('super_admin', "user"), pastAppointments)
-router.post("/get-reports",protect, authorize('super_admin', 'user'), downlaodAppointments)
+router.get("/get-reports", downlaodAppointments) //protect, authorize('super_admin', 'user')
 
 
 export default router;

@@ -43,25 +43,62 @@ const pastAppointments = asyncHandler(async (req, res) => {
 })
 
 
+// const downlaodAppointments = async (req, res) => {
+
+//     // const appointments =
+//     //     await downloadAppointmentsService(req.body);
+
+//     // if (!appointments) {
+//     //     throw new ApiError(
+//     //         400,
+//     //         "Bad request"
+//     //     );
+//     // }
+
+//     const {
+//             fileName,
+//             mimeType,
+//             fileBuffer
+//         } = await downloadAppointmentsService(req.query);
+
+//     res.set({
+//         "Content-Type": mimeType,
+//         "Content-Disposition": `attachment; filename="${fileName}"`,
+//         "Content-Length": fileBuffer.length
+//     });
+
+//     return sendResponse(
+//         res,
+//         200,
+//         fileBuffer,
+//         "Appointment reports downloaded"
+//     );
+// };
+
 const downlaodAppointments = async (req, res) => {
 
-    const appointments =
-        await downloadAppointmentsService(req.body);
+    const {
+        fileName,
+        mimeType,
+        fileBuffer
+    } = await downloadAppointmentsService(req.query);
 
-    if (!appointments) {
-        throw new ApiError(
-            400,
-            "Bad request"
-        );
-    }
-
-    return sendResponse(
-        res,
-        200,
-        appointments,
-        appointments.message ||
-        "Appointment reports downloaded"
+    res.setHeader(
+        "Content-Type",
+        mimeType
     );
+
+    res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${fileName}"`
+    );
+
+    res.setHeader(
+        "Content-Length",
+        fileBuffer.length
+    );
+
+    return res.end(fileBuffer);
 };
 
 
