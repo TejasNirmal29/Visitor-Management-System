@@ -39,7 +39,7 @@ const checkOut = asyncHandler(async (req, res) => {
   const { appointment_id } = req.params;
 
   const appointment = await checkOutService(appointment_id, req.user, req.ip);
-  if (appointment) {
+  
     const audit_data = {
       ip: req.ip,
       action: "checkout",
@@ -61,22 +61,7 @@ const checkOut = asyncHandler(async (req, res) => {
     });
 
     sendResponse(res, 200, appointment, "Check-out set successfully");
-  } else {
-    const audit_data = {
-      ip: req.ip,
-      action: "checkout_failed",
-      audit_record: {
-        updated_by: {
-          ...req.user,
-        },
-        appointment_id,
-        message: "Bad request",
-      },
-    };
-
-    await auditService(audit_data);
-    throw new ApiError(400, "Bad request");
-  }
+  
 });
 
 const checkIsApprove = asyncHandler(async (req, res) => {

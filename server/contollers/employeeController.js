@@ -154,25 +154,28 @@ const generateOTP = () => {
 const chekIsApprove = asyncHandler(async (req, res) => {
   const is_approve = req.query.is_approve === "true";
   const { appointment_id } = req.params;
-  const appoinment = await chekIsApproveService(
+  const { amp, visitor } = await chekIsApproveService(
     is_approve,
     appointment_id,
     req.ip,
   );
-  console.log(req.user.email);
+  // console.log(req.user.email);
 
-  const user = req.body.user;
+  const user = req.body?.user || {};
 
   const audit_data = {
     ip: req.ip,
     action: "checkin_approval",
     audit_record: {
       updated_by: {
-        email: user.email || appoinment.employee_email,
-        name: `${user.first_name || appoinment.employee_first_name} ${user.last_name || appoinment.employee_last_name}`,
-        phone: user.phone || appoinment.employee_phone,
+        email: user.email || amp.employee_email,
+        name: `${user.first_name || amp.employee_first_name} ${
+          user.last_name || amp.employee_last_name
+        }`,
+        phone: user.phone || amp.employee_phone,
       },
-      ...appoinment,
+      ...amp,
+      visitor,
       message: "Data is updated successfully",
     },
   };
