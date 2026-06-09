@@ -461,27 +461,27 @@ const chekIsApprove = asyncHandler(async (req, res) => {
 
                 <div class="info-row">
                     <div class="label">Full Name</div>
-                    <div class="value">${escapeHtml(appoinment.visitor.full_name)}</div>
+                    <div class="value">${escapeHtml(visitor.full_name)}</div>
                 </div>
 
                 <div class="info-row">
                     <div class="label">Email</div>
-                    <div class="value">${escapeHtml(appoinment.visitor.email)}</div>
+                    <div class="value">${escapeHtml(visitor.email)}</div>
                 </div>
 
                 <div class="info-row">
                     <div class="label">Phone</div>
-                    <div class="value">${escapeHtml(appoinment.visitor.phone)}</div>
+                    <div class="value">${escapeHtml(visitor.phone)}</div>
                 </div>
 
                 <div class="info-row">
                     <div class="label">Company</div>
-                    <div class="value">${escapeHtml(appoinment.visitor.company)}</div>
+                    <div class="value">${escapeHtml(visitor.company)}</div>
                 </div>
 
                 <div class="info-row">
                     <div class="label">Position</div>
-                    <div class="value">${escapeHtml(appoinment.visitor.position)}</div>
+                    <div class="value">${escapeHtml(visitor.position)}</div>
                 </div>
 
                 </div>
@@ -507,7 +507,7 @@ const chekIsApprove = asyncHandler(async (req, res) => {
 
   io.emit("appointment_updated", {
     type: is_approve ? "approved" : "denied",
-    data: appoinment,
+    data: {amp, visitor},
   });
   // sendResponse(res, 200, appoinment, is_approve?"Approved Meet":"Deny Meet")
 });
