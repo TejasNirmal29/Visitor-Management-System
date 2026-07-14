@@ -11,6 +11,7 @@ import receptionistRoutes from "./routers/receptionistRoutes.js";
 import appointmentRoutes from "./routers/appointmentRoutes.js";
 import analyticsRoutes from "./routers/analyticsRoutes.js";
 import superAdminsRoutes from "./routers/superAdminsRoutes.js";
+import org_superAdminRoutes from "./routers/org_superAdminRoutes.js"
 import { getAllowedOrigins } from "./config/runtimeUrls.js";
 import { oauth2Client } from "./config/googleCalender.js";
 import sql from "./db/database.js";
@@ -79,6 +80,7 @@ app.use("/api/v1/appointments", appointmentRoutes);
 app.use("/api/v1/receptionist", receptionistRoutes);
 app.use("/api/v1/super-admin", superAdminsRoutes);
 app.use("/api/v1/analytics", analyticsRoutes);
+app.use("/aoi/v1/admin", org_superAdminRoutes)
 
 // ─── Google OAuth ─────────────────────────────────────────────────────────────
 
