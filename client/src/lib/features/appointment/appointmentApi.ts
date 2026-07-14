@@ -162,7 +162,7 @@ export const appointmentApi = api.injectEndpoints({
 
 
    downloadAppointments: builder.mutation<
-  DownloadAppointmentsResponse,
+  Blob,
   DownloadAppointmentsPayload
 >({
   query: ({ from_date, to_date, format }) => ({
