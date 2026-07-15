@@ -63,7 +63,7 @@ export interface User {
     email: string;
     phone: string;
     password?: string;
-    role: "super_admin" | "user";
+    role: "super_admin" | "admin" | "user";
     last_login: Date | string | null;
     company?: string;
     department?: string;

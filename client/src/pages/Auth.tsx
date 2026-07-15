@@ -210,7 +210,16 @@ import { useDispatch } from "react-redux";
 
 import { setUser } from "@/lib/features/auth/authSlice";
 
-import { CREDENTIALS } from "@/contants";
+import { CREDENTIALS, homePathForRole } from "@/contants";
+import {
+  DEMO_STORAGE_KEY,
+  DEMO_USERS,
+  DEMO_ADMINS_STORAGE_KEY,
+  INITIAL_PLATFORM_ADMINS,
+  mapBackendUserForFrontend,
+  type PlatformAdmin,
+} from "@/data/demoSaaS";
+import type { User } from "@/types";
 
 import { Button } from "@/components/ui/button";
 
@@ -220,6 +229,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { signInSchema } from "@/schema/signInSchema";
 import OTPVerification from "@/components/OTPVerification";
 import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
+import { toast } from "sonner";
 
 type SignFormValues = z.infer<typeof signInSchema>;
 
@@ -273,6 +283,62 @@ export default function Auth() {
 
   // LOGIN
   async function onSubmit(data: SignFormValues) {
+    // Frontend-only platform SaaS admin login
+    try {
+      const raw = sessionStorage.getItem(DEMO_ADMINS_STORAGE_KEY);
+      const admins: PlatformAdmin[] = raw
+        ? (JSON.parse(raw) as PlatformAdmin[])
+        : INITIAL_PLATFORM_ADMINS;
+      const match = admins.find(
+        (a) =>
+          a.email.toLowerCase() === data.email.toLowerCase() &&
+          a.password === data.password,
+      );
+      if (match) {
+        if (!match.is_active) {
+          toast.error("This admin account is deactivated");
+          return;
+        }
+        const now = new Date().toISOString();
+        const updatedAdmins = admins.map((a) =>
+          a.id === match.id ? { ...a, last_login: now } : a,
+        );
+        sessionStorage.setItem(
+          DEMO_ADMINS_STORAGE_KEY,
+          JSON.stringify(updatedAdmins),
+        );
+        const demoUser = {
+          id: match.id,
+          first_name: match.first_name,
+          last_name: match.last_name,
+          email: match.email,
+          phone: match.phone,
+          role: "admin" as const,
+          // role: "super_admin" as const,
+          last_login: now,
+          birth_date: match.birth_date,
+        } as User;
+        sessionStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoUser));
+        dispatch(setUser(demoUser));
+        navigate(homePathForRole(demoUser.role), { replace: true });
+        return;
+      }
+    } catch {
+      /* fall through to API */
+    }
+
+    // Fallback single demo account
+    if (
+      data.email === DEMO_USERS.platform_super_admin.email &&
+      data.password === "Password123"
+    ) {
+      const demoUser = DEMO_USERS.platform_super_admin as User;
+      sessionStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoUser));
+      dispatch(setUser(demoUser));
+      navigate(homePathForRole(demoUser.role), { replace: true });
+      return;
+    }
+
     try {
       const response = await login(data).unwrap();
 
@@ -296,17 +362,14 @@ export default function Auth() {
         otp: otp.join(""),
       }).unwrap();
 
-      dispatch(setUser(response.data));
+      dispatch(setUser(mapBackendUserForFrontend(response.data) as User));
 
-      if (response?.data?.role === "super_admin") {
-        navigate("/admin", {
+      navigate(
+        homePathForRole(mapBackendUserForFrontend(response.data).role),
+        {
           replace: true,
-        });
-      } else {
-        navigate("/user", {
-          replace: true,
-        });
-      }
+        },
+      );
     } catch (err) {
       console.error("OTP verification failed", err);
     }
@@ -525,7 +588,7 @@ export default function Auth() {
             {/* CREDENTIALS */}
             {CREDENTIALS.map((cred) => (
               <div
-                key={cred.role}
+                key={cred.email}
                 className="
                                     cred-card
                                     flex

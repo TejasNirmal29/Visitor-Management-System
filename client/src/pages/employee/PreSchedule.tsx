@@ -32,13 +32,20 @@ import {
 } from "@/components/ui/select";
 
 import { FormLabel } from "@/components/form/FormFields";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  Navigate,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import VisitorCard from "./VisitorCard";
 import { visitorSchema } from "@/schema/visitorSchema";
 import OTPVerification from "@/components/OTPVerification";
 import { useGetGoogleCalendarStatusQuery } from "@/lib/features/employee/employeeApi";
 import { getBaseUrl } from "@/lib/utils/urlConfig";
+import { resolveOrgBySlug } from "@/data/demoSaaS";
 
 const singleVisitorSchema = visitorSchema.pick({
   first_name: true,
@@ -56,6 +63,10 @@ const formSchema = z.object({
 export type FormValues = z.infer<typeof formSchema>;
 
 export default function PreSchedule() {
+  const { slug } = useParams<{ slug: string }>();
+  const org = resolveOrgBySlug(slug);
+  const employeeBasePath = slug ? `/employee/${slug}` : "/employee";
+
   const [date, setDate] = useState<Date>();
   const [time, setTime] = useState("");
   const [empEmail, setEmpEmail] = useState("");
@@ -232,16 +243,20 @@ export default function PreSchedule() {
   useEffect(() => {
     if (status) {
       const timer = setTimeout(() => {
-        navigate("/employee", {
+        navigate(employeeBasePath, {
           replace: true,
         });
       }, 4000);
 
       return () => clearTimeout(timer);
     }
-  }, [status, navigate]);
+  }, [status, navigate, employeeBasePath]);
 
   const canSchedule = otpVerified && isGoogleConnected;
+
+  if (!org) {
+    return <Navigate to="/404" replace />;
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -268,8 +283,9 @@ export default function PreSchedule() {
                             I
                         </div> */}
 
-            <Link to="/employee" className="flex flex-col leading-tight">
+            <Link to={employeeBasePath} className="flex flex-col leading-tight">
               <span className="font-bold text-white text-lg">VisitMi</span>
+              <span className="text-[10px] text-white/70">{org.name}</span>
             </Link>
           </div>
         </nav>
@@ -577,7 +593,7 @@ export default function PreSchedule() {
                   <Button
                     type="button"
                     onClick={() => {
-                      window.location.href = `${getBaseUrl()}/api/v1/auth/google/?email=${encodeURIComponent(empEmail)}&redirect=/employee`;
+                      window.location.href = `${getBaseUrl()}/api/v1/auth/google/?email=${encodeURIComponent(empEmail)}&redirect=${encodeURIComponent(employeeBasePath)}`;
                     }}
                     className="bg-[#4285F4] hover:bg-[#3367d6] text-white"
                   >

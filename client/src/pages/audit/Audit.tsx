@@ -2,6 +2,9 @@ import AdminSubHeader from "@/components/AdminSubHeader";
 import AuditFilters from "@/components/audit/AuditFilters";
 import AuditTable from "@/components/audit/AuditTable";
 import { useGetAllAuditsQuery } from "@/lib/features/audit/auditApi";
+import { homePathForRole } from "@/contants";
+import { selectUser } from "@/lib/features/auth/authSlice";
+import { useSelector } from "react-redux";
 // import { CircleX, Lock } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -13,6 +16,7 @@ type ColumnFilter = {
 const LIMIT = 10;
 
 export default function Audit() {
+  const user = useSelector(selectUser);
   const [page, setPage] = useState(1);
 //   const [searchInput, setSearchInput] = useState("");
 //   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -56,7 +60,7 @@ export default function Audit() {
     <section className="mb-12">
       <AdminSubHeader
         showBack={true}
-        to="/admin"
+        to={homePathForRole(user?.role)}
         heading="Audit Trail"
         subh="Immutable, append-only event log"
       />

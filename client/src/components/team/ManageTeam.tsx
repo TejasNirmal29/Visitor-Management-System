@@ -7,6 +7,9 @@ import TeamFilters from "./TeamFilter";
 import EmployeeForm from "./EmployeeForm";
 import {type Department} from "@/lib/features/visitor-check-in/visitorApi"
 import DepartmentForm from "./DepartmentForm";
+import { useSelector } from "react-redux";
+import { selectUser } from "@/lib/features/auth/authSlice";
+import { homePathForRole } from "@/contants";
 
 type ColumnFilter = {
     id: string;
@@ -15,6 +18,7 @@ type ColumnFilter = {
 const LIMIT = 10;
 
 export default function ManageTeam() {
+    const user = useSelector(selectUser);
     const [page, setPage] = useState(1);
     const [searchInput, setSearchInput] = useState("")
     const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -89,7 +93,7 @@ export default function ManageTeam() {
         <section className="mb-10">
             <AdminSubHeader
                 showBack={true}
-                to="/admin"
+                to={homePathForRole(user?.role)}
                 heading="Manage Team"
                 subh="View all employees — their department, position, and last active"
             />
