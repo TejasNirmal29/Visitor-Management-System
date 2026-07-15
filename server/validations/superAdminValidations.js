@@ -62,7 +62,6 @@ export const addOrganizationValidator = [
     .isLength({ min: 2, max: 255 })
     .withMessage("Organization name must be between 2 and 255 characters"),
 
-
   body("phone")
     .trim()
     .notEmpty()
@@ -111,6 +110,55 @@ export const addOrganizationValidator = [
     .withMessage("Plan is required")
     .isUUID()
     .withMessage("Invalid Plan ID"),
+  
+  body("first_name")
+    .trim()
+    .notEmpty()
+    .withMessage("First name is required")
+    .isLength({ min: 2, max: 100 })
+    .withMessage("First name must be between 2 and 100 characters"),
+
+  body("last_name")
+    .trim()
+    .notEmpty()
+    .withMessage("Last name is required")
+    .isLength({ min: 2, max: 100 })
+    .withMessage("Last name must be between 2 and 100 characters"),
+
+  body("admin_email")
+    .trim()
+    .notEmpty()
+    .withMessage("Email is required")
+    .isEmail()
+    .withMessage("Invalid email address")
+    .normalizeEmail(),
+
+  body("admin_phone")
+    .trim()
+    .notEmpty()
+    .withMessage("Phone number is required")
+    .isMobilePhone("any")
+    .withMessage("Invalid phone number"),
+
+  body("admin_address")
+    .trim()
+    .optional(),
+
+  body("admin_city")
+    .trim()
+    .optional(),
+
+  body("admin_state")
+    .trim()
+    .optional(),
+
+  body("admin_country")
+    .trim()
+    .optional(),
+
+  body("admin_pincode")
+    .trim()
+    .optional()
 ];
 
 export const addOrgAdminValidator = [
@@ -165,4 +213,48 @@ export const addOrgAdminValidator = [
     
 
   
+];
+
+export const addPlanValidator = [
+  body("name")
+    .trim()
+    .notEmpty()
+    .withMessage("Plan name is required")
+    .isLength({ min: 2, max: 100 })
+    .withMessage("Plan name must be between 2 and 100 characters"),
+
+  body("type")
+    .notEmpty()
+    .withMessage("Plan type is required")
+    .isIn(["basic", "business", "enterprise"])
+    .withMessage("Plan type must be basic, business or enterprise"),
+
+  body("no_users")
+    .notEmpty()
+    .withMessage("Number of users is required")
+    .isInt({ min: 1 })
+    .withMessage("Number of users must be a positive integer"),
+
+  body("no_visitors")
+    .notEmpty()
+    .withMessage("Number of visitors is required")
+    .isInt({ min: 1 })
+    .withMessage("Number of visitors must be a positive integer"),
+
+  body("storage")
+    .notEmpty()
+    .withMessage("Storage is required")
+    .isInt({ min: 1 })
+    .withMessage("Storage must be a positive integer (GB)"),
+
+  body("price")
+    .optional()
+    .isFloat({ min: 0 })
+    .withMessage("Price must be a valid number"),
+
+  body("features")
+    .notEmpty()
+    .withMessage("Features are required")
+    .isObject()
+    .withMessage("Features must be a valid JSON object"),
 ];

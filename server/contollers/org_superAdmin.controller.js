@@ -17,7 +17,7 @@ import {
     deleteDeparmentService,
     deleteEmployeeService,
     getEmpbySearchService
-} from "../services/superAdmin.service.js";
+} from "../services/org_superAdmin.service.js";
 import { request } from "http";
 import fs from "fs";
 import csv from "csv-parser";
@@ -25,7 +25,7 @@ import { Readable } from "stream";
 import { sendEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
-import { getAllAuditService } from "../services/superAdmin.service.js";
+import { getAllAuditService } from "../services/org_superAdmin.service.js";
 import { auditService } from "../services/audit.service.js";
 
 const parseExcel = (buffer) => {
