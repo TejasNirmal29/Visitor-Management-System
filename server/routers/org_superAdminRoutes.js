@@ -16,7 +16,7 @@ import { getALLEmployees,
     addEmployees,
     getEmpbySearch,
     getAllAudits
- } from "../contollers/superAdminController.js";
+ } from "../contollers/org_superAdmin.controller.js";
 
 import { addEmployeeValidator} from "../validations/superAdminValidations.js";
 
