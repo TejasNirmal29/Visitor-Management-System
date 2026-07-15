@@ -13,6 +13,9 @@ import AdminSubHeader from "@/components/AdminSubHeader";
 import { useGetAnalyticsGraphQuery, useGetAnalyticsHeaderQuery } from "@/lib/features/analytics/analyticsApi";
 import { useState } from "react";
 import LoadingSpinner from "@/components/LoadinSpinner";
+import { useSelector } from "react-redux";
+import { selectUser } from "@/lib/features/auth/authSlice";
+import { homePathForRole } from "@/contants";
 
 
 // ── Brand colours ─────────────────────────────────────────────────────────────
@@ -82,6 +85,7 @@ const statusStyle: Record<string, string> = {
 // MAIN PAGE
 // ═════════════════════════════════════════════════════════════════════════════
 export default function AnalyticsPage() {
+  const user = useSelector(selectUser);
 
   // ── FILTER STATES ─────────────────────────────────────
 const currentYear = new Date().getFullYear();
@@ -188,7 +192,7 @@ const chartTitle = last15Days
     <section className="mb-12">
       <AdminSubHeader
       showBack={true}
-        to="/admin"
+        to={homePathForRole(user?.role)}
         heading="Analytics"
         subh="Visitor activity overview — today and historical trends"
       />

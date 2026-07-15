@@ -1,6 +1,5 @@
 import { Link, useNavigate } from "react-router-dom";
 import { LogOut } from "lucide-react";
-// import logo from "./iravya-logo.png"
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -12,21 +11,27 @@ import { Button } from "@/components/ui/button";
 import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { selectUser } from "@/lib/features/auth/authSlice";
-import { useSelector } from "react-redux";
-import { ROLES } from "@/contants";
+import { clearUser, selectUser } from "@/lib/features/auth/authSlice";
+import { useDispatch, useSelector } from "react-redux";
+import { homePathForRole, ROLES } from "@/contants";
 import { useSignOutMutation } from "@/lib/features/auth/authApi";
+import { DEMO_STORAGE_KEY } from "@/data/demoSaaS";
 
 export default function Header() {
   const user = useSelector(selectUser);
-  const isSuperAdmin = user?.role === "super_admin";
+  const dispatch = useDispatch();
   const [signOut] = useSignOutMutation();
   const navigate = useNavigate();
+  const isDemo = !!sessionStorage.getItem(DEMO_STORAGE_KEY);
 
   const handleLogout = async () => {
-    console.log("logout");
-
     try {
+      if (isDemo) {
+        sessionStorage.removeItem(DEMO_STORAGE_KEY);
+        dispatch(clearUser());
+        navigate("/");
+        return;
+      }
       await signOut().unwrap();
       navigate("/");
     } catch (err) {
@@ -34,9 +39,13 @@ export default function Header() {
     }
   };
 
+  const roleLabel =
+    user?.role && user.role in ROLES
+      ? ROLES[user.role as keyof typeof ROLES].text
+      : user?.role;
+
   return (
     <div className="bg-zinc-100 sticky top-0 z-50">
-      {/* Navbar */}
       <nav
         className="w-full px-4 lg:px-6 h-16 flex items-center justify-between bg-maroon shadow-lg"
         style={{
@@ -44,7 +53,6 @@ export default function Header() {
             "linear-gradient(90deg, rgb(112, 26, 64) 0%, rgb(84, 11, 40) 100%)",
         }}
       >
-        {/* Left: Logo */}
         <div className="flex items-center gap-3">
           <img
             src={getPublicAssetUrl("/app.png")}
@@ -56,12 +64,8 @@ export default function Header() {
             className="text-center mx-auto mb-2 bg-white rounded-full"
           />
 
-          {/* <div className="w-10 h-10 rounded-full flex items-center justify-center bg-amber-500 text-maroon border-2 border-orange-200 font-bold text-lg shadow-md">
-            V
-          </div> */}
-
           <Link
-            to={`${isSuperAdmin ? "/admin" : "/user"}`}
+            to={homePathForRole(user?.role)}
             className="flex flex-col leading-tight"
           >
             <span className="font-bold text-white text-lg">Iravya</span>
@@ -69,23 +73,14 @@ export default function Header() {
         </div>
 
         <div className="flex items-center gap-3">
-          {/* <Link to={alertPath} className="relative">
-                <Bell size={20} stroke="white" />
-                {
-                  hasUnread && (
-                    <span className="inline-block w-2 h-2 absolute -top-0.5 right-0 bg-amber-500 rounded-full"></span>
-                  )
-                }
-              </Link> */}
-
-          {/* Right: User Menu */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <div className="flex items-center gap-2">
                 <span className="hidden sm:block text-sm font-semibold text-white tracking-wide">
                   {user
-                    ? `${user.first_name} ${user.last_name} (${ROLES[user.role].text})`
+                    ? `${user.first_name} ${user.last_name} (${roleLabel})`
                     : "Admin Manager"}
+                  {isDemo ? " · Demo" : ""}
                 </span>
                 <Button
                   variant="ghost"
@@ -93,7 +88,6 @@ export default function Header() {
                 >
                   <Avatar className="w-9 h-9">
                     <AvatarFallback className="bg-amber-500 text-maroon font-bold border-2 border-orange-200">
-                      {/* SA */}
                       {user?.first_name.charAt(0) || "A"}
                       {user?.last_name.charAt(0) || "M"}
                     </AvatarFallback>
@@ -103,30 +97,6 @@ export default function Header() {
             </DropdownMenuTrigger>
 
             <DropdownMenuContent align="end" className="w-44 mt-2">
-              {/* Optional user info */}
-              {/* 
-            <div className="px-3 py-2 text-sm">
-              <p className="font-semibold">Admin Manager</p>
-              <p className="text-xs text-muted-foreground">
-                admin@iravya.com
-              </p>
-            </div>
-            <DropdownMenuSeparator />
-            */}
-
-              {/* <Link to={`${isSuperAdmin ? '/admin' : '/user'}/profile`}>
-                <DropdownMenuItem>
-                  <span className="flex gap-2 items-center"><UserRound />Profile</span>
-                </DropdownMenuItem>
-              </Link>
-              <DropdownMenuItem>
-                <Link to={`${isSuperAdmin ? '/admin' : '/user'}/change-password`}>
-                  <span className="flex gap-2 items-center"><KeyRound />Change Password</span>
-                </Link>
-              </DropdownMenuItem> */}
-
-              {/* <DropdownMenuSeparator /> */}
-
               <DropdownMenuItem
                 onClick={handleLogout}
                 className="text-red-500 focus:text-red-600"

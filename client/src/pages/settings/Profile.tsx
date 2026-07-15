@@ -109,7 +109,7 @@ const profileSchema = z
   .superRefine((data, ctx) => {
 
     // only validate for non-super-admin
-    if (data.role !== "super_admin") {
+    if (data.role !== "super_admin" && data.role !== "admin") {
 
       if (!data.company?.trim()) {
         ctx.addIssue({
@@ -136,7 +136,8 @@ export default function Profile() {
 
     const user =
         useSelector(selectUser);
-    const isSuperAdmin = user?.role === "super_admin";
+    const isSuperAdmin =
+      user?.role === "super_admin" || user?.role === "admin";
 
     const [
         updateMe,

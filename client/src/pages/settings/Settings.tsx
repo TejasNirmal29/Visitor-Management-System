@@ -1,24 +1,21 @@
-import { ArrowLeft, User, Lock, CalendarDays } from "lucide-react";
+import { ArrowLeft, User, Lock, CalendarDays, Building2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useMemo, useState, lazy, Suspense } from "react";
 
 const Profile = lazy(() => import("./Profile"));
 const ChangePassword = lazy(() => import("./ChangePassword"));
 const GoogleCalendarSettings = lazy(() => import("./GoogleCalendarSettings"));
+const OrganizationSettings = lazy(() => import("./OrganizationSettings"));
 
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
+import { homePathForRole } from "@/contants";
 
-type SectionKey = "profile" | "password" | "calendar";
-
-const SECTION_MAP: Record<SectionKey, React.ReactNode> = {
-  profile: <Profile />,
-  password: <ChangePassword />,
-  calendar: <GoogleCalendarSettings />,
-};
+type SectionKey = "profile" | "organization" | "password" | "calendar";
 
 export default function Settings() {
   const user = useSelector(selectUser);
+  const isOrgAdmin = user?.role === "admin";
 
   const NAV_ITEMS = useMemo(() => {
     const items: {
@@ -26,12 +23,22 @@ export default function Settings() {
       label: string;
       icon: typeof User;
     }[] = [
-      { key: "profile", label: "Profile", icon: User },
-      { key: "password", label: "Password", icon: Lock },
+      {
+        key: "organization",
+        label: "Organization",
+        icon: Building2,
+      }
+      
     ];
 
-    // Show calendar only if role is NOT user
-    if (user?.role !== "user") {
+    if (isOrgAdmin) {
+      items.push({ key: "profile", label: "Profile", icon: User });
+    }
+
+    items.push({ key: "password", label: "Password", icon: Lock });
+
+    // Google Calendar is for org ops only (not platform super_admin or receptionist)
+    if (isOrgAdmin) {
       items.push({
         key: "calendar",
         label: "Google Calendar",
@@ -40,15 +47,22 @@ export default function Settings() {
     }
 
     return items;
-  }, [user?.role]);
+  }, [isOrgAdmin]);
 
-  const [active, setActive] = useState<SectionKey>("profile");
+  const SECTION_MAP: Record<SectionKey, React.ReactNode> = {
+    organization: <OrganizationSettings />,
+    profile: <Profile />,
+    password: <ChangePassword />,
+    calendar: <GoogleCalendarSettings />,
+  };
+
+  const [active, setActive] = useState<SectionKey>(isOrgAdmin ? "organization" : "profile");
 
   return (
     <section>
       <div className="h-auto sm:h-18 px-4 sm:px-10 py-3 sm:py-0 flex gap-3 sm:gap-4 items-center shadow-md">
         <Link
-          to={"/admin"}
+          to={homePathForRole(user?.role)}
           className="bg-gold hover:bg-gold-dark p-2 rounded-full shrink-0"
         >
           <ArrowLeft size={18} className="text-maroon" />
