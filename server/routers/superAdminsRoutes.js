@@ -5,18 +5,27 @@ import validate from "../middlewares/validate.js";
 import { addOrganization, 
     addOrgAdmin,
     addPlan,
-    getAllPlans
+    getAllPlans,
+    editPlan,
+    updateOrganization,
+    updateOrgAdmin,
+    getAllOrgAdmin
  } from "../contollers/superAdminController.js";
 import { addOrganizationValidator,
     addOrgAdminValidator,
-    addPlanValidator
-
+    addPlanValidator,
+    editPlanValidator,
+    updateOrganizationValidator,
+    updateOrgAdminValidator
  } from "../validations/superAdminValidations.js";
 const router = express.Router()
 
 router.post("/add-org",validate, addOrganizationValidator,addOrganization)
 router.post("/add-orgadmin", validate, addOrgAdminValidator, addOrgAdmin)
-router.post("/add-plan", validate, addPlanValidator,addPlan)
-router.post("/all-plans", getAllPlans)
-
+router.post("/add-plan", validate, addPlanValidator , addPlan)
+router.get("/all-plans", getAllPlans)
+router.put("/update-plan/:id", validate, editPlanValidator,editPlan)
+router.put("/update-org/:id", validate, updateOrganizationValidator,updateOrganization)
+router.put("/update-admin/:id", validate, updateOrgAdminValidator, updateOrgAdmin)
+router.get("/all-admins", getAllOrgAdmin)
 export default router;

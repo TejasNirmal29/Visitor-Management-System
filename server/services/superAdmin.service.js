@@ -141,6 +141,24 @@ const addOrganizationService = async (data) => {
         organization_id
     `;
 
+    await sendEmail({
+      to: admin_email,
+      subject: "Welcome to VisitMI | Account Creation",
+      html: `
+          <h2>Welcome ${first_name}</h2>
+          <p>Thank you for registering with VMS. Your account has been created successfully.
+          Below are the details you submitted during signup — please keep them safe and do not share your credentials
+          with anyone.</p>
+          <p>Your Signup Details</p>
+          <p>Name: ${first_name} ${last_name}</p>
+          <p>Email: ${admin_email}</p>
+          <p>Password: ${password}</p>
+          <div >
+              <a href="${getPublicAppUrl()}">Signin to Your Account →</a>
+          </div>
+      `
+    })
+
     return {
       organization,
       org_admin: updatedAdmin,
@@ -148,7 +166,7 @@ const addOrganizationService = async (data) => {
   });
 };
 
-export const addOrgAdminService = async (data) => {
+const addOrgAdminService = async (data) => {
   const {
     first_name,
     last_name,
@@ -162,32 +180,61 @@ export const addOrgAdminService = async (data) => {
     organization_id,
   } = data;
 
-  // Check existing email
+  // Check organization and its plan
+  const [organization] = await sql`
+    SELECT
+      o.id,
+      p.no_of_users
+    FROM "Organizations" o
+    INNER JOIN "Plans" p
+      ON p.id = o.plan_id
+    WHERE o.id = ${organization_id};
+  `;
+
+  if (!organization) {
+    throw new ApiError(404, "Organization not found");
+  }
+
+  // Count existing users
+  const [{ count }] = await sql`
+    SELECT COUNT(*)::int AS count
+    FROM "Users"
+    WHERE organization_id = ${organization_id};
+  `;
+
+  // Check plan limit
+  if (count >= organization.no_of_users) {
+    throw new ApiError(
+      400,
+      `User limit exceeded. Your plan allows only ${organization.no_of_users} users.`
+    );
+  }
+
+  // Check email
   const existingEmail = await sql`
     SELECT id
     FROM "Users"
     WHERE email = ${email}
-    LIMIT 1
+    LIMIT 1;
   `;
 
   if (existingEmail.length > 0) {
-    throw new ApiError(409,"Email already exists");
+    throw new ApiError(409, "Email already exists");
   }
 
-  // Check existing phone
+  // Check phone
   const existingPhone = await sql`
     SELECT id
     FROM "Users"
     WHERE phone = ${phone}
-    LIMIT 1
+    LIMIT 1;
   `;
 
   if (existingPhone.length > 0) {
-    throw new ApiError(409,"Phone number already exists");
+    throw new ApiError(409, "Phone number already exists");
   }
 
-  const password = 'Password@123';
-
+  const password = "Password@123";
   const hashedPassword = await bcrypt.hash(password, 10);
 
   const [admin] = await sql`
@@ -226,8 +273,26 @@ export const addOrgAdminService = async (data) => {
       email,
       phone,
       role,
-      organization_id
+      organization_id;
   `;
+
+  await sendEmail({
+      to: email,
+      subject: "Welcome to VisitMI | Account Creation",
+      html: `
+          <h2>Welcome ${first_name}</h2>
+          <p>Thank you for registering with VMS. Your account has been created successfully.
+          Below are the details you submitted during signup — please keep them safe and do not share your credentials
+          with anyone.</p>
+          <p>Your Signup Details</p>
+          <p>Name: ${first_name} ${last_name}</p>
+          <p>Email: ${email}</p>
+          <p>Password: ${password}</p>
+          <div >
+              <a href="${getPublicAppUrl()}">Signin to Your Account →</a>
+          </div>
+      `
+  })
 
   return {
     admin,
@@ -282,8 +347,251 @@ const getAllPlansService = async () => {
   
   return plans;
 };
+
+const editPlanService = async (data, id) => {
+  const {
+    name,
+    type,
+    no_users,
+    no_visitors,
+    storage,
+    price,
+    features,
+    is_active,
+  } = data;
+
+  const updateData = {};
+
+  if (name !== undefined) updateData.name = name;
+  if (type !== undefined) updateData.type = type;
+  if (no_users !== undefined) updateData.no_of_users = no_users;
+  if (no_visitors !== undefined) updateData.no_of_visitors = no_visitors;
+  if (storage !== undefined) updateData.storage_gb = storage;
+  if (price !== undefined) updateData.price = price;
+  if (features !== undefined) updateData.features = features;
+  if (is_active !== undefined) updateData.is_active = is_active;
+
+  const [plan] = await sql`
+    UPDATE "Plans"
+    SET ${sql(updateData)}
+    WHERE id = ${id}
+    RETURNING *;
+  `;
+
+  if (!plan) {
+    throw new ApiError(404,"Plan not found");
+  }
+
+  return plan;
+};
+
+const updateOrganizationService = async (data, id) => {
+  const {
+    name,
+    phone,
+    email,
+    gstin,
+    address,
+    city,
+    state,
+    country,
+    pincode,
+    planId,
+    is_active,
+  } = data;
+
+  const updateData = {};
+
+  if (name !== undefined) updateData.name = name;
+  if (phone !== undefined) updateData.phone = phone;
+  if (email !== undefined) updateData.email = email;
+  if (gstin !== undefined) updateData.gstin = gstin;
+  if (address !== undefined) updateData.address = address;
+  if (city !== undefined) updateData.city = city;
+  if (state !== undefined) updateData.state = state;
+  if (country !== undefined) updateData.country = country;
+  if (pincode !== undefined) updateData.pincode = pincode;
+  if (planId !== undefined) updateData.plan_id = planId;
+  if (is_active !== undefined) updateData.is_active = is_active;
+
+  const [organization] = await sql`
+    UPDATE "Organizations"
+    SET ${sql(updateData)}
+    WHERE id = ${id}
+    RETURNING *;
+  `;
+
+  if (!organization) {
+    throw new Error("Organization not found");
+  }
+
+  return organization;
+};
+
+const updateOrgAdminService = async (data, id) => {
+  const {
+    first_name,
+    last_name,
+    email,
+    phone,
+    address,
+    city,
+    state,
+    country,
+    pincode,
+    organization_id,
+  } = data;
+
+
+  if (email) {
+    const existing = await sql`
+      SELECT id
+      FROM "Users"
+      WHERE email = ${email}
+        AND id <> ${id};
+    `;
+
+    if (existing.length) {
+      throw new ApiError(409,"Email already exists");
+    }
+  }
+
+  if (phone) {
+    const existing = await sql`
+      SELECT id
+      FROM "Users"
+      WHERE phone = ${phone}
+        AND id <> ${id};
+    `;
+
+    if (existing.length) {
+      throw new ApiError(409,"Phone number already exists");
+    }
+  }
+
+  const updateData = {};
+
+  if (first_name !== undefined) updateData.first_name = first_name;
+  if (last_name !== undefined) updateData.last_name = last_name;
+  if (email !== undefined) updateData.email = email;
+  if (phone !== undefined) updateData.phone = phone;
+  if (address !== undefined) updateData.address = address;
+  if (city !== undefined) updateData.city = city;
+  if (state !== undefined) updateData.state = state;
+  if (country !== undefined) updateData.country = country;
+  if (pincode !== undefined) updateData.pincode = pincode;
+  if (organization_id !== undefined)
+    updateData.organization_id = organization_id;
+
+  const [admin] = await sql`
+    UPDATE "Users"
+    SET ${sql(updateData)}
+    WHERE id = ${id}
+      AND role = 'admin'
+    RETURNING
+      id,
+      first_name,
+      last_name,
+      email,
+      phone,
+      role,
+      organization_id,
+      address,
+      city,
+      state,
+      country,
+      pincode;
+  `;
+
+  if (!admin) {
+    throw new ApiError(409,"Organization admin not found");
+  }
+
+  return admin;
+};
+
+const getAllOrgAdminService = async ({
+  page = 1,
+  limit = 10,
+  search = "",
+}) => {
+  const offset = (page - 1) * limit;
+
+  const searchTerm = `%${search}%`;
+
+  const admins = await sql`
+    SELECT
+      u.id,
+      u.first_name,
+      u.last_name,
+      u.email,
+      u.phone,
+      u.created_at,
+
+      o.id AS organization_id,
+      o.name AS organization_name,
+
+      p.name AS plan_name
+
+    FROM "Users" u
+    LEFT JOIN "Organizations" o
+      ON u.organization_id = o.id
+    LEFT JOIN "Plans" p
+      ON o.plan_id = p.id
+
+    WHERE
+      u.role = 'admin'
+      AND (
+        ${search} = ''
+        OR u.first_name ILIKE ${searchTerm}
+        OR u.last_name ILIKE ${searchTerm}
+        OR u.email ILIKE ${searchTerm}
+        OR u.phone::text ILIKE ${searchTerm}
+        OR o.name ILIKE ${searchTerm}
+      )
+
+    ORDER BY u.created_at DESC
+    LIMIT ${limit}
+    OFFSET ${offset};
+  `;
+
+  const [{ count }] = await sql`
+    SELECT COUNT(*)::int AS count
+    FROM "Users" u
+    LEFT JOIN "Organizations" o
+      ON u.organization_id = o.id
+    WHERE
+      u.role = 'admin'
+      AND (
+        ${search} = ''
+        OR u.first_name ILIKE ${searchTerm}
+        OR u.last_name ILIKE ${searchTerm}
+        OR u.email ILIKE ${searchTerm}
+        OR u.phone::text ILIKE ${searchTerm}
+        OR o.name ILIKE ${searchTerm}
+      );
+  `;
+
+  return {
+    admins,
+    pagination: {
+      page,
+      limit,
+      total: count,
+      totalPages: Math.ceil(count / limit),
+    },
+  };
+};
+
+
 export{
   addOrganizationService,
   addPlanService,
-  getAllPlansService
+  getAllPlansService,
+  editPlanService,
+  updateOrganizationService,
+  updateOrgAdminService,
+  addOrgAdminService,
+  getAllOrgAdminService
+
 }
