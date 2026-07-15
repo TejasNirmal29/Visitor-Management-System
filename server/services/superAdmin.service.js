@@ -2,534 +2,142 @@ import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
 import { sendEmail } from "../utils/mailer.js";
-import { userExistbyemailService } from "./auth.service.js";
-import { getPublicAppUrl } from "../config/runtimeUrls.js";
-import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "./audit.service.js";
 
-const getALLEmployeesservice = async ({
-  page = 1,
-  limit = 10,
-  search = "",
-  department = null,
-}) => {
-  const offset = (page - 1) * limit;
+const addOrganizationService = async (data) => {
+  const {
+    name,
+    phone,
+    email,
+    gstin,
+    address,
+    city,
+    state,
+    country,
+    pincode,
+    planId,
+    org_admin
+  } = data;
 
-  // Employee Data
-  const emp = await sql`
-        SELECT 
-            e.*,
-            u.email,
-            u.phone,
-            u.birth_date,
-            u.last_login,
-            u.role,
-            DATE(u.birth_date AT TIME ZONE 'Asia/Kolkata'),
-
-            CONCAT(u.first_name, ' ', u.last_name) AS full_name,
-
-            d.name AS department_name
-
-        FROM "Employee" e
-
-        JOIN "Users" u
-            ON u.id = e.user_id
-
-        JOIN "Departments" d
-            ON d.id = e.department
-
-        WHERE 
-            (
-                ${search || ""} = ''
-
-                OR u.email ILIKE ${"%" + search + "%"}
-                OR u.first_name ILIKE ${"%" + search + "%"}
-                OR u.last_name ILIKE ${"%" + search + "%"}
-                OR d.name ILIKE ${"%" + search + "%"}
-            )
-
-            AND (
-                ${department}::varchar IS NULL
-                OR d.name = ${department}
-            )
-            
-            AND(
-                u.role = 'employee'
-                OR u.role = 'user'
-            )
-
-        ORDER BY e.created_at DESC
-
-        LIMIT ${limit}
-        OFFSET ${offset}
-    `;
-
-  // Total Count
-  const [total_count] = await sql`
-        SELECT 
-            COUNT(*) AS total_count
-
-        FROM "Employee" e
-
-        JOIN "Users" u
-            ON u.id = e.user_id
-
-        JOIN "Departments" d
-            ON d.id = e.department
-
-        WHERE 
-            (
-                ${search || ""} = ''
-
-                OR u.email ILIKE ${"%" + search + "%"}
-                OR u.first_name ILIKE ${"%" + search + "%"}
-                OR u.last_name ILIKE ${"%" + search + "%"}
-                OR d.name ILIKE ${"%" + search + "%"}
-            )
-
-            AND (
-                ${department}::varchar IS NULL
-                OR d.name = ${department}
-            )
-            AND (
-                u.role = 'employee'
-                OR u.role = 'user'
-            )    `;
-
-  const total = Number(total_count.total_count);
-
-  return {
-    data: emp,
-
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-      hasNextPage: page < Math.ceil(total / limit),
-      hasPrevPage: page > 1,
-    },
-  };
-};
-
-const getAllUserService = async ({
-  page = 1,
-  limit = 10,
-  search = "",
-  role = null,
-}) => {
-  const offset = (page - 1) * limit;
-
-  // Users
-  const users = await sql`
-        SELECT 
-            id,
-            CONCAT(first_name, ' ', last_name) AS full_name,
-            first_name,
-            last_name,
-            email,
-            phone,
-            role,
-            last_login,
-            created_at
-
-        FROM "Users"
-
-        WHERE 
-         role IN (
-        'visitor'
+  const [organization] = await sql`
+    INSERT INTO "Organizations" (
+      name,
+      phone,
+      email,
+      gstin,
+      address,
+      city,
+      state,
+      country,
+      pincode,
+      plan_id,
+      org_admin_id
     )
-        AND (
-                ${search || ""} = ''
+    VALUES (
+      ${name},
+      ${phone},
+      ${email},
+      ${gstin},
+      ${address},
+      ${city},
+      ${state},
+      ${country},
+      ${pincode},
+      ${planId},
+      ${org_admin}
+    )
+    RETURNING *;
+  `;
 
-                OR email ILIKE ${"%" + search + "%"}
-                OR first_name ILIKE ${"%" + search + "%"}
-                OR last_name ILIKE ${"%" + search + "%"}
-            )
-
-            AND (
-                ${role || ""} = ''
-                OR role = ${role}
-            )
-
-        ORDER BY created_at DESC
-
-        LIMIT ${limit}
-        OFFSET ${offset}
-    `;
-
-  // Total Count
-  const [total_count] = await sql`
-        SELECT 
-            COUNT(*) AS total_count
-
-        FROM "Users"
-
-        WHERE 
-            (
-                ${search || ""} = ''
-
-                OR email ILIKE ${"%" + search + "%"}
-                OR first_name ILIKE ${"%" + search + "%"}
-                OR last_name ILIKE ${"%" + search + "%"}
-            )
-
-            AND (
-                ${role || ""} = ''
-                OR role = ${role}
-            )    `;
-
-  const total = Number(total_count.total_count);
-
-  return {
-    data: users,
-
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-      hasNextPage: page < Math.ceil(total / limit),
-      hasPrevPage: page > 1,
-    },
-  };
+  return organization;
 };
 
-const addEmployeeService = async (
-  {
+export const addOrgAdminService = async (data) => {
+  const {
     first_name,
     last_name,
     email,
     phone,
-    company,
-    department,
-    position,
-    role,
-    birth_date,
-  },
-  user,
-  ip,
-) => {
-  const userExist = await userExistbyemailService(email);
+    address,
+    city,
+    state,
+    country,
+    pincode,
+    organization_id,
+  } = data;
 
-  if (userExist.length) {
-    const audit_data = {
-      ip: ip,
-      action: "add_employee",
-      audit_record: {
-        updated_by: {
-          ...user,
-        },
-        first_name,
-        last_name,
-        email,
-        phone,
-        company,
-        department,
-        position,
-        role,
-        birth_date,
-        message: "Employee already exists",
-      },
-    };
-    await auditService(audit_data);
-    throw new ApiError(409, "Employee already exists");
-  }
-
-  const password = "Pass@123";
-
-  const salt = await bcrypt.genSalt(10);
-  const hashedPassword = await bcrypt.hash(password, salt);
-
-  const [user_] = await sql`
-        INSERT INTO "Users"
-        ("first_name", "last_name", "email", "phone", "role", "password", "birth_date")
-        VALUES
-        (${first_name}, ${last_name}, ${email}, ${phone}, ${role}, ${hashedPassword}, ${birth_date})
-        RETURNING "id", "first_name", "last_name", "email", "phone", "role"
-    `;
-
-  const [emp] = await sql`
-        INSERT INTO "Employee"
-        ("company", "department", "position", "user_id")
-        VALUES
-        (${company}, ${department}, ${position}, ${user_.id})
-        RETURNING *
-    `;
-  const publicAppUrl = getPublicAppUrl();
-
-  if (role === "user") {
-    await sendEmail({
-      to: email,
-      subject: "Welcome to VisitMi | Account Creation",
-      html: `
-                <h2>Welcome ${escapeHtml(first_name)}</h2>
-                <p>Thank you for registering with VMS. Your account has been created successfully.
-                Below are the details -- please keep them safe and do not share your credentials
-                with anyone.</p>
-                <p>Your Signup Details</p>
-                <p>Name: ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p>
-                <p>Email: ${escapeHtml(email)}</p>
-                <p>Password: ${escapeHtml(password)}</p>
-                <div >
-                    <a href="${escapeHtml(publicAppUrl)}">Signin to Your Account →</a>
-                </div>
-            `,
-    });
-  }
-
-  return {
-    user_,
-    emp,
-  };
-};
-
-const addDepartmentService = async ({ name }) => {
-  const dept = await sql`
-        INSERT INTO "Departments" ("name")
-        VALUES (${name})
-        RETURNING *
-    `;
-  return dept;
-};
-
-const updateEmployeeService = async (
-  id,
-  { first_name, last_name, email, phone, company, department, position, role },
-  user,
-  ip,
-) => {
-  // Check user exists
-  const [existingUser] = await sql`
-        SELECT *
-        FROM "Employee"
-        WHERE "id" = ${id}
-    `;
-
-  if (!existingUser) {
-    const audit_data = {
-      ip: ip,
-      action: "update_employee",
-      audit_record: {
-        updated_by: {
-          ...user,
-        },
-        first_name,
-        last_name,
-        email,
-        phone,
-        company,
-        department,
-        position,
-        role,
-        id,
-        message: "Employee not found",
-      },
-    };
-    await auditService(audit_data);
-    throw new ApiError(404, "Employee not found");
-  }
-
-  // Update Employee table
-  const [updatedEmployee] = await sql`
-        UPDATE "Employee"
-        SET
-            "company" = ${company},
-            "department" = ${department},
-            "position" = ${position}
-          
-        WHERE "id" = ${id}
-        RETURNING *
-    `;
-
-  // Update Users table
-  const [updatedUser] = await sql`
-        UPDATE "Users"
-        SET
-            "first_name" = ${first_name},
-            "last_name" = ${last_name},
-            "email" = ${email},
-            "phone" = ${phone},
-            "role" = ${role}
-        WHERE "id" = ${updatedEmployee.user_id}
-        RETURNING
-            "id",
-            "first_name",
-            "last_name",
-            "email",
-            "phone",
-            "role"
-    `;
-
-  return {
-    user: updatedUser,
-    employee: updatedEmployee,
-  };
-};
-
-const updateUserService = async (
-  id,
-  { first_name, last_name, email, phone, role },
-) => {
-  const [existingUser] = await sql`
-        SELECT *
-        FROM "Users"
-        WHERE "id" = ${id}
-    `;
-
-  if (!existingUser) {
-    throw new ApiError(404, "User not found");
-  }
-  const [user] = await sql`
-        UPDATE "Users"
-        SET
-            "first_name" = ${first_name},
-            "last_name" = ${last_name},
-            "email" = ${email},
-            "phone" = ${phone},
-            "role" = ${role}
-        WHERE "id" = ${id}
-        RETURNING
-            "id",
-            "first_name",
-            "last_name",
-            "email",
-            "phone",
-            "role"
-    `;
-  return user;
-};
-
-const deleteDeparmentService = async (id) => {
-  const dept = await sql`
-        DELETE FROM "Departments"
-        WHERE id = ${id}
-        RETURNING *
-    `;
-  return dept;
-};
-const deleteEmployeeService = async (id) => {
-  const emp = await sql`
-        DELETE FROM "Employee"
-        WHERE id = ${id}
-        RETURNING *
-    `;
-
-  return emp;
-};
-
-const getEmpbySearchService = async (search) => {
-  const page = 1,
-    limit = 10;
-  const offset = (page - 1) * limit;
-
-  const users = await sql`
-    SELECT
-      u.first_name,
-      u.last_name,
-      u.email,
-      u.phone,
-      e.position,
-      e.id AS employee_id,
-      e.department AS department_id,
-      d.name AS department_name
-    FROM "Users" u
-
-    INNER JOIN "Employee" e
-      ON e.user_id = u.id
-    
-    LEFT JOIN "Departments" d
-      ON d.id = e.department 
-
-    WHERE
-      (
-        u.role = 'employee'
-        OR u.role = 'user'
-      )
-      AND (
-        CONCAT(u.first_name, ' ', u.last_name)
-          ILIKE ${`%${search}%`}
-
-        OR u.first_name ILIKE ${`%${search}%`}
-
-        OR u.last_name ILIKE ${`%${search}%`}
-
-        OR u.email ILIKE ${`%${search}%`}
-
-        OR CAST(u.phone AS TEXT)
-          ILIKE ${`%${search}%`}
-      )
-
-    ORDER BY u.first_name ASC
-
-        LIMIT ${limit}
-        OFFSET ${offset}
+  // Check existing email
+  const existingEmail = await sql`
+    SELECT id
+    FROM "Users"
+    WHERE email = ${email}
+    LIMIT 1
   `;
 
-  return users;
-};
+  if (existingEmail.length > 0) {
+    throw new ApiError(409,"Email already exists");
+  }
 
-const getAllAuditService = async ({ page = 1, limit = 10, action, date }) => {
-  const offset = (page - 1) * limit;
-
-  const audits = await sql`
-    SELECT *
-    FROM "Audits"
-    WHERE
-      (
-        ${action || null}::text IS NULL
-        OR LOWER("action"::text) = LOWER(${action || null})
-      )
-
-      AND (
-        ${date || null}::text IS NULL
-        OR "created_at"::date = ${date || null}::date
-      )
-
-    ORDER BY "created_at" DESC
-    LIMIT ${limit}
-    OFFSET ${offset}
+  // Check existing phone
+  const existingPhone = await sql`
+    SELECT id
+    FROM "Users"
+    WHERE phone = ${phone}
+    LIMIT 1
   `;
 
-  const [totalCountResult] = await sql`
-    SELECT COUNT(*) AS total
-    FROM "Audits"
-    WHERE
-      (
-        ${action || null}::text IS NULL
-        OR LOWER("action"::text) = LOWER(${action || null})
-      )
+  if (existingPhone.length > 0) {
+    throw new ApiError(409,"Phone number already exists");
+  }
 
-      AND (
-        ${date || null}::text IS NULL
-        OR "created_at"::date = ${date || null}::date
-      )
+  const password = 'Password@123';
+
+  const hashedPassword = await bcrypt.hash(password, 10);
+
+  const [admin] = await sql`
+    INSERT INTO "Users" (
+      first_name,
+      last_name,
+      email,
+      phone,
+      password,
+      role,
+      organization_id,
+      address,
+      city,
+      state,
+      country,
+      pincode
+    )
+    VALUES (
+      ${first_name},
+      ${last_name},
+      ${email},
+      ${phone},
+      ${hashedPassword},
+      'admin',
+      ${organization_id},
+      ${address},
+      ${city},
+      ${state},
+      ${country},
+      ${pincode}
+    )
+    RETURNING
+      id,
+      first_name,
+      last_name,
+      email,
+      phone,
+      role,
+      organization_id
   `;
-
-  const total = Number(totalCountResult.total);
 
   return {
-    data: audits,
-    pagination: {
-      total,
-      page,
-      limit,
-      total_pages: Math.ceil(total / limit),
-      has_next_page: page * limit < total,
-      has_prev_page: page > 1,
-    },
+    admin,
+    temporaryPassword: password,
   };
 };
-
-export {
-  getALLEmployeesservice,
-  getAllUserService,
-  addEmployeeService,
-  addDepartmentService,
-  updateEmployeeService,
-  updateUserService,
-  deleteDeparmentService,
-  deleteEmployeeService,
-  getEmpbySearchService,
-  getAllAuditService,
-};
+export{
+  addOrganizationService
+}

@@ -111,59 +111,50 @@ const verifyOtp = asyncHandler(async (req, res) => {
 });
 
 const checkIn = asyncHandler(async (req, res) => {
-  // file info logged in dev only previously; removed for production
   let loggedin_user = null;
   if (req.body.loggedin_user) {
     if (typeof req.body.loggedin_user === "string") {
       try {
         loggedin_user = JSON.parse(req.body.loggedin_user);
-      } catch (error) {
+      } catch {
         loggedin_user = null;
       }
     } else if (typeof req.body.loggedin_user === "object") {
       loggedin_user = req.body.loggedin_user;
     }
   }
+
   const appointment = await checkInService(
-    req.body,
+    { ...req.body, loggedin_user },
     req.file,
     req.ip,
-    loggedin_user,
   );
-  // appointment info removed from logs
 
-  const updated_by = loggedin_user ? loggedin_user : req.body;
+  const updated_by = loggedin_user ?? req.body;
 
   if (appointment) {
-    const audit_data = {
+    await auditService({
       ip: req.ip,
       action: "checkin",
       audit_record: {
-        updated_by: updated_by,
+        updated_by,
         ...appointment,
         message: "check-in successful",
       },
-    };
-    await auditService(audit_data);
-    const io = getIO();
+    });
 
+    const io = getIO();
     io.emit("appointment_updated", {
       type: "walkin_created",
       data: appointment,
     });
-
     sendResponse(res, 200, appointment, "check-in successful");
   } else {
-    const audit_data = {
+    await auditService({
       ip: req.ip,
       action: "checkin",
-      audit_record: {
-        updated_by: updated_by,
-        ...req.body,
-        message: "check-in failed",
-      },
-    };
-    await auditService(audit_data);
+      audit_record: { updated_by, ...req.body, message: "check-in failed" },
+    });
     throw new ApiError(400, null, "check-in failed");
   }
 });
