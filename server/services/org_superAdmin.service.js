@@ -12,7 +12,7 @@ const getALLEmployeesservice = async ({
   limit = 10,
   search = "",
   department = null,
-}) => {
+}, user) => {
   const offset = (page - 1) * limit;
 
   // Employee Data
@@ -39,7 +39,8 @@ const getALLEmployeesservice = async ({
             ON d.id = e.department
 
         WHERE 
-            (
+            (u.organization_id = ${user.organization_id})
+            AND(
                 ${search || ""} = ''
 
                 OR u.email ILIKE ${"%" + search + "%"}
@@ -48,9 +49,10 @@ const getALLEmployeesservice = async ({
                 OR d.name ILIKE ${"%" + search + "%"}
             )
 
-            AND (
-                ${department}::varchar IS NULL
-                OR d.name = ${department}
+            AND ((d.organization_id = ${user.organization_id})
+                AND(${department}::varchar IS NULL
+                OR d.name = ${department})
+
             )
             
             AND(
@@ -78,7 +80,8 @@ const getALLEmployeesservice = async ({
             ON d.id = e.department
 
         WHERE 
-            (
+            (u.organization_id = ${user.organization_id})
+            AND (
                 ${search || ""} = ''
 
                 OR u.email ILIKE ${"%" + search + "%"}
@@ -88,8 +91,9 @@ const getALLEmployeesservice = async ({
             )
 
             AND (
-                ${department}::varchar IS NULL
-                OR d.name = ${department}
+                (d.organization_id = ${user.organization_id})
+                AND(${department}::varchar IS NULL
+                OR d.name = ${department})
             )
             AND (
                 u.role = 'employee'
@@ -117,7 +121,7 @@ const getAllUserService = async ({
   limit = 10,
   search = "",
   role = null,
-}) => {
+}, login_user) => {
   const offset = (page - 1) * limit;
 
   // Users
@@ -136,9 +140,8 @@ const getAllUserService = async ({
         FROM "Users"
 
         WHERE 
-         role IN (
-        'visitor'
-    )
+         role IN ('visitor')
+         AND (organization_id = ${login_user.organization_id})
         AND (
                 ${search || ""} = ''
 
@@ -166,7 +169,8 @@ const getAllUserService = async ({
         FROM "Users"
 
         WHERE 
-            (
+            (organization_id = ${login_user.organization_id})
+          AND  (
                 ${search || ""} = ''
 
                 OR email ILIKE ${"%" + search + "%"}
@@ -243,10 +247,10 @@ const addEmployeeService = async (
 
   const [user_] = await sql`
         INSERT INTO "Users"
-        ("first_name", "last_name", "email", "phone", "role", "password", "birth_date")
+        ("first_name", "last_name", "email", "phone", "role", "password", "birth_date", "organization_id")
         VALUES
-        (${first_name}, ${last_name}, ${email}, ${phone}, ${role}, ${hashedPassword}, ${birth_date})
-        RETURNING "id", "first_name", "last_name", "email", "phone", "role"
+        (${first_name}, ${last_name}, ${email}, ${phone}, ${role}, ${hashedPassword}, ${birth_date}, ${user.organization_id})
+        RETURNING "id", "first_name", "last_name", "email", "phone", "role" ,"organization_id"
     `;
 
   const [emp] = await sql`
@@ -284,10 +288,10 @@ const addEmployeeService = async (
   };
 };
 
-const addDepartmentService = async ({ name }) => {
+const addDepartmentService = async ({ name }, login_user) => {
   const dept = await sql`
-        INSERT INTO "Departments" ("name")
-        VALUES (${name})
+        INSERT INTO "Departments" ("name", "organization_id")
+        VALUES (${name}, ${login_user.organization_id})
         RETURNING *
     `;
   return dept;
@@ -352,6 +356,7 @@ const updateEmployeeService = async (
             "phone" = ${phone},
             "role" = ${role}
         WHERE "id" = ${updatedEmployee.user_id}
+          AND "organization_id" = ${user.organization_id}
         RETURNING
             "id",
             "first_name",
@@ -369,12 +374,12 @@ const updateEmployeeService = async (
 
 const updateUserService = async (
   id,
-  { first_name, last_name, email, phone, role },
+  { first_name, last_name, email, phone, role }, login_user
 ) => {
   const [existingUser] = await sql`
         SELECT *
         FROM "Users"
-        WHERE "id" = ${id}
+        WHERE "id" = ${id} AND "organization_id" = ${login_user.organization_id}
     `;
 
   if (!existingUser) {
@@ -388,7 +393,7 @@ const updateUserService = async (
             "email" = ${email},
             "phone" = ${phone},
             "role" = ${role}
-        WHERE "id" = ${id}
+        WHERE "id" = ${id} AND "organization_id" = ${login_user.organization_id}
         RETURNING
             "id",
             "first_name",
@@ -400,25 +405,25 @@ const updateUserService = async (
   return user;
 };
 
-const deleteDeparmentService = async (id) => {
+const deleteDeparmentService = async (id, user) => {
   const dept = await sql`
         DELETE FROM "Departments"
-        WHERE id = ${id}
+        WHERE id = ${id} AND organization_id = ${user.organization_id}
         RETURNING *
     `;
   return dept;
 };
-const deleteEmployeeService = async (id) => {
+const deleteEmployeeService = async (id, user) => {
   const emp = await sql`
         DELETE FROM "Employee"
-        WHERE id = ${id}
+        WHERE id = ${id} AND organization_id = ${user.organization_id}
         RETURNING *
     `;
 
   return emp;
 };
 
-const getEmpbySearchService = async (search) => {
+const getEmpbySearchService = async (search, login_user) => {
   const page = 1,
     limit = 10;
   const offset = (page - 1) * limit;
@@ -439,10 +444,11 @@ const getEmpbySearchService = async (search) => {
       ON e.user_id = u.id
     
     LEFT JOIN "Departments" d
-      ON d.id = e.department 
+      ON d.id = e.department AND organization_id = ${login_user.organization_id}
 
     WHERE
-      (
+      u.organization_id = ${login_user.organization_id}
+    AND  (
         u.role = 'employee'
         OR u.role = 'user'
       )
@@ -469,14 +475,15 @@ const getEmpbySearchService = async (search) => {
   return users;
 };
 
-const getAllAuditService = async ({ page = 1, limit = 10, action, date }) => {
+const getAllAuditService = async ({ page = 1, limit = 10, action, date },login_user) => {
   const offset = (page - 1) * limit;
 
   const audits = await sql`
     SELECT *
     FROM "Audits"
     WHERE
-      (
+      organization_id = ${login_user.organization_id}
+      AND (
         ${action || null}::text IS NULL
         OR LOWER("action"::text) = LOWER(${action || null})
       )
@@ -495,7 +502,8 @@ const getAllAuditService = async ({ page = 1, limit = 10, action, date }) => {
     SELECT COUNT(*) AS total
     FROM "Audits"
     WHERE
-      (
+      organization_id = ${login_user.organization_id}
+      AND(
         ${action || null}::text IS NULL
         OR LOWER("action"::text) = LOWER(${action || null})
       )

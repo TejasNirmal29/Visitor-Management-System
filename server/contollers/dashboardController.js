@@ -38,7 +38,7 @@ const pastAppointments = asyncHandler(async (req, res) => {
                 : null,
 
         date
-    })
+    }, req.user)
     sendResponse(res, 201, appointments, "All appointments")
 })
 
@@ -81,7 +81,7 @@ const downlaodAppointments = async (req, res) => {
         fileName,
         mimeType,
         fileBuffer
-    } = await downloadAppointmentsService(req.query);
+    } = await downloadAppointmentsService(req.query, req.user);
 
     res.setHeader(
         "Content-Type",

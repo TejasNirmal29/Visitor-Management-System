@@ -7,8 +7,8 @@ import { sendEmail } from "../utils/mailer.js";
 const auditService = async (data) => {
     await sql`
         INSERT INTO "Audits"
-        ("ip_address","audit_record", "action")
-        VALUES(${data.ip}, ${data.audit_record}, ${data.action})
+        ("ip_address","audit_record", "action", "organization_id")
+        VALUES(${data.ip}, ${data.audit_record}, ${data.action}, ${"organization_id"})
     `
 }
 

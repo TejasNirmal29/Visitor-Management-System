@@ -18,9 +18,10 @@ import { sendEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "../services/audit.service.js";
 import { log } from "console";
+import { getPlanDetailsBySlugService } from "../services/token.service.js";
 
-const sendEmailToSuperAdmin = asyncHandler(async (employee) => {
-  const super_admin = await allSuperAdminService();
+const sendEmailToSuperAdmin = asyncHandler(async (employee,login_user) => {
+  const super_admin = await allSuperAdminService(login_user);
   for (let s of super_admin) {
     await sendEmail({
       to: s.email,
@@ -157,7 +158,7 @@ const chekIsApprove = asyncHandler(async (req, res) => {
   const { amp, visitor } = await chekIsApproveService(
     is_approve,
     appointment_id,
-    req.ip,
+    req.ip, req.user
   );
   // console.log(req.user.email);
 
@@ -631,9 +632,12 @@ const verifyOtp = asyncHandler(async (req, res) => {
 const preSchedule = asyncHandler(async (req, res) => {
   const { employee_email } = req.body;
   const { login_user } = req.body;
+  const {slug} = req.params
+  const plan = await getPlanDetailsBySlugService(slug)
   // removed debug log for employee_email
   const preschedule_by = login_user ? login_user : employee_email;
-  const appoinment = await preScheduleService(req.body, req.ip);
+  
+  const appoinment = await preScheduleService(req.body, req.ip, plan);
   if (appoinment) {
     const audit_data = {
       ip: req.ip,

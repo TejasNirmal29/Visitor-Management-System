@@ -11,12 +11,12 @@ import { analyticsHederDataService,
  } from "../services/analytics.service.js";
 
 const analyticsHederData = asyncHandler(async (req, res) => {
-    const headerdata = await  analyticsHederDataService()
+    const headerdata = await  analyticsHederDataService(req.user)
     sendResponse(res, 200, headerdata, "Header Data")
 })
 
 const analyticsGraphn = asyncHandler(async (req, res) => {
-    const graphdata = await analyticsGraphnService(req.query)
+    const graphdata = await analyticsGraphnService(req.query, req.user)
 
     sendResponse(res, 200, graphdata, "Graph Data")
 })

@@ -55,6 +55,7 @@ const parseCSV = async (buffer) => {
 };
 
 const addEmployee = asyncHandler(async (req, res) => {
+    // const {login_user} = req.user
     const employee = await addEmployeeService(req.body, req.user, req.ip);
 
     if (employee) {
@@ -91,6 +92,7 @@ const addEmployee = asyncHandler(async (req, res) => {
 });
 
 const addEmployees = asyncHandler(async (req, res) => {
+    const login_user = req.user
     if (!req.file) {
         const audit_data = {
             "ip": req.ip,
@@ -163,7 +165,8 @@ const addEmployees = asyncHandler(async (req, res) => {
             const [departmentData] = await sql`
                 SELECT id, name
                 FROM "Departments"
-                WHERE LOWER(name) = LOWER(${department})
+                WHERE LOWER(name) = LOWER(${department}) 
+                AND (organization_id = ${login_user.organization_id})
             `;
 
             if (!departmentData) {
@@ -180,6 +183,7 @@ const addEmployees = asyncHandler(async (req, res) => {
           SELECT id
           FROM "Users"
           WHERE LOWER(email) = LOWER(${email})
+          AND (organization_id = ${login_user.organization_id})
       `;
 
             if (existingUser.length > 0) {
@@ -210,7 +214,8 @@ const addEmployees = asyncHandler(async (req, res) => {
                         "phone",
                         "role",
                         "password",
-                        "birth_date"
+                        "birth_date",
+                        "organization_id"
                     )
                     VALUES
                     (
@@ -221,6 +226,7 @@ const addEmployees = asyncHandler(async (req, res) => {
                         ${role || "user"},
                         ${hashedPassword},
                         ${birth_date || null}
+                        ${login_user.organization_id}
                     )
                     RETURNING
                     "id",
@@ -332,7 +338,7 @@ const deleteEmployee = asyncHandler(async (req, res) => {
     const { id } = req.params;
     // id logging removed
 
-    const employee = await deleteEmployeeService(id);
+    const employee = await deleteEmployeeService(id, req.user);
     if (employee) {
         const audit_data = {
             "ip": req.ip,
@@ -373,7 +379,7 @@ const getALLEmployees = asyncHandler(async (req, res) => {
         limit,
         search,
         department,
-    });
+    }, req.user);
     sendResponse(res, 201, employees, "All employess");
 });
 
@@ -381,12 +387,12 @@ const getAllUsers = asyncHandler(async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const { search = "", role } = req.query;
-    const users = await getAllUserService({ page, limit, search, role });
+    const users = await getAllUserService({ page, limit, search, role }, req.user);
     sendResponse(res, 201, users, "All Users");
 });
 
 const addDepartment = asyncHandler(async (req, res) => {
-    const department = await addDepartmentService(req.body);
+    const department = await addDepartmentService(req.body, req.user);
     if (department) {
         sendResponse(res, 200, department, "Added department");
     } else {
@@ -396,7 +402,7 @@ const addDepartment = asyncHandler(async (req, res) => {
 
 const deleteDeparment = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const dept = await deleteDeparmentService(id);
+    const dept = await deleteDeparmentService(id, req.user);
     // dept logging removed
 
     if (dept) {
@@ -445,7 +451,7 @@ const updateEmployee = asyncHandler(async (req, res) => {
 
 const updateUser = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const user = await updateUserService(id, req.body);
+    const user = await updateUserService(id, req.body, req.user);
     if (user) {
         sendResponse(res, 200, user, "User updated successfully");
     } else {
@@ -459,7 +465,7 @@ const getEmpbySearch = asyncHandler(async (req, res) => {
         throw new ApiError(400, 'Please provide Employee name, email or number to search')
     }
 
-    const users = await getEmpbySearchService(search)
+    const users = await getEmpbySearchService(search, req.user)
     sendResponse(res, 200, users, 'Got the searched employee.')
 })
 
@@ -477,7 +483,7 @@ const getAllAudits = asyncHandler(async (req, res) => {
         limit: Number(limit),
         action,
         date,
-    });
+    }, req.user);
 
     sendResponse(res, 200, audits, "All Audits");
 });

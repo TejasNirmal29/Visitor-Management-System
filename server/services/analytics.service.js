@@ -4,7 +4,7 @@ import ApiError from "../utils/ApiError.js"
 import { sendEmail } from "../utils/mailer.js"
 
 
-const analyticsHederDataService = async () => {
+const analyticsHederDataService = async (login_user) => {
     const data = await sql`
         SELECT
             COUNT(*) AS total_appointments,
@@ -41,13 +41,15 @@ const analyticsHederDataService = async () => {
                   AND pass_id <> ''
             ) AS total_passes_issued
 
-        FROM "Appointments";
+        FROM "Appointments"
+        WHERE organization_id = ${login_user.organization_id}
+        ;
     `;
 
     return data[0];
 };
 
-const analyticsGraphnService = async ({year, month, last_15_days}) => {
+const analyticsGraphnService = async ({year, month, last_15_days}, login_user) => {
     let line_chart;
     let department_traffic;
     let whereClause =  sql``;
@@ -84,7 +86,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}) => {
             FROM dates d
 
             LEFT JOIN "Appointments" a
-                ON DATE(a.date_time) = d.full_date
+                ON DATE(a.date_time) = d.full_date AND a.organization_id = ${login_user.organization_id}
 
             GROUP BY d.full_date
 
@@ -107,6 +109,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}) => {
                 ON a.employee_id = e.id
             AND DATE(a.date_time) >= CURRENT_DATE - INTERVAL '14 days'
 
+            WHERE d.organization_id = ${login_user.organization_id}
             GROUP BY d.id, d.name
 
             ORDER BY count DESC, d.name ASC;
@@ -146,6 +149,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}) => {
             LEFT JOIN "Appointments" a
                 ON EXTRACT(MONTH FROM a.date_time) = months.month_no
                AND EXTRACT(YEAR FROM a.date_time) = ${year}
+               AND a.organization_id = ${login_user.organization_id}
 
             GROUP BY months.month_no
 
@@ -166,6 +170,8 @@ const analyticsGraphnService = async ({year, month, last_15_days}) => {
             LEFT JOIN "Appointments" a
                 ON a.employee_id = e.id
             AND EXTRACT(YEAR FROM a.date_time) = ${year}
+
+            WHERE d.organization_id = ${login_user.organization_id}
 
             GROUP BY d.id, d.name
 
@@ -217,7 +223,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}) => {
             FROM days d
 
             LEFT JOIN "Appointments" a
-                ON DATE(a.date_time) = d.full_date
+                ON DATE(a.date_time) = d.full_date AND a.organization_id = ${login_user.organization_id}
 
             GROUP BY d.full_date
 
@@ -239,6 +245,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}) => {
                 ON a.employee_id = e.id
             AND EXTRACT(YEAR FROM a.date_time) = ${year}
             AND EXTRACT(MONTH FROM a.date_time) = ${month}
+            AND a.organization_id = ${login_user.organization_id}
 
             GROUP BY d.id, d.name
 
@@ -277,6 +284,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}) => {
             FROM "Appointments"
             ${whereClause}
             AND COALESCE(is_approve, false) = true
+            AND organization_id = ${login_user.organization_id}
 
             UNION ALL
 
@@ -286,6 +294,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}) => {
                 '#EF9F27' AS color
             FROM "Appointments"
             ${whereClause}
+            AND organization_id = ${login_user.organization_id}
             AND check_out IS NULL
             AND COALESCE(is_rejected, false) = false
             AND COALESCE(is_approve, false) = false
@@ -298,6 +307,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}) => {
                 '#E24B4A' AS color
             FROM "Appointments"
             ${whereClause}
+            AND organization_id = ${login_user.organization_id}
             AND COALESCE(is_rejected, false) = true
 
             UNION ALL
@@ -308,6 +318,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}) => {
                 '#888780' AS color
             FROM "Appointments"
             ${whereClause}
+            AND organization_id = ${login_user.organization_id}
             AND check_out IS NOT NULL
 
         ) AS approval_stats;

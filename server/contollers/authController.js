@@ -141,7 +141,7 @@ const loginUser = asyncHandler(async (req, res) => {
     // SAVE OTP
     await sql`
 
-        INSERT INTO email_otp
+        INSERT INTO "EmailOtp"
         (
             email,
             otp,
@@ -425,7 +425,7 @@ const verifyOtp = asyncHandler(async (req, res) => {
 
         SELECT *
 
-        FROM email_otp
+        FROM "EmailOtp"
 
         WHERE email = ${email}
 
@@ -472,7 +472,7 @@ const verifyOtp = asyncHandler(async (req, res) => {
 
     // DELETE OTP AFTER SUCCESS
     await sql`
-        DELETE FROM email_otp
+        DELETE FROM "EmailOtp"
         WHERE email = ${email}
     `;
 

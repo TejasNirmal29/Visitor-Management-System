@@ -83,7 +83,7 @@ export const getAppointments = asyncHandler(async (req, res) => {
         ? false
         : null,
     date,
-  });
+  }, req.user);
 
   res.status(200).json({
     success: true,

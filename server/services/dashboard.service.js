@@ -112,7 +112,7 @@ const pastAppointmentsService = async ({
     is_approve = null,
     is_preschedule = null,
     date = null
-}) => {
+}, login_user) => {
 
     const offset = (page - 1) * limit;
 
@@ -176,6 +176,8 @@ const pastAppointmentsService = async ({
 
         WHERE 1=1
 
+            AND a.organization_id = ${login_user.organization_id}
+
             -- Past appointments
             AND a.date_time::date < CURRENT_DATE
 
@@ -238,8 +240,8 @@ const pastAppointmentsService = async ({
             ON vu.id = v.user_id
 
         WHERE
-
-            a.date_time::date < CURRENT_DATE
+            a.organization_id = ${login_user.organization_id}
+            AND a.date_time::date < CURRENT_DATE
 
             AND (
                 ${search} = ''
@@ -1652,7 +1654,7 @@ const downloadAppointmentsService = async ({
     from_date,
     to_date,
     format = "xlsx"
-}) => {
+}, login_user) => {
 
     const fileName = `appointments-${from_date}-to-${to_date}.${format}`;
 
@@ -1715,7 +1717,8 @@ const downloadAppointmentsService = async ({
         JOIN "Users" eu ON eu.id = e.user_id
         JOIN "Users" vu ON vu.id = v.user_id
 
-        WHERE ${whereClause}
+        WHERE a.organization_id = ${login_user.organization_id} 
+        AND ${whereClause}
         ORDER BY a.date_time ASC
     `;
 
