@@ -2,6 +2,7 @@ import { Navigate, Outlet } from "react-router-dom"
 import { useSelector } from "react-redux"
 import { selectAuth, selectUser } from "./lib/features/auth/authSlice"
 import LoadingSpinner from "./components/LoadinSpinner";
+import { homePathForRole } from "./contants";
 
 
 export default function PublicRoute() {
@@ -12,16 +13,7 @@ export default function PublicRoute() {
   }
 
   if (user) {
-    if (user.role === "super_admin") {
-      return <Navigate to="/admin" replace />
-    }
-
-    if (user.role === "user") {
-      return <Navigate to="/user" replace />
-    }
-    // if (user.role === "employee") {
-    //   return <Navigate to="/employee" replace />
-    // }
+    return <Navigate to={homePathForRole(user.role)} replace />
   }
 
   return <Outlet />

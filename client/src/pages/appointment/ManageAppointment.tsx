@@ -10,10 +10,11 @@ import {
   appointmentApi,
 } from "@/lib/features/appointment/appointmentApi";
 import { getSocket } from "@/lib/utils/socket";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import AppointmentTable from "@/components/appointment/AppointmentTable";
 import AppointmentReportDownload from "@/components/appointment/AppointmentReportDownload";
-// import { selectUser } from "@/lib/features/auth/authSlice";
+import { selectUser } from "@/lib/features/auth/authSlice";
+import { homePathForRole } from "@/contants";
 // import AppointmentDetailSheet from "@/components/appointment/AppointmentDetailSheet";
 // import type { AppointmentRow } from "@/types";
 
@@ -21,7 +22,7 @@ const socket = getSocket();
 
 export default function ManageAppointment() {
   const dispatch = useDispatch();
-  // const user = useSelector(selectUser);
+  const user = useSelector(selectUser);
 
   // const isReceptionist = user?.role === "receptionist";
 
@@ -62,7 +63,7 @@ export default function ManageAppointment() {
 
       <AdminSubHeader
         showBack={true}
-        to={"/admin"}
+        to={homePathForRole(user?.role)}
         heading="Manage Appointments"
         subh={"View, approve, reject, check-out appointments"}
       />

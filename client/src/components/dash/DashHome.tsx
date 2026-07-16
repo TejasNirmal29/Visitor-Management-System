@@ -1,9 +1,13 @@
 import { selectUser } from "@/lib/features/auth/authSlice"
-import { RECEPTIONIST_TASKS, SUPER_ADMIN_TASKS } from "@/tasks"
+import {
+  ORG_ADMIN_TASKS,
+  PLATFORM_SUPER_ADMIN_TASKS,
+  RECEPTIONIST_TASKS,
+} from "@/tasks"
 import { useSelector } from "react-redux"
 import DashHomeCard from "./DashHomeCard";
 import { getSocket } from "@/lib/utils/socket";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Popover,
   PopoverContent,
@@ -16,12 +20,33 @@ import {
   Cake,
   Sparkles,
 } from "lucide-react";
+import { useDemoSaaS } from "@/lib/demoSaaSContext";
 
 const socket = getSocket();
 
 export default function DashHome() {
   const user = useSelector(selectUser);
-  const isadmin = user?.role === 'super_admin';
+  const role = user?.role;
+  const { platformStats } = useDemoSaaS();
+
+  const tasks = useMemo(() => {
+    if (role === "super_admin") {
+      return PLATFORM_SUPER_ADMIN_TASKS.map((t) =>
+        t.key === "overview"
+          ? { ...t, badge: platformStats.pendingUpgradeRequests }
+          : t,
+      );
+    }
+    if (role === "admin") return ORG_ADMIN_TASKS;
+    return RECEPTIONIST_TASKS;
+  }, [role, platformStats.pendingUpgradeRequests]);
+
+  const subtitle =
+    role === "super_admin"
+      ? "Manage organizations, plans and platform overview."
+      : role === "admin"
+        ? "Manage visitors, team, analytics and your subscription."
+        : "Create walk-in or pre-schedule appointment";
 
   const [
     birthdayNotification,
@@ -63,7 +88,6 @@ export default function DashHome() {
 
   return (
     <div className="min-h-screen p-6"
-    // <div className="min-h-screen p-6 flex flex-col justify-center items-center"
       style={{
         background: `
     radial-gradient(
@@ -76,33 +100,22 @@ export default function DashHome() {
     >
       <div className="text-center mb-10">
         <p className="text-white/70 text-lg lg:text-xl mt-2 leading-6 tracking-tight">
-          {
-            isadmin
-              ?
-              'Manage users, team, appointments and view analytics.'
-              :
-              'Create walk-in or pre-schedule appointment'
-          }
+          {subtitle}
         </p>
       </div>
 
-      {/* Super Admin Task In Card Grid */}
-      <DashHomeCard tasks={isadmin ? SUPER_ADMIN_TASKS : RECEPTIONIST_TASKS} />
+      <DashHomeCard tasks={tasks} />
 
-
-      {/* Birthday Notification */}
       {birthdayNotification.length > 0 && (
 
         <div className="fixed bottom-5 right-5 z-50">
 
           <div className="flex items-center gap-3 rounded-xl border border-yellow-200 bg-white/95 backdrop-blur shadow-2xl p-3 min-w-[320px]">
 
-            {/* Icon */}
             <div className="w-11 h-11 rounded-full bg-yellow-100 flex items-center justify-center shrink-0">
               <Cake className="w-5 h-5 text-yellow-700" />
             </div>
 
-            {/* Content */}
             <div className="flex-1 min-w-0">
 
               <div className="flex items-center gap-1">
@@ -122,7 +135,6 @@ export default function DashHome() {
 
             </div>
 
-            {/* More Button */}
             {birthdayNotification.length > 1 && (
 
               <Popover>

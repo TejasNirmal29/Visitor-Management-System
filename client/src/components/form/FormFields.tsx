@@ -111,7 +111,7 @@ export function SelectField<T extends FieldValues>({
         render={({ field, fieldState }) => (
           <>
             <Select
-              value={field.value}
+              value={field.value ? String(field.value) : undefined}
               onValueChange={field.onChange}
               disabled={disabled}
             >

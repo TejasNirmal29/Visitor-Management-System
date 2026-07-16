@@ -807,6 +807,7 @@ import { walkinSchema } from "@/schema/visitorSchema";
 import { type SearchEmployee } from "@/lib/features/employee/employeeApi";
 import PreScheduleForm from "@/components/appointment/PrescheduleForm";
 import type { WalkinFormValues } from "@/schema/visitorSchema";
+import { homePathForRole } from "@/contants";
 
 // type AppointmentFormValues = z.infer<
 //     typeof visitorSchema
@@ -820,7 +821,7 @@ import type { WalkinFormValues } from "@/schema/visitorSchema";
 
 export default function CheckIn() {
     const user = useSelector(selectUser);
-    const isSuperAdmin = user?.role === "super_admin";
+    const isSuperAdmin = user?.role === "super_admin" || user?.role === "admin";
     const [activeTab, setActiveTab] = useState(isSuperAdmin ? "walkin" : "walkin");
     
     // Walk-in states ONLY
@@ -1035,7 +1036,7 @@ export default function CheckIn() {
         <section className="mb-10">
             <AdminSubHeader
                 showBack={true}
-                to="/admin"
+                to={homePathForRole(user?.role)}
                 heading="Check-in"
                 subh="Create Walk-in or Pre-Schedule Appointment"
             />

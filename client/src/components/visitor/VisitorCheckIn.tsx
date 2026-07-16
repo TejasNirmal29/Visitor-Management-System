@@ -4,15 +4,20 @@ import {
   // Building2,
   Lock,
 } from "lucide-react";
+import { useParams, Navigate } from "react-router-dom";
 import VisitorForm from "./VisitorForm";
 import { Button } from "../ui/button";
 import VisitBookSuccess from "./VisitBookSuccess";
 import CheckInQRCode from "./CheckInQRCode";
 import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
+import { resolveOrgBySlug } from "@/data/demoSaaS";
 // import FaceCapture from "./FaceCapture";
 const FaceCapture = lazy(() => import("@/components/visitor/FaceCapture"));
 
 export default function VisitorCheckIn() {
+  const { slug } = useParams<{ slug: string }>();
+  const org = resolveOrgBySlug(slug);
+
   // const isMobile =
   //     window.innerWidth < 768 || /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
 
@@ -30,6 +35,9 @@ export default function VisitorCheckIn() {
 
   const [capturedFile, setCapturedFile] = useState<File | null>(null);
 
+  if (!org) {
+    return <Navigate to="/404" replace />;
+  }
   return (
     <section
       className="
@@ -114,7 +122,7 @@ export default function VisitorCheckIn() {
                 {/* Hero */}
                 <div className="text-center">
                   <p className="text-sm font-medium text-[#8b1a30]">
-                    Welcome Visitor
+                    Welcome to {org.name}
                   </p>
 
                   <h1
@@ -166,7 +174,7 @@ export default function VisitorCheckIn() {
                   <div className="h-px flex-1 bg-gray-200" />
                 </div>
 
-                {/* ── Real QR code ── */}
+                {/* QR encodes this page URL (includes org slug) */}
                 <CheckInQRCode />
                 {/* Footer */}
                 <div
