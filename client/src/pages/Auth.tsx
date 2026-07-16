@@ -283,7 +283,21 @@ export default function Auth() {
 
   // LOGIN
   async function onSubmit(data: SignFormValues) {
-    // Frontend-only platform SaaS admin login
+    const demoPassword = "Password123";
+
+    // Frontend-only org admin demo → /org
+    if (
+      data.email.toLowerCase() === DEMO_USERS.org_admin.email.toLowerCase() &&
+      data.password === demoPassword
+    ) {
+      const demoUser = DEMO_USERS.org_admin as User;
+      sessionStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoUser));
+      dispatch(setUser(demoUser));
+      navigate(homePathForRole(demoUser.role), { replace: true });
+      return;
+    }
+
+    // Frontend-only platform super admin demo → /admin
     try {
       const raw = sessionStorage.getItem(DEMO_ADMINS_STORAGE_KEY);
       const admins: PlatformAdmin[] = raw
@@ -313,8 +327,7 @@ export default function Auth() {
           last_name: match.last_name,
           email: match.email,
           phone: match.phone,
-          role: "admin" as const,
-          // role: "super_admin" as const,
+          role: "super_admin" as const,
           last_login: now,
           birth_date: match.birth_date,
         } as User;
@@ -327,10 +340,11 @@ export default function Auth() {
       /* fall through to API */
     }
 
-    // Fallback single demo account
+    // Fallback platform super admin demo account
     if (
-      data.email === DEMO_USERS.platform_super_admin.email &&
-      data.password === "Password123"
+      data.email.toLowerCase() ===
+        DEMO_USERS.platform_super_admin.email.toLowerCase() &&
+      data.password === demoPassword
     ) {
       const demoUser = DEMO_USERS.platform_super_admin as User;
       sessionStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(demoUser));
