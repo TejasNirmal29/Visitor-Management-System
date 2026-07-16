@@ -40,7 +40,7 @@ async function seed() {
       {
         first_name: process.env.SEED_ADMIN1_FIRST_NAME || "Super",
         last_name: process.env.SEED_ADMIN1_LAST_NAME || "Admin",
-        email: process.env.SEED_ADMIN1_EMAIL,
+        email: process.env.SEED_ADMIN1_EMAIL|| "manjusha.racca@gmail.com",
         phone: process.env.SEED_ADMIN1_PHONE || 9999999991,
         role: process.env.SEED_ADMIN1_ROLE || "super_admin",
         password: process.env.SEED_ADMIN1_PASSWORD || "Admin@123",
@@ -48,10 +48,10 @@ async function seed() {
       {
         first_name: process.env.SEED_ADMIN2_FIRST_NAME || "System",
         last_name: process.env.SEED_ADMIN2_LAST_NAME || "Admin",
-        email: process.env.SEED_ADMIN2_EMAIL,
+        email: process.env.SEED_ADMIN2_EMAIL|| "mgkmovies.m@gmail.com",
         phone: process.env.SEED_ADMIN2_PHONE || 9999999992,
-        role: process.env.SEED_ADMIN2_ROLE || "super_admin",
-        password: process.env.SEED_ADMIN2_PASSWORD || "Admin@456",
+        role: process.env.SEED_ADMIN2_ROLE || "user",
+        password: process.env.SEED_ADMIN2_PASSWORD || "Admin@123",
       },
     ];
 

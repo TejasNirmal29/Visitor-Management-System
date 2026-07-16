@@ -13,10 +13,10 @@ const protect = asyncHandler(async (req, res, next) => {
   const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
   const users = await sql`
-        SELECT "id", "first_name", "last_name", "last_login", "phone",  "email", "created_at", "role" 
+        SELECT "id", "first_name", "last_name", "last_login", "phone",  "email", "created_at", "role" , "organization_id"
         FROM "Users" 
         WHERE "id" = ${decoded.id}
-      `;
+  `;
 
   if (!users.length) {
     res.status(401);

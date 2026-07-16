@@ -6,7 +6,7 @@ import { userExistbyemailService } from "./auth.service.js";
 import { scheduleEvent } from "../config/googleCalender.js";
 import { auditService } from "./audit.service.js";
 
-const chekIsApproveService = async (is_approve, appointment_id, ip) => {
+const chekIsApproveService = async (is_approve, appointment_id, ip, login_user) => {
   const [amp] = await sql`
     WITH updated AS (
       UPDATE "Appointments"
@@ -15,6 +15,7 @@ const chekIsApproveService = async (is_approve, appointment_id, ip) => {
         "is_rejected" = ${!is_approve}
       WHERE "id" = ${appointment_id}
       AND "is_approve" IS NULL
+      AND organization_id = ${login_user.organization_id}
       RETURNING *
     )
 
@@ -60,7 +61,7 @@ const chekIsApproveService = async (is_approve, appointment_id, ip) => {
         FROM "Users" u
         JOIN "Visitors" v
             ON v.user_id = u.id
-        WHERE  v.id = ${amp.visitor_id}
+        WHERE  v.id = ${amp.visitor_id} AND  u.organization_id = ${login_user.organization_id}
     `;
 
   if (!visitor) {
@@ -88,7 +89,7 @@ const chekIsApproveService = async (is_approve, appointment_id, ip) => {
 
 const preScheduleService = async (
   { visitors, date_time, employee_email, login_user },
-  ip,
+  ip, plan
 ) => {
   let amp = [];
   let vs = [];
@@ -146,7 +147,7 @@ const preScheduleService = async (
       if (!existingVisitor) {
         const [createdVisitor] = await sql`
                     INSERT INTO "Visitors"
-                    ("position", "company", "user_id")
+                    ("position", "company", "user_id", )
                     VALUES (
                         ${v.position},
                         ${v.company},
@@ -159,7 +160,7 @@ const preScheduleService = async (
 
       let [ampp] = await sql`
                 INSERT INTO "Appointments"
-                ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position")
+                ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position", "organization_id")
                 VALUES (
                   ${employee.employee_id},
                   ${existingVisitor.id},
@@ -167,7 +168,8 @@ const preScheduleService = async (
                   ${date_time},
                   ${true},
                   ${v.company},
-                  ${v.position}
+                  ${v.position},
+                  ${plan.organization_id}
                 )
                 RETURNING *
             `;
@@ -179,13 +181,14 @@ const preScheduleService = async (
       // Create user
       const [user] = await sql`
                 INSERT INTO "Users"
-                ("email", "first_name", "last_name", "role", "phone")
+                ("email", "first_name", "last_name", "role", "phone", "organization_id")
                 VALUES (
                     ${v.email},
                     ${v.first_name},
                     ${v.last_name},
                     ${"visitor"},
-                    ${v.phone}
+                    ${v.phone},
+                    ${plan.organization_id}
                 )
                 RETURNING
                     "id",
@@ -211,7 +214,7 @@ const preScheduleService = async (
       // Create appointment
       let [ampp] = await sql`
                 INSERT INTO "Appointments"
-                ("employee_id", "visitor_id", "is_preschedule", "date_time","is_approve", "visitor_company", "visitor_position")
+                ("employee_id", "visitor_id", "is_preschedule", "date_time","is_approve", "visitor_company", "visitor_position", "organization_id")
                 VALUES (
                   ${employee.employee_id},
                   ${visitor.id},
@@ -219,7 +222,8 @@ const preScheduleService = async (
                   ${date_time},
                   ${true},
                   ${v.company},
-                  ${v.position}
+                  ${v.position},
+                  ${plan.organization_id}
                 )
                 RETURNING *
             `;
@@ -249,7 +253,7 @@ const preScheduleService = async (
 `;
 
   const event = {
-    summary: "Visitor Meeting",
+    summary: `${plan.organization_name} Visitor Meeting`,
 
     description: descriptions,
 
@@ -292,10 +296,10 @@ const employeeEsistService = async (email) => {
   return emp;
 };
 
-const allSuperAdminService = async () => {
+const allSuperAdminService = async (login_user) => {
   const super_admin = await sql`
         SELECT * FROM "Users"
-        WHERE role = 'super_admin'
+        WHERE role = 'super_admin' AND organization_id = ${login_user.organization_id}
     `;
   return super_admin;
 };
