@@ -1,4 +1,4 @@
-import { body } from "express-validator";
+import { body, param } from "express-validator";
 
 export const addEmployeeValidator = [
     
@@ -257,4 +257,169 @@ export const addPlanValidator = [
     .withMessage("Features are required")
     .isObject()
     .withMessage("Features must be a valid JSON object"),
+];
+
+export const updateOrganizationValidator = [
+  param("id")
+    .isUUID()
+    .withMessage("Invalid organization id"),
+
+  body("name")
+    .optional()
+    .trim()
+    .isLength({ min: 2, max: 255 })
+    .withMessage("Organization name must be between 2 and 255 characters"),
+
+  body("contactPerson")
+    .optional()
+    .trim()
+    .isLength({ min: 2, max: 255 })
+    .withMessage("Contact person must be between 2 and 255 characters"),
+
+  body("phone")
+    .optional()
+    .isMobilePhone("any")
+    .withMessage("Invalid phone number"),
+
+  body("email")
+    .optional()
+    .isEmail()
+    .withMessage("Invalid email address")
+    .normalizeEmail(),
+
+  body("gstin")
+    .optional({ nullable: true })
+    .matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/)
+    .withMessage("Invalid GSTIN"),
+
+  body("address")
+    .optional()
+    .trim(),
+
+  body("city")
+    .optional()
+    .trim(),
+
+  body("state")
+    .optional()
+    .trim(),
+
+  body("country")
+    .optional()
+    .trim(),
+
+  body("pincode")
+    .optional()
+    .trim(),
+
+  body("planId")
+    .optional()
+    .isUUID()
+    .withMessage("Invalid plan id"),
+
+  body("is_active")
+    .optional()
+    .isBoolean()
+    .withMessage("is_active must be a boolean"),
+];
+
+export const editPlanValidator = [
+  param("id")
+    .isUUID()
+    .withMessage("Invalid plan id"),
+
+  body("name")
+    .optional()
+    .trim()
+    .isLength({ min: 2, max: 100 })
+    .withMessage("Plan name must be between 2 and 100 characters"),
+
+  body("type")
+    .optional()
+    .isIn(["basic", "business", "enterprise"])
+    .withMessage("Plan type must be basic, business or enterprise"),
+
+  body("no_users")
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage("Number of users must be a positive integer"),
+
+  body("no_visitors")
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage("Number of visitors must be a positive integer"),
+
+  body("storage")
+    .optional()
+    .isInt({ min: 1 })
+    .withMessage("Storage must be a positive integer"),
+
+  body("price")
+    .optional()
+    .isFloat({ min: 0 })
+    .withMessage("Price must be a valid number"),
+
+  body("features")
+    .optional()
+    .isObject()
+    .withMessage("Features must be a valid JSON object"),
+
+  body("is_active")
+    .optional()
+    .isBoolean()
+    .withMessage("is_active must be true or false"),
+];
+
+export const updateOrgAdminValidator = [
+  param("id")
+    .isUUID()
+    .withMessage("Invalid admin id"),
+
+  body("first_name")
+    .optional()
+    .trim()
+    .isLength({ min: 2, max: 100 })
+    .withMessage("First name must be between 2 and 100 characters"),
+
+  body("last_name")
+    .optional()
+    .trim()
+    .isLength({ min: 2, max: 100 })
+    .withMessage("Last name must be between 2 and 100 characters"),
+
+  body("email")
+    .optional()
+    .isEmail()
+    .withMessage("Invalid email address")
+    .normalizeEmail(),
+
+  body("phone")
+    .optional()
+    .isMobilePhone("any")
+    .withMessage("Invalid phone number"),
+
+  body("address")
+    .optional()
+    .trim(),
+
+  body("city")
+    .optional()
+    .trim(),
+
+  body("state")
+    .optional()
+    .trim(),
+
+  body("country")
+    .optional()
+    .trim(),
+
+  body("pincode")
+    .optional()
+    .trim(),
+
+  body("organization_id")
+    .optional()
+    .isUUID()
+    .withMessage("Invalid organization id"),
 ];

@@ -8,7 +8,10 @@ import ApiError from "../utils/ApiError.js";
 import crypto from "crypto";
 import { addOrganizationService, 
     addPlanService,
-    getAllPlansService
+    editPlanService,
+    getAllPlansService,
+    updateOrganizationService,
+    getAllOrgAdminService
  } from "../services/superAdmin.service.js";
 import { log } from "console";
 
@@ -22,6 +25,17 @@ const addOrganization = asyncHandler(async (req, res) => {
     }
 })
 
+const updateOrganization = asyncHandler(async (req, res) => {
+    const {id} = req.params
+    const org = await updateOrganizationService(req.body, id)
+    if(org){
+        sendResponse(res, 200, org, "Updated organization data successfully")
+    }
+    else{
+        throw new ApiError(400, "Bad request")
+    }
+})
+
 const addOrgAdmin = asyncHandler(async (req, res) => {
     const admin = await addOrgAdminService(req.body)
     if(admin){
@@ -29,6 +43,30 @@ const addOrgAdmin = asyncHandler(async (req, res) => {
     }else{
         throw new ApiError(400, "Bad request")
     }
+})
+
+const updateOrgAdmin = asyncHandler(async (req, res) => {
+    const {id} = req.params
+    const org = await updateOrganizationService(req.body, id)
+    if(org){
+        sendResponse(res, 200, org, "Admin updated successfully")
+    }
+    else{
+        throw new ApiError(400, "Bad request")
+    }
+})
+
+const getAllOrgAdmin = asyncHandler(async (req, res) => {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 10;
+    const search = req.query.search || "";
+
+    const result = await getAllOrgAdminService({
+        page,
+        limit,
+        search,
+    });
+    sendResponse(res, 201, result, "All admins")
 })
 
 
@@ -39,6 +77,17 @@ const addPlan = asyncHandler(async (req, res) => {
     }
     else{
         throw new ApiError(400, "Bad request")
+    }
+})
+
+const editPlan = asyncHandler(async (req, res) => {
+    const {id} = req.params
+    const plan = await editPlanService(req.body, id)
+    if(plan){
+        sendResponse(res, 200, plan, "Plan updated successfully")
+    }
+    else{
+        throw new ApiError(400, "Bad Request")
     }
 })
 
@@ -54,5 +103,9 @@ export{
     addOrganization,
     addOrgAdmin,
     addPlan,
-    getAllPlans
+    getAllPlans,
+    editPlan,
+    updateOrganization,
+    updateOrgAdmin,
+    getAllOrgAdmin
 }
