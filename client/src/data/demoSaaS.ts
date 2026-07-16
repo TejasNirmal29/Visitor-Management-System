@@ -293,21 +293,10 @@ export type PlatformAdmin = {
   last_login: string | null;
   /** Demo-only — never do this in production */
   password?: string;
+  role: "super_admin" | "admin";
 };
 
 export const INITIAL_PLATFORM_ADMINS: PlatformAdmin[] = [
-  {
-    id: "demo-platform-sa",
-    first_name: "Platform",
-    last_name: "Admin",
-    email: "rupeshchincholkar07@gmail.com",
-    phone: "9000000001",
-    birth_date: "1990-01-15",
-    is_active: true,
-    created_at: "2025-06-01T10:00:00.000Z",
-    last_login: new Date().toISOString(),
-    password: "Password123",
-  },
   {
     id: "demo-platform-sa-2",
     first_name: "Iravya",
@@ -316,6 +305,7 @@ export const INITIAL_PLATFORM_ADMINS: PlatformAdmin[] = [
     phone: "9000000003",
     birth_date: "1992-08-20",
     is_active: true,
+    role: "super_admin" as const,
     created_at: "2025-09-10T10:00:00.000Z",
     last_login: "2026-07-01T08:00:00.000Z",
     password: "Password123",
@@ -324,11 +314,11 @@ export const INITIAL_PLATFORM_ADMINS: PlatformAdmin[] = [
 
 export const DEMO_USERS = {
   platform_super_admin: {
-    id: "demo-platform-sa",
-    first_name: "Platform",
-    last_name: "Admin",
-    email: "rupeshchincholkar07@gmail.com",
-    phone: "9000000001",
+    id: "demo-platform-sa-2",
+    first_name: "Iravya",
+    last_name: "Ops",
+    email: "ops@visitmi.demo",
+    phone: "9000000003",
     role: "super_admin" as const,
     last_login: new Date().toISOString(),
   },
