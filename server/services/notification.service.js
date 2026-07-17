@@ -7,6 +7,7 @@ const processtBirthdayService = async () => {
   const users = await sql`
         SELECT 
             u.id,
+            u.orgnization_id,
             CONCAT(u.first_name, ' ', u.last_name) AS name,
             e.position,
             e.company,
@@ -16,7 +17,8 @@ const processtBirthdayService = async () => {
             ON u.id = e.user_id
 
         LEFT JOIN "Departments" d
-            ON d.id = e.department
+            ON d.id = e.department AND d.organization_id = u.organization_id
+        
         WHERE
             EXTRACT(DAY FROM birth_date) = EXTRACT(DAY FROM CURRENT_DATE)
             AND
@@ -30,8 +32,8 @@ const processtBirthdayService = async () => {
             (${u.position} - ${u.department})
         `;
         await sql`
-            INSERT INTO "Notifications" ("user_id", "message")
-            VALUES (${u.id}, ${message})
+            INSERT INTO "Notifications" ("user_id", "message", "organization_id")
+            VALUES (${u.id}, ${message}, ${u.organization_id})
         `;
     }
   return users;

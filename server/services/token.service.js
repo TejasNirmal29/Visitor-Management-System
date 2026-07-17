@@ -48,7 +48,7 @@ export const getPlanDetailsBySlugService = async (org_slug) => {
       o.id AS organization_id,
       o.name AS organization_name,
       o.slug,
-      o.plan_id,
+      
 
       p.id AS plan_id,
       p.name AS plan_name,

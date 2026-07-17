@@ -6,16 +6,24 @@ import { userExistbyemailService } from "./auth.service.js";
 import { scheduleEvent } from "../config/googleCalender.js";
 import { auditService } from "./audit.service.js";
 
-const chekIsApproveService = async (is_approve, appointment_id, ip, login_user) => {
+const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, org_slug) => {
+  const org = await sql`
+    SELECT * FROM "Organizations"
+    WHERE slug = ${org_slug}
+  `
+  
   const [amp] = await sql`
     WITH updated AS (
       UPDATE "Appointments"
       SET 
         "is_approve" = ${is_approve},
         "is_rejected" = ${!is_approve}
-      WHERE "id" = ${appointment_id}
+      WHERE "id" = ${appointment_id} 
+      AND "is_approve" IS NULL 
+      AND "is_rejected" IS NULL
       AND "is_approve" IS NULL
-      AND organization_id = ${login_user.organization_id}
+      AND "check_out" IS NULL
+      AND organization_id = ${org.id}
       RETURNING *
     )
 
@@ -25,14 +33,16 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user) 
       u."first_name" AS employee_first_name,
       u."last_name" AS employee_last_name,
       u."email" AS employee_email,
-      u."phone" AS employee_phone
-
+      u."phone" AS employee_phone,
+      
+      
     FROM updated
       LEFT JOIN "Employee" e 
         ON e."id" = updated."employee_id"
 
       LEFT JOIN "Users" u 
         ON u."id" = e."user_id"
+
   `;
 
   if (!amp) {
@@ -47,7 +57,7 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user) 
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, org.id);
     throw new ApiError(404, "Appointment not found");
   }
 
@@ -61,7 +71,7 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user) 
         FROM "Users" u
         JOIN "Visitors" v
             ON v.user_id = u.id
-        WHERE  v.id = ${amp.visitor_id} AND  u.organization_id = ${login_user.organization_id}
+        WHERE  v.id = ${amp.visitor_id} AND  u.organization_id = ${org.id}
     `;
 
   if (!visitor) {
@@ -80,11 +90,11 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user) 
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, org.id);
     throw new ApiError(404, "Visitor not found");
   }
 
-  return { amp, visitor };
+  return { amp, visitor, org };
 };
 
 const preScheduleService = async (
@@ -128,7 +138,7 @@ const preScheduleService = async (
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, plan.organization_id);
     throw new ApiError(404, "Employee not found");
   }
 

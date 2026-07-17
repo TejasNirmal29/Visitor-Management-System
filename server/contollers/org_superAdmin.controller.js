@@ -1,4 +1,4 @@
-import { generateToken } from "../services/token.service.js";
+import { generateToken, getPlanDetailsBySlugService } from "../services/token.service.js";
 import sendResponse from "../utils/sendResponse.js";
 import ApiResponse from "../utils/ApiResponse.js";
 import bcrypt from "bcryptjs";
@@ -71,7 +71,7 @@ const addEmployee = asyncHandler(async (req, res) => {
                 "message": "Added employee successfully"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data, req.user.organization_id)
         sendResponse(res, 200, employee, "Added employee successfully");
     } else {
         const audit_data = {
@@ -86,7 +86,7 @@ const addEmployee = asyncHandler(async (req, res) => {
                 "message": "Bad request"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data, req.user.organization_id)
         throw new ApiError(400, "Bad request");
     }
 });
@@ -104,7 +104,7 @@ const addEmployees = asyncHandler(async (req, res) => {
                 "message": "File is required"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data, login_user.organization_id)
         throw new ApiError(400, "File is required");
     }
 
@@ -129,7 +129,7 @@ const addEmployees = asyncHandler(async (req, res) => {
                 "message": "Only CSV or Excel files are allowed"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data, login_user.organization_id)
         throw new ApiError(400, "Only CSV or Excel files are allowed");
     }
 
@@ -330,7 +330,7 @@ const addEmployees = asyncHandler(async (req, res) => {
             "message": message
         },
     }
-    await auditService(audit_data)
+    await auditService(audit_data, login_user.organization_id)
     sendResponse(res, 200, results, message);
 });
 
@@ -351,7 +351,7 @@ const deleteEmployee = asyncHandler(async (req, res) => {
                 "message": "Employee deleted successfully"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data, req.user.organization_id)
         sendResponse(res, 200, employee, "Employee deleted successfully");
     } else {
         const audit_data = {
@@ -365,7 +365,7 @@ const deleteEmployee = asyncHandler(async (req, res) => {
                 "message": "Bad request"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data,req.user.organization_id)
         throw new ApiError(400, "Bad request");
     }
 });
@@ -460,12 +460,14 @@ const updateUser = asyncHandler(async (req, res) => {
 });
 
 const getEmpbySearch = asyncHandler(async (req, res) => {
-    const { search = null } = req.query;
+    const { search = null, slug } = req.query;
+
+    const org_plan = await getPlanDetailsBySlugService(slug)
     if (!search) {
         throw new ApiError(400, 'Please provide Employee name, email or number to search')
     }
 
-    const users = await getEmpbySearchService(search, req.user)
+    const users = await getEmpbySearchService(search, org_plan)
     sendResponse(res, 200, users, 'Got the searched employee.')
 })
 

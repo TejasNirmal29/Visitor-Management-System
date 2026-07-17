@@ -45,7 +45,7 @@ const updateMe = asyncHandler(async (req, res) => {
             },
         }
 
-        await auditService(audit_data)
+        await auditService(audit_data, req.user.organization_id)
         sendResponse(res, 200, profile, "Data is updated successfully")
     }else{
         const audit_data = {
@@ -61,7 +61,7 @@ const updateMe = asyncHandler(async (req, res) => {
                 "error": 'Bad request'
             }
         }
-        await auditService(audit_data)
+        await auditService(audit_data, req.user.organization_id)
         throw new  ApiError(400, 'Bad request')
     }
 })
@@ -213,7 +213,7 @@ const loginUser = asyncHandler(async (req, res) => {
         },
     }
 
-    await auditService(audit_data)
+    await auditService(audit_data, user.organization_id)
 
     // RETURN OTP REQUIRED
     sendResponse(
@@ -248,7 +248,7 @@ const logoutUser = asyncHandler(async (req, res) => {
         },
     }
 
-    await auditService(audit_data)
+    await auditService(audit_data, req.user.organization_id)
 
     sendResponse(res, 200, {}, "User logged out successfully");
 });
@@ -270,7 +270,7 @@ const changePassword = asyncHandler(async (req, res) => {
             },
         }
 
-        await auditService(audit_data)
+        await auditService(audit_data, req.user.organization_id)
         sendResponse(res, 200, user, "Password Change")
     }else{
         const audit_data = {
@@ -286,7 +286,7 @@ const changePassword = asyncHandler(async (req, res) => {
                 "message" : "Bad requests"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data, req.user.organization_id)
         throw new ApiError(400, "Bad request")
     }
 })
