@@ -2,6 +2,8 @@ import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
 import { auditService } from "./audit.service.js";
+import { authenticator } from "@otplib/preset-default";
+import QRCode from "qrcode";
 
 const getMeService = async (id) => {
   const me = await sql`
@@ -317,6 +319,58 @@ const updateMeService = async (data, user, ip) => {
     `;
 
   return profile[0];
+};
+
+export const setupAuthenticatorService = async (userId, email) => {
+
+    const secret = authenticator.generateSecret();
+
+    await sql`
+        UPDATE "Users"
+        SET
+            totp_secret = ${secret},
+            is_2fa_enabled = false
+        WHERE id = ${userId}
+    `;
+
+    const otpauth = authenticator.keyuri(
+        email,
+        "Visitor Management System",
+        secret
+    );
+
+    const qrCode = await QRCode.toDataURL(otpauth);
+
+    return {
+        qrCode,
+        secret
+    };
+};
+
+export const verifySetupService = async (userId, otp) => {
+
+    const [user] = await sql`
+        SELECT totp_secret
+        FROM "Users"
+        WHERE id=${userId}
+    `;
+
+    const valid = authenticator.verify({
+        token: otp,
+        secret: user.totp_secret
+    });
+
+    if (!valid) {
+        throw new ApiError(401, "Invalid OTP");
+    }
+
+    await sql`
+        UPDATE "Users"
+        SET is_2fa_enabled=true
+        WHERE id=${userId}
+    `;
+
+    return true;
 };
 
 export {

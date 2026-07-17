@@ -13,7 +13,10 @@ import {
     logoutUser,
     changePassword,
     updateMe,
-    sendOtp,verifyOtp
+    sendOtp,verifyOtp,
+    setupAuthenticator,
+    verifySetup,
+    verifyAuthenticator
 } from "../contollers/authController.js";
 
 import {
@@ -33,4 +36,20 @@ router.put("/update-me", protect, updateMe)
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp)
 
+router.post(
+    "/2fa/setup",
+    protect,
+    setupAuthenticator
+);
+
+router.post(
+    "/2fa/enable",
+    protect,
+    verifySetup
+);
+
+router.post(
+    "/login/verify",
+    verifyAuthenticator
+)
 export default router;
