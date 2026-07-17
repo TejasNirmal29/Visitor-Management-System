@@ -80,7 +80,7 @@ app.use("/api/v1/appointments", appointmentRoutes);
 app.use("/api/v1/receptionist", receptionistRoutes);
 app.use("/api/v1/super-admin", superAdminsRoutes);
 app.use("/api/v1/analytics", analyticsRoutes);
-app.use("/aoi/v1/admin", org_superAdminRoutes)
+app.use("/api/v1/admin", org_superAdminRoutes)
 
 // ─── Google OAuth ─────────────────────────────────────────────────────────────
 

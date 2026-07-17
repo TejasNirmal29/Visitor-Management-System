@@ -14,7 +14,9 @@ import { userExistbyemailService,
     loginUserService,
     getMeService,
     changePasswordService,
-    updateMeService
+    updateMeService,
+    verifySetupService,
+    setupAuthenticatorService
  } from "../services/auth.service.js";
 import { sendEmail } from "../utils/mailer.js";
 import { error } from "console";
@@ -135,96 +137,120 @@ const loginUser = asyncHandler(async (req, res) => {
         );
     }
 
-    // GENERATE OTP
-    const otp = generateOTP();
 
-    // SAVE OTP
-    await sql`
+    if (!user.is_2fa_enabled) {
+        // GENERATE OTP
+        const otp = generateOTP();
 
-        INSERT INTO "EmailOtp"
-        (
-            email,
-            otp,
-            expires_at
-        )
+        // SAVE OTP
+        await sql`
 
-        VALUES
-        (
-            ${email},
-            ${otp},
-            NOW() + INTERVAL '5 minutes'
-        )
+            INSERT INTO "EmailOtp"
+            (
+                email,
+                otp,
+                expires_at
+            )
 
-        ON CONFLICT (email)
+            VALUES
+            (
+                ${email},
+                ${otp},
+                NOW() + INTERVAL '5 minutes'
+            )
 
-        DO UPDATE SET
-            otp = EXCLUDED.otp,
-            expires_at = EXCLUDED.expires_at
+            ON CONFLICT (email)
 
-    `;
+            DO UPDATE SET
+                otp = EXCLUDED.otp,
+                expires_at = EXCLUDED.expires_at
 
-    // SEND EMAIL
-    await sendEmail({
-        to: email,
-        subject: "Login Verification OTP",
-        html: `
-            <div style="
-                font-family: Arial;
-                max-width:500px;
-                margin:auto;
-                padding:30px;
-                text-align:center;
-                border:1px solid #ddd;
-                border-radius:10px;
-            ">
+        `;
 
-                <h2>Login Verification</h2>
-
-                <p>Your OTP is:</p>
-
-                <h1 style="
-                    letter-spacing:5px;
-                    color:#2563eb;
+        // SEND EMAIL
+        await sendEmail({
+            to: email,
+            subject: "Login Verification OTP",
+            html: `
+                <div style="
+                    font-family: Arial;
+                    max-width:500px;
+                    margin:auto;
+                    padding:30px;
+                    text-align:center;
+                    border:1px solid #ddd;
+                    border-radius:10px;
                 ">
-                    ${otp}
-                </h1>
 
-                <p>
-                    Valid for 5 minutes
-                </p>
+                    <h2>Login Verification</h2>
 
-            </div>
-        `
-    });
+                    <p>Your OTP is:</p>
 
-    const audit_data = {
-        "ip": req.ip,
-        "action" : 'signin',
-        "audit_record" :{
-            "updated_by" : {
-                "email" :user.email,
-                "name" : `${user.first_name } ${user.last_name }`,
-                "phone" : user.phone,
-                "last_login": user.last_login
+                    <h1 style="
+                        letter-spacing:5px;
+                        color:#2563eb;
+                    ">
+                        ${otp}
+                    </h1>
+
+                    <p>
+                        Valid for 5 minutes
+                    </p>
+
+                </div>
+            `
+        });
+
+        const audit_data = {
+            "ip": req.ip,
+            "action" : 'signin',
+            "audit_record" :{
+                "updated_by" : {
+                    "email" :user.email,
+                    "name" : `${user.first_name } ${user.last_name }`,
+                    "phone" : user.phone,
+                    "last_login": user.last_login
+                },
+                ...user,
+                
+                
             },
-            ...user,
-            
-            
-        },
+        }
+
+        await auditService(audit_data, user.organization_id)
+
+        // RETURN OTP REQUIRED
+        sendResponse(
+            res,
+            200,
+            {
+                otpRequired: true,
+                email
+            },
+            "OTP sent successfully"
+        );
+    }else{
+        const loginToken = jwt.sign(
+            {
+                userId: user.id,
+                purpose: "2fa"
+            },
+            process.env.JWT_SECRET,
+            {
+                expiresIn: "5m"
+            }
+        );
+
+        sendResponse(
+            res,
+            200,
+            {
+                requires2FA: true,
+                loginToken
+            },
+            "Enter authenticator code"
+        );
     }
-
-    await auditService(audit_data, user.organization_id)
-
-    // RETURN OTP REQUIRED
-    sendResponse(
-        res,
-        200,
-        {
-            otpRequired: true,
-            email
-        },
-        "OTP sent successfully"
-    );
 });
 
 const logoutUser = asyncHandler(async (req, res) => {
@@ -384,6 +410,100 @@ const sendOtp = asyncHandler(async (req, res) => {
         [],
         "OTP resent successfully"
     );
+});
+
+
+export const setupAuthenticator = asyncHandler(async (req, res) => {
+
+    const result = await setupAuthenticatorService(
+        req.user.id,
+        req.user.email
+    );
+
+    sendResponse(
+        res,
+        200,
+        result,
+        "Scan QR with Google Authenticator"
+    );
+
+});
+
+
+export const verifySetup = asyncHandler(async (req, res) => {
+
+    const { otp } = req.body;
+
+    await verifySetupService(req.user.id, otp);
+
+    sendResponse(
+        res,
+        200,
+        {},
+        "Authenticator enabled successfully"
+    );
+
+});
+
+
+export const verifyAuthenticator = asyncHandler(async (req, res) => {
+
+    const { loginToken, otp } = req.body;
+
+    let payload;
+
+    try {
+
+        payload = jwt.verify(
+            loginToken,
+            process.env.JWT_SECRET
+        );
+
+    } catch {
+
+        throw new ApiError(
+            401,
+            "Login session expired"
+        );
+
+    }
+
+    if (payload.purpose !== "2fa") {
+        throw new ApiError(
+            401,
+            "Invalid login token"
+        );
+    }
+
+    const [user] = await sql`
+        SELECT *
+        FROM "Users"
+        WHERE id=${payload.userId}
+    `;
+
+    const valid = authenticator.verify({
+        token: otp,
+        secret: user.totp_secret
+    });
+
+    if (!valid) {
+        throw new ApiError(
+            401,
+            "Invalid authenticator code"
+        );
+    }
+
+    const accessToken = generateAccessToken(user);
+
+    sendResponse(
+        res,
+        200,
+        {
+            accessToken
+        },
+        "Login successful"
+    );
+
 });
 
 
