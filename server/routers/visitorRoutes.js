@@ -23,7 +23,7 @@ const router = express.Router();
 //         checkIn
 //     )
 router.post(
-        "/check-in",
+        "/check-in/:slug",
         diskUpload.single("visitor_photo"), 
         validate, 
         checkInValidations,
@@ -31,7 +31,7 @@ router.post(
     )
 router.get("/departments", getAllDepartments)
 router.get("/employees/:dept_id", getEmployees)
-router.get("/visitor/:appointment_id",protect, authorize('super_admin', "user"), visitorInfo)
+router.get("/visitor/:appointment_id",protect, authorize('admin', "user"), visitorInfo)
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp)
 

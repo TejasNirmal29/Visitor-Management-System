@@ -236,7 +236,7 @@ const addEmployeeService = async (
         message: "Employee already exists",
       },
     };
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(409, "Employee already exists");
   }
 
@@ -423,7 +423,7 @@ const deleteEmployeeService = async (id, user) => {
   return emp;
 };
 
-const getEmpbySearchService = async (search, login_user) => {
+const getEmpbySearchService = async (search, org_plan) => {
   const page = 1,
     limit = 10;
   const offset = (page - 1) * limit;
@@ -444,10 +444,10 @@ const getEmpbySearchService = async (search, login_user) => {
       ON e.user_id = u.id
     
     LEFT JOIN "Departments" d
-      ON d.id = e.department AND organization_id = ${login_user.organization_id}
+      ON d.id = e.department AND d.organization_id = ${org_plan.organization_id}
 
     WHERE
-      u.organization_id = ${login_user.organization_id}
+      u.organization_id = ${org_plan.organization_id}
     AND  (
         u.role = 'employee'
         OR u.role = 'user'

@@ -15,6 +15,7 @@ import {
 import { getIO } from "../config/socket.js";
 import { sendEmail } from "../utils/mailer.js";
 import { auditService } from "../services/audit.service.js";
+import { getPlanDetailsBySlugService } from "../services/token.service.js";
 
 const generateOTP = () => {
   return Math.floor(100000 + Math.random() * 900000).toString();
@@ -27,7 +28,7 @@ const sendOtp = asyncHandler(async (req, res) => {
 
   await sql`
 
-            INSERT INTO email_otp
+            INSERT INTO "EmailOtp"
             (
                 email,
                 otp,
@@ -92,7 +93,7 @@ const verifyOtp = asyncHandler(async (req, res) => {
 
         SELECT *
 
-        FROM email_otp
+        FROM "EmailOtp"
 
         WHERE email = ${email}
 
@@ -111,6 +112,19 @@ const verifyOtp = asyncHandler(async (req, res) => {
 });
 
 const checkIn = asyncHandler(async (req, res) => {
+  const {slug} = req.params
+  const org_plan = await getPlanDetailsBySlugService(slug)
+
+  const total_visitors = await sql`
+      SELECT COUNT(*)::int AS total_visitors
+    FROM "Users"
+    WHERE organization_id = ${org_plan.organization_id}
+      AND role = 'VISITOR'
+  `
+
+  if(org_plan.no_of_visitors <= total_visitors.total_visitors){
+    throw new ApiError(403, "Visitor limit reach, renew plan")
+  }
   let loggedin_user = null;
   if (req.body.loggedin_user) {
     if (typeof req.body.loggedin_user === "string") {
@@ -128,6 +142,7 @@ const checkIn = asyncHandler(async (req, res) => {
     { ...req.body, loggedin_user },
     req.file,
     req.ip,
+    org_plan
   );
 
   const updated_by = loggedin_user ?? req.body;
@@ -141,7 +156,7 @@ const checkIn = asyncHandler(async (req, res) => {
         ...appointment,
         message: "check-in successful",
       },
-    });
+    }, org_plan.organization_id);
 
     const io = getIO();
     io.emit("appointment_updated", {
@@ -154,7 +169,7 @@ const checkIn = asyncHandler(async (req, res) => {
       ip: req.ip,
       action: "checkin",
       audit_record: { updated_by, ...req.body, message: "check-in failed" },
-    });
+    },org_plan.organization_id);
     throw new ApiError(400, null, "check-in failed");
   }
 });
@@ -172,7 +187,7 @@ const getEmployees = asyncHandler(async (req, res) => {
 
 const visitorInfo = asyncHandler(async (req, res) => {
   const { appointment_id } = req.params;
-  const info = await visitorInfoService(appointment_id);
+  const info = await visitorInfoService(appointment_id,req.user);
   sendResponse(res, 201, info, "Visitor info");
 });
 

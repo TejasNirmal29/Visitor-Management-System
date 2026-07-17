@@ -88,7 +88,7 @@ const loginUserService = async (email, password, ip) => {
       message: "Invalid credentials",
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(401, "Invalid credentials");
   }
 
@@ -177,7 +177,7 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
         message: "User not found",
       },
     };
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(404, "User not found");
   }
 
@@ -199,7 +199,7 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
         message: "Old password is incorrect",
       },
     };
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(400, "Old password is incorrect");
   }
 
@@ -219,7 +219,7 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
         message: "Old and new password should not be the same",
       },
     };
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(400, "Old and new password should not be the same");
   }
 
@@ -267,7 +267,7 @@ const updateMeService = async (data, user, ip) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(404, "User not found");
   }
 
@@ -278,7 +278,7 @@ const updateMeService = async (data, user, ip) => {
             last_name = COALESCE(${last_name}, last_name),
             phone = COALESCE(${phone}, phone),
             birth_date = COALESCE(${birth_date}, birth_date)
-        WHERE id = ${user.id}
+        WHERE id = ${user.id} AND organization_id = ${user.organization_id}
     `;
   if (user.role !== "super_admin") {
     await sql`

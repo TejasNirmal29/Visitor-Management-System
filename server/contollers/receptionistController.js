@@ -52,7 +52,7 @@ const checkOut = asyncHandler(async (req, res) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, req.user.organization_id);
     const io = getIO();
 
     io.emit("appointment_updated", {
@@ -91,7 +91,7 @@ const checkIsApprove = asyncHandler(async (req, res) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, req.user.organization_id);
     sendResponse(res, 200, appoinment, msg);
   } else {
     const audit_data = {
@@ -106,7 +106,7 @@ const checkIsApprove = asyncHandler(async (req, res) => {
         message: "Bad request",
       },
     };
-    await auditService(audit_data);
+    await auditService(audit_data, req.organization_id);
     throw new ApiError(400, "Bad request");
   }
 });
