@@ -65,12 +65,14 @@ export interface User {
     password?: string;
     role: "super_admin" | "admin" | "user";
     last_login: Date | string | null;
+    organization_id?: string | null;
     company?: string;
     department?: string;
     department_id?: string;
     position?: string;
     birth_date?: string;
-    google_calendar_connected?: boolean
+    google_calendar_connected?: boolean;
+    is_2fa_enabled?: boolean;
 }
 
 export interface AuthInitialState {

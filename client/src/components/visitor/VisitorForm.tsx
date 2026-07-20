@@ -46,6 +46,7 @@ interface SectionHeaderItem {
 }
 
 interface VisitorFormProps {
+  slug: string;
   setPhase: React.Dispatch<
     React.SetStateAction<"qr" | "camera" | "form" | "done">
   >;
@@ -84,6 +85,7 @@ const steps = [
 
 // ─── Main form ─────────────────────────────────────────────────────────────────
 export default function VisitorForm({
+  slug,
   setPhase,
   // capturedImage,
   capturedFile,
@@ -186,13 +188,19 @@ export default function VisitorForm({
   // ── Submit — invoked ONLY by the final button's onClick ───────────────────
   const onSubmit = async (data: VisitorFormValues) => {
     try {
-      //   console.log(capturedImage, capturedFile);
+      if (!slug) {
+        console.error("Organization slug is required for check-in");
+        return;
+      }
+
       const loggedin_user = user
         ? {
+            id: user.id,
             first_name: user.first_name ?? "",
             last_name: user.last_name ?? "",
             email: user.email ?? "",
             phone: user.phone ?? "",
+            organization_id: user.organization_id ?? null,
           }
         : "";
 
@@ -247,7 +255,7 @@ export default function VisitorForm({
         formData.append("vehicle_no", "");
       }
 
-      await checkInVisitor(formData).unwrap();
+      await checkInVisitor({ slug, formData }).unwrap();
 
       reset();
       setStep(0);

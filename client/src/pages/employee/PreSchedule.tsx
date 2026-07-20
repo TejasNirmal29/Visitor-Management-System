@@ -143,6 +143,10 @@ export default function PreSchedule() {
 
   const onSubmit = async (data: FormValues) => {
     if (!date || !time) return;
+    if (!slug) {
+      console.error("Organization slug is required for pre-schedule");
+      return;
+    }
 
     const date_time = new Date(
       `${format(date, "yyyy-MM-dd")}T${time}`,
@@ -150,6 +154,7 @@ export default function PreSchedule() {
 
     try {
       await preScheduleVisitor({
+        slug,
         date_time,
         employee_email: empEmail,
         visitors: data.visitors,

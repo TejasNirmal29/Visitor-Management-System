@@ -47,11 +47,27 @@ export interface PreScheduleVisitor {
 }
 
 export interface PreSchedulePayload {
+  slug: string;
   employee_email: string | "";
   date_time: string;
   visitors: PreScheduleVisitor[];
-  login_user: string;
+  /** Logged-in admin user object, or empty for public employee self-serve */
+  login_user:
+    | string
+    | {
+        id: string;
+        first_name: string;
+        last_name: string;
+        email: string;
+        phone: string;
+        organization_id?: string | null;
+      };
 }
+
+export type VisitorCheckInArgs = {
+  slug: string;
+  formData: FormData;
+};
 
 type SendOtpPayload = {
   employee_email: string;
@@ -126,8 +142,8 @@ export const visitorApi = api.injectEndpoints({
       ApiResponse,
       PreSchedulePayload
     >({
-      query: (body) => ({
-        url: "/api/v1/employee/preschedule",
+      query: ({ slug, ...body }) => ({
+        url: `/api/v1/employee/preschedule/${slug}`,
         method: "POST",
         body,
       }),
@@ -138,12 +154,12 @@ export const visitorApi = api.injectEndpoints({
     // VISITOR CHECK-IN
     visitorCheckIn: builder.mutation<
       ApiResponse,
-      FormData
+      VisitorCheckInArgs
     >({
-      query: (body) => ({
-        url: "/api/v1/visitors/check-in",
+      query: ({ slug, formData }) => ({
+        url: `/api/v1/visitors/check-in/${slug}`,
         method: "POST",
-        body,
+        body: formData,
       }),
 
       invalidatesTags: ["Appointments", 'Visitor'],

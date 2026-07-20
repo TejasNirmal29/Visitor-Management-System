@@ -95,7 +95,12 @@ export default function OrganizationDetailPage() {
           />
         </div>
 
-        <OrgPublicLinks slug={org.slug} />
+        <OrgPublicLinks
+          slug={org.slug}
+          showEmployeePreschedule={Boolean(
+            plan?.features.includes("pre_schedule_check_in"),
+          )}
+        />
 
         {org.admin && (
           <div className="bg-white border rounded-2xl p-4 lg:p-5 grid sm:grid-cols-2 gap-3 text-sm">

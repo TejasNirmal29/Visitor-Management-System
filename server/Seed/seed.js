@@ -29,80 +29,195 @@ const getConnectionString = () => {
 const pool = new Pool({
   connectionString: getConnectionString(),
 });
-console.log(
-  "Using database connection string:",
-  process.env.POSTGRES_URL || "constructed string",
-);
 
 async function seed() {
+  const client = await pool.connect();
+
   try {
+    await client.query("BEGIN");
+
+    const defaultPassword = process.env.SEED_DEFAULT_PASSWORD || "Password123";
     const seedUsers = [
       {
-        first_name: process.env.SEED_ADMIN1_FIRST_NAME || "Super",
-        last_name: process.env.SEED_ADMIN1_LAST_NAME || "Admin",
-        email: process.env.SEED_ADMIN1_EMAIL|| "manjusha.racca@gmail.com",
-        phone: process.env.SEED_ADMIN1_PHONE || 9999999991,
-        role: process.env.SEED_ADMIN1_ROLE || "super_admin",
-        password: process.env.SEED_ADMIN1_PASSWORD || "Admin@123",
+        key: "superAdmin",
+        first_name: process.env.SEED_SUPER_ADMIN_FIRST_NAME || "Platform",
+        last_name: process.env.SEED_SUPER_ADMIN_LAST_NAME || "Admin",
+        email:
+          process.env.SEED_SUPER_ADMIN_EMAIL || "rupeshchincholkar07@gmail.com",
+        phone: process.env.SEED_SUPER_ADMIN_PHONE || "9999999991",
+        role: "super_admin",
+        password: process.env.SEED_SUPER_ADMIN_PASSWORD || defaultPassword,
+        birth_date: "1990-01-15",
+        organization_id: null,
       },
       {
-        first_name: process.env.SEED_ADMIN2_FIRST_NAME || "System",
-        last_name: process.env.SEED_ADMIN2_LAST_NAME || "Admin",
-        email: process.env.SEED_ADMIN2_EMAIL|| "mgkmovies.m@gmail.com",
-        phone: process.env.SEED_ADMIN2_PHONE || 9999999992,
-        role: process.env.SEED_ADMIN2_ROLE || "user",
-        password: process.env.SEED_ADMIN2_PASSWORD || "Admin@123",
+        key: "orgAdmin",
+        first_name: process.env.SEED_ORG_ADMIN_FIRST_NAME || "Nimbus",
+        last_name: process.env.SEED_ORG_ADMIN_LAST_NAME || "Admin",
+        email:
+          process.env.SEED_ORG_ADMIN_EMAIL || "rupeshchincholkar689@gmail.com",
+        phone: process.env.SEED_ORG_ADMIN_PHONE || "9999999992",
+        role: "admin",
+        password: process.env.SEED_ORG_ADMIN_PASSWORD || defaultPassword,
+        birth_date: "1992-08-20",
+      },
+      {
+        key: "user",
+        first_name: process.env.SEED_USER_FIRST_NAME || "Reception",
+        last_name: process.env.SEED_USER_LAST_NAME || "User",
+        email: process.env.SEED_USER_EMAIL || "rupeshchincholkar689@gmail.com",
+        phone: process.env.SEED_USER_PHONE || "9999999993",
+        role: "user",
+        password: process.env.SEED_USER_PASSWORD || "Pass@123",
+        birth_date: "1995-05-10",
       },
     ];
 
-    const hashedPasswords = await Promise.all(
-      seedUsers.map((user) => bcrypt.hash(user.password, 10)),
+    const planResult = await client.query(
+      `SELECT id FROM public."Plans" WHERE type = 'business' LIMIT 1`,
     );
+    let planId = planResult.rows[0]?.id;
 
-    await pool.query(
+    if (!planId) {
+      const insertedPlan = await client.query(
+        `
+          INSERT INTO public."Plans"
+            (name, type, no_of_users, no_of_visitors, storage_gb, features, price, is_active)
+          VALUES
+            ($1, 'business', 25, 10000, 60, $2::jsonb, 2999, true)
+          RETURNING id
+        `,
+        [
+          "Business",
+          JSON.stringify({
+            walk_in_check_in: true,
+            pre_schedule_check_in: true,
+            email_notifications: true,
+            audit_logs: true,
+            role_based_access: true,
+            mfa_security: true,
+          }),
+        ],
+      );
+      planId = insertedPlan.rows[0].id;
+    }
+
+    const orgResult = await client.query(
+      `SELECT id FROM public."Organizations" WHERE slug = $1 LIMIT 1`,
+      ["nimbus"],
+    );
+    let organizationId = orgResult.rows[0]?.id;
+
+    if (!organizationId) {
+      const insertedOrg = await client.query(
+        `
+          INSERT INTO public."Organizations"
+            (
+              plan_id, name, contact_person, phone, email, gstin, address,
+              city, state, country, pincode, is_active, slug
+            )
+          VALUES
+            ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, $12)
+          RETURNING id
+        `,
+        [
+          planId,
+          "Nimbus Labs",
+          "Nimbus Admin",
+          "9123456780",
+          "orgadmin@visitmi.local",
+          "29AABCT1332L1ZV",
+          "88 Tech Hub",
+          "Bengaluru",
+          "Karnataka",
+          "India",
+          "560001",
+          "nimbus",
+        ],
+      );
+      organizationId = insertedOrg.rows[0].id;
+    } else {
+      await client.query(
+        `
+          UPDATE public."Organizations"
+          SET plan_id = $1, is_active = true
+          WHERE id = $2
+        `,
+        [planId, organizationId],
+      );
+    }
+
+    const seeded = {};
+
+    for (const seedUser of seedUsers) {
+      const password = await bcrypt.hash(seedUser.password, 10);
+      const organization =
+        seedUser.role === "super_admin" ? null : organizationId;
+      const result = await client.query(
+        `
+          INSERT INTO public."Users"
+            (
+              first_name, last_name, email, phone, role, password,
+              birth_date, organization_id
+            )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          ON CONFLICT (email) DO UPDATE
+          SET first_name = EXCLUDED.first_name,
+              last_name = EXCLUDED.last_name,
+              phone = EXCLUDED.phone,
+              role = EXCLUDED.role,
+              password = EXCLUDED.password,
+              birth_date = EXCLUDED.birth_date,
+              organization_id = EXCLUDED.organization_id
+          RETURNING id, email, role
+        `,
+        [
+          seedUser.first_name,
+          seedUser.last_name,
+          seedUser.email.toLowerCase(),
+          seedUser.phone,
+          seedUser.role,
+          password,
+          seedUser.birth_date,
+          organization,
+        ],
+      );
+      seeded[seedUser.key] = result.rows[0];
+    }
+
+    await client.query(
       `
-      INSERT INTO public."Users"
-      (
-        first_name,
-        last_name,
-        email,
-        phone,
-        role,
-        password
-      )
-      VALUES
-      ($1,$2,$3,$4,$5,$6),
-      ($7,$8,$9,$10,$11,$12)
-      ON CONFLICT (email) DO UPDATE
-      SET first_name = EXCLUDED.first_name,
-          last_name = EXCLUDED.last_name,
-          phone = EXCLUDED.phone,
-          role = EXCLUDED.role,
-          password = EXCLUDED.password;
+        UPDATE public."Organizations"
+        SET org_admin_id = $1
+        WHERE id = $2
       `,
-      [
-        seedUsers[0].first_name,
-        seedUsers[0].last_name,
-        seedUsers[0].email,
-        seedUsers[0].phone,
-        seedUsers[0].role,
-        hashedPasswords[0],
-        seedUsers[1].first_name,
-        seedUsers[1].last_name,
-        seedUsers[1].email,
-        seedUsers[1].phone,
-        seedUsers[1].role,
-        hashedPasswords[1],
-      ],
+      [seeded.orgAdmin.id, organizationId],
     );
 
-    console.log("✅ Admin users seeded successfully");
+    await client.query(
+      `
+        INSERT INTO public."Receptionist" (user_id)
+        SELECT $1
+        WHERE NOT EXISTS (
+          SELECT 1 FROM public."Receptionist" WHERE user_id = $1
+        )
+      `,
+      [seeded.user.id],
+    );
+
+    await client.query("COMMIT");
+    console.log("✅ Authentication demo data seeded successfully");
+    console.log(`   Super admin: ${seeded.superAdmin.email} / ${seedUsers[0].password}`);
+    console.log(`   Org admin:   ${seeded.orgAdmin.email} / ${seedUsers[1].password}`);
+    console.log(`   User:        ${seeded.user.email} / ${seedUsers[2].password}`);
+    console.log("   MFA starts disabled; each user enrolls from Settings.");
   } catch (err) {
+    await client.query("ROLLBACK");
     console.error("❌ Seed failed:", err);
     process.exit(1);
   } finally {
+    client.release();
     await pool.end();
-    process.exit(0);
   }
 }
 

@@ -371,6 +371,7 @@ export function DemoSaaSProvider({ children }: { children: ReactNode }) {
         phone: input.phone,
         birth_date: input.birth_date,
         password: input.password,
+        role: "super_admin",
         is_active: true,
         created_at: new Date().toISOString(),
         last_login: null,

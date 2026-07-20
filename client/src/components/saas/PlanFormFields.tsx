@@ -115,13 +115,13 @@ export default function PlanFormFields({ control }: Props) {
             control={control}
             placeholder="0"
           />
-          <CustomInputField
+          {/* <CustomInputField
             name="display_order"
             label="Display order"
             type="number"
             control={control}
             placeholder="1"
-          />
+          /> */}
         </div>
       </div>
 
@@ -184,7 +184,7 @@ export default function PlanFormFields({ control }: Props) {
         <FeatureCheckboxes control={control} />
       </div>
 
-      <div className="bg-white border rounded-2xl p-4 lg:p-6">
+      {/* <div className="bg-white border rounded-2xl p-4 lg:p-6">
         <Controller
           name="is_public"
           control={control}
@@ -200,7 +200,7 @@ export default function PlanFormFields({ control }: Props) {
             </label>
           )}
         />
-      </div>
+      </div> */}
     </div>
   );
 }

@@ -38,7 +38,7 @@ function EditPlanForm({ plan }: { plan: Plan }) {
     const parsed = planFormSchema.parse(data);
     updatePlan(plan.id, {
       name: parsed.name,
-      description: parsed.description,
+      description: parsed.description ?? "",
       monthly_price: parsed.monthly_price,
       display_order: parsed.display_order,
       no_org_admins: parsed.no_org_admins,

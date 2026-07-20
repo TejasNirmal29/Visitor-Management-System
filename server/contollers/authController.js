@@ -5,8 +5,10 @@ import bcrypt from "bcryptjs";
 import sql from '../db/database.js'
 import asyncHandler from "../utils/asyncHandler.js"
 import ApiError from "../utils/ApiError.js";
+import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 // import redisClient from '../config/redis.js'
+import { authenticator } from "@otplib/preset-default";
 import { auditService } from "../services/audit.service.js";
 
 import { userExistbyemailService,
@@ -20,6 +22,19 @@ import { userExistbyemailService,
  } from "../services/auth.service.js";
 import { sendEmail } from "../utils/mailer.js";
 import { error } from "console";
+
+const authCookieOptions = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    path: "/",
+    maxAge: 24 * 60 * 60 * 1000,
+};
+
+const setAuthCookie = (res, user) => {
+    const token = generateToken(user.id, user.email, user.role);
+    res.cookie("token", token, authCookieOptions);
+};
 
 const getMe = asyncHandler(async (req, res) => {
     // const responseData = await buildUserResponse(req.user)
@@ -70,19 +85,22 @@ const updateMe = asyncHandler(async (req, res) => {
 
 
 const registerUser = asyncHandler(async (req, res) => {
-    // removed request body debug log
-    const { email, password } = req.body
+    const { email } = req.body
 
     const userExists = await userExistbyemailService(email)
     if (userExists.length) {
-        throw new ApiError(200, "Email already in use");
-    }
-    else {
-        const user = await registerUserService(req.body)
-        const token = generateToken(user.id, email, user.role)
-        sendResponse(res, 201, user, "User registered successfully");
+        throw new ApiError(409, "Email already in use");
     }
 
+    // Platform create-admin always creates a super_admin — never trust client role.
+    const user = await registerUserService({
+        ...req.body,
+        role: "super_admin",
+        birth_date: req.body.birth_date || null,
+        phone: req.body.phone || null,
+    })
+
+    sendResponse(res, 201, user, "Platform admin registered successfully");
 })
 
 const generateOTP = () => {
@@ -102,8 +120,7 @@ const loginUser = asyncHandler(async (req, res) => {
             "ip": req.ip,
             "action" : 'signin_failed',
             "audit_record" :{
-                
-                ...req.body,
+                "email": email,
                 "error": "We couldn't find that account."
             },
         }
@@ -124,8 +141,7 @@ const loginUser = asyncHandler(async (req, res) => {
             "ip": req.ip,
             "action" : 'signin_failed',
             "audit_record" :{
-                
-                ...req.body,
+                "email": email,
                 "error": "Invalid credentials"
             },
         }
@@ -255,9 +271,9 @@ const loginUser = asyncHandler(async (req, res) => {
 
 const logoutUser = asyncHandler(async (req, res) => {
     res.clearCookie("token", {
-        httpOnly: true,
-        secure: true,
-        sameSite: "None",
+        httpOnly: authCookieOptions.httpOnly,
+        secure: authCookieOptions.secure,
+        sameSite: authCookieOptions.sameSite,
         path: "/",
     });
 
@@ -424,7 +440,7 @@ export const setupAuthenticator = asyncHandler(async (req, res) => {
         res,
         200,
         result,
-        "Scan QR with Google Authenticator"
+        "Scan QR with your authenticator app"
     );
 
 });
@@ -481,6 +497,13 @@ export const verifyAuthenticator = asyncHandler(async (req, res) => {
         WHERE id=${payload.userId}
     `;
 
+    if (!user || !user.is_2fa_enabled || !user.totp_secret) {
+        throw new ApiError(
+            401,
+            "Authenticator is not enabled for this account"
+        );
+    }
+
     const valid = authenticator.verify({
         token: otp,
         secret: user.totp_secret
@@ -493,13 +516,14 @@ export const verifyAuthenticator = asyncHandler(async (req, res) => {
         );
     }
 
-    const accessToken = generateAccessToken(user);
+    setAuthCookie(res, user);
+    const profile = await getMeService(user.id);
 
     sendResponse(
         res,
         200,
         {
-            accessToken
+            user: profile[0]
         },
         "Login successful"
     );
@@ -575,20 +599,7 @@ const verifyOtp = asyncHandler(async (req, res) => {
         );
     }
 
-    // GENERATE TOKEN
-    const token = generateToken(user.id);
-
-    // COOKIE OPTIONS
-    const options = {
-        httpOnly: true,
-        secure: true,
-        sameSite: "None",
-        path: "/",
-        maxAge: 24 * 60 * 60 * 1000
-    };
-
-    // SET COOKIE
-    res.cookie("token", token, options);
+    setAuthCookie(res, user);
 
     // DELETE OTP AFTER SUCCESS
     await sql`
@@ -596,12 +607,13 @@ const verifyOtp = asyncHandler(async (req, res) => {
         WHERE email = ${email}
     `;
 
-    // SUCCESS RESPONSE
+    const profile = await getMeService(user.id);
+
     sendResponse(
         res,
         200,
-        user,
-        `Welcome back, ${user.first_name}`
+        profile[0],
+        `Welcome back, ${profile[0].first_name}`
     );
 });
 

@@ -38,8 +38,12 @@ function toFormValues(org: Organization): OrgSelfSettingsFormValues {
 }
 
 export default function OrganizationSettings() {
-  const { getOrg, updateOrganization } = useDemoSaaS();
+  const { getOrg, getPlan, updateOrganization } = useDemoSaaS();
   const org = getOrg(DEMO_CURRENT_ORG_ID);
+  const plan = org ? getPlan(org.plan_id) : undefined;
+  const showEmployeePreschedule = Boolean(
+    plan?.features.includes("pre_schedule_check_in"),
+  );
 
   const { control, handleSubmit } = useForm<OrgSelfSettingsFormValues>({
     resolver: zodResolver(orgSelfSettingsSchema),
@@ -79,7 +83,11 @@ export default function OrganizationSettings() {
         </p>
       </div>
 
-      <OrgPublicLinks slug={org.slug} className="max-w-3xl border-0 shadow-sm" />
+      <OrgPublicLinks
+        slug={org.slug}
+        className="max-w-3xl border-0 shadow-sm"
+        showEmployeePreschedule={showEmployeePreschedule}
+      />
 
       <Card className="border-0 shadow-sm max-w-3xl">
         <CardHeader>
@@ -113,7 +121,8 @@ export default function OrganizationSettings() {
                 />
                 <p className="text-[11px] text-muted-foreground ml-0.5">
                   Slug cannot be changed after the organization is created. It
-                  is used in your public visitor and employee links.
+                  is used in your public visitor
+                  {showEmployeePreschedule ? " and employee" : ""} links.
                 </p>
               </div>
               <CustomInputField

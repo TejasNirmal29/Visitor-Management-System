@@ -11,27 +11,18 @@ import { Button } from "@/components/ui/button";
 import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { clearUser, selectUser } from "@/lib/features/auth/authSlice";
-import { useDispatch, useSelector } from "react-redux";
+import { selectUser } from "@/lib/features/auth/authSlice";
+import { useSelector } from "react-redux";
 import { homePathForRole, ROLES } from "@/contants";
 import { useSignOutMutation } from "@/lib/features/auth/authApi";
-import { DEMO_STORAGE_KEY } from "@/data/demoSaaS";
 
 export default function Header() {
   const user = useSelector(selectUser);
-  const dispatch = useDispatch();
   const [signOut] = useSignOutMutation();
   const navigate = useNavigate();
-  const isDemo = !!sessionStorage.getItem(DEMO_STORAGE_KEY);
 
   const handleLogout = async () => {
     try {
-      if (isDemo) {
-        sessionStorage.removeItem(DEMO_STORAGE_KEY);
-        dispatch(clearUser());
-        navigate("/");
-        return;
-      }
       await signOut().unwrap();
       navigate("/");
     } catch (err) {
@@ -80,7 +71,6 @@ export default function Header() {
                   {user
                     ? `${user.first_name} ${user.last_name} (${roleLabel})`
                     : "Admin Manager"}
-                  {isDemo ? " · Demo" : ""}
                 </span>
                 <Button
                   variant="ghost"
