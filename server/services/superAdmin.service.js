@@ -787,14 +787,14 @@ const getOrganizationsService = async (id) => {
       : 0;
 
   const storagePercentage =
-    organization.storage_gb > 0
-      ? Math.min(
-          100,
-          Math.round(
-            (organization.storage_used / organization.storage_gb) * 100
-          )
+  organization.storage_gb > 0
+    ? Math.min(
+        100,
+        Math.round(
+          (organization.storage_used / (organization.storage_gb * 1024)) * 100
         )
-      : 0;
+      )
+    : 0;
   const links = [
     `${getPublicAppUrl()}/visitor-check-in/${organization.slug}`,
   ];
@@ -826,6 +826,65 @@ const getOrganizationsService = async (id) => {
         limit: organization.storage_gb,
         percentage: storagePercentage,
       },
+    },
+  };
+};
+
+export const getAllSuperAdminsService = async ({
+  page = 1,
+  limit = 10,
+  search = "",
+  is_active,
+}) => {
+  const offset = (page - 1) * limit;
+
+  const superAdmins = await sql`
+    SELECT
+      id,
+      first_name,
+      last_name,
+      email,
+      phone,
+      profile_image,
+      is_active,
+      is_verified,
+      created_at
+    FROM "Users"
+    WHERE role = 'SUPER_ADMIN'
+      AND (
+        ${search} = ''
+        OR first_name ILIKE ${`%${search}%`}
+        OR last_name ILIKE ${`%${search}%`}
+        OR email ILIKE ${`%${search}%`}
+        OR phone ILIKE ${`%${search}%`}
+      )
+      AND (${is_active}::BOOLEAN IS NULL OR is_active = ${is_active})
+    ORDER BY created_at DESC
+    LIMIT ${limit}
+    OFFSET ${offset};
+  `;
+
+  const [{ total }] = await sql`
+    SELECT COUNT(*)::INT AS total
+    FROM "Users"
+    WHERE role = 'SUPER_ADMIN'
+      AND (
+        ${search} = ''
+        OR first_name ILIKE ${`%${search}%`}
+        OR last_name ILIKE ${`%${search}%`}
+        OR email ILIKE ${`%${search}%`}
+        OR phone ILIKE ${`%${search}%`}
+      )
+      AND (${is_active}::BOOLEAN IS NULL OR is_active = ${is_active});
+  `;
+
+  return {
+    super_admins: superAdmins,
+    pagination: {
+      page,
+      limit,
+      total,
+      total_pages: Math.ceil(total / limit),
     },
   };
 };
