@@ -32,5 +32,6 @@ router.put("/update-plan/:id", validate, editPlanValidator,editPlan)
 router.put("/update-org/:id", validate, updateOrganizationValidator,updateOrganization)
 router.put("/update-admin/:id", validate, updateOrgAdminValidator, updateOrgAdmin)
 router.get("/all-orgs", protect, authorize("super_admin"), getAllOrganizations)
+router.get("/all-super-admins")
 
 export default router;
