@@ -9,7 +9,8 @@ import { addOrganization,
     editPlan,
     updateOrganization,
     updateOrgAdmin,
-    getAllOrgAdmin
+    getAllOrgAdmin,
+    getAllOrganizations
  } from "../contollers/superAdminController.js";
 import { addOrganizationValidator,
     addOrgAdminValidator,
@@ -21,11 +22,13 @@ import { addOrganizationValidator,
 const router = express.Router()
 
 router.post("/add-org",validate, addOrganizationValidator,addOrganization)
+router.get("/all-org", getAll)
 router.post("/add-orgadmin", validate, addOrgAdminValidator, addOrgAdmin)
 router.post("/add-plan", validate, addPlanValidator , addPlan)
 router.get("/all-plans", getAllPlans)
 router.put("/update-plan/:id", validate, editPlanValidator,editPlan)
 router.put("/update-org/:id", validate, updateOrganizationValidator,updateOrganization)
 router.put("/update-admin/:id", validate, updateOrgAdminValidator, updateOrgAdmin)
-router.get("/all-admins", getAllOrgAdmin)
+router.get("/all-orgs", protect, authorize("super_admin"), getAllOrganizations)
+
 export default router;

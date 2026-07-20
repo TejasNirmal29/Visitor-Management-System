@@ -11,7 +11,8 @@ import { addOrganizationService,
     editPlanService,
     getAllPlansService,
     updateOrganizationService,
-    getAllOrgAdminService
+    getAllOrgAdminService,
+    getAllOrganizationsService
  } from "../services/superAdmin.service.js";
 import { log } from "console";
 
@@ -92,10 +93,44 @@ const editPlan = asyncHandler(async (req, res) => {
 })
 
 const getAllPlans = asyncHandler(async (req, res) => {
-    const plans = await getAllPlansService()
+    const {
+        page = 1,
+        limit = 10,
+        search = "",
+        is_active,
+    } = req.query;
+
+    const plans = await getAllPlansService({
+        page: Number(page),
+        limit: Number(limit),
+        search,
+        is_active:
+        is_active === undefined ? null : is_active === "true",
+    });
     console.log(plans);
     
     sendResponse(res, 201, plans, "All plans")
+})
+
+const getAllOrganizations = asyncHandler(async (req, res) => {
+    const {
+    page = 1,
+    limit = 10,
+    search = "",
+    is_active,
+    plan_id,
+  } = req.query;
+
+  const data = await getAllOrganizationsService({
+    page: Number(page),
+    limit: Number(limit),
+    search,
+    is_active:
+      is_active === undefined ? null : is_active === "true",
+    plan_id: plan_id || null,
+  });
+
+  sendResponse(res, 201, data, "Organization Data")
 })
 
 
@@ -107,5 +142,6 @@ export{
     editPlan,
     updateOrganization,
     updateOrgAdmin,
-    getAllOrgAdmin
+    getAllOrgAdmin,
+    getAllOrganizations
 }

@@ -115,8 +115,11 @@ const checkIn = asyncHandler(async (req, res) => {
   const {slug} = req.params
   const org_plan = await getPlanDetailsBySlugService(slug)
 
-  if(org_plan.storage_used < org_plan.storage_mb + req.file.size / (1024 * 1024)){
-    throw new ApiError(400, "Storage limit exceeded")
+  const planStorageMB = org_plan.storage_gb * 1024;
+  const fileSizeMB = req.file.size / (1024 * 1024);
+
+  if (org_plan.storage_used + fileSizeMB > planStorageMB) {
+      throw new ApiError(400, "Storage limit exceeded");
   }
 
   const total_visitors = await sql`

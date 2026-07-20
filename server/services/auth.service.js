@@ -256,6 +256,9 @@ const updateMeService = async (data, user, ip) => {
         WHERE id = ${user.id}
     `;
 
+  console.log("user_", user_);
+  
+
   if (!user_.length) {
     const audit_data = {
       ip: ip,
