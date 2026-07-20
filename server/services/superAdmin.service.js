@@ -733,11 +733,11 @@ const getOrganizationsService = async (id) => {
       p.storage_gb,
       p.features,
 
-      COUNT(u.id) FILTER (WHERE u.role = 'ORG_ADMIN')::INT AS total_admins,
+      COUNT(u.id) FILTER (WHERE u.role = 'admin')::INT AS total_admins,
       COUNT(u.id) FILTER (
-        WHERE u.role NOT IN ('ORG_ADMIN', 'VISITOR')
+        WHERE u.role  IN ('user')
       )::INT AS total_users,
-      COUNT(u.id) FILTER (WHERE u.role = 'VISITOR')::INT AS total_visitors
+      COUNT(u.id) FILTER (WHERE u.role = 'visitor')::INT AS total_visitors
 
     FROM "Organizations" o
 
