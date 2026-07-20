@@ -46,7 +46,7 @@ export const auditApi = api.injectEndpoints({
         action,
         date,
       }) => ({
-        url: "/api/v1/super-admin/audits",
+        url: "/api/v1/admin/audits",
         method: "GET",
 
         params: {

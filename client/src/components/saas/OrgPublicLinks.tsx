@@ -24,11 +24,17 @@ type OrgPublicLinksProps = {
   slug: string;
   /** Compact card for embedding in settings / detail pages */
   className?: string;
+  /**
+   * Employee pre-schedule is a plan feature (`pre_schedule_check_in`).
+   * Basic does not include it — hide the link when false.
+   */
+  showEmployeePreschedule?: boolean;
 };
 
 export default function OrgPublicLinks({
   slug,
   className = "",
+  showEmployeePreschedule = true,
 }: OrgPublicLinksProps) {
   const links = getOrgPublicLinks(slug);
 
@@ -39,13 +45,17 @@ export default function OrgPublicLinks({
       hint: "Lobby QR / walk-in visitors",
       url: links.visitorCheckIn,
     },
-    {
-      key: "employee",
-      label: "Employee pre-schedule",
-      hint: "Share with employees / HR",
-      url: links.employeePreschedule,
-    },
-  ] as const;
+    ...(showEmployeePreschedule
+      ? [
+          {
+            key: "employee",
+            label: "Employee pre-schedule",
+            hint: "Share with employees / HR",
+            url: links.employeePreschedule,
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div
@@ -56,8 +66,9 @@ export default function OrgPublicLinks({
         <div>
           <h3 className="font-semibold text-gray-800 text-sm">Public links</h3>
           <p className="text-xs text-muted-foreground">
-            These URLs are tied to this organization’s slug. Share or print as
-            QR for facilities and HR.
+            {showEmployeePreschedule
+              ? "These URLs are tied to this organization’s slug. Share or print as QR for facilities and HR."
+              : "This URL is tied to this organization’s slug. Share or print as a QR for facilities."}
           </p>
         </div>
       </div>

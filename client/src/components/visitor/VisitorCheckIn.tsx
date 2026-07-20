@@ -217,6 +217,7 @@ export default function VisitorCheckIn() {
 
             {phase === "form" && (
               <VisitorForm
+                slug={slug!}
                 setPhase={setPhase}
                 capturedImage={capturedImage}
                 capturedFile={capturedFile}

@@ -46,7 +46,7 @@ export default function DashHome() {
       ? "Manage organizations, plans and platform overview."
       : role === "admin"
         ? "Manage visitors, team, analytics and your subscription."
-        : "Create walk-in or pre-schedule appointment";
+        : "Create walk-in appointment";
 
   const [
     birthdayNotification,

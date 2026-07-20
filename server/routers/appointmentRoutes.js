@@ -9,7 +9,7 @@ const router = express.Router();
 router.get(
   "/appointments",
   protect,
-  authorize("super_admin", "user"),
+  authorize("admin", "user"),
   getAppointments
 );
 

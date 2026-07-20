@@ -28,8 +28,15 @@ import {
 const router = express.Router();
 
 router.get("/me", protect, getMe)
-router.post("/signup", validate, registerValidation, registerUser);
-router.post("/signin", validate, loginValidation, loginUser)
+router.post(
+    "/signup",
+    protect,
+    authorize("super_admin"),
+    registerValidation,
+    validate,
+    registerUser
+);
+router.post("/signin", loginValidation, validate, loginUser)
 router.post("/signout", protect, logoutUser);
 router.post("/change-password", protect, changePassword)
 router.put("/update-me", protect, updateMe)

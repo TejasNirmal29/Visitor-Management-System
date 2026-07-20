@@ -18,6 +18,8 @@ const getMeService = async (id) => {
             u.phone,
             DATE(u.birth_date AT TIME ZONE 'Asia/Kolkata') AS birth_date,
             u.role,
+            u.organization_id,
+            u.is_2fa_enabled,
 
             e.position,
             e.company,
@@ -84,13 +86,12 @@ const loginUserService = async (email, password, ip) => {
       action: "signin_failed",
       audit_record: {
         email,
-        password,
         error: "Invalid credentials",
       },
       message: "Invalid credentials",
     };
 
-    await auditService(audit_data, user.organization_id);
+    await auditService(audit_data);
     throw new ApiError(401, "Invalid credentials");
   }
 
@@ -104,10 +105,10 @@ const loginUserService = async (email, password, ip) => {
       action: "signin_failed",
       audit_record: {
         email: email,
-        password: password,
         error: "Invalid credentials",
       },
     };
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(401, "Invalid credentials");
   }
 
@@ -129,6 +130,8 @@ const loginUserService = async (email, password, ip) => {
         u.birth_date,
         u.last_login,
         u.created_at,
+        u.organization_id,
+        u.is_2fa_enabled,
 
         e.position,
         e.company,
@@ -361,7 +364,7 @@ export const verifySetupService = async (userId, otp) => {
     });
 
     if (!valid) {
-        throw new ApiError(401, "Invalid OTP");
+        throw new ApiError(401, "Invalid Code");
     }
 
     await sql`

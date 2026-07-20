@@ -30,20 +30,19 @@ const registerValidation = [
 
     body("role")
         .optional()
-        .isIn(["super_admin", "employee", "user","visitor"])
-        .withMessage("Invalid role"),
+        .isIn(["super_admin"])
+        .withMessage("Only super_admin can be created via this route"),
 
-    // body("status")
-    // .exists()
-    // .withMessage("Status is required")
-    // .custom((value) => {
-    //     // Allows null, or specifically 'active' / 'inactive'
-    //     if (value === null || ['active', 'inactive'].includes(value)) {
-    //         return true;
-    //     }
-    //     throw new Error("Status must be 'active', 'inactive', or null");
-    // })
+    body("phone")
+        .optional({ checkFalsy: true })
+        .trim()
+        .isLength({ min: 10, max: 15 })
+        .withMessage("Phone must be between 10 and 15 digits"),
 
+    body("birth_date")
+        .optional({ checkFalsy: true })
+        .isISO8601()
+        .withMessage("Invalid birth date"),
 ]
 
 const loginValidation = [

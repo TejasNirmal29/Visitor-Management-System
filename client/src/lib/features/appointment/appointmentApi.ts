@@ -136,10 +136,12 @@ export const appointmentApi = api.injectEndpoints({
         appointment_id: string;
         is_approve: boolean;
         user: {
+          id?: string;
           first_name: string;
           last_name: string;
           email: string;
           phone: string;
+          organization_id?: string | null;
         } | null
       }
     >({

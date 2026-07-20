@@ -52,6 +52,31 @@ export interface SendOtpResponse {
     data: [];
 }
 
+export interface AuthenticatorSetupResponse {
+    statusCode: number;
+    success: boolean;
+    message: string;
+    data: {
+        qrCode: string;
+        secret: string;
+    };
+}
+
+export interface AuthenticatorVerifyPayload {
+    loginToken: string;
+    otp: string;
+}
+
+export interface SignUpPayload {
+    first_name: string;
+    last_name: string;
+    email: string;
+    password: string;
+    phone?: string;
+    birth_date?: string | null;
+    role?: "super_admin";
+}
+
 export const authApi = api.injectEndpoints({
     endpoints: (builder) => ({
         signIn: builder.mutation({
@@ -62,6 +87,15 @@ export const authApi = api.injectEndpoints({
             }),
             invalidatesTags: ['Auth']
         }),
+
+        signUp: builder.mutation<any, SignUpPayload>({
+            query: (body) => ({
+                url: "/api/v1/auth/signup",
+                method: "POST",
+                body,
+            }),
+        }),
+
         getMe: builder.query({
             query: () => ({
                 url: "/api/v1/auth/me"
@@ -76,12 +110,13 @@ export const authApi = api.injectEndpoints({
                 url: "/api/v1/auth/signout",
                 method: "POST"
             }),
-            invalidatesTags: ['Auth'],
             async onQueryStarted(_, { dispatch, queryFulfilled }) {
                 try {
                     await queryFulfilled;
                     dispatch(clearUser());
-                    // dispatch(api.util.resetApiState());
+                    // Purge all cached queries (including getMe) so stale
+                    // data can't re-authenticate the user or leak to the next login.
+                    dispatch(api.util.resetApiState());
                 } catch (error) {
                     console.error("Logout failed:", error);
                 }
@@ -139,6 +174,30 @@ export const authApi = api.injectEndpoints({
             }),
         }),
 
+        setupAuthenticator: builder.mutation<AuthenticatorSetupResponse, void>({
+            query: () => ({
+                url: "/api/v1/auth/2fa/setup",
+                method: "POST",
+            }),
+        }),
+
+        enableAuthenticator: builder.mutation<any, { otp: string }>({
+            query: (body) => ({
+                url: "/api/v1/auth/2fa/enable",
+                method: "POST",
+                body,
+            }),
+            invalidatesTags: ["Auth"],
+        }),
+
+        verifyAuthenticator: builder.mutation<any, AuthenticatorVerifyPayload>({
+            query: (body) => ({
+                url: "/api/v1/auth/login/verify",
+                method: "POST",
+                body,
+            }),
+            invalidatesTags: ["Auth"],
+        }),
 
         // connectGoogleCalendar: builder.mutation<
         //     { url: string },
@@ -156,11 +215,16 @@ export const authApi = api.injectEndpoints({
 
 export const {
     useSignInMutation,
+    useSignUpMutation,
     useGetMeQuery,
     useSignOutMutation,
     useChangePasswordMutation,
     useUpdateMeMutation,
     useVerifyOtpMutation,
-    useSendOtpMutation
+    useSendOtpMutation,
+    useSetupAuthenticatorMutation,
+    useEnableAuthenticatorMutation,
+    useVerifyAuthenticatorMutation,
+    useLazyGetMeQuery,
     // useConnectGoogleCalendarMutation
 } = authApi

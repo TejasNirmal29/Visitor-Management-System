@@ -373,16 +373,9 @@ export function resolveOrgBySlug(slug: string | undefined): Organization | undef
   }
 }
 
-/**
- * Until the API has org_admin, backend super_admin accounts are org operators.
- * Platform SaaS dashboard is entered only via frontend demo login.
- */
 export function mapBackendUserForFrontend<T extends { role: string }>(
   user: T,
 ): T {
-  if (user.role === "super_admin") {
-    return { ...user, role: "admin" };
-  }
   return user;
 }
 

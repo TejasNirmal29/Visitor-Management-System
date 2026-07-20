@@ -2,21 +2,20 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import { Button } from "@/components/ui/button";
 import { CustomInputField } from "@/components/form/FormFields";
-import { useDemoSaaS } from "@/lib/demoSaaSContext";
+import { useSignUpMutation } from "@/lib/features/auth/authApi";
 import {
   createPlatformAdminSchema,
   type CreatePlatformAdminFormValues,
 } from "@/schema/platformAdminSchema";
-import { toast } from "sonner";
 
 export default function CreateAdminPage() {
   const navigate = useNavigate();
-  const { createPlatformAdmin, platformAdmins } = useDemoSaaS();
   const [showPassword, setShowPassword] = useState(false);
+  const [signUp, { isLoading }] = useSignUpMutation();
 
   const { control, handleSubmit } = useForm<CreatePlatformAdminFormValues>({
     resolver: zodResolver(createPlatformAdminSchema),
@@ -30,19 +29,26 @@ export default function CreateAdminPage() {
     },
   });
 
-  const onSubmit = (data: CreatePlatformAdminFormValues) => {
-    if (
-      platformAdmins.some(
-        (a) => a.email.toLowerCase() === data.email.toLowerCase(),
-      )
-    ) {
-      toast.error("An admin with this email already exists");
-      return;
-    }
+  const onSubmit = async (data: CreatePlatformAdminFormValues) => {
+    try {
+      await signUp({
+        first_name: data.first_name.trim(),
+        last_name: data.last_name.trim(),
+        email: data.email.trim().toLowerCase(),
+        phone: data.phone.trim(),
+        password: data.password,
+        birth_date: data.birth_date?.trim() || null,
+        role: "super_admin",
+      }).unwrap();
 
-    const admin = createPlatformAdmin({first_name: data.first_name, last_name: data.last_name, email: data.email, phone: data.phone, birth_date: data.birth_date || "", password: data.password});
-    toast.success(`Admin "${admin.first_name}" created (demo)`);
-    navigate("/admin/admins");
+      // toast.success(
+      //   response?.message ||
+      //     `Admin "${data.first_name}" created successfully`,
+      // );
+      navigate("/admin/admins");
+    } catch (error) {
+      console.error("Could not create platform admin", error);
+    }
   };
 
   return (
@@ -97,7 +103,7 @@ export default function CreateAdminPage() {
             label="Password"
             type={showPassword ? "text" : "password"}
             control={control}
-            placeholder="Min 6 characters"
+            placeholder="e.g. Pass@123"
             className="sm:col-span-2"
             rightElement={
               <button
@@ -109,6 +115,10 @@ export default function CreateAdminPage() {
               </button>
             }
           />
+          <p className="sm:col-span-2 text-[11px] text-muted-foreground -mt-1">
+            At least 6 characters, one uppercase letter, and one special
+            character (!@#$%^&*).
+          </p>
         </div>
 
         <div className="flex justify-end gap-2">
@@ -116,13 +126,16 @@ export default function CreateAdminPage() {
             type="button"
             variant="outline"
             onClick={() => navigate("/admin/admins")}
+            disabled={isLoading}
           >
             Cancel
           </Button>
           <Button
             type="submit"
+            disabled={isLoading}
             className="bg-maroon hover:bg-maroon-dark text-white"
           >
+            {isLoading && <Loader2 className="animate-spin" />}
             Create admin
           </Button>
         </div>
