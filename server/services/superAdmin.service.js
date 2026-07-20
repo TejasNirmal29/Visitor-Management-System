@@ -3,6 +3,7 @@ import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
 import { sendEmail } from "../utils/mailer.js";
 import { auditService } from "./audit.service.js";
+import { getPublicAppUrl } from "../config/runtimeUrls.js";
 
 const addOrganizationService = async (data) => {
   const {
@@ -721,8 +722,113 @@ const getAllOrganizationsService = async ({
 };
 
 const getOrganizationsService = async (id) => {
-  
-}
+  const [organization] = await sql`
+    SELECT
+      o.*,
+
+      p.name AS plan_name,
+      p.no_of_users,
+      p.no_of_admins,
+      p.no_of_visitors,
+      p.storage_gb,
+      p.features,
+
+      COUNT(u.id) FILTER (WHERE u.role = 'ORG_ADMIN')::INT AS total_admins,
+      COUNT(u.id) FILTER (
+        WHERE u.role NOT IN ('ORG_ADMIN', 'VISITOR')
+      )::INT AS total_users,
+      COUNT(u.id) FILTER (WHERE u.role = 'VISITOR')::INT AS total_visitors
+
+    FROM "Organizations" o
+
+    LEFT JOIN "Plans" p
+      ON p.id = o.plan_id
+
+    LEFT JOIN "Users" u
+      ON u.organization_id = o.id
+
+    WHERE o.id = ${id}
+
+    GROUP BY
+      o.id,
+      p.id;
+  `;
+
+  if (!organization) return null;
+
+  const usersPercentage =
+    organization.no_of_users > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (organization.total_users / organization.no_of_users) * 100
+          )
+        )
+      : 0;
+
+  const adminsPercentage =
+    organization.no_of_admins > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (organization.total_admins / organization.no_of_admins) * 100
+          )
+        )
+      : 0;
+
+  const visitorsPercentage =
+    organization.no_of_visitors > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (organization.total_visitors / organization.no_of_visitors) * 100
+          )
+        )
+      : 0;
+
+  const storagePercentage =
+    organization.storage_gb > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (organization.storage_used / organization.storage_gb) * 100
+          )
+        )
+      : 0;
+  const links = [
+    `${getPublicAppUrl()}/visitor-check-in/${organization.slug}`,
+  ];
+
+  if (organization.features?.preschedule) {
+    links.push(`${getPublicAppUrl()}/employee/${organization.slug}`);
+  }
+  return {
+    ...organization,
+    links,
+    usage: {
+      users: {
+        used: organization.total_users,
+        limit: organization.no_of_users,
+        percentage: usersPercentage,
+      },
+      admins: {
+        used: organization.total_admins,
+        limit: organization.no_of_admins,
+        percentage: adminsPercentage,
+      },
+      visitors: {
+        used: organization.total_visitors,
+        limit: organization.no_of_visitors,
+        percentage: visitorsPercentage,
+      },
+      storage: {
+        used: organization.storage_used,
+        limit: organization.storage_gb,
+        percentage: storagePercentage,
+      },
+    },
+  };
+};
 
 
 export{
