@@ -13,7 +13,8 @@ import { addOrganizationService,
     updateOrganizationService,
     getAllOrgAdminService,
     getAllOrganizationsService,
-    getOrganizationsService
+    getOrganizationsService,
+    getAllSuperAdminsService
  } from "../services/superAdmin.service.js";
 import { log } from "console";
 
@@ -143,6 +144,26 @@ const getOrganization = asyncHandler(async (req, res) => {
     }
 })
 
+const getAllSuperAdmins = asyncHandler(async (req, res) => {
+    const {
+    page = 1,
+    limit = 10,
+    search = "",
+    is_active,
+  } = req.query;
+
+  const data = await getAllSuperAdminsService({
+    page: Number(page),
+    limit: Number(limit),
+    search,
+    is_active:
+      is_active === undefined ? null : is_active === "true",
+  });
+
+  sendResponse(res, 201, data, "All super admins")
+
+})
+
 export{
     addOrganization,
     addOrgAdmin,
@@ -153,5 +174,6 @@ export{
     updateOrgAdmin,
     getAllOrgAdmin,
     getAllOrganizations,
-    getOrganization
+    getOrganization,
+    getAllSuperAdmins
 }

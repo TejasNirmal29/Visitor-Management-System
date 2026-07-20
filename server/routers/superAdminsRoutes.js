@@ -11,7 +11,8 @@ import { addOrganization,
     updateOrgAdmin,
     getAllOrgAdmin,
     getAllOrganizations,
-    getOrganization
+    getOrganization,
+    getAllSuperAdmins
  } from "../contollers/superAdminController.js";
 import { addOrganizationValidator,
     addOrgAdminValidator,
@@ -24,14 +25,14 @@ import { addOrganizationValidator,
 const router = express.Router()
 
 router.post("/add-org",validate, addOrganizationValidator,addOrganization)
-router.get("/get-org/:id", protect, authorize("super_admin"),getOrganization)
-router.post("/add-orgadmin", validate, addOrgAdminValidator, addOrgAdmin)
-router.post("/add-plan", validate, addPlanValidator , addPlan)
+router.get("/get-org/:id", protect, authorize("super_admin", "admin"),getOrganization)
+router.post("/add-orgadmin", protect, authorize("super_admin", "admin"),validate, addOrgAdminValidator, addOrgAdmin)
+router.post("/add-plan", protect, authorize("super_admin", "admin"),validate, addPlanValidator , addPlan)
 router.get("/all-plans", protect, authorize("super_admin"),getAllPlans)
-router.put("/update-plan/:id", validate, editPlanValidator,editPlan)
-router.put("/update-org/:id", validate, updateOrganizationValidator,updateOrganization)
-router.put("/update-admin/:id", validate, updateOrgAdminValidator, updateOrgAdmin)
+router.put("/update-plan/:id", protect, authorize("super_admin", "admin"),validate, editPlanValidator,editPlan)
+router.put("/update-org/:id", protect, authorize("super_admin", "admin"),validate, updateOrganizationValidator,updateOrganization)
+router.put("/update-admin/:id", protect, authorize("super_admin", "admin"),validate, updateOrgAdminValidator, updateOrgAdmin)
 router.get("/all-orgs", protect, authorize("super_admin"), getAllOrganizations)
-router.get("/all-super-admins")
+router.get("/all-super-admins", protect, authorize('super_admin'),getAllSuperAdmins)
 
 export default router;
