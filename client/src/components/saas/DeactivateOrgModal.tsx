@@ -7,13 +7,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Ban, CheckCircle2 } from "lucide-react";
+import { Ban, CheckCircle2, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 type DeactivateOrgModalProps = {
   orgName: string;
   isActive: boolean;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
   /** Show text label next to icon (detail page) */
   labeled?: boolean;
   /** e.g. organization | plan */
@@ -33,13 +33,29 @@ export default function DeactivateOrgModal({
   assignedOrgCount = 0,
 }: DeactivateOrgModalProps) {
   const [open, setOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const isBlocked =
     entityLabel === "plan" && isActive && assignedOrgCount > 0;
 
-  const handleConfirm = () => {
-    if (isBlocked) return;
-    onConfirm();
-    setOpen(false);
+  const handleConfirm = async () => {
+    if (isBlocked || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await onConfirm();
+      setOpen(false);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleActivate = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      await onConfirm();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (!isActive) {
@@ -48,10 +64,15 @@ export default function DeactivateOrgModal({
         variant="outline"
         size={labeled ? "sm" : "xs"}
         className="hover:bg-green-600 hover:text-white cursor-pointer text-green-700"
-        onClick={onConfirm}
+        onClick={handleActivate}
+        disabled={isSubmitting}
         title="Activate"
       >
-        <CheckCircle2 size={14} />
+        {isSubmitting ? (
+          <Loader2 size={14} className="animate-spin" />
+        ) : (
+          <CheckCircle2 size={14} />
+        )}
         {labeled ? "Activate" : null}
       </Button>
     );
@@ -138,8 +159,13 @@ export default function DeactivateOrgModal({
                   size="sm"
                   className="shrink-0 text-xs text-red-600 border-red-300 hover:bg-red-100"
                   onClick={handleConfirm}
+                  disabled={isSubmitting}
                 >
-                  Deactivate
+                  {isSubmitting ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    "Deactivate"
+                  )}
                 </Button>
               )}
             </div>

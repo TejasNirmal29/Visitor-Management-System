@@ -15,7 +15,6 @@ import {
   type Plan,
 } from "@/data/demoSaaS";
 import DeactivateOrgModal from "@/components/saas/DeactivateOrgModal";
-import { toast } from "sonner";
 
 export const planColumns = [
   {
@@ -26,7 +25,7 @@ export const planColumns = [
       return (
         <div className="-space-y-0.5">
           <p className="font-medium text-sm">{plan.name}</p>
-          <p className="text-xs text-gray-400 text-wrap max-w-56">
+          <p className="text-xs text-gray-400 text-wrap max-w-56 truncate">
             {plan.description}
           </p>
         </div>
@@ -148,12 +147,9 @@ export const planColumns = [
     cell: ({ row, table }: any) => {
       const plan: Plan = row.original;
       const setPlanActive = table.options.meta?.setPlanActive as
-        | ((id: string, is_active: boolean) => void)
+        | ((id: string, is_active: boolean) => void | Promise<void>)
         | undefined;
-      const assignedOrgCount =
-        (table.options.meta?.orgCountByPlanId as Record<string, number>)?.[
-          plan.id
-        ] ?? 0;
+      const assignedOrgCount = plan.assigned_org_count ?? 0;
 
       return (
         <div className="flex items-center gap-2 justify-end">
@@ -177,12 +173,7 @@ export const planColumns = [
             assignedOrgCount={assignedOrgCount}
             onConfirm={() => {
               if (plan.is_active && assignedOrgCount > 0) return;
-              setPlanActive?.(plan.id, !plan.is_active);
-              toast.success(
-                plan.is_active
-                  ? `"${plan.name}" deactivated (demo)`
-                  : `"${plan.name}" activated (demo)`,
-              );
+              return setPlanActive?.(plan.id, !plan.is_active);
             }}
           />
         </div>

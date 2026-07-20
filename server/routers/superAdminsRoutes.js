@@ -6,6 +6,7 @@ import { addOrganization,
     addOrgAdmin,
     addPlan,
     getAllPlans,
+    getPlan,
     editPlan,
     updateOrganization,
     updateOrgAdmin,
@@ -18,6 +19,7 @@ import { addOrganizationValidator,
     addOrgAdminValidator,
     addPlanValidator,
     editPlanValidator,
+    getPlanValidator,
     updateOrganizationValidator,
     updateOrgAdminValidator,
     
@@ -25,10 +27,11 @@ import { addOrganizationValidator,
 const router = express.Router()
 
 router.post("/add-org",validate, addOrganizationValidator,addOrganization)
-router.get("/get-org/:id", protect, authorize("super_admin", "admin"),getOrganization)
+router.get("/get-org/:id",getOrganization)
 router.post("/add-orgadmin", protect, authorize("super_admin", "admin"),validate, addOrgAdminValidator, addOrgAdmin)
 router.post("/add-plan", protect, authorize("super_admin", "admin"),validate, addPlanValidator , addPlan)
 router.get("/all-plans", protect, authorize("super_admin"),getAllPlans)
+router.get("/get-plan/:id", validate, getPlanValidator, getPlan)
 router.put("/update-plan/:id", protect, authorize("super_admin", "admin"),validate, editPlanValidator,editPlan)
 router.put("/update-org/:id", protect, authorize("super_admin", "admin"),validate, updateOrganizationValidator,updateOrganization)
 router.put("/update-admin/:id", protect, authorize("super_admin", "admin"),validate, updateOrgAdminValidator, updateOrgAdmin)

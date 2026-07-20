@@ -1,17 +1,23 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Loader2 } from "lucide-react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import { Button } from "@/components/ui/button";
 import PlanFormFields from "@/components/saas/PlanFormFields";
-import { useDemoSaaS } from "@/lib/demoSaaSContext";
+import {
+  formToUpdatePlanBody,
+  useGetPlanByIdQuery,
+  useUpdatePlanMutation,
+} from "@/lib/features/platform/platformApi";
 import { planFormSchema, type PlanFormValues } from "@/schema/planSchema";
-import { toast } from "sonner";
-import type { Plan, PlanFeatureKey, SupportLevel } from "@/data/demoSaaS";
+import type { Plan } from "@/data/demoSaaS";
 
 function planToFormValues(plan: Plan): PlanFormValues {
   return {
     name: plan.name,
+    type: plan.code || "",
     description: plan.description,
     monthly_price: plan.monthly_price,
     display_order: plan.display_order,
@@ -27,31 +33,28 @@ function planToFormValues(plan: Plan): PlanFormValues {
 
 function EditPlanForm({ plan }: { plan: Plan }) {
   const navigate = useNavigate();
-  const { updatePlan } = useDemoSaaS();
+  const [updatePlan, { isLoading: isUpdating }] = useUpdatePlanMutation();
 
-  const { control, handleSubmit } = useForm<PlanFormValues>({
+  const { control, handleSubmit, reset } = useForm<PlanFormValues>({
     resolver: zodResolver(planFormSchema),
     defaultValues: planToFormValues(plan),
   });
 
-  const onSubmit = (data: PlanFormValues) => {
+  useEffect(() => {
+    reset(planToFormValues(plan));
+  }, [plan, reset]);
+
+  const onSubmit = async (data: PlanFormValues) => {
     const parsed = planFormSchema.parse(data);
-    updatePlan(plan.id, {
-      name: parsed.name,
-      description: parsed.description ?? "",
-      monthly_price: parsed.monthly_price,
-      display_order: parsed.display_order,
-      no_org_admins: parsed.no_org_admins,
-      no_users: parsed.no_users,
-      no_visitors: parsed.no_visitors,
-      storage_gb: parsed.storage_gb,
-      support: parsed.support as SupportLevel,
-      features: parsed.features as PlanFeatureKey[],
-      is_public: parsed.is_public,
-      is_active: plan.is_active,
-    });
-    toast.success(`Plan "${parsed.name}" updated (demo)`);
-    navigate("/admin/plans");
+    try {
+      await updatePlan({
+        id: plan.id,
+        body: formToUpdatePlanBody(parsed),
+      }).unwrap();
+      navigate("/admin/plans");
+    } catch (error) {
+      console.error("Could not update plan", error);
+    }
   };
 
   return (
@@ -66,13 +69,16 @@ function EditPlanForm({ plan }: { plan: Plan }) {
           type="button"
           variant="outline"
           onClick={() => navigate("/admin/plans")}
+          disabled={isUpdating}
         >
           Cancel
         </Button>
         <Button
           type="submit"
+          disabled={isUpdating}
           className="bg-maroon hover:bg-maroon-dark text-white"
         >
+          {isUpdating && <Loader2 className="animate-spin" />}
           Save plan
         </Button>
       </div>
@@ -82,10 +88,51 @@ function EditPlanForm({ plan }: { plan: Plan }) {
 
 export default function EditPlanPage() {
   const { id } = useParams<{ id: string }>();
-  const { getPlan } = useDemoSaaS();
-  const plan = id ? getPlan(id) : undefined;
+  const {
+    data: plan,
+    isLoading,
+    isError,
+  } = useGetPlanByIdQuery(id!, { skip: !id });
 
-  if (!plan) {
+  console.log("useGetPlanByIdQuery", plan);
+  
+
+  if (!id) {
+    return (
+      <section>
+        <AdminSubHeader
+          showBack
+          to="/admin/plans"
+          heading="Edit plan"
+          subh="Not found"
+        />
+        <p className="p-6 text-center text-muted-foreground">
+          Invalid plan id.{" "}
+          <Link to="/admin/plans" className="text-maroon underline">
+            Back to plans
+          </Link>
+        </p>
+      </section>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <section>
+        <AdminSubHeader
+          showBack
+          to="/admin/plans"
+          heading="Edit plan"
+          subh="Loading plan details"
+        />
+        <div className="flex justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-maroon" />
+        </div>
+      </section>
+    );
+  }
+
+  if (isError || !plan) {
     return (
       <section>
         <AdminSubHeader

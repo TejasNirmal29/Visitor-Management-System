@@ -2,7 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import PlanFilters from "@/components/saas/PlanFilters";
 import PlansTable from "@/components/saas/PlansTable";
-import { useDemoSaaS } from "@/lib/demoSaaSContext";
+import {
+  useGetPlansPaginatedQuery,
+  useUpdatePlanMutation,
+} from "@/lib/features/platform/platformApi";
 
 type ColumnFilter = {
   id: string;
@@ -12,7 +15,7 @@ type ColumnFilter = {
 const LIMIT = 10;
 
 export default function PlansPage() {
-  const { plans, setPlanActive, organizations } = useDemoSaaS();
+  const [updatePlan] = useUpdatePlanMutation();
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -35,31 +38,30 @@ export default function PlansPage() {
     [columnFilters],
   );
 
-  const filtered = useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
-    return [...plans]
-      .sort((a, b) => a.display_order - b.display_order)
-      .filter((plan) => {
-        if (q) {
-          const hay = `${plan.name} ${plan.description} ${plan.support}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        if (statusFilter === "active" && !plan.is_active) return false;
-        if (statusFilter === "inactive" && plan.is_active) return false;
-        return true;
-      });
-  }, [plans, debouncedSearch, statusFilter]);
+  const isActiveParam = useMemo(() => {
+    if (statusFilter === "active") return true;
+    if (statusFilter === "inactive") return false;
+    return null;
+  }, [statusFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / LIMIT));
+  const { data, isLoading, isFetching } = useGetPlansPaginatedQuery({
+    page,
+    limit: LIMIT,
+    search: debouncedSearch.trim(),
+    is_active: isActiveParam,
+  });
+
+  const plans = data?.plans ?? [];
+
+  console.log("PLANS", plans);
+  
+  const totalPages = Math.max(1, data?.pagination.total_pages ?? 1);
 
   useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
+    if (page > totalPages) {
+      setPage(Math.max(1, totalPages));
+    }
   }, [page, totalPages]);
-
-  const pageRows = useMemo(() => {
-    const start = (page - 1) * LIMIT;
-    return filtered.slice(start, start + LIMIT);
-  }, [filtered, page]);
 
   const handleClear = () => {
     setSearchInput("");
@@ -70,6 +72,10 @@ export default function PlansPage() {
   const handlePrevious = () => setPage((prev) => Math.max(prev - 1, 1));
   const handleNext = () =>
     setPage((prev) => (prev < totalPages ? prev + 1 : prev));
+
+  const handleSetPlanActive = async (id: string, is_active: boolean) => {
+    await updatePlan({ id, body: { is_active } }).unwrap();
+  };
 
   return (
     <section className="mb-10">
@@ -87,8 +93,7 @@ export default function PlansPage() {
       />
 
       <PlansTable
-        plans={pageRows}
-        organizations={organizations}
+        plans={plans}
         setPage={setPage}
         columnFilters={columnFilters}
         setColumnFilters={setColumnFilters}
@@ -96,7 +101,8 @@ export default function PlansPage() {
         page={page}
         onPrevious={handlePrevious}
         onNext={handleNext}
-        setPlanActive={setPlanActive}
+        isFetching={isLoading || isFetching}
+        setPlanActive={handleSetPlanActive}
       />
     </section>
   );

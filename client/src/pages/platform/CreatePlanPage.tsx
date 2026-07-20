@@ -1,25 +1,28 @@
 import { useNavigate } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Loader2 } from "lucide-react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import { Button } from "@/components/ui/button";
 import PlanFormFields from "@/components/saas/PlanFormFields";
-import { useDemoSaaS } from "@/lib/demoSaaSContext";
+import {
+  formToCreatePlanBody,
+  useCreatePlanMutation,
+} from "@/lib/features/platform/platformApi";
 import { planFormSchema, type PlanFormValues } from "@/schema/planSchema";
-import { toast } from "sonner";
-import type { PlanFeatureKey, SupportLevel } from "@/data/demoSaaS";
 
 export default function CreatePlanPage() {
   const navigate = useNavigate();
-  const { createPlan, plans } = useDemoSaaS();
+  const [createPlan, { isLoading: isCreating }] = useCreatePlanMutation();
 
   const { control, handleSubmit } = useForm<PlanFormValues>({
     resolver: zodResolver(planFormSchema),
     defaultValues: {
       name: "",
+      type: "",
       description: "",
       monthly_price: 0,
-      display_order: plans.length + 1,
+      display_order: 1,
       no_org_admins: 2,
       no_users: 5,
       no_visitors: 1000,
@@ -36,23 +39,14 @@ export default function CreatePlanPage() {
     },
   });
 
-  const onSubmit = (data: PlanFormValues) => {
+  const onSubmit = async (data: PlanFormValues) => {
     const parsed = planFormSchema.parse(data);
-    const plan = createPlan({
-      name: parsed.name,
-      description: parsed.description || "",
-      monthly_price: parsed.monthly_price,
-      display_order: parsed.display_order,
-      no_org_admins: parsed.no_org_admins,
-      no_users: parsed.no_users,
-      no_visitors: parsed.no_visitors,
-      storage_gb: parsed.storage_gb,
-      support: parsed.support as SupportLevel,
-      features: parsed.features as PlanFeatureKey[],
-      is_public: parsed.is_public,
-    });
-    toast.success(`Plan "${plan.name}" created (demo)`);
-    navigate("/admin/plans");
+    try {
+      await createPlan(formToCreatePlanBody(parsed)).unwrap();
+      navigate("/admin/plans");
+    } catch (error) {
+      console.error("Could not create plan", error);
+    }
   };
 
   return (
@@ -75,13 +69,16 @@ export default function CreatePlanPage() {
             type="button"
             variant="outline"
             onClick={() => navigate("/admin/plans")}
+            disabled={isCreating}
           >
             Cancel
           </Button>
           <Button
             type="submit"
+            disabled={isCreating}
             className="bg-maroon hover:bg-maroon-dark text-white"
           >
+            {isCreating && <Loader2 className="animate-spin" />}
             Create plan
           </Button>
         </div>

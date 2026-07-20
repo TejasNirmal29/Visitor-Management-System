@@ -224,10 +224,11 @@ export const addPlanValidator = [
     .withMessage("Plan name must be between 2 and 100 characters"),
 
   body("type")
+    .trim()
     .notEmpty()
     .withMessage("Plan type is required")
-    .isIn(["basic", "business", "enterprise"])
-    .withMessage("Plan type must be basic, business or enterprise"),
+    .isLength({ min: 1, max: 100 })
+    .withMessage("Plan type must be between 1 and 100 characters"),
 
   body("no_users")
     .notEmpty()
@@ -257,6 +258,12 @@ export const addPlanValidator = [
     .withMessage("Features are required")
     .isObject()
     .withMessage("Features must be a valid JSON object"),
+];
+
+export const getOrganizationValidator = [
+  param("id")
+    .isUUID()
+    .withMessage("Invalid organization id"),
 ];
 
 export const updateOrganizationValidator = [
@@ -323,6 +330,12 @@ export const updateOrganizationValidator = [
     .withMessage("is_active must be a boolean"),
 ];
 
+export const getPlanValidator = [
+  param("id")
+    .isUUID()
+    .withMessage("Invalid plan id"),
+];
+
 export const editPlanValidator = [
   param("id")
     .isUUID()
@@ -336,8 +349,9 @@ export const editPlanValidator = [
 
   body("type")
     .optional()
-    .isIn(["basic", "business", "enterprise"])
-    .withMessage("Plan type must be basic, business or enterprise"),
+    .trim()
+    .isLength({ min: 1, max: 100 })
+    .withMessage("Plan type must be between 1 and 100 characters"),
 
   body("no_users")
     .optional()

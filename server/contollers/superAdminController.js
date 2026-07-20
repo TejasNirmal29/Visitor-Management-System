@@ -10,6 +10,7 @@ import { addOrganizationService,
     addPlanService,
     editPlanService,
     getAllPlansService,
+    getPlanByIdService,
     updateOrganizationService,
     getAllOrgAdminService,
     getAllOrganizationsService,
@@ -18,10 +19,20 @@ import { addOrganizationService,
  } from "../services/superAdmin.service.js";
 import { log } from "console";
 
+function parseQueryBoolean(value) {
+    if (value === undefined || value === null || value === "") return null;
+    if (value === true || value === "true" || value === "1") return true;
+    if (value === false || value === "false" || value === "0") return false;
+    return null;
+}
+
 const addOrganization = asyncHandler(async (req, res) => {
     const org = await addOrganizationService(req.body)
     if(org){
-        sendResponse(res, 200, org, "Added organization successfully")
+        sendResponse(res, 200, org, 
+            `Organization "${org.organization.name}" created with admin ${org.org_admin.email}`
+        )
+        // sendResponse(res, 200, org, "Organization created successfully")
     }
     else{
         throw new ApiError(400, "Bad Request")
@@ -94,6 +105,12 @@ const editPlan = asyncHandler(async (req, res) => {
     }
 })
 
+const getPlan = asyncHandler(async (req, res) => {
+    const { id } = req.params
+    const plan = await getPlanByIdService(id)
+    sendResponse(res, 200, plan, "Plan fetched successfully")
+})
+
 const getAllPlans = asyncHandler(async (req, res) => {
     const {
         page = 1,
@@ -105,13 +122,12 @@ const getAllPlans = asyncHandler(async (req, res) => {
     const plans = await getAllPlansService({
         page: Number(page),
         limit: Number(limit),
-        search,
-        is_active:
-        is_active === undefined ? null : is_active === "true",
+        search: String(search ?? ""),
+        is_active: parseQueryBoolean(is_active),
     });
     console.log(plans);
     
-    sendResponse(res, 201, plans, "All plans")
+    sendResponse(res, 200, plans, "All plans")
 })
 
 const getAllOrganizations = asyncHandler(async (req, res) => {
@@ -169,6 +185,7 @@ export{
     addOrgAdmin,
     addPlan,
     getAllPlans,
+    getPlan,
     editPlan,
     updateOrganization,
     updateOrgAdmin,

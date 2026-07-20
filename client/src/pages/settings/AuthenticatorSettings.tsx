@@ -116,6 +116,11 @@ export default function AuthenticatorSettings() {
                   Your next login will ask for a code from your authenticator
                   app.
                 </p>
+                <Button
+                  variant="outline"
+                >
+                  Disable MFA
+                </Button>
               </div>
             </div>
           ) : !setupDetails ? (
