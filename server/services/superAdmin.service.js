@@ -304,6 +304,9 @@ const addPlanService = async (data) => {
   const {
     name,
     type,
+    no_of_admin,
+    hrs_support,
+    descriptions,
     no_users,
     no_visitors,
     storage,
@@ -319,7 +322,11 @@ const addPlanService = async (data) => {
       no_of_visitors,
       storage_gb,
       features,
-      price
+      price,
+      no_of_admins ,
+      description ,
+      support 
+
     )
     VALUES (
       ${name},
@@ -328,24 +335,52 @@ const addPlanService = async (data) => {
       ${no_visitors},
       ${storage},
       ${features},
-      ${price ?? null}
+      ${price ?? null},
+      ${no_of_admin},
+      ${descriptions},
+      ${hrs_support}
     )
     RETURNING *;
   `;
 
   return plan;
 };
+const getAllPlansService = async ({
+  page = 1,
+  limit = 10,
+  search = "",
+  is_active,
+}) => {
+  const offset = (page - 1) * limit;
 
-const getAllPlansService = async () => {
   const plans = await sql`
     SELECT *
     FROM "Plans"
-    WHERE is_active = true
-    ORDER BY created_at DESC;
+    WHERE
+      (${search} = '' OR name ILIKE ${`%${search}%`})
+      AND (${is_active}::boolean IS NULL OR is_active = ${is_active})
+    ORDER BY created_at DESC
+    LIMIT ${limit}
+    OFFSET ${offset};
   `;
-  // console.log(plans);
-  
-  return plans;
+
+  const [{ total }] = await sql`
+    SELECT COUNT(*)::int AS total
+    FROM "Plans"
+    WHERE
+      (${search} = '' OR name ILIKE ${`%${search}%`})
+      AND (${is_active}::boolean IS NULL OR is_active = ${is_active});
+  `;
+
+  return {
+    data: plans,
+    pagination: {
+      page,
+      limit,
+      total,
+      total_pages: Math.ceil(total / limit),
+    },
+  };
 };
 
 const editPlanService = async (data, id) => {
@@ -358,6 +393,9 @@ const editPlanService = async (data, id) => {
     price,
     features,
     is_active,
+    no_of_admins ,
+    description ,
+    support 
   } = data;
 
   const updateData = {};
@@ -370,6 +408,9 @@ const editPlanService = async (data, id) => {
   if (price !== undefined) updateData.price = price;
   if (features !== undefined) updateData.features = features;
   if (is_active !== undefined) updateData.is_active = is_active;
+  if (no_of_admins !== undefined) updateData.no_of_admin = no_of_admins;
+  if (support !== undefined) updateData.support = support;
+  if (description !== undefined) updateData.description = description;
 
   const [plan] = await sql`
     UPDATE "Plans"
@@ -583,6 +624,93 @@ const getAllOrgAdminService = async ({
   };
 };
 
+const getAllOrganizationsService = async ({
+  page = 1,
+  limit = 10,
+  search = "",
+  is_active,
+  plan_id,
+}) => {
+  const offset = (page - 1) * limit;
+
+  const organizations = await sql`
+    SELECT
+      o.id,
+      o.name,
+      o.slug,
+      o.email,
+      o.phone,
+      o.city,
+      o.state,
+      o.country,
+      o.logo,
+      o.is_active,
+      o.created_at,
+
+      p.id AS plan_id,
+      p.name AS plan_name,
+
+      COUNT(u.id) FILTER (WHERE u.role = 'VISITOR')::INT AS total_visitors,
+      COUNT(u.id) FILTER (WHERE u.role = 'ORG_ADMIN')::INT AS total_admins,
+      COUNT(u.id) FILTER (
+        WHERE u.role NOT IN ('VISITOR', 'ORG_ADMIN')
+      )::INT AS total_users
+
+    FROM "Organizations" o
+
+    LEFT JOIN "Plans" p
+      ON p.id = o.plan_id
+
+    LEFT JOIN "Users" u
+      ON u.organization_id = o.id
+
+    WHERE
+      (
+        ${search} = ''
+        OR o.name ILIKE ${`%${search}%`}
+        OR o.slug ILIKE ${`%${search}%`}
+        OR o.city ILIKE ${`%${search}%`}
+        OR o.phone ILIKE ${`%${search}%`}
+      )
+      AND (${is_active}::BOOLEAN IS NULL OR o.is_active = ${is_active})
+      AND (${plan_id}::UUID IS NULL OR o.plan_id = ${plan_id})
+
+    GROUP BY
+      o.id,
+      p.id,
+      p.name
+
+    ORDER BY o.created_at DESC
+    LIMIT ${limit}
+    OFFSET ${offset};
+  `;
+
+  const [{ total }] = await sql`
+    SELECT COUNT(*)::INT AS total
+    FROM "Organizations" o
+    WHERE
+      (
+        ${search} = ''
+        OR o.name ILIKE ${`%${search}%`}
+        OR o.slug ILIKE ${`%${search}%`}
+        OR o.city ILIKE ${`%${search}%`}
+        OR o.phone ILIKE ${`%${search}%`}
+      )
+      AND (${is_active}::BOOLEAN IS NULL OR o.is_active = ${is_active})
+      AND (${plan_id}::UUID IS NULL OR o.plan_id = ${plan_id});
+  `;
+
+  return {
+    organizations,
+    pagination: {
+      page,
+      limit,
+      total,
+      total_pages: Math.ceil(total / limit),
+    },
+  };
+};
+
 
 export{
   addOrganizationService,
@@ -592,6 +720,7 @@ export{
   updateOrganizationService,
   updateOrgAdminService,
   addOrgAdminService,
-  getAllOrgAdminService
+  getAllOrgAdminService,
+  getAllOrganizationsService
 
 }
