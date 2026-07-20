@@ -1656,6 +1656,9 @@ const downloadAppointmentsService = async ({
     format = "xlsx"
 }, login_user) => {
 
+    console.log(login_user);
+    
+
     const fileName = `appointments-${from_date}-to-${to_date}.${format}`;
 
     const whereClause = sql`
@@ -1717,7 +1720,7 @@ const downloadAppointmentsService = async ({
         JOIN "Users" eu ON eu.id = e.user_id
         JOIN "Users" vu ON vu.id = v.user_id
 
-        WHERE a.organization_id = ${login_user.organization_id} 
+        WHERE a.organization_id = ${login_user.organization_id || null} 
         AND ${whereClause}
         ORDER BY a.date_time ASC
     `;

@@ -617,6 +617,11 @@ const verifyOtp = asyncHandler(async (req, res) => {
     );
 });
 
+// const calculateDBStorage = asyncHandler(async (req, res) => {
+//     const storage = await calculateDBStorageService()
+//     sendResponse(res, 200, storage, "Storage calculated")
+// })
+
 
 
 export{
@@ -626,5 +631,6 @@ export{
     logoutUser,
     changePassword,
     updateMe,
-    sendOtp,verifyOtp
+    sendOtp,verifyOtp,
+    
 }

@@ -4,7 +4,7 @@ import ApiError from "../utils/ApiError.js";
 import { sendEmail } from "../utils/mailer.js";
 
 
-const auditService = async (data, org_id = "") => {
+const auditService = async (data, org_id = null) => {
     await sql`
         INSERT INTO "Audits"
         ("ip_address","audit_record", "action", "organization_id")
