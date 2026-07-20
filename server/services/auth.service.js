@@ -376,6 +376,12 @@ export const verifySetupService = async (userId, otp) => {
     return true;
 };
 
+// const calculateDBStorageService = async (params) => {
+//   const storage = await sql`
+  
+//   `
+// }
+
 export {
   registerUserService,
   userExistbyemailService,
@@ -383,4 +389,5 @@ export {
   getMeService,
   changePasswordService,
   updateMeService,
+  
 };

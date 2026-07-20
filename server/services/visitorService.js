@@ -8,6 +8,18 @@ import { getBackendUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "./audit.service.js";
 
+const updateStorageUsedSize = async (file_size, org_plan) => {
+  // if (organization.storage_used + fileSizeMB > org_plan.storage_mb) {
+  //   throw new ApiError(400, "Storage limit exceeded");
+  // }
+
+  await sql`
+    UPDATE "Organizations"
+    SET storage_used = storage_used + ${fileSizeMB}
+    WHERE id = ${organizationId};
+  `;
+}
+
 const checkInService = async (
   {
     first_name,
@@ -82,7 +94,7 @@ const checkInService = async (
         purpose,
         message: "Employee not found",
       },
-    });
+    }, org_plan.organization_id);
     throw new ApiError(404, "Employee not found");
   }
 
@@ -139,12 +151,15 @@ const checkInService = async (
       )
       RETURNING *
     `;
+    await updateStorageUsedSize(file.size/ (1024 * 1024),org_plan)
+    
 
     await sendEmail({
       to: employee.email,
       subject: "Appointment Check-In",
       html: approvalEmailHtml(appointment[0].id),
     });
+
 
     return { visitorexist, visitor, appointment, employee };
   } else {
@@ -179,6 +194,7 @@ const checkInService = async (
       )
       RETURNING *
     `;
+    await updateStorageUsedSize(file.size/ (1024 * 1024),org_plan)
 
     await sendEmail({
       to: employee.email,

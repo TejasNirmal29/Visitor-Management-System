@@ -115,6 +115,10 @@ const checkIn = asyncHandler(async (req, res) => {
   const {slug} = req.params
   const org_plan = await getPlanDetailsBySlugService(slug)
 
+  if(org_plan.storage_used < org_plan.storage_mb + req.file.size / (1024 * 1024)){
+    throw new ApiError(400, "Storage limit exceeded")
+  }
+
   const total_visitors = await sql`
       SELECT COUNT(*)::int AS total_visitors
     FROM "Users"
@@ -125,6 +129,7 @@ const checkIn = asyncHandler(async (req, res) => {
   if(org_plan.no_of_visitors <= total_visitors.total_visitors){
     throw new ApiError(403, "Visitor limit reach, renew plan")
   }
+  
   let loggedin_user = null;
   if (req.body.loggedin_user) {
     if (typeof req.body.loggedin_user === "string") {
@@ -148,6 +153,7 @@ const checkIn = asyncHandler(async (req, res) => {
   const updated_by = loggedin_user ?? req.body;
 
   if (appointment) {
+    
     await auditService({
       ip: req.ip,
       action: "checkin",
