@@ -23,6 +23,8 @@ export default function CreateOrganizationPage() {
   const slugTouchedRef = useRef(false);
 
   const { data: plans = [], isLoading: plansLoading } = useGetAllPlansQuery();
+  console.log("plans", plans);
+  
   const [createOrganization, { isLoading: isCreating }] =
     useCreateOrganizationMutation();
 
@@ -77,10 +79,10 @@ export default function CreateOrganizationPage() {
     try {
       const response = await createOrganization(data).unwrap();
       const orgId = response.data?.organization?.id;
-      toast.success(
-        response.message ||
-          `Organization "${data.name}" created with admin ${data.admin_email}`,
-      );
+      // toast.success(
+      //   response.message ||
+      //     `Organization "${data.name}" created with admin ${data.admin_email}`,
+      // );
       navigate(
         orgId ? `/admin/organizations/${orgId}` : "/admin/organizations",
       );

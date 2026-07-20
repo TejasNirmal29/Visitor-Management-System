@@ -301,16 +301,17 @@ const updateMeService = async (data, user, ip) => {
     throw new ApiError(404, "User not found");
   }
 
-  await sql`
+ await sql`
         UPDATE "Users"
         SET
             first_name = COALESCE(${first_name}, first_name),
             last_name = COALESCE(${last_name}, last_name),
             phone = COALESCE(${phone}, phone),
             birth_date = COALESCE(${birth_date}, birth_date)
-        WHERE id = ${user.id} AND organization_id = ${user.organization_id}
+        WHERE id = ${user.id}
     `;
-  if (user.role !== "super_admin") {
+    
+  if (user.role === "user" ) {
     await sql`
         UPDATE "Employee"
         SET

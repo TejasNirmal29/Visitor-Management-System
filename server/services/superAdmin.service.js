@@ -18,10 +18,11 @@ const addOrganizationService = async (data) => {
     country,
     pincode,
     planId,
-    first_name,
-    last_name,
+    admin_first_name,
+    admin_last_name,
     admin_email,
     admin_phone,
+    admin_password,
     admin_address,
     admin_city,
     admin_state,
@@ -54,7 +55,8 @@ const addOrganizationService = async (data) => {
       throw new ApiError(409, "Phone number already exists");
     }
 
-    const password = "Password@123";
+    const password = admin_password ?? "Password@123";
+    // const password = "Password@123";
     const hashedPassword = await bcrypt.hash(password, 10);
 
     // Create Organization Admin
@@ -73,8 +75,8 @@ const addOrganizationService = async (data) => {
         pincode
       )
       VALUES (
-        ${first_name},
-        ${last_name},
+        ${admin_first_name},
+        ${admin_last_name},
         ${admin_email},
         ${admin_phone},
         ${hashedPassword},
@@ -121,7 +123,7 @@ const addOrganizationService = async (data) => {
         ${country ?? null},
         ${pincode ?? null},
         ${planId},
-        ${org_admin.id}
+        ${org_admin.id},
         ${slug}
       )
       RETURNING *;
@@ -146,12 +148,12 @@ const addOrganizationService = async (data) => {
       to: admin_email,
       subject: "Welcome to VisitMI | Account Creation",
       html: `
-          <h2>Welcome ${first_name}</h2>
+          <h2>Welcome ${admin_first_name}</h2>
           <p>Thank you for registering with VMS. Your account has been created successfully.
           Below are the details you submitted during signup — please keep them safe and do not share your credentials
           with anyone.</p>
           <p>Your Signup Details</p>
-          <p>Name: ${first_name} ${last_name}</p>
+          <p>Name: ${admin_first_name} ${admin_last_name}</p>
           <p>Email: ${admin_email}</p>
           <p>Password: ${password}</p>
           <div >
@@ -350,36 +352,51 @@ const getAllPlansService = async ({
   page = 1,
   limit = 10,
   search = "",
-  is_active,
+  is_active = null,
 }) => {
-  const offset = (page - 1) * limit;
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 10, 500));
+  const offset = (safePage - 1) * safeLimit;
+  const trimmedSearch = String(search ?? "").trim();
+  const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
 
   const plans = await sql`
-    SELECT *
-    FROM "Plans"
+    SELECT
+      p.*,
+      COUNT(o.id)::INT AS assigned_org_count
+    FROM "Plans" p
+    LEFT JOIN "Organizations" o
+      ON o.plan_id = p.id
     WHERE
-      (${search} = '' OR name ILIKE ${`%${search}%`})
-      AND (${is_active}::boolean IS NULL OR is_active = ${is_active})
-    ORDER BY created_at DESC
-    LIMIT ${limit}
+      (${searchPattern}::text IS NULL OR p.name ILIKE ${searchPattern})
+      AND (
+        ${is_active}::boolean IS NULL
+        OR COALESCE(p.is_active, true) = ${is_active}
+      )
+    GROUP BY p.id
+    ORDER BY p.created_at DESC
+    LIMIT ${safeLimit}
     OFFSET ${offset};
   `;
 
   const [{ total }] = await sql`
     SELECT COUNT(*)::int AS total
-    FROM "Plans"
+    FROM "Plans" p
     WHERE
-      (${search} = '' OR name ILIKE ${`%${search}%`})
-      AND (${is_active}::boolean IS NULL OR is_active = ${is_active});
+      (${searchPattern}::text IS NULL OR p.name ILIKE ${searchPattern})
+      AND (
+        ${is_active}::boolean IS NULL
+        OR COALESCE(p.is_active, true) = ${is_active}
+      );
   `;
 
   return {
     data: plans,
     pagination: {
-      page,
-      limit,
+      page: safePage,
+      limit: safeLimit,
       total,
-      total_pages: Math.ceil(total / limit),
+      total_pages: Math.max(1, Math.ceil(total / safeLimit) || 1),
     },
   };
 };
@@ -409,7 +426,7 @@ const editPlanService = async (data, id) => {
   if (price !== undefined) updateData.price = price;
   if (features !== undefined) updateData.features = features;
   if (is_active !== undefined) updateData.is_active = is_active;
-  if (no_of_admins !== undefined) updateData.no_of_admin = no_of_admins;
+  if (no_of_admins !== undefined) updateData.no_of_admins = no_of_admins;
   if (support !== undefined) updateData.support = support;
   if (description !== undefined) updateData.description = description;
 
@@ -425,6 +442,56 @@ const editPlanService = async (data, id) => {
   }
 
   return plan;
+};
+
+const getPlanByIdService = async (id) => {
+  const [plan] = await sql`
+    SELECT
+      p.*,
+      COUNT(o.id)::INT AS assigned_org_count
+    FROM "Plans" p
+    LEFT JOIN "Organizations" o
+      ON o.plan_id = p.id
+    WHERE p.id = ${id}
+    GROUP BY p.id
+    LIMIT 1;
+  `;
+
+  if (!plan) {
+    throw new ApiError(404, "Plan not found");
+  }
+
+  return plan;
+};
+
+const getOrganizationByIdService = async (id) => {
+  const [organization] = await sql`
+    SELECT
+      id,
+      name,
+      slug,
+      phone,
+      email,
+      gstin,
+      address,
+      city,
+      state,
+      country,
+      pincode,
+      plan_id,
+      is_active,
+      created_at,
+      updated_at
+    FROM "Organizations"
+    WHERE id = ${id}
+    LIMIT 1;
+  `;
+
+  if (!organization) {
+    throw new ApiError(404, "Organization not found");
+  }
+
+  return organization;
 };
 
 const updateOrganizationService = async (data, id) => {
@@ -644,7 +711,6 @@ const getAllOrganizationsService = async ({
       o.city,
       o.state,
       o.country,
-      o.logo,
       o.is_active,
       o.created_at,
       o.storage_used,
@@ -654,13 +720,12 @@ const getAllOrganizationsService = async ({
       p.no_of_users,
       p.no_of_visitors,
       p.no_of_admins,
-      p.storage.gb,
+      p.storage_gb,
       p.price,
       p.features,
       p.type,
 
-
-      COUNT(u.id) FILTER (WHERE u.role = 'visitors')::INT AS total_visitors,
+      COUNT(u.id) FILTER (WHERE u.role = 'visitor')::INT AS total_visitors,
       COUNT(u.id) FILTER (WHERE u.role = 'admin')::INT AS total_admins,
       COUNT(u.id) FILTER (
         WHERE u.role IN ('user')
@@ -894,7 +959,9 @@ export{
   addOrganizationService,
   addPlanService,
   getAllPlansService,
+  getPlanByIdService,
   editPlanService,
+  getOrganizationByIdService,
   updateOrganizationService,
   updateOrgAdminService,
   addOrgAdminService,

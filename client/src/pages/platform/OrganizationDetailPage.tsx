@@ -3,6 +3,7 @@ import AdminSubHeader from "@/components/AdminSubHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useDemoSaaS, useOrgLimits } from "@/lib/demoSaaSContext";
+import { useUpdateOrganizationMutation } from "@/lib/features/platform/platformApi";
 import UsageMeter from "@/components/saas/UsageMeter";
 import DeactivateOrgModal from "@/components/saas/DeactivateOrgModal";
 import OrgPublicLinks from "@/components/saas/OrgPublicLinks";
@@ -12,7 +13,17 @@ export default function OrganizationDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { getOrg, setOrgActive, changePlan, applyAddon, plans } = useDemoSaaS();
+  const [updateOrganization] = useUpdateOrganizationMutation();
   const org = id ? getOrg(id) : undefined;
+
+  const handleToggleActive = async () => {
+    if (!org) return;
+    await updateOrganization({
+      id: org.id,
+      body: { is_active: !org.is_active },
+    }).unwrap();
+    setOrgActive(org.id, !org.is_active);
+  };
 
   if (!org) {
     return (
@@ -73,14 +84,7 @@ export default function OrganizationDetailPage() {
               orgName={org.name}
               isActive={org.is_active}
               labeled
-              onConfirm={() => {
-                setOrgActive(org.id, !org.is_active);
-                toast.success(
-                  org.is_active
-                    ? "Organization deactivated (demo)"
-                    : "Organization activated (demo)",
-                );
-              }}
+              onConfirm={handleToggleActive}
             />
           </div>
         </div>

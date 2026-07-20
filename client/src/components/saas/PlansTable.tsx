@@ -1,11 +1,10 @@
 import { useMemo } from "react";
 import { planColumns } from "./plan-table/column";
 import { PlanDataTable } from "./plan-table/data-table";
-import type { Organization, Plan } from "@/data/demoSaaS";
+import type { Plan } from "@/data/demoSaaS";
 
 interface PlansTableProps {
   plans: Plan[];
-  organizations: Organization[];
   setPage: (p: number) => void;
   columnFilters: any[];
   setColumnFilters: (f: any) => void;
@@ -13,12 +12,12 @@ interface PlansTableProps {
   page: number;
   onPrevious: () => void;
   onNext: () => void;
-  setPlanActive: (id: string, is_active: boolean) => void;
+  isFetching?: boolean;
+  setPlanActive: (id: string, is_active: boolean) => void | Promise<void>;
 }
 
 export default function PlansTable({
   plans,
-  organizations,
   setPage,
   columnFilters,
   setColumnFilters,
@@ -26,19 +25,12 @@ export default function PlansTable({
   page,
   onPrevious,
   onNext,
+  isFetching,
   setPlanActive,
 }: PlansTableProps) {
-  const orgCountByPlanId = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const org of organizations) {
-      counts[org.plan_id] = (counts[org.plan_id] || 0) + 1;
-    }
-    return counts;
-  }, [organizations]);
-
   const meta = useMemo(
-    () => ({ setPlanActive, orgCountByPlanId }),
-    [setPlanActive, orgCountByPlanId],
+    () => ({ setPlanActive }),
+    [setPlanActive],
   );
 
   return (
@@ -55,6 +47,7 @@ export default function PlansTable({
           page={page}
           onPrevious={onPrevious}
           onNext={onNext}
+          isFetching={isFetching}
         />
       </div>
     </section>

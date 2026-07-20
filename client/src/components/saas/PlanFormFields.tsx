@@ -83,6 +83,13 @@ export default function PlanFormFields({ control }: Props) {
             placeholder="Basic"
             className="sm:col-span-2"
           />
+          <CustomInputField
+            name="type"
+            label="Plan type"
+            control={control}
+            placeholder="e.g. basic, business, enterprise"
+            className="sm:col-span-2"
+          />
           <div className="sm:col-span-2 space-y-2">
             <FormLabel htmlFor="description" label="Description" />
             <Controller

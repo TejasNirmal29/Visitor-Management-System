@@ -41,7 +41,7 @@ export const createOrganizationSchema = z.object({
     ),
 });
 
-/** Edit keeps org + admin profile; password is not changed here. */
+/** Super-admin edit: org fields only (no slug change, no org admin, no is_active). */
 export const editOrganizationSchema = z.object({
   name: z.string().min(2, "Organization name is required"),
   slug: z
@@ -51,7 +51,7 @@ export const editOrganizationSchema = z.object({
       /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
       "Slug must be lowercase letters, numbers, and hyphens only",
     ),
-  contact: z.string().min(2, "Contact person is required"),
+  email: z.string().email("Enter a valid organization email"),
   phone: z
     .string()
     .min(10, "Phone must be at least 10 digits")
@@ -62,14 +62,10 @@ export const editOrganizationSchema = z.object({
   country: z.string().min(1, "Country is required"),
   pincode: z.string().min(1, "Pincode is required"),
   gstin: z.string().optional().or(z.literal("")),
-  plan_id: z.string().min(1, "Plan is required"),
-  admin_first_name: z.string().min(2, "First name must be at least 2 characters"),
-  admin_last_name: z.string().min(2, "Last name must be at least 2 characters"),
-  admin_email: z.string().email("Enter a valid email"),
-  admin_phone: z
+  planId: z
     .string()
-    .min(10, "Phone must be at least 10 digits")
-    .max(15, "Phone number is too long"),
+    .min(1, "Plan is required")
+    .uuid("Select a valid plan"),
 });
 
 /** Org admin self-service: org details only (no plan / admin user fields). */

@@ -19,7 +19,6 @@ import {
 } from "@/data/demoSaaS";
 import { getNameInitials } from "@/lib/utils/helperFunctions";
 import DeactivateOrgModal from "@/components/saas/DeactivateOrgModal";
-import { toast } from "sonner";
 
 function UsageCell({
   used,
@@ -291,8 +290,9 @@ export const organizationColumns = [
     id: "actions",
     cell: ({ row, table }: any) => {
       const org: Organization = row.original;
+      
       const setOrgActive = table.options.meta?.setOrgActive as
-        | ((id: string, is_active: boolean) => void)
+        | ((id: string, is_active: boolean) => void | Promise<void>)
         | undefined;
 
       return (
@@ -324,14 +324,7 @@ export const organizationColumns = [
           <DeactivateOrgModal
             orgName={org.name}
             isActive={org.is_active}
-            onConfirm={() => {
-              setOrgActive?.(org.id, !org.is_active);
-              toast.success(
-                org.is_active
-                  ? `"${org.name}" deactivated (demo)`
-                  : `"${org.name}" activated (demo)`,
-              );
-            }}
+            onConfirm={() => setOrgActive?.(org.id, !org.is_active)}
           />
         </div>
       );

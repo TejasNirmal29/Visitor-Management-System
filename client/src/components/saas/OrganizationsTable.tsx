@@ -13,7 +13,7 @@ interface OrganizationsTableProps {
   onPrevious: () => void;
   onNext: () => void;
   isFetching?: boolean;
-  setOrgActive: (id: string, is_active: boolean) => void;
+  setOrgActive: (id: string, is_active: boolean) => void | Promise<void>;
   plans: import("@/data/demoSaaS").Plan[];
 }
 

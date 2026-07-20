@@ -3,6 +3,7 @@ import AdminSubHeader from "@/components/AdminSubHeader";
 import OrganizationFilters from "@/components/saas/OrganizationFilters";
 import OrganizationsTable from "@/components/saas/OrganizationsTable";
 import { useDemoSaaS } from "@/lib/demoSaaSContext";
+import { useUpdateOrganizationMutation } from "@/lib/features/platform/platformApi";
 
 type ColumnFilter = {
   id: string;
@@ -13,6 +14,7 @@ const LIMIT = 10;
 
 export default function OrganizationsPage() {
   const { organizations, setOrgActive, plans } = useDemoSaaS();
+  const [updateOrganization] = useUpdateOrganizationMutation();
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -90,6 +92,11 @@ export default function OrganizationsPage() {
   const handleNext = () =>
     setPage((prev) => (prev < totalPages ? prev + 1 : prev));
 
+  const handleSetOrgActive = async (id: string, is_active: boolean) => {
+    await updateOrganization({ id, body: { is_active } }).unwrap();
+    setOrgActive(id, is_active);
+  };
+
   return (
     <section className="mb-10">
       <AdminSubHeader
@@ -114,7 +121,7 @@ export default function OrganizationsPage() {
         page={page}
         onPrevious={handlePrevious}
         onNext={handleNext}
-        setOrgActive={setOrgActive}
+        setOrgActive={handleSetOrgActive}
         plans={plans}
       />
     </section>
