@@ -382,6 +382,47 @@ export const verifySetupService = async (userId, otp) => {
 //   `
 // }
 
+const disableMFAService = async (userId, password, otp) => {
+
+    const [user] = await sql`
+        SELECT *
+        FROM "Users"
+        WHERE id=${userId}
+    `;
+
+    if (!user) {
+        throw new ApiError(404, "User not found");
+    }
+
+    const validPassword = await bcrypt.compare(
+        password,
+        user.password
+    );
+
+    if (!validPassword) {
+        throw new ApiError(401, "Invalid password");
+    }
+
+    const validOTP = authenticator.verify({
+        token: otp,
+        secret: user.totp_secret
+    });
+
+    if (!validOTP) {
+        throw new ApiError(401, "Invalid authenticator code");
+    }
+
+    await sql`
+        UPDATE "Users"
+        SET
+            is_2fa_enabled = false,
+            totp_secret = NULL
+        WHERE id=${userId}
+    `;
+
+    return true;
+};
+
 export {
   registerUserService,
   userExistbyemailService,
@@ -389,5 +430,6 @@ export {
   getMeService,
   changePasswordService,
   updateMeService,
+  disableMFAService
   
 };

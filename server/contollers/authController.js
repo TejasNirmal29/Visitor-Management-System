@@ -622,6 +622,25 @@ const verifyOtp = asyncHandler(async (req, res) => {
 //     sendResponse(res, 200, storage, "Storage calculated")
 // })
 
+const disableMFA = asyncHandler(async (req, res) => {
+
+    const { password, otp } = req.body;
+
+    await disableMFAService(
+        req.user.id,
+        password,
+        otp
+    );
+
+    sendResponse(
+        res,
+        200,
+        {},
+        "MFA disabled successfully"
+    );
+
+});
+
 
 
 export{
@@ -632,5 +651,6 @@ export{
     changePassword,
     updateMe,
     sendOtp,verifyOtp,
+    disableMFA
     
 }

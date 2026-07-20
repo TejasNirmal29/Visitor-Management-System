@@ -16,7 +16,8 @@ import {
     sendOtp,verifyOtp,
     setupAuthenticator,
     verifySetup,
-    verifyAuthenticator
+    verifyAuthenticator,
+    disableMFA
 } from "../contollers/authController.js";
 
 import {
@@ -59,4 +60,6 @@ router.post(
     "/login/verify",
     verifyAuthenticator
 )
+
+router.post("/mfa/disable", protect, authorize("super_admin", "admin", "user"),disableMFA)
 export default router;
