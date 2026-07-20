@@ -646,14 +646,23 @@ const getAllOrganizationsService = async ({
       o.logo,
       o.is_active,
       o.created_at,
+      o.storage_used,
 
       p.id AS plan_id,
       p.name AS plan_name,
+      p.no_of_users,
+      p.no_of_visitors,
+      p.no_of_admins,
+      p.storage.gb,
+      p.price,
+      p.features,
+      p.type,
 
-      COUNT(u.id) FILTER (WHERE u.role = 'VISITOR')::INT AS total_visitors,
-      COUNT(u.id) FILTER (WHERE u.role = 'ORG_ADMIN')::INT AS total_admins,
+
+      COUNT(u.id) FILTER (WHERE u.role = 'visitors')::INT AS total_visitors,
+      COUNT(u.id) FILTER (WHERE u.role = 'admin')::INT AS total_admins,
       COUNT(u.id) FILTER (
-        WHERE u.role NOT IN ('VISITOR', 'ORG_ADMIN')
+        WHERE u.role IN ('user')
       )::INT AS total_users
 
     FROM "Organizations" o
@@ -711,6 +720,10 @@ const getAllOrganizationsService = async ({
   };
 };
 
+const getOrganizationsService = async (id) => {
+  
+}
+
 
 export{
   addOrganizationService,
@@ -721,6 +734,7 @@ export{
   updateOrgAdminService,
   addOrgAdminService,
   getAllOrgAdminService,
-  getAllOrganizationsService
+  getAllOrganizationsService,
+  getOrganizationsService
 
 }

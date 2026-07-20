@@ -12,7 +12,8 @@ import { addOrganizationService,
     getAllPlansService,
     updateOrganizationService,
     getAllOrgAdminService,
-    getAllOrganizationsService
+    getAllOrganizationsService,
+    getOrganizationsService
  } from "../services/superAdmin.service.js";
 import { log } from "console";
 
@@ -133,6 +134,14 @@ const getAllOrganizations = asyncHandler(async (req, res) => {
   sendResponse(res, 201, data, "Organization Data")
 })
 
+const getOrganization = asyncHandler(async (req, res) => {
+    const {id} = req.params
+
+    const org = await getOrganizationsService(id)
+    if(org){
+        sendResponse(res, 201, org, "Organization chnages")
+    }
+})
 
 export{
     addOrganization,
