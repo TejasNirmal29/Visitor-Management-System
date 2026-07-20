@@ -152,5 +152,6 @@ export{
     updateOrganization,
     updateOrgAdmin,
     getAllOrgAdmin,
-    getAllOrganizations
+    getAllOrganizations,
+    getOrganization
 }
