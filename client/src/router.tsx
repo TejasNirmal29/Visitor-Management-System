@@ -40,6 +40,7 @@ const EditPlanPage = lazy(() => import("@/pages/platform/EditPlanPage"));
 const OverviewPage = lazy(() => import("@/pages/platform/OverviewPage"));
 const AdminsPage = lazy(() => import("@/pages/platform/AdminsPage"));
 const CreateAdminPage = lazy(() => import("@/pages/platform/CreateAdminPage"));
+const EditAdminPage = lazy(() => import("@/pages/platform/EditAdminPage"));
 const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
 const NotFoundPage = lazy(() => import("@/pages/NotFoundPage"));
 
@@ -91,6 +92,7 @@ const router = createBrowserRouter([
           { path: "plans/:id/edit", element: <EditPlanPage /> },
           { path: "admins", element: <AdminsPage /> },
           { path: "admins/new", element: <CreateAdminPage /> },
+          { path: "admins/:id/edit", element: <EditAdminPage /> },
           { path: "overview", element: <OverviewPage /> },
           { path: "settings", element: <Settings /> },
           { path: "change-password", element: <ChangePassword /> },

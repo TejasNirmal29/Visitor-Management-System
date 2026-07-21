@@ -2,10 +2,12 @@ import { api } from "../api";
 import type {
   Plan,
   PlanFeatureKey,
+  PlatformAdmin,
   SupportLevel,
 } from "@/data/demoSaaS";
 import type { CreateOrganizationFormValues, EditOrganizationFormValues } from "@/schema/createOrganizationSchema";
 import type { PlanFormParsed } from "@/schema/planSchema";
+import type { Organization } from "@/data/demoSaaS";
 
 const FEATURE_KEYS = new Set<PlanFeatureKey>([
   "walk_in_check_in",
@@ -32,16 +34,13 @@ export type ApiPlan = {
   price?: number | string | null;
   display_order?: number | null;
   no_of_users?: number | null;
-  no_of_org_admins?: number | null;
   no_of_admins?: number | null;
-  no_of_admin?: number | null;
   no_of_visitors?: number | null;
   storage_gb?: number | null;
   support?: string | null;
   features?: PlanFeatureKey[] | Record<string, boolean> | null;
   is_active?: boolean | null;
   is_public?: boolean | null;
-  assigned_org_count?: number | null;
   created_at?: string;
 };
 
@@ -89,9 +88,9 @@ export type CreatePlanBody = {
   storage: number;
   price?: number;
   features: Record<string, boolean>;
-  no_of_admin?: number | null;
-  descriptions?: string;
-  hrs_support?: string;
+  no_of_admins?: number | null;
+  description?: string;
+  support?: string;
 };
 
 export type UpdatePlanBody = Partial<{
@@ -113,6 +112,13 @@ export type UpdatePlanPayload = {
   body: UpdatePlanBody;
 };
 
+export type ApiOrganizationUsageBucket = {
+  used: number;
+  limit: number | null;
+  percentage: number;
+};
+
+/** Full org detail from GET /get-org/:id */
 export type ApiOrganization = {
   id: string;
   name: string;
@@ -124,11 +130,30 @@ export type ApiOrganization = {
   city: string;
   state: string;
   country: string;
-  pincode: string;
+  pincode?: string | null;
   plan_id: string;
+  plan_name?: string | null;
   is_active: boolean;
   created_at?: string;
   updated_at?: string;
+  contact_person?: string | null;
+  storage_used?: number | string | null;
+  no_of_users?: number | null;
+  no_of_admins?: number | null;
+  no_of_visitors?: number | null;
+  storage_gb?: number | null;
+  features?: PlanFeatureKey[] | Record<string, boolean> | null;
+  support?: string | null;
+  total_users?: number | null;
+  total_admins?: number | null;
+  total_visitors?: number | null;
+  links?: string[];
+  usage?: {
+    users: ApiOrganizationUsageBucket;
+    admins: ApiOrganizationUsageBucket;
+    visitors: ApiOrganizationUsageBucket;
+    storage: ApiOrganizationUsageBucket;
+  };
 };
 
 export type GetOrganizationResponse = {
@@ -156,6 +181,84 @@ export type UpdateOrganizationPayload = {
   body: UpdateOrganizationBody;
 };
 
+export type AddOrgAdminBody = {
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string;
+  organization_id: string;
+  password?: string;
+};
+
+export type AddOrgAdminResponse = {
+  statusCode: number;
+  success: boolean;
+  message: string;
+  data: {
+    id: string;
+    first_name: string;
+    last_name: string;
+    email: string;
+    phone: string;
+    role: string;
+    organization_id: string;
+  };
+};
+
+/** Raw organization row from GET /all-orgs */
+export type ApiOrganizationRow = {
+  id: string;
+  name: string;
+  slug: string;
+  email: string;
+  phone: string;
+  city: string;
+  state: string;
+  country: string;
+  is_active: boolean;
+  created_at: string;
+  storage_used: number | string;
+  plan_id: string;
+  plan_name?: string | null;
+  no_of_users?: number | null;
+  no_of_visitors?: number | null;
+  no_of_admins?: number | null;
+  storage_gb?: number | null;
+  total_visitors?: number | null;
+  total_admins?: number | null;
+  total_users?: number | null;
+};
+
+export type OrganizationsPagination = {
+  page: number;
+  limit: number;
+  total: number;
+  total_pages: number;
+};
+
+export type GetOrganizationsPaginatedResponse = {
+  statusCode: number;
+  success: boolean;
+  message: string;
+  data: {
+    organizations: ApiOrganizationRow[];
+    pagination: OrganizationsPagination;
+  };
+};
+
+export type GetOrganizationsQueryParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  is_active?: boolean | null;
+  plan_id?: string | null;
+};
+
+export type GetOrganizationsPaginatedResult = {
+  organizations: Organization[];
+  pagination: OrganizationsPagination;
+};
+
 export type CreateOrganizationResponse = {
   statusCode: number;
   success: boolean;
@@ -179,7 +282,7 @@ export type CreateOrganizationResponse = {
   };
 };
 
-function normalizeFeatures(
+export function normalizeFeatures(
   features: ApiPlan["features"],
 ): PlanFeatureKey[] {
   if (Array.isArray(features)) {
@@ -224,9 +327,9 @@ export function formToCreatePlanBody(parsed: PlanFormParsed): CreatePlanBody {
     storage: parsed.storage_gb ?? 1,
     price: parsed.monthly_price,
     features: featuresToApiObject(parsed.features),
-    no_of_admin: parsed.no_org_admins,
-    descriptions: parsed.description ?? "",
-    hrs_support: parsed.support,
+    no_of_admins: parsed.no_org_admins,
+    description: parsed.description ?? "",
+    support: parsed.support,
   };
 }
 
@@ -255,15 +358,13 @@ export function mapApiPlanToFrontend(plan: ApiPlan): Plan {
     monthly_price: Number(plan.price ?? 0),
     display_order: plan.display_order ?? 0,
     no_users: plan.no_of_users ?? null,
-    no_org_admins:
-      plan.no_of_org_admins ?? plan.no_of_admins ?? plan.no_of_admin ?? null,
+    no_org_admins: plan.no_of_admins ?? null,
     no_visitors: plan.no_of_visitors ?? null,
     storage_gb: plan.storage_gb ?? null,
     support: normalizeSupport(plan.support),
     features: normalizeFeatures(plan.features),
     is_active: plan.is_active ?? true,
     is_public: plan.is_public ?? true,
-    // assigned_org_count: plan.assigned_org_count ?? 0,
   };
 }
 
@@ -316,6 +417,216 @@ function parsePlansPaginatedResponse(
   return {
     plans: rows.map(mapApiPlanToFrontend),
     pagination,
+  };
+}
+
+function buildOrganizationsQueryParams({
+  page = 1,
+  limit = 10,
+  search = "",
+  is_active = null,
+  plan_id = null,
+}: GetOrganizationsQueryParams) {
+  const params: Record<string, string | number> = {
+    page: Math.max(1, page),
+    limit,
+  };
+
+  const trimmedSearch = search.trim();
+  if (trimmedSearch) {
+    params.search = trimmedSearch;
+  }
+
+  if (is_active !== null && is_active !== undefined) {
+    params.is_active = is_active ? "true" : "false";
+  }
+
+  if (plan_id) {
+    params.plan_id = plan_id;
+  }
+
+  return params;
+}
+
+/** Map API organization list row → frontend Organization for the table */
+export function mapApiOrganizationToFrontend(
+  row: ApiOrganizationRow,
+): Organization {
+  const storageUsedMb = Number(row.storage_used ?? 0);
+
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug ?? "",
+    phone: row.phone ?? "",
+    contact: row.email ?? "",
+    address: "",
+    city: row.city ?? "",
+    state: row.state ?? "",
+    country: row.country ?? "",
+    pincode: "",
+    gstin: "",
+    plan_id: row.plan_id,
+    plan_name: row.plan_name || "",
+    is_active: row.is_active ?? true,
+    extra_users: 0,
+    extra_org_admins: 0,
+    extra_visitors: 0,
+    extra_storage_gb: 0,
+    limits: {
+      users: row.no_of_users ?? null,
+      org_admins: row.no_of_admins ?? null,
+      visitors: row.no_of_visitors ?? null,
+      storage_gb: row.storage_gb ?? null,
+    },
+    users_used: Number(row.total_users ?? 0),
+    org_admins_used: Number(row.total_admins ?? 0),
+    visitors_used: Number(row.total_visitors ?? 0),
+    storage_gb_used:
+      storageUsedMb > 0 ? Math.round((storageUsedMb / 1024) * 100) / 100 : 0,
+    created_at: row.created_at,
+  };
+}
+
+function parseOrganizationsPaginatedResponse(
+  response: GetOrganizationsPaginatedResponse,
+): GetOrganizationsPaginatedResult {
+  const payload = response?.data;
+  const rows = Array.isArray(payload?.organizations)
+    ? payload.organizations
+    : [];
+
+  return {
+    organizations: rows.map(mapApiOrganizationToFrontend),
+    pagination: {
+      page: payload?.pagination?.page ?? 1,
+      limit: payload?.pagination?.limit ?? 10,
+      total: payload?.pagination?.total ?? rows.length,
+      total_pages: Math.max(1, payload?.pagination?.total_pages ?? 1),
+    },
+  };
+}
+
+/** Raw super admin row from GET /all-super-admins */
+export type ApiSuperAdmin = {
+  id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string | number | null;
+  birth_date?: string | null;
+  profile_image?: string | null;
+  is_active?: boolean | null;
+  is_verified?: boolean | null;
+  created_at: string;
+  last_login?: string | null;
+  role?: string | null;
+};
+
+export type GetSuperAdminsQueryParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  is_active?: boolean | null;
+};
+
+export type GetSuperAdminsPaginatedResponse = {
+  statusCode: number;
+  success: boolean;
+  message: string;
+  data: {
+    super_admins: ApiSuperAdmin[];
+    pagination: OrganizationsPagination;
+  };
+};
+
+export type GetSuperAdminsPaginatedResult = {
+  admins: PlatformAdmin[];
+  pagination: OrganizationsPagination;
+};
+
+export type UpdateAdminBody = {
+  first_name?: string;
+  last_name?: string;
+  email?: string;
+  phone?: string;
+  organization_id?: string;
+  birth_date?: string | null;
+  is_active?: boolean;
+};
+
+export type UpdateAdminPayload = {
+  id: string;
+  body: UpdateAdminBody;
+};
+
+export type UpdateAdminResponse = {
+  statusCode: number;
+  success: boolean;
+  message: string;
+  data: ApiSuperAdmin;
+};
+
+function buildSuperAdminsQueryParams({
+  page = 1,
+  limit = 10,
+  search = "",
+  is_active = null,
+}: GetSuperAdminsQueryParams) {
+  const params: Record<string, string | number> = {
+    page: Math.max(1, page),
+    limit,
+  };
+
+  const trimmedSearch = search.trim();
+  if (trimmedSearch) {
+    params.search = trimmedSearch;
+  }
+
+  if (is_active !== null && is_active !== undefined) {
+    params.is_active = is_active ? "true" : "false";
+  }
+
+  return params;
+}
+
+function formatBirthDate(value: string | null | undefined): string {
+  if (!value) return "";
+  // API may return full ISO timestamp
+  return value.slice(0, 10);
+}
+
+export function mapApiSuperAdminToFrontend(row: ApiSuperAdmin): PlatformAdmin {
+  return {
+    id: row.id,
+    first_name: row.first_name,
+    last_name: row.last_name,
+    email: row.email,
+    phone: row.phone != null ? String(row.phone) : "",
+    birth_date: formatBirthDate(row.birth_date),
+    is_active: row.is_active ?? true,
+    created_at: row.created_at,
+    last_login: row.last_login ?? null,
+    role: row.role === "admin" ? "admin" : "super_admin",
+  };
+}
+
+function parseSuperAdminsPaginatedResponse(
+  response: GetSuperAdminsPaginatedResponse,
+): GetSuperAdminsPaginatedResult {
+  const payload = response?.data;
+  const rows = Array.isArray(payload?.super_admins)
+    ? payload.super_admins
+    : [];
+
+  return {
+    admins: rows.map(mapApiSuperAdminToFrontend),
+    pagination: {
+      page: payload?.pagination?.page ?? 1,
+      limit: payload?.pagination?.limit ?? 10,
+      total: payload?.pagination?.total ?? rows.length,
+      total_pages: Math.max(1, payload?.pagination?.total_pages ?? 1),
+    },
   };
 }
 
@@ -425,6 +736,89 @@ export const platformApi = api.injectEndpoints({
         "Organizations",
       ],
     }),
+
+    getOrganizationsPaginated: builder.query<
+      GetOrganizationsPaginatedResult,
+      GetOrganizationsQueryParams
+    >({
+      query: (args) => ({
+        url: "/api/v1/super-admin/all-orgs",
+        method: "GET",
+        params: buildOrganizationsQueryParams(args),
+      }),
+      transformResponse: (response: GetOrganizationsPaginatedResponse) =>
+        parseOrganizationsPaginatedResponse(response),
+      providesTags: ["Organizations"],
+      extraOptions: {
+        skipToast: true,
+      },
+    }),
+
+    getSuperAdminsPaginated: builder.query<
+      GetSuperAdminsPaginatedResult,
+      GetSuperAdminsQueryParams
+    >({
+      query: (args) => ({
+        url: "/api/v1/super-admin/all-super-admins",
+        method: "GET",
+        params: buildSuperAdminsQueryParams(args),
+      }),
+      transformResponse: (response: GetSuperAdminsPaginatedResponse) =>
+        parseSuperAdminsPaginatedResponse(response),
+      providesTags: ["PlatformAdmins"],
+      extraOptions: {
+        skipToast: true,
+      },
+    }),
+
+    getSuperAdminById: builder.query<PlatformAdmin, string>({
+      query: (id) => ({
+        url: "/api/v1/super-admin/all-super-admins",
+        method: "GET",
+        params: { page: 1, limit: 500 },
+      }),
+      transformResponse: (
+        response: GetSuperAdminsPaginatedResponse,
+        _meta,
+        id,
+      ) => {
+        const { admins } = parseSuperAdminsPaginatedResponse(response);
+        const admin = admins.find((a) => a.id === id);
+        if (!admin) {
+          throw new Error("Admin not found");
+        }
+        return admin;
+      },
+      providesTags: (_result, _error, id) => [{ type: "PlatformAdmins", id }],
+      extraOptions: {
+        skipToast: true,
+      },
+    }),
+
+    updateAdmin: builder.mutation<
+      UpdateAdminResponse,
+      UpdateAdminPayload
+    >({
+      query: ({ id, body }) => ({
+        url: `/api/v1/super-admin/update-admin/${id}`,
+        method: "PUT",
+        body,
+      }),
+      invalidatesTags: (_result, _error, { id }) => [
+        { type: "PlatformAdmins", id },
+        "PlatformAdmins",
+        "Employees",
+      ],
+    }),
+
+    addOrgAdmin: builder.mutation<AddOrgAdminResponse, AddOrgAdminBody>({
+      query: (body) => ({
+        url: "/api/v1/super-admin/add-orgadmin",
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Organizations", "Employees"],
+    }),
   }),
 });
 
@@ -437,4 +831,9 @@ export const {
   useCreateOrganizationMutation,
   useGetOrganizationByIdQuery,
   useUpdateOrganizationMutation,
+  useGetOrganizationsPaginatedQuery,
+  useGetSuperAdminsPaginatedQuery,
+  useGetSuperAdminByIdQuery,
+  useUpdateAdminMutation,
+  useAddOrgAdminMutation,
 } = platformApi;

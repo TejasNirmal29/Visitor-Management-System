@@ -18,9 +18,8 @@ interface TeamTableProps {
   setEditMember: (employee: Employee | null) => void;
   setEditOpen: (open: boolean) => void;
   setSheetMode: (mode: "add" | "edit") => void;
-  //   setEditMember2: (employee: Employee | null) => void;
-  // setEditOpen2: (open: boolean) => void;
-  // setSheetMode2: (mode: "add" | "edit") => void;
+  setEditAdmin: (admin: Employee | null) => void;
+  setEditAdminOpen: (open: boolean) => void;
 }
 
 export default function TeamTable({
@@ -29,9 +28,8 @@ export default function TeamTable({
   setEditMember,
   setEditOpen,
   setSheetMode,
-  //  setEditMember2,
-  //   setEditOpen2,
-  //   setSheetMode2,
+  setEditAdmin,
+  setEditAdminOpen,
   setPage,
   columnFilters,
   setColumnFilters,
@@ -47,18 +45,16 @@ export default function TeamTable({
       setEditMember,
       setEditOpen,
       setSheetMode,
-      // setEditMember2,
-      // setEditOpen2,
-      // setSheetMode2
+      setEditAdmin,
+      setEditAdminOpen,
     }),
     [
       departments,
       setEditMember,
       setEditOpen,
       setSheetMode,
-      // setEditMember2,
-      // setEditOpen2,
-      // setSheetMode2
+      setEditAdmin,
+      setEditAdminOpen,
     ],
   );
 

@@ -7,52 +7,85 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Pencil,
-  Clock,
-} from "lucide-react";
+import { Pencil, Clock } from "lucide-react";
 import { format, parseISO, formatDistanceToNow } from "date-fns";
 import { getNameInitials } from "@/lib/utils/helperFunctions";
-import { useDeleteEmployeeMutation, type Employee } from "@/lib/features/employee/employeeApi";
+import {
+  useDeleteEmployeeMutation,
+  type Employee,
+} from "@/lib/features/employee/employeeApi";
+import { useUpdateAdminMutation } from "@/lib/features/platform/platformApi";
 import DeleteModal from "@/components/DeleteModal";
+import { useSelector } from "react-redux";
+import { selectUser } from "@/lib/features/auth/authSlice";
+
+const ROLE_LABELS: Record<string, string> = {
+  admin: "Admin",
+  employee: "Employee",
+  user: "User",
+};
+
+function roleLabel(role?: string) {
+  if (!role) return "—";
+  return ROLE_LABELS[role] ?? role;
+}
 
 // ── Actions cell ──────────────────────────────────────────────────────────────
 function ActionsCell({ row, table }: { row: any; table: any }) {
   const member: Employee = row.original;
-  const { 
-    setEditMember, 
-    setEditOpen, 
+  const currentUser = useSelector(selectUser);
+  const isAdmin = member.role === "admin";
+
+  const {
+    setEditMember,
+    setEditOpen,
     setSheetMode,
-    // setEditMember2, 
-    // setEditOpen2, 
-    // setSheetMode2 
-  } =
-    table.options.meta || {};
+    setEditAdmin,
+    setEditAdminOpen,
+  } = table.options.meta || {};
 
+  const [deleteEmployee, { isLoading: isDeleting }] =
+    useDeleteEmployeeMutation();
+  const [updateAdmin, { isLoading: isDeactivating }] =
+    useUpdateAdminMutation();
 
-     const [
-    deleteEmployee,
-    { isLoading: isDeleting }
-  ] = useDeleteEmployeeMutation ();
+  const handleEdit = () => {
+    if (isAdmin) {
+      setEditAdmin?.(member);
+      setEditAdminOpen?.(true);
+      return;
+    }
+    setSheetMode?.("edit");
+    setEditMember?.(member);
+    setEditOpen?.(true);
+  };
 
-  const handleDelete =
-    async () => {
-
-      try {
-
-        await deleteEmployee(
-          member.id
-        ).unwrap();
-
-      } catch (error) {
-
-        console.error(
-          "Failed to delete employee",
-          error
-        );
+  const handleDeleteOrDeactivate = async () => {
+    try {
+      if (isAdmin) {
+        const adminId = member.user_id || member.id;
+        if (currentUser?.id === adminId) return;
+        await updateAdmin({
+          id: adminId,
+          body: { is_active: false },
+        }).unwrap();
+        return;
       }
-    };
 
+      await deleteEmployee(member.id).unwrap();
+    } catch (error) {
+      console.error(
+        isAdmin
+          ? "Failed to deactivate admin"
+          : "Failed to delete employee",
+        error,
+      );
+    }
+  };
+
+  const isOwnAdmin =
+    isAdmin && currentUser?.id === (member.user_id || member.id);
+  const alreadyInactive = isAdmin && member.is_active === false;
 
   return (
     <div className="flex items-center gap-2 justify-end">
@@ -60,53 +93,24 @@ function ActionsCell({ row, table }: { row: any; table: any }) {
         variant="outline"
         size="xs"
         className="hover:bg-maroon hover:text-white cursor-pointer"
-        onClick={() => {
-          setSheetMode?.("edit")
-          setEditMember?.(member);
-          setEditOpen?.(true);
-        }}
+        onClick={handleEdit}
       >
         <Pencil size={14} />
       </Button>
 
-      {/* DELETE */}
-      <DeleteModal
-        who={member.full_name}
-        m1active="
-          Employee will not be assignable
-          for visitor appointments
-        "
-        onConfirm={handleDelete}
-        isLoading={isDeleting}
-      />
-
-      {/* <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="h-8 w-8">
-            <MoreHorizontal size={16} />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="bg-white border shadow-md w-44">
-          <DropdownMenuItem
-            className="gap-2 text-sm cursor-pointer"
-            onClick={() => {
-              setViewMember?.(member);
-              setViewOpen?.(true);
-            }}
-          >
-            <Eye size={14} /> View profile
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            className="gap-2 text-sm cursor-pointer"
-            onClick={() => {
-              setViewMember?.(member);
-              setViewOpen?.(true);
-            }}
-          >
-            <CalendarClock size={14} /> Visit history
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu> */}
+      {!alreadyInactive && !isOwnAdmin && (
+        <DeleteModal
+          who={member.full_name}
+          m1active={
+            isAdmin
+              ? "Admin will no longer be able to sign in"
+              : "Employee will not be assignable for visitor appointments"
+          }
+          onConfirm={handleDeleteOrDeactivate}
+          isLoading={isDeleting || isDeactivating}
+          isCancel={isAdmin}
+        />
+      )}
     </div>
   );
 }
@@ -124,31 +128,95 @@ export const teamColumns = [
       return (
         <div className="flex items-center gap-3">
           <div
-            className={"w-9 h-9 rounded-full flex items-center justify-center uppercase text-sm font-semibold p-1 bg-gold text-white"}
+            className={
+              "w-9 h-9 rounded-full flex items-center justify-center uppercase text-sm font-semibold p-1 bg-gold text-white"
+            }
           >
             {getNameInitials(
-              member.full_name.split(
-                " "
-              )[0] || "",
-              member.full_name.split(
-                " "
-              )[1] || ""
+              member.full_name.split(" ")[0] || "",
+              member.full_name.split(" ")[1] || "",
             )}
           </div>
           <div className="-space-y-0.5">
             <p className="font-medium text-sm">{member.full_name}</p>
             <p className="text-xs text-gray-400">{member.email}</p>
             <p className="text-xs text-gray-400">
-  {member.birth_date && `DOB: ${format(
-        new Date(member.birth_date),
-        "dd MMM yyyy"
-      )}`
-        }
-</p>
+              {member.birth_date &&
+                `DOB: ${format(new Date(member.birth_date), "dd MMM yyyy")}`}
+            </p>
           </div>
         </div>
       );
     },
+  },
+
+  // ── Role (with filter) ─────────────────────────────────────────────────────
+  {
+    accessorKey: "role",
+    header: ({ column }: any) => {
+      const current = (column.getFilterValue() as string) || "all";
+
+      return (
+        <div className="flex items-center gap-2">
+          <span>Role</span>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-6 min-w-20 text-[10px]"
+              >
+                {current === "all" ? "All roles" : roleLabel(current)}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="w-40 bg-white border shadow-md">
+              <DropdownMenuRadioGroup
+                value={current}
+                onValueChange={(v) =>
+                  column.setFilterValue(v === "all" ? undefined : v)
+                }
+              >
+                <DropdownMenuRadioItem value="all" className="text-xs">
+                  All roles
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="admin" className="text-xs">
+                  Admin
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="employee" className="text-xs">
+                  Employee
+                </DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="user" className="text-xs">
+                  User
+                </DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      );
+    },
+    cell: ({ row }: any) => {
+      const member: Employee = row.original;
+      const role = member.role || "";
+      const tone =
+        role === "admin"
+          ? "bg-rose-50 text-rose-700"
+          : role === "user"
+            ? "bg-amber-50 text-amber-700"
+            : "bg-gray-100 text-gray-700";
+
+      return (
+        <div className="space-y-1">
+          <Badge className={`${tone} border-0 text-xs font-medium`}>
+            {roleLabel(role)}
+          </Badge>
+          {member.is_active === false && (
+            <p className="text-[10px] text-red-500">Inactive</p>
+          )}
+        </div>
+      );
+    },
+    // Server-side filter via ManageTeam; keep client filter as passthrough
+    filterFn: () => true,
   },
 
   // ── Position ───────────────────────────────────────────────────────────────
@@ -159,7 +227,7 @@ export const teamColumns = [
       const member: Employee = row.original;
       return (
         <div className="-space-y-0.5">
-          <p className="text-sm font-medium">{member.position}</p>
+          <p className="text-sm font-medium">{member.position || "—"}</p>
           <p className="text-xs text-gray-400">{member.phone}</p>
         </div>
       );
@@ -168,54 +236,40 @@ export const teamColumns = [
 
   // ── Department (with filter) ───────────────────────────────────────────────
   {
-  accessorKey: "department_name",
+    accessorKey: "department_name",
 
-  header: ({ column, table }: any) => {
-    const current =
-      (column.getFilterValue() as string) ||
-      "all";
+    header: ({ column, table }: any) => {
+      const current = (column.getFilterValue() as string) || "all";
 
-    const departments =
-      table.options.meta?.departments ||
-      [];
+      const departments = table.options.meta?.departments || [];
 
-    return (
-      <div className="flex items-center gap-2">
-        <span>Department</span>
+      return (
+        <div className="flex items-center gap-2">
+          <span>Department</span>
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-6 min-w-20 text-[10px]"
-            >
-              {current === "all"
-                ? "All depts"
-                : current}
-            </Button>
-          </DropdownMenuTrigger>
-
-          <DropdownMenuContent className="w-44 bg-white border shadow-md">
-            <DropdownMenuRadioGroup
-              value={current}
-              onValueChange={(v) =>
-                column.setFilterValue(
-                  v === "all"
-                    ? undefined
-                    : v
-                )
-              }
-            >
-              <DropdownMenuRadioItem
-                value="all"
-                className="text-xs"
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-6 min-w-20 text-[10px]"
               >
-                All departments
-              </DropdownMenuRadioItem>
+                {current === "all" ? "All depts" : current}
+              </Button>
+            </DropdownMenuTrigger>
 
-              {departments.map(
-                (d: any) => (
+            <DropdownMenuContent className="w-44 bg-white border shadow-md">
+              <DropdownMenuRadioGroup
+                value={current}
+                onValueChange={(v) =>
+                  column.setFilterValue(v === "all" ? undefined : v)
+                }
+              >
+                <DropdownMenuRadioItem value="all" className="text-xs">
+                  All departments
+                </DropdownMenuRadioItem>
+
+                {departments.map((d: any) => (
                   <DropdownMenuRadioItem
                     key={d.id}
                     value={d.name}
@@ -223,70 +277,30 @@ export const teamColumns = [
                   >
                     {d.name}
                   </DropdownMenuRadioItem>
-                )
-              )}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    );
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      );
+    },
+
+    cell: ({ row }: any) => {
+      const member = row.original;
+
+      return (
+        <Badge className="bg-gray-100 text-gray-700 border-0 text-xs font-medium">
+          {member.department_name || "—"}
+        </Badge>
+      );
+    },
+
+    filterFn: (row: any, _id: string, value: string) => {
+      if (!value) return true;
+
+      return row.original.department_name === value;
+    },
   },
-
-  cell: ({ row }: any) => {
-    const member = row.original;
-
-    return (
-      <Badge className="bg-gray-100 text-gray-700 border-0 text-xs font-medium">
-        {member.department_name}
-      </Badge>
-    );
-  },
-
-  filterFn: (
-    row: any,
-    _id: string,
-    value: string
-  ) => {
-    if (!value) return true;
-
-    return (
-      row.original.department_name ===
-      value
-    );
-  },
-},
-
-  // ── Visits received ────────────────────────────────────────────────────────
-  // {
-  //   accessorKey: "total_visits_received",
-  //   header: "Visits",
-  //   cell: ({ row }: any) => {
-  //     const member: Employee = row.original;
-  //     return (
-  //       <div className="-space-y-0.5">
-  //         <p className="text-sm font-medium">{member.total_visits_received} total</p>
-  //         <p className="text-xs text-gray-400">{member.visits_this_month} this month</p>
-  //       </div>
-  //     );
-  //   },
-  // },
-
-  // ── Pending approvals ──────────────────────────────────────────────────────
-  // {
-  //   accessorKey: "pending_approvals",
-  //   header: "Pending",
-  //   cell: ({ row }: any) => {
-  //     const count: number = row.original.pending_approvals;
-  //     if (count === 0)
-  //       return <span className="text-gray-300 text-sm">—</span>;
-  //     return (
-  //       <div className="flex items-center gap-1.5">
-  //         <AlertCircle size={13} className="text-amber-500 shrink-0" />
-  //         <span className="text-sm font-medium text-amber-700">{count} pending</span>
-  //       </div>
-  //     );
-  //   },
-  // },
 
   // ── Since (joined) ─────────────────────────────────────────────────────────
   {

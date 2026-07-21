@@ -1,8 +1,17 @@
 import { useState } from "react";
-import { useSelector } from "react-redux";
-import { CheckCircle2, Copy, KeyRound, Loader2, ShieldCheck } from "lucide-react";
-import { selectUser } from "@/lib/features/auth/authSlice";
+import { useDispatch, useSelector } from "react-redux";
 import {
+  CheckCircle2,
+  Copy,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  ShieldCheck,
+} from "lucide-react";
+import { selectUser, updateUserProfile } from "@/lib/features/auth/authSlice";
+import {
+  useDisableMFAMutation,
   useEnableAuthenticatorMutation,
   useSetupAuthenticatorMutation,
 } from "@/lib/features/auth/authApi";
@@ -16,6 +25,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { toast } from "sonner";
 
 type SetupDetails = {
@@ -24,14 +41,21 @@ type SetupDetails = {
 };
 
 export default function AuthenticatorSettings() {
+  const dispatch = useDispatch();
   const user = useSelector(selectUser);
   const [setupDetails, setSetupDetails] = useState<SetupDetails | null>(null);
   const [code, setCode] = useState("");
   const [enabledThisSession, setEnabledThisSession] = useState(false);
+  const [disableOpen, setDisableOpen] = useState(false);
+  const [disablePassword, setDisablePassword] = useState("");
+  const [disableOtp, setDisableOtp] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+
   const [setupAuthenticator, { isLoading: isStarting }] =
     useSetupAuthenticatorMutation();
   const [enableAuthenticator, { isLoading: isEnabling }] =
     useEnableAuthenticatorMutation();
+  const [disableMFA, { isLoading: isDisabling }] = useDisableMFAMutation();
 
   const isEnabled = Boolean(user?.is_2fa_enabled || enabledThisSession);
 
@@ -53,9 +77,36 @@ export default function AuthenticatorSettings() {
       setEnabledThisSession(true);
       setSetupDetails(null);
       setCode("");
+      if (user) {
+        dispatch(updateUserProfile({ ...user, is_2fa_enabled: true }));
+      }
       toast.success("Authenticator enabled");
     } catch (error) {
       console.error("Could not enable Authenticator", error);
+    }
+  };
+
+  const handleDisableMFA = async () => {
+    if (!disablePassword || disableOtp.length !== 6) return;
+
+    try {
+      await disableMFA({
+        password: disablePassword,
+        otp: disableOtp,
+      }).unwrap();
+
+      setEnabledThisSession(false);
+      setSetupDetails(null);
+      setCode("");
+      setDisableOpen(false);
+      setDisablePassword("");
+      setDisableOtp("");
+      if (user) {
+        dispatch(updateUserProfile({ ...user, is_2fa_enabled: false }));
+      }
+      toast.success("Authenticator MFA disabled");
+    } catch (error) {
+      console.error("Could not disable MFA", error);
     }
   };
 
@@ -108,16 +159,21 @@ export default function AuthenticatorSettings() {
           {isEnabled && !setupDetails ? (
             <div className="flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 p-4">
               <CheckCircle2 className="text-green-700 shrink-0" size={20} />
-              <div>
-                <p className="text-sm font-medium text-green-800">
-                  Authenticator MFA is enabled
-                </p>
-                <p className="text-xs text-green-700 mt-0.5">
-                  Your next login will ask for a code from your authenticator
-                  app.
-                </p>
+              <div className="space-y-3 flex-1">
+                <div>
+                  <p className="text-sm font-medium text-green-800">
+                    Authenticator MFA is enabled
+                  </p>
+                  <p className="text-xs text-green-700 mt-0.5">
+                    Your next login will ask for a code from your authenticator
+                    app.
+                  </p>
+                </div>
                 <Button
+                  type="button"
                   variant="outline"
+                  className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+                  onClick={() => setDisableOpen(true)}
                 >
                   Disable MFA
                 </Button>
@@ -189,7 +245,10 @@ export default function AuthenticatorSettings() {
               </div>
 
               <div className="border-t pt-4 space-y-2">
-                <label htmlFor="authenticator-code" className="text-sm font-medium">
+                <label
+                  htmlFor="authenticator-code"
+                  className="text-sm font-medium"
+                >
                   2. Enter the six-digit code
                 </label>
                 <div className="flex flex-col sm:flex-row gap-2 max-w-sm">
@@ -219,6 +278,95 @@ export default function AuthenticatorSettings() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={disableOpen}
+        onOpenChange={(open) => {
+          setDisableOpen(open);
+          if (!open) {
+            setDisablePassword("");
+            setDisableOtp("");
+            setShowPassword(false);
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Disable authenticator MFA</DialogTitle>
+            <DialogDescription>
+              Confirm with your password and a current authenticator code. You
+              will need to set up MFA again to re-enable it.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <label htmlFor="disable-mfa-password" className="text-sm font-medium">
+                Password
+              </label>
+              <div className="relative">
+                <Input
+                  id="disable-mfa-password"
+                  type={showPassword ? "text" : "password"}
+                  value={disablePassword}
+                  onChange={(event) => setDisablePassword(event.target.value)}
+                  placeholder="Your account password"
+                  autoComplete="current-password"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-maroon"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <Eye size={16} /> : <EyeOff size={16} />}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="disable-mfa-otp" className="text-sm font-medium">
+                Authenticator code
+              </label>
+              <Input
+                id="disable-mfa-otp"
+                value={disableOtp}
+                onChange={(event) =>
+                  setDisableOtp(
+                    event.target.value.replace(/\D/g, "").slice(0, 6),
+                  )
+                }
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="000000"
+                className="tracking-[0.35em] text-center font-semibold"
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDisableOpen(false)}
+              disabled={isDisabling}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleDisableMFA}
+              disabled={
+                !disablePassword || disableOtp.length !== 6 || isDisabling
+              }
+            >
+              {isDisabling && <Loader2 className="animate-spin" />}
+              Disable MFA
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

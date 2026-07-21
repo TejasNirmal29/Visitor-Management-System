@@ -2,19 +2,24 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { useDemoSaaS, useOrgLimits } from "@/lib/demoSaaSContext";
-import { useUpdateOrganizationMutation } from "@/lib/features/platform/platformApi";
+import {
+  useGetOrganizationByIdQuery,
+  useUpdateOrganizationMutation,
+} from "@/lib/features/platform/platformApi";
 import UsageMeter from "@/components/saas/UsageMeter";
 import DeactivateOrgModal from "@/components/saas/DeactivateOrgModal";
 import OrgPublicLinks from "@/components/saas/OrgPublicLinks";
-import { toast } from "sonner";
 
 export default function OrganizationDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { getOrg, setOrgActive, changePlan, applyAddon, plans } = useDemoSaaS();
   const [updateOrganization] = useUpdateOrganizationMutation();
-  const org = id ? getOrg(id) : undefined;
+
+  const {
+    data: org,
+    isLoading,
+    isError,
+  } = useGetOrganizationByIdQuery(id!, { skip: !id });
 
   const handleToggleActive = async () => {
     if (!org) return;
@@ -22,10 +27,23 @@ export default function OrganizationDetailPage() {
       id: org.id,
       body: { is_active: !org.is_active },
     }).unwrap();
-    setOrgActive(org.id, !org.is_active);
   };
 
-  if (!org) {
+  if (isLoading) {
+    return (
+      <section>
+        <AdminSubHeader
+          showBack
+          to="/admin/organizations"
+          heading="Organization"
+          subh="Loading…"
+        />
+        <p className="p-6 text-center text-muted-foreground">Loading…</p>
+      </section>
+    );
+  }
+
+  if (isError || !org) {
     return (
       <section>
         <AdminSubHeader
@@ -44,7 +62,22 @@ export default function OrganizationDetailPage() {
     );
   }
 
-  const { plan, limits } = useOrgLimits(org);
+  const usersUsed = org.usage?.users.used ?? org.total_users ?? 0;
+  const usersLimit = org.usage?.users.limit ?? org.no_of_users ?? null;
+  const adminsUsed = org.usage?.admins.used ?? org.total_admins ?? 0;
+  const adminsLimit = org.usage?.admins.limit ?? org.no_of_admins ?? null;
+  const visitorsUsed = org.usage?.visitors.used ?? org.total_visitors ?? 0;
+  const visitorsLimit = org.usage?.visitors.limit ?? org.no_of_visitors ?? null;
+
+  const storageUsedMb = Number(org.usage?.storage.used ?? org.storage_used ?? 0);
+  const storageLimitGb = org.usage?.storage.limit ?? org.storage_gb ?? null;
+  const storageUsedGb =
+    storageUsedMb > 0 ? Math.round((storageUsedMb / 1024) * 100) / 100 : 0;
+
+  const contact = org.email || org.contact_person || "—";
+  const location = [org.city, org.state, org.country, org.pincode]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <section>
@@ -52,7 +85,7 @@ export default function OrganizationDetailPage() {
         showBack
         to="/admin/organizations"
         heading={org.name}
-        subh={`${org.contact} · ${org.city}, ${org.state}`}
+        subh={`${contact} · ${org.city}, ${org.state}`}
       />
 
       <div className="px-4 lg:px-10 py-6 max-w-4xl mx-auto space-y-5">
@@ -72,9 +105,11 @@ export default function OrganizationDetailPage() {
               variant="outline"
               className="bg-rose-50 text-rose-700 border-rose-200"
             >
-              {plan?.name}
+              {org.plan_name || "—"}
             </Badge>
-            <span className="text-xs text-muted-foreground">slug- /{org.slug}</span>
+            <span className="text-xs text-muted-foreground">
+              slug- /{org.slug}
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" asChild>
@@ -90,125 +125,36 @@ export default function OrganizationDetailPage() {
         </div>
 
         <div className="bg-white border rounded-2xl p-4 lg:p-5 grid sm:grid-cols-2 gap-3 text-sm">
-          <Info label="Phone" value={org.phone} />
+          <Info label="Phone" value={org.phone || "—"} />
+          <Info label="Email" value={org.email || "—"} />
           <Info label="GSTIN" value={org.gstin || "—"} />
           <Info label="Address" value={org.address || "—"} />
-          <Info
-            label="Location"
-            value={`${org.city}, ${org.state}, ${org.country} ${org.pincode}`}
-          />
+          <Info label="Location" value={location || "—"} />
         </div>
 
-        <OrgPublicLinks
-          slug={org.slug}
-          showEmployeePreschedule={Boolean(
-            plan?.features.includes("pre_schedule_check_in"),
-          )}
-        />
-
-        {org.admin && (
-          <div className="bg-white border rounded-2xl p-4 lg:p-5 grid sm:grid-cols-2 gap-3 text-sm">
-            <h3 className="font-semibold text-gray-800 sm:col-span-2">
-              Org admin
-            </h3>
-            <Info
-              label="Name"
-              value={`${org.admin.first_name} ${org.admin.last_name}`}
-            />
-            <Info label="Email" value={org.admin.email} />
-            <Info label="Phone" value={org.admin.phone} />
-          </div>
-        )}
+        <OrgPublicLinks links={org.links ?? []} />
 
         <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-3">
           <h3 className="font-semibold text-gray-800">Usage</h3>
-          <UsageMeter label="Users" used={org.users_used} limit={limits.users} />
-          <UsageMeter
-            label="Admins"
-            used={org.org_admins_used}
-            limit={limits.org_admins}
-          />
+          <UsageMeter label="Users" used={usersUsed} limit={usersLimit} />
+          <UsageMeter label="Admins" used={adminsUsed} limit={adminsLimit} />
           <UsageMeter
             label="Visitors"
-            used={org.visitors_used}
-            limit={limits.visitors}
+            used={visitorsUsed}
+            limit={visitorsLimit}
           />
           <UsageMeter
             label="Storage"
-            used={org.storage_gb_used}
-            limit={limits.storage_gb}
+            used={storageUsedGb}
+            limit={storageLimitGb}
             unit=" GB"
           />
         </div>
 
-        <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-3">
-          <h3 className="font-semibold text-gray-800">Change plan</h3>
-          <div className="flex flex-wrap gap-2">
-            {plans
-              .filter((p) => p.is_active || p.id === org.plan_id)
-              .map((p) => (
-              <Button
-                key={p.id}
-                size="sm"
-                variant={plan?.id === p.id ? "default" : "outline"}
-                className={
-                  plan?.id === p.id
-                    ? "bg-maroon hover:bg-maroon-dark text-white"
-                    : ""
-                }
-                onClick={() => {
-                  changePlan(org.id, p.id);
-                  toast.success(`Plan set to ${p.name} (demo)`);
-                }}
-              >
-                {p.name}
-              </Button>
-            ))}
-          </div>
-        </div>
-
-        <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-3">
-          <h3 className="font-semibold text-gray-800">Modular upgrades</h3>
-          <p className="text-xs text-muted-foreground">
-            Increase a single limit without changing the base plan.
-          </p>
-          <div className="grid sm:grid-cols-2 gap-2">
-            <AddonBtn
-              label="+5 Users"
-              onClick={() => {
-                applyAddon(org.id, "extra_users", 5);
-                toast.success("Added +5 users (demo)");
-              }}
-            />
-            <AddonBtn
-              label="+1 Admin"
-              onClick={() => {
-                applyAddon(org.id, "extra_org_admins", 1);
-                toast.success("Added +1 admin (demo)");
-              }}
-            />
-            <AddonBtn
-              label="+500 Visitors"
-              onClick={() => {
-                applyAddon(org.id, "extra_visitors", 500);
-                toast.success("Added +500 visitors (demo)");
-              }}
-            />
-            <AddonBtn
-              label="+10 GB Storage"
-              onClick={() => {
-                applyAddon(org.id, "extra_storage_gb", 10);
-                toast.success("Added +10 GB storage (demo)");
-              }}
-            />
-          </div>
-          <p className="text-xs text-muted-foreground pt-1">
-            Current extras: users +{org.extra_users}, admins +{org.extra_org_admins},
-            visitors +{org.extra_visitors}, storage +{org.extra_storage_gb} GB
-          </p>
-        </div>
-
-        <Button variant="outline" onClick={() => navigate("/admin/organizations")}>
+        <Button
+          variant="outline"
+          onClick={() => navigate("/admin/organizations")}
+        >
           Back to organizations
         </Button>
       </div>
@@ -224,19 +170,5 @@ function Info({ label, value }: { label: string; value: string }) {
       </p>
       <p className="font-medium text-gray-800">{value}</p>
     </div>
-  );
-}
-
-function AddonBtn({
-  label,
-  onClick,
-}: {
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <Button type="button" variant="outline" className="justify-start" onClick={onClick}>
-      {label}
-    </Button>
   );
 }

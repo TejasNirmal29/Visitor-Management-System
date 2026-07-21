@@ -94,6 +94,7 @@ export const authApi = api.injectEndpoints({
                 method: "POST",
                 body,
             }),
+            invalidatesTags: ["PlatformAdmins"],
         }),
 
         getMe: builder.query({
@@ -190,6 +191,18 @@ export const authApi = api.injectEndpoints({
             invalidatesTags: ["Auth"],
         }),
 
+        disableMFA: builder.mutation<
+            any,
+            { password: string; otp: string }
+        >({
+            query: (body) => ({
+                url: "/api/v1/auth/mfa/disable",
+                method: "POST",
+                body,
+            }),
+            invalidatesTags: ["Auth"],
+        }),
+
         verifyAuthenticator: builder.mutation<any, AuthenticatorVerifyPayload>({
             query: (body) => ({
                 url: "/api/v1/auth/login/verify",
@@ -224,6 +237,7 @@ export const {
     useSendOtpMutation,
     useSetupAuthenticatorMutation,
     useEnableAuthenticatorMutation,
+    useDisableMFAMutation,
     useVerifyAuthenticatorMutation,
     useLazyGetMeQuery,
     // useConnectGoogleCalendarMutation

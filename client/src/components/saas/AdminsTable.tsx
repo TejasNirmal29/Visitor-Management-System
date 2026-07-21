@@ -13,10 +13,13 @@ interface AdminsTableProps {
   page: number;
   onPrevious: () => void;
   onNext: () => void;
+  isFetching?: boolean;
   setPlatformAdminActive: (
     id: string,
     is_active: boolean,
-  ) => { ok: boolean; reason?: string };
+  ) =>
+    | { ok: boolean; reason?: string }
+    | Promise<{ ok: boolean; reason?: string }>;
 }
 
 export default function AdminsTable({
@@ -29,6 +32,7 @@ export default function AdminsTable({
   page,
   onPrevious,
   onNext,
+  isFetching,
   setPlatformAdminActive,
 }: AdminsTableProps) {
   const meta = useMemo(
@@ -50,6 +54,7 @@ export default function AdminsTable({
           page={page}
           onPrevious={onPrevious}
           onNext={onNext}
+          isFetching={isFetching}
         />
       </div>
     </section>

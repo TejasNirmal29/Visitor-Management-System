@@ -1,59 +1,93 @@
+import { useMemo } from "react";
+import { useSelector } from "react-redux";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import UsageMeter from "@/components/saas/UsageMeter";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import {
-  DEMO_CURRENT_ORG_ID,
-  formatLimit,
-  getEffectiveLimits,
-  PLAN_FEATURE_OPTIONS,
-} from "@/data/demoSaaS";
-import { useDemoSaaS } from "@/lib/demoSaaSContext";
+import { formatLimit, PLAN_FEATURE_OPTIONS } from "@/data/demoSaaS";
+import { selectUser } from "@/lib/features/auth/authSlice";
+import { useGetOrganizationByIdQuery } from "@/lib/features/platform/platformApi";
 import { CircleCheck } from "lucide-react";
-import { useMemo } from "react";
-import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+
+function enabledFeatureKeys(
+  features: Record<string, boolean> | string[] | null | undefined,
+): Set<string> {
+  if (Array.isArray(features)) {
+    return new Set(features);
+  }
+  if (features && typeof features === "object") {
+    return new Set(
+      Object.entries(features)
+        .filter(([, enabled]) => Boolean(enabled))
+        .map(([key]) => key),
+    );
+  }
+  return new Set();
+}
 
 export default function SubscriptionPage() {
-  const { getOrg, getPlan, createUpgradeRequest, upgradeRequests } =
-    useDemoSaaS();
-  const org = getOrg(DEMO_CURRENT_ORG_ID);
-  const plan = org ? getPlan(org.plan_id) : undefined;
-  const limits = useMemo(
-    () => (org ? getEffectiveLimits(org, plan) : null),
-    [org, plan],
+  const user = useSelector(selectUser);
+  const organizationId = user?.organization_id ?? "";
+
+  const {
+    data: org,
+    isLoading,
+    isError,
+  } = useGetOrganizationByIdQuery(organizationId, {
+    skip: !organizationId,
+  });
+
+  const usersUsed = org?.usage?.users.used ?? org?.total_users ?? 0;
+  const usersLimit = org?.usage?.users.limit ?? org?.no_of_users ?? null;
+  const adminsUsed = org?.usage?.admins.used ?? org?.total_admins ?? 0;
+  const adminsLimit = org?.usage?.admins.limit ?? org?.no_of_admins ?? null;
+  const visitorsUsed = org?.usage?.visitors.used ?? org?.total_visitors ?? 0;
+  const visitorsLimit =
+    org?.usage?.visitors.limit ?? org?.no_of_visitors ?? null;
+
+  const storageUsedMb = Number(
+    org?.usage?.storage.used ?? org?.storage_used ?? 0,
   );
+  const storageLimitGb = org?.usage?.storage.limit ?? org?.storage_gb ?? null;
+  const storageUsedGb =
+    storageUsedMb > 0 ? Math.round((storageUsedMb / 1024) * 100) / 100 : 0;
 
   const includedFeatures = useMemo(() => {
-    const keys = new Set(plan?.features ?? []);
+    const keys = enabledFeatureKeys(org?.features);
     return PLAN_FEATURE_OPTIONS.filter((f) => keys.has(f.key));
-  }, [plan?.features]);
+  }, [org?.features]);
 
-  const pendingRequest = useMemo(
-    () =>
-      org
-        ? upgradeRequests.find(
-            (r) => r.org_id === org.id && r.status === "pending",
-          )
-        : undefined,
-    [org, upgradeRequests],
-  );
+  if (!organizationId) {
+    return (
+      <section>
+        <AdminSubHeader
+          showBack
+          to="/org"
+          heading="Subscription"
+          subh="Your plan limits and current usage"
+        />
+        <p className="p-6 text-center text-muted-foreground">
+          No organization is linked to this account.
+        </p>
+      </section>
+    );
+  }
 
-  const handleRequestUpgrade = () => {
-    if (!org) return;
-    const result = createUpgradeRequest({
-      org_id: org.id,
-      message: `Upgrade request from ${org.name} (current plan: ${plan?.name ?? "—"})`,
-    });
-    if (!result.ok) {
-      toast.error(result.reason || "Could not send request");
-      return;
-    }
-    toast.success("Upgrade request sent", {
-      description: "Platform admins can review this on Overview.",
-    });
-  };
+  if (isLoading) {
+    return (
+      <section>
+        <AdminSubHeader
+          showBack
+          to="/org"
+          heading="Subscription"
+          subh="Your plan limits and current usage"
+        />
+        <p className="p-6 text-center text-muted-foreground">Loading…</p>
+      </section>
+    );
+  }
 
-  if (!org || !limits) {
+  if (isError || !org) {
     return (
       <section>
         <AdminSubHeader
@@ -91,7 +125,7 @@ export default function SubscriptionPage() {
               variant="outline"
               className="bg-rose-50 text-rose-700 border-rose-200"
             >
-              {plan?.name ?? "—"} plan
+              {org.plan_name ?? "—"} plan
             </Badge>
           </div>
 
@@ -100,28 +134,26 @@ export default function SubscriptionPage() {
               <p className="text-[11px] uppercase text-muted-foreground">
                 Users included
               </p>
-              <p className="font-semibold">{formatLimit(limits.users)}</p>
+              <p className="font-semibold">{formatLimit(usersLimit)}</p>
             </div>
             <div>
               <p className="text-[11px] uppercase text-muted-foreground">
                 Admins included
               </p>
-              <p className="font-semibold">{formatLimit(limits.org_admins)}</p>
+              <p className="font-semibold">{formatLimit(adminsLimit)}</p>
             </div>
             <div>
               <p className="text-[11px] uppercase text-muted-foreground">
                 Visitors included
               </p>
-              <p className="font-semibold">{formatLimit(limits.visitors)}</p>
+              <p className="font-semibold">{formatLimit(visitorsLimit)}</p>
             </div>
             <div>
               <p className="text-[11px] uppercase text-muted-foreground">
                 Storage
               </p>
               <p className="font-semibold">
-                {limits.storage_gb == null
-                  ? "Custom"
-                  : `${limits.storage_gb} GB`}
+                {storageLimitGb == null ? "Custom" : `${storageLimitGb} GB`}
               </p>
             </div>
           </div>
@@ -129,21 +161,17 @@ export default function SubscriptionPage() {
 
         <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-3">
           <h3 className="font-semibold text-gray-800">Current usage</h3>
-          <UsageMeter label="Users" used={org.users_used} limit={limits.users} />
-          <UsageMeter
-            label="Admins"
-            used={org.org_admins_used}
-            limit={limits.org_admins}
-          />
+          <UsageMeter label="Users" used={usersUsed} limit={usersLimit} />
+          <UsageMeter label="Admins" used={adminsUsed} limit={adminsLimit} />
           <UsageMeter
             label="Visitors"
-            used={org.visitors_used}
-            limit={limits.visitors}
+            used={visitorsUsed}
+            limit={visitorsLimit}
           />
           <UsageMeter
             label="Storage"
-            used={org.storage_gb_used}
-            limit={limits.storage_gb}
+            used={storageUsedGb}
+            limit={storageLimitGb}
             unit=" GB"
           />
         </div>
@@ -171,51 +199,20 @@ export default function SubscriptionPage() {
               ))}
             </ul>
           )}
-          {plan?.support && (
+          {org.support && (
             <p className="mt-4 pt-3 border-t text-xs text-muted-foreground">
-              Support: {plan.support}
+              Support: {org.support}
             </p>
           )}
         </div>
 
-        {(org.extra_users > 0 ||
-          org.extra_org_admins > 0 ||
-          org.extra_visitors > 0 ||
-          org.extra_storage_gb > 0) && (
-          <div className="bg-white border rounded-2xl p-4 lg:p-5 text-sm">
-            <h3 className="font-semibold text-gray-800 mb-2">Active add-ons</h3>
-            <ul className="space-y-1 text-muted-foreground">
-              {org.extra_users > 0 && <li>+{org.extra_users} users</li>}
-              {org.extra_org_admins > 0 && (
-                <li>+{org.extra_org_admins} admins</li>
-              )}
-              {org.extra_visitors > 0 && (
-                <li>+{org.extra_visitors} visitors</li>
-              )}
-              {org.extra_storage_gb > 0 && (
-                <li>+{org.extra_storage_gb} GB storage</li>
-              )}
-            </ul>
-          </div>
-        )}
-
-        
-
-        <div className="space-y-2">
-          {pendingRequest && (
-            <p className="text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-              You already have a pending upgrade request. Platform admins will
-              review it shortly.
-            </p>
-          )}
-          <Button
+        <Button
             className="bg-maroon hover:bg-maroon-dark text-white w-full sm:w-auto"
-            onClick={handleRequestUpgrade}
-            disabled={Boolean(pendingRequest)}
+            // onClick={handleRequestUpgrade}
+            // disabled={Boolean(pendingRequest)}
           >
-            {pendingRequest ? "Request pending" : "Request upgrade"}
+             Request upgrade
           </Button>
-        </div>
       </div>
     </section>
   );

@@ -25,6 +25,7 @@ interface AdminDataTableProps {
   page?: number;
   onPrevious: () => void;
   onNext: () => void;
+  isFetching?: boolean;
   meta?: Record<string, any>;
 }
 
@@ -38,6 +39,7 @@ export function AdminDataTable({
   page = 1,
   onPrevious,
   onNext,
+  isFetching = false,
   meta,
 }: AdminDataTableProps) {
   const table = useReactTable({
@@ -69,7 +71,16 @@ export function AdminDataTable({
           ))}
         </TableHeader>
         <TableBody>
-          {table.getRowModel().rows.length ? (
+          {isFetching ? (
+            <TableRow>
+              <TableCell
+                colSpan={columns.length}
+                className="text-center py-8 text-gray-400"
+              >
+                Loading…
+              </TableCell>
+            </TableRow>
+          ) : table.getRowModel().rows.length ? (
             table.getRowModel().rows.map((row) => (
               <TableRow key={row.id} className="hover:bg-muted">
                 {row.getVisibleCells().map((cell) => (

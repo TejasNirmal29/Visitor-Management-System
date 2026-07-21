@@ -76,16 +76,23 @@ const registerUserService = async (userData) => {
 
 const loginUserService = async (email, password, ip) => {
   const users = await sql`
-    SELECT
-      u.*,
-      o.*
-    FROM "Users" u
-    LEFT JOIN "Organizations" o
-      ON o.id = u.organization_id
-    WHERE
-      u.email = ${email}
+        SELECT 
+            *
+        FROM "Users" WHERE "email" = ${email}
+    `;
+  // const users = await sql`
+  //   SELECT
+  //     u.*,
+  //     o.*
+  //   FROM "Users" u
+  //   LEFT JOIN "Organizations" o
+  //     ON o.id = u.organization_id
+  //   WHERE
+  //     u.email = ${email}
       
-  `;
+  // `;
+
+  
 
   if (!users || users.length === 0) {
     const audit_data = {
@@ -102,20 +109,20 @@ const loginUserService = async (email, password, ip) => {
     throw new ApiError(401, "Invalid credentials");
   }
 
-  if((users.role === "admin" || users.role === "user") && user.organization_id !== null){
-    const audit_data = {
-      ip: ip,
-      action: "signin_failed",
-      audit_record: {
-        email,
-        error: "Not allowed to use this app",
-      },
-      message: "Not allowed to use this app",
-    };
+  // if((users.role === "admin" || users.role === "user") && user.organization_id !== null){
+  //   const audit_data = {
+  //     ip: ip,
+  //     action: "signin_failed",
+  //     audit_record: {
+  //       email,
+  //       error: "Not allowed to use this app",
+  //     },
+  //     message: "Not allowed to use this app",
+  //   };
 
-    await auditService(audit_data, user.organization_id);
-    throw new ApiError(403, "Not allowed to use this app");
-  }
+  //   await auditService(audit_data, user.organization_id);
+  //   throw new ApiError(403, "Not allowed to use this app");
+  // }
 
   const user = users[0];
 

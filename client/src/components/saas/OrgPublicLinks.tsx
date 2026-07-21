@@ -20,42 +20,73 @@ async function copyText(label: string, url: string) {
   }
 }
 
+function describeLink(url: string) {
+  if (url.includes("/visitor-check-in/")) {
+    return {
+      key: "visitor",
+      label: "Visitor check-in",
+      hint: "Lobby QR / walk-in visitors",
+    };
+  }
+  if (url.includes("/employee/")) {
+    return {
+      key: "employee",
+      label: "Employee pre-schedule",
+      hint: "Share with employees / HR",
+    };
+  }
+  return {
+    key: url,
+    label: "Public link",
+    hint: "Organization public URL",
+  };
+}
+
 type OrgPublicLinksProps = {
-  slug: string;
-  /** Compact card for embedding in settings / detail pages */
+  /** Prefer API `links` array when available */
+  links?: string[];
+  /** Fallback when `links` is not provided (e.g. settings page) */
+  slug?: string;
   className?: string;
   /**
+   * Only used with `slug` fallback.
    * Employee pre-schedule is a plan feature (`pre_schedule_check_in`).
-   * Basic does not include it — hide the link when false.
    */
   showEmployeePreschedule?: boolean;
 };
 
 export default function OrgPublicLinks({
-  slug,
+  links,
+  slug = "",
   className = "",
   showEmployeePreschedule = true,
 }: OrgPublicLinksProps) {
-  const links = getOrgPublicLinks(slug);
+  const rows =
+    links && links.length > 0
+      ? links.map((url) => ({ ...describeLink(url), url }))
+      : (() => {
+          const generated = getOrgPublicLinks(slug);
+          return [
+            {
+              key: "visitor",
+              label: "Visitor check-in",
+              hint: "Lobby QR / walk-in visitors",
+              url: generated.visitorCheckIn,
+            },
+            ...(showEmployeePreschedule
+              ? [
+                  {
+                    key: "employee",
+                    label: "Employee pre-schedule",
+                    hint: "Share with employees / HR",
+                    url: generated.employeePreschedule,
+                  },
+                ]
+              : []),
+          ];
+        })();
 
-  const rows = [
-    {
-      key: "visitor",
-      label: "Visitor check-in",
-      hint: "Lobby QR / walk-in visitors",
-      url: links.visitorCheckIn,
-    },
-    ...(showEmployeePreschedule
-      ? [
-          {
-            key: "employee",
-            label: "Employee pre-schedule",
-            hint: "Share with employees / HR",
-            url: links.employeePreschedule,
-          },
-        ]
-      : []),
-  ];
+  if (rows.length === 0) return null;
 
   return (
     <div
@@ -66,9 +97,8 @@ export default function OrgPublicLinks({
         <div>
           <h3 className="font-semibold text-gray-800 text-sm">Public links</h3>
           <p className="text-xs text-muted-foreground">
-            {showEmployeePreschedule
-              ? "These URLs are tied to this organization’s slug. Share or print as QR for facilities and HR."
-              : "This URL is tied to this organization’s slug. Share or print as a QR for facilities."}
+            These URLs are tied to this organization. Share or print as QR for
+            facilities and HR.
           </p>
         </div>
       </div>

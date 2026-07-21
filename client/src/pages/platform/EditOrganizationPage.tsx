@@ -29,7 +29,7 @@ function orgToFormValues(org: ApiOrganization): EditOrganizationFormValues {
     city: org.city,
     state: org.state,
     country: org.country,
-    pincode: org.pincode,
+    pincode: org.pincode || "",
   };
 }
 

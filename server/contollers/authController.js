@@ -136,6 +136,8 @@ const loginUser = asyncHandler(async (req, res) => {
     // VALIDATE PASSWORD
     const user = await loginUserService(email, password, req.ip);
 
+    
+
     if (!user) {
         const audit_data = {
             "ip": req.ip,

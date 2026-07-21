@@ -73,6 +73,7 @@ export type Organization = {
   pincode: string;
   gstin: string;
   plan_id: string;
+  plan_name?: string;
   is_active: boolean;
   extra_users: number;
   extra_org_admins: number;
@@ -83,6 +84,13 @@ export type Organization = {
   visitors_used: number;
   storage_gb_used: number;
   created_at: string;
+  /** Plan limits from API (no extra add-ons) */
+  limits?: {
+    users: number | null;
+    org_admins: number | null;
+    visitors: number | null;
+    storage_gb: number | null;
+  };
   admin?: {
     first_name: string;
     last_name: string;
@@ -249,19 +257,24 @@ export function getPlanById(planId: string, plans: Plan[] = DEMO_PLANS) {
 }
 
 export function getEffectiveLimits(org: Organization, plan?: Plan) {
-  const p = plan ?? getPlanById(org.plan_id);
+  if (org.limits) {
+    return org.limits;
+  }
+
+  if (plan) {
+    return {
+      users: plan.no_users ?? null,
+      org_admins: plan.no_org_admins ?? null,
+      visitors: plan.no_visitors ?? null,
+      storage_gb: plan.storage_gb ?? null,
+    };
+  }
+
   return {
-    users: p?.no_users == null ? null : p.no_users + org.extra_users,
-    org_admins:
-      p?.no_org_admins == null
-        ? null
-        : p.no_org_admins + org.extra_org_admins,
-    visitors:
-      p?.no_visitors == null ? null : p.no_visitors + org.extra_visitors,
-    storage_gb:
-      p?.storage_gb == null
-        ? org.extra_storage_gb || null
-        : p.storage_gb + org.extra_storage_gb,
+    users: null,
+    org_admins: null,
+    visitors: null,
+    storage_gb: null,
   };
 }
 
