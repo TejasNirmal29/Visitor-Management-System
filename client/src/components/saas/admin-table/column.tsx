@@ -7,8 +7,9 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Ban } from "lucide-react";
+import { Ban, Pencil } from "lucide-react";
 import { format, parseISO, formatDistanceToNow } from "date-fns";
+import { Link } from "react-router-dom";
 import { getNameInitials } from "@/lib/utils/helperFunctions";
 import type { PlatformAdmin } from "@/data/demoSaaS";
 import DeactivateOrgModal from "@/components/saas/DeactivateOrgModal";
@@ -146,32 +147,43 @@ export const platformAdminColumns = [
         | undefined;
       const setPlatformAdminActive = table.options.meta
         ?.setPlatformAdminActive as
-        | ((id: string, is_active: boolean) => { ok: boolean; reason?: string })
+        | ((
+            id: string,
+            is_active: boolean,
+          ) =>
+            | { ok: boolean; reason?: string }
+            | Promise<{ ok: boolean; reason?: string }>)
         | undefined;
       const isSelf = currentUserId === admin.id;
       const canDeactivateOthers = !isSelf;
 
       return (
         <div className="flex items-center gap-2 justify-end">
+          <Button
+            variant="outline"
+            size="xs"
+            className="hover:bg-maroon hover:text-white cursor-pointer"
+            asChild
+            title="Edit"
+          >
+            <Link to={`/admin/admins/${admin.id}/edit`}>
+              <Pencil size={14} />
+            </Link>
+          </Button>
+
           {canDeactivateOthers ? (
             <DeactivateOrgModal
               orgName={`${admin.first_name} ${admin.last_name}`}
               isActive={admin.is_active}
               entityLabel="admin"
-              onConfirm={() => {
-                const result = setPlatformAdminActive?.(
+              onConfirm={async () => {
+                const result = await setPlatformAdminActive?.(
                   admin.id,
                   !admin.is_active,
                 );
                 if (result && !result.ok) {
                   toast.error(result.reason || "Cannot update admin status");
-                  return;
                 }
-                toast.success(
-                  admin.is_active
-                    ? `"${admin.first_name}" deactivated (demo)`
-                    : `"${admin.first_name}" activated (demo)`,
-                );
               }}
             />
           ) : (

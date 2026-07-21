@@ -73,33 +73,140 @@ async function seed() {
       },
     ];
 
-    const planResult = await client.query(
-      `SELECT id FROM public."Plans" WHERE type = 'business' LIMIT 1`,
-    );
-    let planId = planResult.rows[0]?.id;
+    const demoPlans = [
+      {
+        type: "basic",
+        name: "Basic",
+        no_of_users: 5,
+        no_of_admins: 1,
+        no_of_visitors: 500,
+        storage_gb: 10,
+        price: 999,
+        support: "48/hrs Support",
+        description: "Entry plan with walk-in check-in only.",
+        features: {
+          walk_in_check_in: true,
+          email_notifications: true,
+          audit_logs: true,
+          role_based_access: true,
+        },
+      },
+      {
+        type: "business",
+        name: "Business",
+        no_of_users: 25,
+        no_of_admins: 5,
+        no_of_visitors: 10000,
+        storage_gb: 60,
+        price: 2999,
+        support: "24/hrs Support",
+        description: "Mid-tier plan with pre-scheduling and MFA.",
+        features: {
+          walk_in_check_in: true,
+          pre_schedule_check_in: true,
+          email_notifications: true,
+          audit_logs: true,
+          role_based_access: true,
+          mfa_security: true,
+        },
+      },
+      {
+        type: "enterprise",
+        name: "Enterprise",
+        no_of_users: 100,
+        no_of_admins: 20,
+        no_of_visitors: 50000,
+        storage_gb: 500,
+        price: 9999,
+        support: "8/5 Dedicated Support",
+        description: "Full-featured plan for large organizations.",
+        features: {
+          walk_in_check_in: true,
+          pre_schedule_check_in: true,
+          email_notifications: true,
+          audit_logs: true,
+          role_based_access: true,
+          mfa_security: true,
+          smart_reports: true,
+        },
+      },
+    ];
+
+    let planId = null;
+
+    for (const plan of demoPlans) {
+      const planResult = await client.query(
+        `SELECT id FROM public."Plans" WHERE type = $1 LIMIT 1`,
+        [plan.type],
+      );
+      const existingPlanId = planResult.rows[0]?.id;
+
+      if (!existingPlanId) {
+        const insertedPlan = await client.query(
+          `
+            INSERT INTO public."Plans"
+              (
+                name, type, no_of_users, no_of_admins, no_of_visitors,
+                storage_gb, features, description, support, price, is_active
+              )
+            VALUES
+              ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, true)
+            RETURNING id
+          `,
+          [
+            plan.name,
+            plan.type,
+            plan.no_of_users,
+            plan.no_of_admins,
+            plan.no_of_visitors,
+            plan.storage_gb,
+            JSON.stringify(plan.features),
+            plan.description,
+            plan.support,
+            plan.price,
+          ],
+        );
+        if (plan.type === "business") {
+          planId = insertedPlan.rows[0].id;
+        }
+      } else {
+        await client.query(
+          `
+            UPDATE public."Plans"
+            SET
+              name = $2,
+              no_of_users = $3,
+              no_of_admins = $4,
+              no_of_visitors = $5,
+              storage_gb = $6,
+              features = $7::jsonb,
+              description = $8,
+              support = $9,
+              price = $10,
+              is_active = true
+            WHERE id = $1
+          `,
+          [
+            existingPlanId,
+            plan.name,
+            plan.no_of_users,
+            plan.no_of_admins,
+            plan.no_of_visitors,
+            plan.storage_gb,
+            JSON.stringify(plan.features),
+            plan.description,
+            plan.support,
+            plan.price,
+          ],
+        );
+        if (plan.type === "business") {
+          planId = existingPlanId;
+        }
+      }
+    }
 
     if (!planId) {
-      const insertedPlan = await client.query(
-        `
-          INSERT INTO public."Plans"
-            (name, type, no_of_users, no_of_visitors, storage_gb, features, price, is_active)
-          VALUES
-            ($1, 'business', 25, 10000, 60, $2::jsonb, 2999, true)
-          RETURNING id
-        `,
-        [
-          "Business",
-          JSON.stringify({
-            walk_in_check_in: true,
-            pre_schedule_check_in: true,
-            email_notifications: true,
-            audit_logs: true,
-            role_based_access: true,
-            mfa_security: true,
-          }),
-        ],
-      );
-      planId = insertedPlan.rows[0].id;
+      throw new Error('Business plan could not be seeded.');
     }
 
     const orgResult = await client.query(
@@ -114,10 +221,11 @@ async function seed() {
           INSERT INTO public."Organizations"
             (
               plan_id, name, contact_person, phone, email, gstin, address,
-              city, state, country, pincode, is_active, slug
+              city, state, country, pincode, is_active, slug, storage_used,
+              updated_at
             )
           VALUES
-            ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, $12)
+            ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, $12, 0, now())
           RETURNING id
         `,
         [
@@ -140,7 +248,7 @@ async function seed() {
       await client.query(
         `
           UPDATE public."Organizations"
-          SET plan_id = $1, is_active = true
+          SET plan_id = $1, is_active = true, updated_at = now()
           WHERE id = $2
         `,
         [planId, organizationId],
@@ -158,9 +266,9 @@ async function seed() {
           INSERT INTO public."Users"
             (
               first_name, last_name, email, phone, role, password,
-              birth_date, organization_id
+              birth_date, organization_id, is_active, is_verified
             )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, true)
           ON CONFLICT (email) DO UPDATE
           SET first_name = EXCLUDED.first_name,
               last_name = EXCLUDED.last_name,
@@ -168,7 +276,9 @@ async function seed() {
               role = EXCLUDED.role,
               password = EXCLUDED.password,
               birth_date = EXCLUDED.birth_date,
-              organization_id = EXCLUDED.organization_id
+              organization_id = EXCLUDED.organization_id,
+              is_active = EXCLUDED.is_active,
+              is_verified = EXCLUDED.is_verified
           RETURNING id, email, role
         `,
         [
@@ -188,7 +298,7 @@ async function seed() {
     await client.query(
       `
         UPDATE public."Organizations"
-        SET org_admin_id = $1
+        SET org_admin_id = $1, updated_at = now()
         WHERE id = $2
       `,
       [seeded.orgAdmin.id, organizationId],

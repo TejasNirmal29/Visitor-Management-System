@@ -34,13 +34,13 @@ export const PLATFORM_SUPER_ADMIN_TASKS = [
     bg: "bg-rose-700 shadow-lg shadow-rose-700/40",
     path: "/admin/admins",
   },
-  {
-    key: "overview",
-    label: "Overview",
-    icon: LayoutDashboard,
-    bg: "bg-cyan-700 shadow-lg shadow-cyan-700/40",
-    path: "/admin/overview",
-  },
+  // {
+  //   key: "overview",
+  //   label: "Overview",
+  //   icon: LayoutDashboard,
+  //   bg: "bg-cyan-700 shadow-lg shadow-cyan-700/40",
+  //   path: "/admin/overview",
+  // },
   {
     key: "settings",
     label: "Settings",

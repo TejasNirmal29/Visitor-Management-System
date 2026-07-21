@@ -191,29 +191,45 @@ export const addOrgAdminValidator = [
     .isMobilePhone("any")
     .withMessage("Invalid phone number"),
 
-  body("address")
-    .trim()
-    .optional(),
+  body("password")
+    .optional()
+    .isLength({ min: 6 })
+    .withMessage("Password must be at least 6 characters")
+    .matches(/^(?=.*[A-Z])(?=.*[!@#$%^&*])/)
+    .withMessage(
+      "Password must contain at least one uppercase letter and one special character (!@#$%^&*)"
+    ),
 
-  body("city")
+  body("organization_id")
     .trim()
-    .optional(),
-
-  body("state")
-    .trim()
-    .optional(),
-
-  body("country")
-    .trim()
-    .optional(),
-
-  body("pincode")
-    .trim()
-    .optional(),
-    
-
-  
+    .notEmpty()
+    .withMessage("Organization id is required")
+    .isUUID()
+    .withMessage("Invalid organization id"),
 ];
+
+export const PLAN_FEATURE_KEYS = [
+  "walk_in_check_in",
+  "pre_schedule_check_in",
+  "email_notifications",
+  "audit_logs",
+  "role_based_access",
+  "mfa_security",
+  "smart_reports",
+];
+
+export const PLAN_SUPPORT_LEVELS = [
+  "48/hrs Support",
+  "24/hrs Support",
+  "8/5 Dedicated Support",
+];
+
+const isValidFeaturesObject = (features) => {
+  if (!features || typeof features !== "object" || Array.isArray(features)) {
+    return false;
+  }
+  return Object.keys(features).every((key) => PLAN_FEATURE_KEYS.includes(key));
+};
 
 export const addPlanValidator = [
   body("name")
@@ -257,7 +273,25 @@ export const addPlanValidator = [
     .notEmpty()
     .withMessage("Features are required")
     .isObject()
-    .withMessage("Features must be a valid JSON object"),
+    .withMessage("Features must be a valid JSON object")
+    .custom((features) => {
+      if (!isValidFeaturesObject(features)) {
+        throw new Error(
+          `Features keys must be one of: ${PLAN_FEATURE_KEYS.join(", ")}`,
+        );
+      }
+      return true;
+    }),
+
+  body("support")
+    .optional()
+    .isIn(PLAN_SUPPORT_LEVELS)
+    .withMessage(
+      `Support must be one of: ${PLAN_SUPPORT_LEVELS.join(", ")}`,
+    ),
+
+  body("description").optional().isString(),
+  body("no_of_admins").optional().isInt({ min: 0 }),
 ];
 
 export const getOrganizationValidator = [
@@ -376,7 +410,26 @@ export const editPlanValidator = [
   body("features")
     .optional()
     .isObject()
-    .withMessage("Features must be a valid JSON object"),
+    .withMessage("Features must be a valid JSON object")
+    .custom((features) => {
+      if (features === undefined) return true;
+      if (!isValidFeaturesObject(features)) {
+        throw new Error(
+          `Features keys must be one of: ${PLAN_FEATURE_KEYS.join(", ")}`,
+        );
+      }
+      return true;
+    }),
+
+  body("support")
+    .optional()
+    .isIn(PLAN_SUPPORT_LEVELS)
+    .withMessage(
+      `Support must be one of: ${PLAN_SUPPORT_LEVELS.join(", ")}`,
+    ),
+
+  body("description").optional().isString(),
+  body("no_of_admins").optional().isInt({ min: 0 }),
 
   body("is_active")
     .optional()
@@ -412,28 +465,18 @@ export const updateOrgAdminValidator = [
     .isMobilePhone("any")
     .withMessage("Invalid phone number"),
 
-  body("address")
-    .optional()
-    .trim(),
-
-  body("city")
-    .optional()
-    .trim(),
-
-  body("state")
-    .optional()
-    .trim(),
-
-  body("country")
-    .optional()
-    .trim(),
-
-  body("pincode")
-    .optional()
-    .trim(),
-
   body("organization_id")
     .optional()
     .isUUID()
     .withMessage("Invalid organization id"),
+
+  body("birth_date")
+    .optional({ nullable: true, checkFalsy: true })
+    .isISO8601()
+    .withMessage("Invalid birth date"),
+
+  body("is_active")
+    .optional()
+    .isBoolean()
+    .withMessage("is_active must be a boolean"),
 ];

@@ -2,7 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import AdminFilters from "@/components/saas/AdminFilters";
 import AdminsTable from "@/components/saas/AdminsTable";
-import { useDemoSaaS } from "@/lib/demoSaaSContext";
+import {
+  useGetSuperAdminsPaginatedQuery,
+  useUpdateAdminMutation,
+} from "@/lib/features/platform/platformApi";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 
@@ -15,7 +18,7 @@ const LIMIT = 10;
 
 export default function AdminsPage() {
   const user = useSelector(selectUser);
-  const { platformAdmins, setPlatformAdminActive } = useDemoSaaS();
+  const [updateAdmin] = useUpdateAdminMutation();
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -38,30 +41,42 @@ export default function AdminsPage() {
     [columnFilters],
   );
 
-  const filtered = useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
-    return platformAdmins.filter((admin) => {
-      if (q) {
-        const hay =
-          `${admin.first_name} ${admin.last_name} ${admin.email} ${admin.phone}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      if (statusFilter === "active" && !admin.is_active) return false;
-      if (statusFilter === "inactive" && admin.is_active) return false;
-      return true;
-    });
-  }, [platformAdmins, debouncedSearch, statusFilter]);
+  const isActiveParam = useMemo(() => {
+    if (statusFilter === "active") return true;
+    if (statusFilter === "inactive") return false;
+    return null;
+  }, [statusFilter]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / LIMIT));
+  const { data, isLoading, isFetching } = useGetSuperAdminsPaginatedQuery({
+    page,
+    limit: LIMIT,
+    search: debouncedSearch.trim(),
+    is_active: isActiveParam,
+  });
+
+  const admins = data?.admins ?? [];
+  const totalPages = Math.max(1, data?.pagination.total_pages ?? 1);
 
   useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
+    if (page > totalPages) {
+      setPage(Math.max(1, totalPages));
+    }
   }, [page, totalPages]);
 
-  const pageRows = useMemo(() => {
-    const start = (page - 1) * LIMIT;
-    return filtered.slice(start, start + LIMIT);
-  }, [filtered, page]);
+  const handleSetPlatformAdminActive = async (
+    id: string,
+    is_active: boolean,
+  ) => {
+    if (user?.id === id && !is_active) {
+      return { ok: false, reason: "You cannot deactivate your own account" };
+    }
+    try {
+      await updateAdmin({ id, body: { is_active } }).unwrap();
+      return { ok: true as const };
+    } catch {
+      return { ok: false, reason: "Could not update admin status" };
+    }
+  };
 
   return (
     <section className="mb-10">
@@ -83,7 +98,7 @@ export default function AdminsPage() {
       />
 
       <AdminsTable
-        admins={pageRows}
+        admins={admins}
         currentUserId={user?.id}
         setPage={setPage}
         columnFilters={columnFilters}
@@ -91,10 +106,9 @@ export default function AdminsPage() {
         totalPages={totalPages}
         page={page}
         onPrevious={() => setPage((p) => Math.max(p - 1, 1))}
-        onNext={() =>
-          setPage((p) => (p < totalPages ? p + 1 : p))
-        }
-        setPlatformAdminActive={setPlatformAdminActive}
+        onNext={() => setPage((p) => (p < totalPages ? p + 1 : p))}
+        isFetching={isLoading || isFetching}
+        setPlatformAdminActive={handleSetPlatformAdminActive}
       />
     </section>
   );

@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import OrganizationFilters from "@/components/saas/OrganizationFilters";
 import OrganizationsTable from "@/components/saas/OrganizationsTable";
-import { useDemoSaaS } from "@/lib/demoSaaSContext";
-import { useUpdateOrganizationMutation } from "@/lib/features/platform/platformApi";
+import {
+  useGetAllPlansQuery,
+  useGetOrganizationsPaginatedQuery,
+  useUpdateOrganizationMutation,
+} from "@/lib/features/platform/platformApi";
 
 type ColumnFilter = {
   id: string;
@@ -13,8 +16,8 @@ type ColumnFilter = {
 const LIMIT = 10;
 
 export default function OrganizationsPage() {
-  const { organizations, setOrgActive, plans } = useDemoSaaS();
   const [updateOrganization] = useUpdateOrganizationMutation();
+  const { data: plans = [] } = useGetAllPlansQuery();
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -42,45 +45,28 @@ export default function OrganizationsPage() {
     [columnFilters],
   );
 
-  const filtered = useMemo(() => {
-    const q = debouncedSearch.trim().toLowerCase();
-    return organizations.filter((org) => {
-      if (q) {
-        const hay = [
-          org.name,
-          org.slug,
-          org.contact,
-          org.city,
-          org.state,
-          org.phone,
-          org.gstin,
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
+  const isActiveParam = useMemo(() => {
+    if (statusFilter === "active") return true;
+    if (statusFilter === "suspended") return false;
+    return null;
+  }, [statusFilter]);
 
-      if (planFilter) {
-        if (org.plan_id !== planFilter) return false;
-      }
+  const { data, isLoading, isFetching } = useGetOrganizationsPaginatedQuery({
+    page,
+    limit: LIMIT,
+    search: debouncedSearch.trim(),
+    is_active: isActiveParam,
+    plan_id: planFilter || null,
+  });
 
-      if (statusFilter === "active" && !org.is_active) return false;
-      if (statusFilter === "suspended" && org.is_active) return false;
-
-      return true;
-    });
-  }, [organizations, debouncedSearch, planFilter, statusFilter]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / LIMIT));
+  const organizations = data?.organizations ?? [];
+  const totalPages = Math.max(1, data?.pagination.total_pages ?? 1);
 
   useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
+    if (page > totalPages) {
+      setPage(Math.max(1, totalPages));
+    }
   }, [page, totalPages]);
-
-  const pageRows = useMemo(() => {
-    const start = (page - 1) * LIMIT;
-    return filtered.slice(start, start + LIMIT);
-  }, [filtered, page]);
 
   const handleClear = () => {
     setSearchInput("");
@@ -94,7 +80,6 @@ export default function OrganizationsPage() {
 
   const handleSetOrgActive = async (id: string, is_active: boolean) => {
     await updateOrganization({ id, body: { is_active } }).unwrap();
-    setOrgActive(id, is_active);
   };
 
   return (
@@ -113,7 +98,7 @@ export default function OrganizationsPage() {
       />
 
       <OrganizationsTable
-        organizations={pageRows}
+        organizations={organizations}
         setPage={setPage}
         columnFilters={columnFilters}
         setColumnFilters={setColumnFilters}
@@ -121,6 +106,7 @@ export default function OrganizationsPage() {
         page={page}
         onPrevious={handlePrevious}
         onNext={handleNext}
+        isFetching={isLoading || isFetching}
         setOrgActive={handleSetOrgActive}
         plans={plans}
       />

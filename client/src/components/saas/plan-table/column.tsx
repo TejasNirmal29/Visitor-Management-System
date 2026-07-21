@@ -149,7 +149,6 @@ export const planColumns = [
       const setPlanActive = table.options.meta?.setPlanActive as
         | ((id: string, is_active: boolean) => void | Promise<void>)
         | undefined;
-      const assignedOrgCount = plan.assigned_org_count ?? 0;
 
       return (
         <div className="flex items-center gap-2 justify-end">
@@ -170,11 +169,7 @@ export const planColumns = [
             orgName={plan.name}
             isActive={plan.is_active}
             entityLabel="plan"
-            assignedOrgCount={assignedOrgCount}
-            onConfirm={() => {
-              if (plan.is_active && assignedOrgCount > 0) return;
-              return setPlanActive?.(plan.id, !plan.is_active);
-            }}
+            onConfirm={() => setPlanActive?.(plan.id, !plan.is_active)}
           />
         </div>
       );

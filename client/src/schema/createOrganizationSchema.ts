@@ -78,7 +78,7 @@ export const orgSelfSettingsSchema = z.object({
       /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
       "Slug must be lowercase letters, numbers, and hyphens only",
     ),
-  contact: z.string().min(2, "Contact person is required"),
+  email: z.string().email("Enter a valid organization email"),
   phone: z
     .string()
     .min(10, "Phone must be at least 10 digits")

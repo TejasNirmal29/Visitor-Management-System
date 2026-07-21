@@ -23,6 +23,7 @@ export interface Employee {
   created_at: string;
   company?: string;
   role?: string;
+  is_active?: boolean;
 }
 
 export interface EmployeePagination {
@@ -58,6 +59,7 @@ export interface GetAllEmployeesParams {
   limit?: number;
   search?: string;
   department?: string;
+  role?: string;
 }
 
 export interface ImportEmployeeResponse {
@@ -116,7 +118,7 @@ export const employeeApi = api.injectEndpoints({
       GetAllEmployeesResponse,
       GetAllEmployeesParams
     >({
-      query: ({ page = 1, limit = 10, search, department }) => ({
+      query: ({ page = 1, limit = 10, search, department, role }) => ({
         url: "/api/v1/admin/employees",
         method: "GET",
         params: {
@@ -127,6 +129,9 @@ export const employeeApi = api.injectEndpoints({
           }),
           ...(department && {
             department,
+          }),
+          ...(role && {
+            role,
           }),
         },
       }),

@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Building2, Save } from "lucide-react";
+import { useSelector } from "react-redux";
+import { Building2, Loader2, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CustomInputField } from "@/components/form/FormFields";
 import {
@@ -11,47 +13,85 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import OrgPublicLinks from "@/components/saas/OrgPublicLinks";
+import { selectUser } from "@/lib/features/auth/authSlice";
 import {
-  DEMO_CURRENT_ORG_ID,
-  type Organization,
-} from "@/data/demoSaaS";
-import { useDemoSaaS } from "@/lib/demoSaaSContext";
+  useGetOrganizationByIdQuery,
+  useUpdateOrganizationMutation,
+  type ApiOrganization,
+} from "@/lib/features/platform/platformApi";
 import {
   orgSelfSettingsSchema,
   type OrgSelfSettingsFormValues,
 } from "@/schema/createOrganizationSchema";
-import { toast } from "sonner";
 
-function toFormValues(org: Organization): OrgSelfSettingsFormValues {
+function toFormValues(org: ApiOrganization): OrgSelfSettingsFormValues {
   return {
     name: org.name,
     slug: org.slug,
-    contact: org.contact,
+    email: org.email,
     phone: org.phone,
     address: org.address || "",
     city: org.city,
     state: org.state,
     country: org.country,
-    pincode: org.pincode,
+    pincode: org.pincode || "",
     gstin: org.gstin || "",
   };
 }
 
-export default function OrganizationSettings() {
-  const { getOrg, getPlan, updateOrganization } = useDemoSaaS();
-  const org = getOrg(DEMO_CURRENT_ORG_ID);
-  const plan = org ? getPlan(org.plan_id) : undefined;
-  const showEmployeePreschedule = Boolean(
-    plan?.features.includes("pre_schedule_check_in"),
-  );
+function hasFeature(
+  features: ApiOrganization["features"],
+  key: string,
+): boolean {
+  if (Array.isArray(features)) return features.includes(key as never);
+  if (features && typeof features === "object") {
+    return Boolean((features as Record<string, boolean>)[key]);
+  }
+  return false;
+}
 
-  const { control, handleSubmit } = useForm<OrgSelfSettingsFormValues>({
-    resolver: zodResolver(orgSelfSettingsSchema),
-    defaultValues: org ? toFormValues(org) : undefined,
-    values: org ? toFormValues(org) : undefined,
+export default function OrganizationSettings() {
+  const user = useSelector(selectUser);
+  const organizationId = user?.organization_id ?? "";
+
+  const {
+    data: org,
+    isLoading,
+    isError,
+  } = useGetOrganizationByIdQuery(organizationId, {
+    skip: !organizationId,
   });
 
-  if (!org) {
+  const [updateOrganization, { isLoading: isUpdating }] =
+    useUpdateOrganizationMutation();
+
+  const { control, handleSubmit, reset } = useForm<OrgSelfSettingsFormValues>({
+    resolver: zodResolver(orgSelfSettingsSchema),
+    defaultValues: org ? toFormValues(org) : undefined,
+  });
+
+  useEffect(() => {
+    if (org) reset(toFormValues(org));
+  }, [org, reset]);
+
+  if (!organizationId) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        No organization is linked to this account.
+      </p>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex items-center gap-2 text-sm text-muted-foreground py-6">
+        <Loader2 className="h-4 w-4 animate-spin" />
+        Loading organization…
+      </div>
+    );
+  }
+
+  if (isError || !org) {
     return (
       <p className="text-sm text-muted-foreground">
         Organization details are unavailable.
@@ -59,20 +99,18 @@ export default function OrganizationSettings() {
     );
   }
 
-  const onSubmit = (data: OrgSelfSettingsFormValues) => {
-    // Slug is immutable after create — never patch it from settings
-    updateOrganization(org.id, {
-      name: data.name,
-      contact: data.contact,
-      phone: data.phone,
-      address: data.address || "",
-      city: data.city,
-      state: data.state,
-      country: data.country,
-      pincode: data.pincode,
-      gstin: data.gstin || "",
-    });
-    toast.success("Organization details updated (demo)");
+  const showEmployeePreschedule = hasFeature(
+    org.features,
+    "pre_schedule_check_in",
+  );
+
+  const onSubmit = async (data: OrgSelfSettingsFormValues) => {
+    const { slug: _slug, ...body } = data;
+    try {
+      await updateOrganization({ id: org.id, body }).unwrap();
+    } catch (error) {
+      console.error("Could not update organization", error);
+    }
   };
 
   return (
@@ -84,6 +122,7 @@ export default function OrganizationSettings() {
       </div>
 
       <OrgPublicLinks
+        links={org.links}
         slug={org.slug}
         className="max-w-3xl border-0 shadow-sm"
         showEmployeePreschedule={showEmployeePreschedule}
@@ -126,10 +165,11 @@ export default function OrganizationSettings() {
                 </p>
               </div>
               <CustomInputField
-                name="contact"
-                label="Contact person"
+                name="email"
+                label="Organization email"
+                type="email"
                 control={control}
-                placeholder="Full name"
+                placeholder="hello@acme.com"
               />
               <CustomInputField
                 name="phone"
@@ -169,9 +209,14 @@ export default function OrganizationSettings() {
             <div className="flex justify-end pt-2">
               <Button
                 type="submit"
+                disabled={isUpdating}
                 className="bg-maroon hover:bg-maroon-dark text-white gap-2"
               >
-                <Save size={16} />
+                {isUpdating ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Save size={16} />
+                )}
                 Save organization
               </Button>
             </div>

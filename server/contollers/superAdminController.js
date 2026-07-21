@@ -12,6 +12,8 @@ import { addOrganizationService,
     getAllPlansService,
     getPlanByIdService,
     updateOrganizationService,
+    updateOrgAdminService,
+    addOrgAdminService,
     getAllOrgAdminService,
     getAllOrganizationsService,
     getOrganizationsService,
@@ -61,9 +63,9 @@ const addOrgAdmin = asyncHandler(async (req, res) => {
 
 const updateOrgAdmin = asyncHandler(async (req, res) => {
     const {id} = req.params
-    const org = await updateOrganizationService(req.body, id)
-    if(org){
-        sendResponse(res, 200, org, "Admin updated successfully")
+    const admin = await updateOrgAdminService(req.body, id)
+    if(admin){
+        sendResponse(res, 200, admin, "Admin updated successfully")
     }
     else{
         throw new ApiError(400, "Bad request")

@@ -13,7 +13,6 @@ import { Link } from "react-router-dom";
 import {
   formatLimit,
   getEffectiveLimits,
-  getPlanById,
   type Organization,
   type Plan,
 } from "@/data/demoSaaS";
@@ -149,14 +148,11 @@ export const organizationColumns = [
         </div>
       );
     },
-    cell: ({ row, table }: any) => {
-      const plans = (table.options.meta?.plans as Plan[]) || [];
-      const plan =
-        plans.find((p) => p.id === row.original.plan_id) ||
-        getPlanById(row.original.plan_id);
+    cell: ({ row }: any) => {
+      const org: Organization = row.original;
       return (
         <Badge className="bg-rose-50 text-rose-700 border-0 text-xs font-medium">
-          {plan?.name ?? "—"}
+          {org.plan_name || "—"}
         </Badge>
       );
     },
@@ -230,6 +226,18 @@ export const organizationColumns = [
       if (value === "active") return row.original.is_active === true;
       if (value === "suspended") return row.original.is_active === false;
       return true;
+    },
+  },
+
+  {
+    id: "admins",
+    header: "Admins",
+    cell: ({ row }: any) => {
+      const org: Organization = row.original;
+      const limits = getEffectiveLimits(org);
+      return (
+        <UsageCell used={org.org_admins_used} limit={limits.org_admins} />
+      );
     },
   },
 

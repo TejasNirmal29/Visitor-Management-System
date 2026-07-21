@@ -175,19 +175,15 @@ const addOrgAdminService = async (data) => {
     last_name,
     email,
     phone,
-    address,
-    city,
-    state,
-    country,
-    pincode,
+    password,
     organization_id,
   } = data;
 
-  // Check organization and its plan
+  // Check organization and its plan admin seats
   const [organization] = await sql`
     SELECT
       o.id,
-      p.no_of_users
+      p.no_of_admins
     FROM "Organizations" o
     INNER JOIN "Plans" p
       ON p.id = o.plan_id
@@ -198,18 +194,22 @@ const addOrgAdminService = async (data) => {
     throw new ApiError(404, "Organization not found");
   }
 
-  // Count existing users
+  // Count existing org admins
   const [{ count }] = await sql`
     SELECT COUNT(*)::int AS count
     FROM "Users"
-    WHERE organization_id = ${organization_id};
+    WHERE organization_id = ${organization_id}
+      AND role = 'admin';
   `;
 
-  // Check plan limit
-  if (count >= organization.no_of_users) {
+  // Check plan admin limit (null = unlimited)
+  if (
+    organization.no_of_admins != null &&
+    count >= organization.no_of_admins
+  ) {
     throw new ApiError(
       400,
-      `User limit exceeded. Your plan allows only ${organization.no_of_users} users.`
+      `Admin limit exceeded. Your plan allows only ${organization.no_of_admins} organization admins.`
     );
   }
 
@@ -237,8 +237,8 @@ const addOrgAdminService = async (data) => {
     throw new ApiError(409, "Phone number already exists");
   }
 
-  const password = "Password@123";
-  const hashedPassword = await bcrypt.hash(password, 10);
+  const temporaryPassword = password || "Password@123";
+  const hashedPassword = await bcrypt.hash(temporaryPassword, 10);
 
   const [admin] = await sql`
     INSERT INTO "Users" (
@@ -248,12 +248,7 @@ const addOrgAdminService = async (data) => {
       phone,
       password,
       role,
-      organization_id,
-      address,
-      city,
-      state,
-      country,
-      pincode
+      organization_id
     )
     VALUES (
       ${first_name},
@@ -262,12 +257,7 @@ const addOrgAdminService = async (data) => {
       ${phone},
       ${hashedPassword},
       'admin',
-      ${organization_id},
-      ${address},
-      ${city},
-      ${state},
-      ${country},
-      ${pincode}
+      ${organization_id}
     )
     RETURNING
       id,
@@ -290,26 +280,23 @@ const addOrgAdminService = async (data) => {
           <p>Your Signup Details</p>
           <p>Name: ${first_name} ${last_name}</p>
           <p>Email: ${email}</p>
-          <p>Password: ${password}</p>
+          <p>Password: ${temporaryPassword}</p>
           <div >
               <a href="${getPublicAppUrl()}">Signin to Your Account →</a>
           </div>
       `
   })
 
-  return {
-    admin,
-    temporaryPassword: password,
-  };
+  return admin;
 };
 
 const addPlanService = async (data) => {
   const {
     name,
     type,
-    no_of_admin,
-    hrs_support,
-    descriptions,
+    no_of_admins,
+    support,
+    description,
     no_users,
     no_visitors,
     storage,
@@ -326,10 +313,9 @@ const addPlanService = async (data) => {
       storage_gb,
       features,
       price,
-      no_of_admins ,
-      description ,
-      support 
-
+      no_of_admins,
+      description,
+      support
     )
     VALUES (
       ${name},
@@ -337,11 +323,11 @@ const addPlanService = async (data) => {
       ${no_users},
       ${no_visitors},
       ${storage},
-      ${features},
+      ${sql.json(features ?? {})},
       ${price ?? null},
-      ${no_of_admin},
-      ${descriptions},
-      ${hrs_support}
+      ${no_of_admins ?? null},
+      ${description ?? null},
+      ${support ?? null}
     )
     RETURNING *;
   `;
@@ -411,9 +397,9 @@ const editPlanService = async (data, id) => {
     price,
     features,
     is_active,
-    no_of_admins ,
-    description ,
-    support 
+    no_of_admins,
+    description,
+    support,
   } = data;
 
   const updateData = {};
@@ -464,35 +450,35 @@ const getPlanByIdService = async (id) => {
   return plan;
 };
 
-const getOrganizationByIdService = async (id) => {
-  const [organization] = await sql`
-    SELECT
-      id,
-      name,
-      slug,
-      phone,
-      email,
-      gstin,
-      address,
-      city,
-      state,
-      country,
-      pincode,
-      plan_id,
-      is_active,
-      created_at,
-      updated_at
-    FROM "Organizations"
-    WHERE id = ${id}
-    LIMIT 1;
-  `;
+// const getOrganizationByIdService = async (id) => {
+//   const [organization] = await sql`
+//     SELECT
+//       id,
+//       name,
+//       slug,
+//       phone,
+//       email,
+//       gstin,
+//       address,
+//       city,
+//       state,
+//       country,
+//       pincode,
+//       plan_id,
+//       is_active,
+//       created_at,
+//       updated_at
+//     FROM "Organizations"
+//     WHERE id = ${id}
+//     LIMIT 1;
+//   `;
 
-  if (!organization) {
-    throw new ApiError(404, "Organization not found");
-  }
+//   if (!organization) {
+//     throw new ApiError(404, "Organization not found");
+//   }
 
-  return organization;
-};
+//   return organization;
+// };
 
 const updateOrganizationService = async (data, id) => {
   const {
@@ -543,14 +529,10 @@ const updateOrgAdminService = async (data, id) => {
     last_name,
     email,
     phone,
-    address,
-    city,
-    state,
-    country,
-    pincode,
     organization_id,
+    birth_date,
+    is_active,
   } = data;
-
 
   if (email) {
     const existing = await sql`
@@ -561,7 +543,7 @@ const updateOrgAdminService = async (data, id) => {
     `;
 
     if (existing.length) {
-      throw new ApiError(409,"Email already exists");
+      throw new ApiError(409, "Email already exists");
     }
   }
 
@@ -574,7 +556,7 @@ const updateOrgAdminService = async (data, id) => {
     `;
 
     if (existing.length) {
-      throw new ApiError(409,"Phone number already exists");
+      throw new ApiError(409, "Phone number already exists");
     }
   }
 
@@ -584,19 +566,20 @@ const updateOrgAdminService = async (data, id) => {
   if (last_name !== undefined) updateData.last_name = last_name;
   if (email !== undefined) updateData.email = email;
   if (phone !== undefined) updateData.phone = phone;
-  if (address !== undefined) updateData.address = address;
-  if (city !== undefined) updateData.city = city;
-  if (state !== undefined) updateData.state = state;
-  if (country !== undefined) updateData.country = country;
-  if (pincode !== undefined) updateData.pincode = pincode;
   if (organization_id !== undefined)
     updateData.organization_id = organization_id;
+  if (birth_date !== undefined) updateData.birth_date = birth_date || null;
+  if (is_active !== undefined) updateData.is_active = is_active;
+
+  if (Object.keys(updateData).length === 0) {
+    throw new ApiError(400, "No valid fields provided to update");
+  }
 
   const [admin] = await sql`
     UPDATE "Users"
     SET ${sql(updateData)}
     WHERE id = ${id}
-      AND role = 'admin'
+      AND role IN ('admin', 'super_admin')
     RETURNING
       id,
       first_name,
@@ -605,15 +588,14 @@ const updateOrgAdminService = async (data, id) => {
       phone,
       role,
       organization_id,
-      address,
-      city,
-      state,
-      country,
-      pincode;
+      birth_date,
+      is_active,
+      created_at,
+      last_login;
   `;
 
   if (!admin) {
-    throw new ApiError(409,"Organization admin not found");
+    throw new ApiError(404, "Admin not found");
   }
 
   return admin;
@@ -797,6 +779,7 @@ const getOrganizationsService = async (id) => {
       p.no_of_visitors,
       p.storage_gb,
       p.features,
+      p.support,
 
       COUNT(u.id) FILTER (WHERE u.role = 'admin')::INT AS total_admins,
       COUNT(u.id) FILTER (
@@ -864,7 +847,7 @@ const getOrganizationsService = async (id) => {
     `${getPublicAppUrl()}/visitor-check-in/${organization.slug}`,
   ];
 
-  if (organization.features?.preschedule) {
+  if (organization.features?.pre_schedule_check_in) {
     links.push(`${getPublicAppUrl()}/employee/${organization.slug}`);
   }
   return {
@@ -902,6 +885,7 @@ export const getAllSuperAdminsService = async ({
   is_active,
 }) => {
   const offset = (page - 1) * limit;
+  const trimmedSearch = String(search ?? "").trim();
 
   const superAdmins = await sql`
     SELECT
@@ -910,18 +894,21 @@ export const getAllSuperAdminsService = async ({
       last_name,
       email,
       phone,
+      birth_date,
       profile_image,
       is_active,
       is_verified,
-      created_at
+      created_at,
+      last_login,
+      role
     FROM "Users"
-    WHERE role = 'SUPER_ADMIN'
+    WHERE role = 'super_admin'
       AND (
-        ${search} = ''
-        OR first_name ILIKE ${`%${search}%`}
-        OR last_name ILIKE ${`%${search}%`}
-        OR email ILIKE ${`%${search}%`}
-        OR phone ILIKE ${`%${search}%`}
+        ${trimmedSearch} = ''
+        OR first_name ILIKE ${`%${trimmedSearch}%`}
+        OR last_name ILIKE ${`%${trimmedSearch}%`}
+        OR email ILIKE ${`%${trimmedSearch}%`}
+        OR phone::text ILIKE ${`%${trimmedSearch}%`}
       )
       AND (${is_active}::BOOLEAN IS NULL OR is_active = ${is_active})
     ORDER BY created_at DESC
@@ -932,13 +919,13 @@ export const getAllSuperAdminsService = async ({
   const [{ total }] = await sql`
     SELECT COUNT(*)::INT AS total
     FROM "Users"
-    WHERE role = 'SUPER_ADMIN'
+    WHERE role = 'super_admin'
       AND (
-        ${search} = ''
-        OR first_name ILIKE ${`%${search}%`}
-        OR last_name ILIKE ${`%${search}%`}
-        OR email ILIKE ${`%${search}%`}
-        OR phone ILIKE ${`%${search}%`}
+        ${trimmedSearch} = ''
+        OR first_name ILIKE ${`%${trimmedSearch}%`}
+        OR last_name ILIKE ${`%${trimmedSearch}%`}
+        OR email ILIKE ${`%${trimmedSearch}%`}
+        OR phone::text ILIKE ${`%${trimmedSearch}%`}
       )
       AND (${is_active}::BOOLEAN IS NULL OR is_active = ${is_active});
   `;
@@ -949,7 +936,7 @@ export const getAllSuperAdminsService = async ({
       page,
       limit,
       total,
-      total_pages: Math.ceil(total / limit),
+      total_pages: Math.max(1, Math.ceil(total / limit) || 1),
     },
   };
 };
@@ -961,7 +948,7 @@ export{
   getAllPlansService,
   getPlanByIdService,
   editPlanService,
-  getOrganizationByIdService,
+  // getOrganizationByIdService,
   updateOrganizationService,
   updateOrgAdminService,
   addOrgAdminService,
