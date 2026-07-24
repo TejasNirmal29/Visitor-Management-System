@@ -40,10 +40,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-visitmi}
       POSTGRES_URL: ${POSTGRES_URL:-postgresql://visitmi:visitmi@database:5432/visitmi}
       # DATABASE_URL intentionally omitted — services should use POSTGRES_* env vars
-      APP_URL: ${APP_URL:-https://visitmi.iravya.ai}
-      BACKEND_URL: ${BACKEND_URL:-https://visitmi.iravya.ai}
+      APP_URL: ${APP_URL:-https://visitmi.raccainfotech.com}
+      BACKEND_URL: ${BACKEND_URL:-https://visitmi.raccainfotech.com}
       BACKEND_DEV_URL: ${BACKEND_DEV_URL:-http://backend:5000}
-      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://visitmi.iravya.ai}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-https://visitmi.raccainfotech.com}
       UPLOAD_BASE_DIR: /app/data/uploads
       SEED_ADMIN1_FIRST_NAME: ${SEED_ADMIN1_FIRST_NAME:-Super}
       SEED_ADMIN1_LAST_NAME: ${SEED_ADMIN1_LAST_NAME:-Admin}
@@ -120,6 +120,51 @@ services:
       timeout: 5s
       retries: 5
 
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    user: root
+    env_file:
+      - .env.production
+    environment:
+      PGPASSWORD: "${POSTGRES_PASSWORD}"
+      DB_PASSWORD: "${POSTGRES_PASSWORD}"
+      DB_HOST: database
+      DB_USER: "${POSTGRES_USER}"
+      DB_NAME: "${DB_NAME}"
+      BACKUP_DIR: /backups
+      UPLOADS_DIR: /uploads
+      BACKUP_ENCRYPTION_KEY: "${BACKUP_ENCRYPTION_KEY}"
+      BACKUP_PROTECT_MODE: "${BACKUP_PROTECT_MODE:-immutable}"
+      BACKUP_SCHEDULE: "${BACKUP_SCHEDULE:-0 3 * * *}"
+      BACKUP_RETENTION_DAYS: "${BACKUP_RETENTION_DAYS:-7}"
+      BACKUP_STATUS_DIR: /tmp
+      BACKUP_STATUS_FILE: /tmp/visitmi-backup-scheduler-status.txt
+      TZ: "${BACKUP_TZ:-Asia/Kolkata}"
+    volumes:
+      - ${DATA_ROOT:-/mnt/racca-data/visitmi}/backups:/backups
+      - ${DATA_ROOT:-/mnt/racca-data/visitmi}/uploads:/uploads:ro
+      - ./infra/scripts/run-backup.sh:/run-backup.sh:ro
+      - ./infra/scripts/backup-scheduler.sh:/backup-scheduler.sh:ro
+    networks:
+      - app-network
+    depends_on:
+      database:
+        condition: service_healthy
+    command: sh -c "apk add --no-cache openssl tar gzip postgresql-client e2fsprogs >/dev/null && touch /tmp/deps-ready && sh /backup-scheduler.sh"
+    healthcheck:
+      test: [ "CMD-SHELL", "test -f /tmp/deps-ready" ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    cap_drop:
+      - ALL
+    cap_add:
+      - LINUX_IMMUTABLE
+    tmpfs:
+      - /tmp
+
 networks:
   app-network:
     driver: bridge
@@ -128,4 +173,4 @@ networks:
 #   ${DATA_ROOT}/database   — PostgreSQL data
 #   ${DATA_ROOT}/uploads    — User file uploads (visitor photos, proofs, etc.)
 #   ${DATA_ROOT}/export     — Generated export files
-#   ${DATA_ROOT}/backups    — Backup archives (reserved for future backup service)
+#   ${DATA_ROOT}/backups    — Encrypted DB + upload archives (backup service)

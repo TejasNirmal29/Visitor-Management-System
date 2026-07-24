@@ -166,10 +166,10 @@ jobs:
           POSTGRES_PASSWORD="$(resolve_value "$POSTGRES_PASSWORD_VAR" "$POSTGRES_PASSWORD_SECRET" "")"
           POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(resolve_value "$DB_PASSWORD_VAR" "$DB_PASSWORD_SECRET" "") }"
           JWT_SECRET="$(resolve_value "$JWT_SECRET_VAR" "$JWT_SECRET_SECRET" "change_me")"
-          APP_URL="$(resolve_value "$APP_URL_VAR" "$APP_URL_SECRET" "https://visitmi.iravya.ai")"
-          BACKEND_URL="$(resolve_value "$BACKEND_URL_VAR" "$BACKEND_URL_SECRET" "https://visitmi.iravya.ai")"
+          APP_URL="$(resolve_value "$APP_URL_VAR" "$APP_URL_SECRET" "https://visitmi.raccainfotech.com")"
+          BACKEND_URL="$(resolve_value "$BACKEND_URL_VAR" "$BACKEND_URL_SECRET" "https://visitmi.raccainfotech.com")"
           BACKEND_DEV_URL="$(resolve_value "$BACKEND_DEV_URL_VAR" "$BACKEND_DEV_URL_SECRET" "http://backend:5000")"
-          ALLOWED_ORIGINS="$(resolve_value "$ALLOWED_ORIGINS_VAR" "$ALLOWED_ORIGINS_SECRET" "https://visitmi.iravya.ai")"
+          ALLOWED_ORIGINS="$(resolve_value "$ALLOWED_ORIGINS_VAR" "$ALLOWED_ORIGINS_SECRET" "https://visitmi.raccainfotech.com")"
           SMTP_HOST="$(resolve_value "$SMTP_HOST_VAR" "$SMTP_HOST_SECRET" "")"
           SMTP_HOST="${SMTP_HOST:-$(resolve_value "$EMAIL_HOST_VAR" "$EMAIL_HOST_SECRET" "smtp.gmail.com")}"
           SMTP_PORT="$(resolve_value "$SMTP_PORT_VAR" "$SMTP_PORT_SECRET" "")"
@@ -268,7 +268,7 @@ jobs:
             printf 'GOOGLE_CLIENT_SECRET=%s\n'     "${GOOGLE_CLIENT_SECRET_ESC}"
             printf 'GOOGLE_REDIRECT_URI=%s\n'      "${GOOGLE_REDIRECT_URI_ESC}"
           } > .deploy/.env.production
-          chmod 644 .deploy/.env.production
+          chmod 600 .deploy/.env.production
 
       - name: Prepare deploy directory on host
         uses: appleboy/ssh-action@v1.0.3
@@ -279,9 +279,45 @@ jobs:
           port: 22
           script: |
             set -euo pipefail
-            sudo mkdir -p /opt/visitor-management-system
-            sudo chown -R "$(id -un):$(id -gn)" /opt/visitor-management-system
-            sudo chmod 775 /opt/visitor-management-system
+            # No sudo in CI. Bootstrap once as admin — see infra/FIRST_DEPLOY.md
+            ROOT=/opt/visitor-management-system
+            DATA=/mnt/racca-data/visitmi
+
+            if mkdir -p "$ROOT" 2>/dev/null; then
+              echo "✅ $ROOT writable by $USER"
+            else
+              echo "❌ Cannot write $ROOT as $USER."
+              echo "One-time (interactive sudo as admin — do NOT grant deploy NOPASSWD: ALL):"
+              echo "  sudo mkdir -p $ROOT"
+              echo "  sudo mkdir -p $DATA/{database,uploads,export,backups/{database,uploads}}"
+              echo "  sudo chown -R $USER:$USER $ROOT"
+              echo "  sudo chown -R 70:70 $DATA/database"
+              echo "  sudo chown -R 1000:1000 $DATA/uploads $DATA/export"
+              echo "  sudo chown root:root $DATA/backups $DATA/backups/database $DATA/backups/uploads"
+              echo "  sudo chmod 750 $DATA/backups $DATA/backups/database $DATA/backups/uploads"
+              echo "See infra/FIRST_DEPLOY.md"
+              exit 1
+            fi
+
+            if [ ! -d "$DATA" ]; then
+              echo "❌ Missing $DATA — create once per infra/FIRST_DEPLOY.md"
+              exit 1
+            fi
+            missing=0
+            for d in database uploads export backups backups/database backups/uploads; do
+              if [ ! -d "$DATA/$d" ]; then
+                echo "❌ Missing $DATA/$d"
+                missing=1
+              fi
+            done
+            if [ "$missing" -ne 0 ]; then
+              echo "Create data dirs once as admin (infra/FIRST_DEPLOY.md) — CI will not sudo chown."
+              exit 1
+            fi
+
+            if [ -f "$ROOT/.env.production" ]; then
+              chmod 600 "$ROOT/.env.production" || true
+            fi
 
       - name: Copy app files
         uses: appleboy/scp-action@v0.1.7
@@ -339,25 +375,21 @@ jobs:
             DATA_ROOT="$(grep '^DATA_ROOT=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
             DATA_ROOT="${DATA_ROOT:-/mnt/racca-data/visitmi}"
 
-            if [ -f infra/nginx/sites-available/visitmi.conf ]; then
-              sudo mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled
-              sudo cp infra/nginx/sites-available/visitmi.conf /etc/nginx/sites-available/visitmi.conf
-              sudo ln -sfn /etc/nginx/sites-available/visitmi.conf /etc/nginx/sites-enabled/visitmi.conf
-              sudo nginx -t && sudo systemctl reload nginx || true
+            chmod 600 .env.production
+
+            # Host nginx is admin-only (interactive sudo). CI never runs sudo nginx.
+            if [ ! -e /etc/nginx/sites-enabled/visitmi.conf ] && [ ! -e /etc/nginx/sites-enabled/visitmi ]; then
+              echo "ℹ️  Host nginx site for Visitmi not detected."
+              echo "    Admin installs once (interactive sudo — do NOT grant deploy NOPASSWD: ALL):"
+              echo "    See infra/FIRST_DEPLOY.md"
             fi
 
-            sudo chmod 600 .env.production
-
-            echo "Preparing data directories at ${DATA_ROOT}..."
-            sudo mkdir -p "${DATA_ROOT}/database" "${DATA_ROOT}/uploads" "${DATA_ROOT}/export" "${DATA_ROOT}/backups"
-            sudo chown -R 70:70     "${DATA_ROOT}/database"  || true
-            sudo chown -R 1000:1000 "${DATA_ROOT}/uploads"   || true
-            sudo chown -R 1000:1000 "${DATA_ROOT}/export"    || true
-            sudo chown -R 1000:1000 "${DATA_ROOT}/backups"   || true
-            sudo chmod 700              "${DATA_ROOT}/database"  || true
-            sudo chmod -R u+rwX,go+rX  "${DATA_ROOT}/uploads"   || true
-            sudo chmod -R u+rwX,go+rX  "${DATA_ROOT}/export"    || true
-            sudo chmod -R u+rwX,go+rX  "${DATA_ROOT}/backups"   || true
+            for d in database uploads export backups backups/database backups/uploads; do
+              if [ ! -d "${DATA_ROOT}/$d" ]; then
+                echo "❌ Missing ${DATA_ROOT}/$d — create once as admin (infra/FIRST_DEPLOY.md)"
+                exit 1
+              fi
+            done
 
             docker compose -f compose.yaml --env-file .env.production config --quiet
 
@@ -388,8 +420,8 @@ jobs:
 
             echo ""
             echo "Host nginx check via VisitMi site"
-            if curl -fsS -H "Host: visitmi.iravya.ai" http://127.0.0.1/health >/dev/null 2>&1; then
+            if curl -fsS -H "Host: visitmi.raccainfotech.com" http://127.0.0.1/health >/dev/null 2>&1; then
               echo "host nginx is healthy"
             else
-              echo "Warning: host nginx health check failed — containers are healthy, check nginx config manually"
+              echo "Warning: host nginx health check failed — containers are healthy, check nginx config manually (infra/FIRST_DEPLOY.md)"
             fi
