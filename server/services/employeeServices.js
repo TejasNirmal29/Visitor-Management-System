@@ -14,6 +14,7 @@ const chekIsApproveService = async (is_approve, appointment_id, ip) => {
         "is_approve" = ${is_approve},
         "is_rejected" = ${!is_approve}
       WHERE "id" = ${appointment_id}
+      AND "is_approve" IS NULL
       RETURNING *
     )
 

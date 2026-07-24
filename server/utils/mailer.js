@@ -24,10 +24,10 @@ export const sendEmail = async ({ to, subject, text, html }) => {
   try {
     const transporter = getTransporter();
 
-    const fromAddress = process.env.SMTP_USER || process.env.EMAIL_USER || "no-reply@visitmi.local";
+    const fromAddress = process.env.SMTP_USER || process.env.EMAIL_USER || "no-reply@geofence.local";
 
     const info = await transporter.sendMail({
-      from: `"VisitMi App" <${fromAddress}>`,
+      from: `"Geofence App" <${fromAddress}>`,
       to,
       subject,
       text,
