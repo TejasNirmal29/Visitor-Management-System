@@ -39,37 +39,20 @@ async function seed() {
     const defaultPassword = process.env.SEED_DEFAULT_PASSWORD || "Password123";
     const seedUsers = [
       {
-        key: "superAdmin",
-        first_name: process.env.SEED_SUPER_ADMIN_FIRST_NAME || "Platform",
-        last_name: process.env.SEED_SUPER_ADMIN_LAST_NAME || "Admin",
-        email:
-          process.env.SEED_SUPER_ADMIN_EMAIL || "rupeshchincholkar07@gmail.com",
-        phone: process.env.SEED_SUPER_ADMIN_PHONE || "9999999991",
-        role: "super_admin",
-        password: process.env.SEED_SUPER_ADMIN_PASSWORD || defaultPassword,
-        birth_date: "1990-01-15",
-        organization_id: null,
+        first_name: process.env.SEED_ADMIN1_FIRST_NAME || "Super",
+        last_name: process.env.SEED_ADMIN1_LAST_NAME || "Admin",
+        email: process.env.SEED_ADMIN1_EMAIL|| "manjusha.racca@gmail.com",
+        phone: process.env.SEED_ADMIN1_PHONE || 9999999991,
+        role: process.env.SEED_ADMIN1_ROLE || "super_admin",
+        password: process.env.SEED_ADMIN1_PASSWORD || "Admin@123",
       },
       {
-        key: "orgAdmin",
-        first_name: process.env.SEED_ORG_ADMIN_FIRST_NAME || "Nimbus",
-        last_name: process.env.SEED_ORG_ADMIN_LAST_NAME || "Admin",
-        email:
-          process.env.SEED_ORG_ADMIN_EMAIL || "rupeshchincholkar689@gmail.com",
-        phone: process.env.SEED_ORG_ADMIN_PHONE || "9999999992",
-        role: "admin",
-        password: process.env.SEED_ORG_ADMIN_PASSWORD || defaultPassword,
-        birth_date: "1992-08-20",
-      },
-      {
-        key: "user",
-        first_name: process.env.SEED_USER_FIRST_NAME || "Reception",
-        last_name: process.env.SEED_USER_LAST_NAME || "User",
-        email: process.env.SEED_USER_EMAIL || "rupeshchincholkar689@gmail.com",
-        phone: process.env.SEED_USER_PHONE || "9999999993",
-        role: "user",
-        password: process.env.SEED_USER_PASSWORD || "Pass@123",
-        birth_date: "1995-05-10",
+        first_name: process.env.SEED_ADMIN2_FIRST_NAME || "System",
+        last_name: process.env.SEED_ADMIN2_LAST_NAME || "Admin",
+        email: process.env.SEED_ADMIN2_EMAIL|| "mgkmovies.m@gmail.com",
+        phone: process.env.SEED_ADMIN2_PHONE || 9999999992,
+        role: process.env.SEED_ADMIN2_ROLE || "user",
+        password: process.env.SEED_ADMIN2_PASSWORD || "Admin@123",
       },
     ];
 
