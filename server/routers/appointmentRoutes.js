@@ -1,4 +1,4 @@
-import { getAppointments } from "../contollers/appointmentController.js";
+import { getAppointments, checkSlug } from "../contollers/appointmentController.js";
 import express from 'express';
 import { protect } from "../middlewares/authmiddleware.js";
 import { authorize } from "../middlewares/authoriseRoleMiddleware.js";
@@ -12,5 +12,8 @@ router.get(
   authorize("admin", "user"),
   getAppointments
 );
+
+
+router.get("/check-slug/:slug", checkSlug)
 
 export default router;

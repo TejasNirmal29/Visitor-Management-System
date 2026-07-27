@@ -15,6 +15,9 @@ const getALLEmployeesservice = async ({
 }, user) => {
   const offset = (page - 1) * limit;
 
+  // console.log(user.organization_id);
+  
+
   // Employee Data
   const emp = await sql`
         SELECT 
@@ -56,7 +59,7 @@ const getALLEmployeesservice = async ({
             )
             
             AND(
-                u.role = 'employee'
+                u.role = 'employee' OR u.role = 'admin'
                 OR u.role = 'user'
             )
 
@@ -98,6 +101,7 @@ const getALLEmployeesservice = async ({
             AND (
                 u.role = 'employee'
                 OR u.role = 'user'
+                OR u.role = 'admin'
             )    `;
 
   const total = Number(total_count.total_count);
