@@ -318,3 +318,19 @@ export const getAppointmentsService = async ({
     },
   };
 };
+
+const checkSlugService = async (slug) => {
+  const [result] = await sql`
+    SELECT EXISTS (
+      SELECT 1
+      FROM "Organization"
+      WHERE slug = ${slug}
+    ) AS exists
+  `;
+
+  return result
+}
+
+export{
+  checkSlugService
+}

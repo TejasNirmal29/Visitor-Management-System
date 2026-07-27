@@ -304,6 +304,11 @@ const addPlanService = async (data) => {
     features,
   } = data;
 
+  await sql.unsafe(`
+    ALTER TYPE public.plan_type
+    ADD VALUE IF NOT EXISTS '${type}';
+  `);
+
   const [plan] = await sql`
     INSERT INTO "Plans" (
       name,
