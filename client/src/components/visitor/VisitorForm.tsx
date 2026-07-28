@@ -139,7 +139,10 @@ export default function VisitorForm({
   const hasVehicle = watch("is_vehicle");
   // const watchedDepartment = watch("department_id");
 
-  const { data, isLoading } = useSearchEmployeesQuery(debounced, {
+  const { data, isLoading } = useSearchEmployeesQuery({
+    search: debounced,
+    slug
+  }, {
     skip: !debounced.trim(),
   });
 

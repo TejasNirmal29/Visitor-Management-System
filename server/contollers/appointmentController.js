@@ -95,10 +95,15 @@ export const getAppointments = asyncHandler(async (req, res) => {
 });
 
 const checkSlug = asyncHandler(async (req, res) => {
-  const {slug} = req.params
-  const isslug = await checkSlugService(slug)
-  sendResponse(res, 201, isslug, "")
-})
+  const { slug } = req.params;
+  const result = await checkSlugService(slug);
+  sendResponse(
+    res,
+    200,
+    result,
+    result.exists ? "Organization found" : "Organization not found",
+  );
+});
 
 export{
   checkSlug

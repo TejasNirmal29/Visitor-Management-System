@@ -133,7 +133,6 @@ const router = createBrowserRouter([
       },
     ],
   },
-
   {
     path: "visitor-check-in/:slug",
     element: <VisitorCheckIn />,
