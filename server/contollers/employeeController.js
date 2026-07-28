@@ -644,7 +644,7 @@ const preSchedule = asyncHandler(async (req, res) => {
     SELECT COUNT(*)::int AS total_visitors
     FROM "Users"
     WHERE organization_id = ${plan.organization_id}
-      AND role = 'VISITOR'
+      AND role = 'visitor'
   `;
   if(plan.no_of_visitors <= total_visitors.total_visitors){
     throw new ApiError(403, "Visitor limit reach")
