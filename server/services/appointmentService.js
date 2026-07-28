@@ -320,16 +320,33 @@ export const getAppointmentsService = async ({
 };
 
 const checkSlugService = async (slug) => {
-  const [result] = await sql`
-    SELECT EXISTS (
-      SELECT 1
-      FROM "Organization"
-      WHERE slug = ${slug}
-    ) AS exists
+  const trimmed = String(slug ?? "").trim().toLowerCase();
+
+  if (!trimmed) {
+    return { exists: false, organization: null };
+  }
+
+  const [organization] = await sql`
+    SELECT
+      id,
+      name,
+      slug,
+      is_active
+    FROM "Organizations"
+    WHERE LOWER(slug) = ${trimmed}
+      AND is_active = true
+    LIMIT 1;
   `;
 
-  return result
-}
+  if (!organization) {
+    return { exists: false, organization: null };
+  }
+
+  return {
+    exists: true,
+    organization,
+  };
+};
 
 export{
   checkSlugService

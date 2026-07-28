@@ -1,26 +1,26 @@
 import { lazy, Suspense, useState } from "react";
 import {
   ArrowRight,
-  // Building2,
   Lock,
 } from "lucide-react";
-import { useParams, Navigate } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import VisitorForm from "./VisitorForm";
 import { Button } from "../ui/button";
 import VisitBookSuccess from "./VisitBookSuccess";
 import CheckInQRCode from "./CheckInQRCode";
 import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
-import { resolveOrgBySlug } from "@/data/demoSaaS";
-// import FaceCapture from "./FaceCapture";
+import RequireValidOrgSlug from "@/components/RequireValidOrgSlug";
+import type { CheckSlugOrganization } from "@/lib/features/visitor-check-in/visitorApi";
+
 const FaceCapture = lazy(() => import("@/components/visitor/FaceCapture"));
 
-export default function VisitorCheckIn() {
-  const { slug } = useParams<{ slug: string }>();
-  const org = resolveOrgBySlug(slug);
-
-  // const isMobile =
-  //     window.innerWidth < 768 || /Android|iPhone|iPad|iPod|Opera Mini|IEMobile|WPDesktop/i.test(navigator.userAgent);
-
+function VisitorCheckInContent({
+  slug,
+  org,
+}: {
+  slug: string;
+  org: CheckSlugOrganization;
+}) {
   const [isMobile] = useState(
     () =>
       window.innerWidth < 768 ||
@@ -32,12 +32,8 @@ export default function VisitorCheckIn() {
     isMobile ? "camera" : "qr",
   );
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
-
   const [capturedFile, setCapturedFile] = useState<File | null>(null);
 
-  if (!org) {
-    return <Navigate to="/404" replace />;
-  }
   return (
     <section
       className="
@@ -54,14 +50,11 @@ export default function VisitorCheckIn() {
   `,
       }}
     >
-      {/* Background Glow */}
       <div className="absolute inset-0 overflow-hidden">
         <div className="absolute -top-40 -left-40 h-96 w-96 rounded-full bg-pink-400/10 blur-3xl" />
-
         <div className="absolute -bottom-40 -right-40 h-96 w-96 rounded-full bg-pink-300/10 blur-3xl" />
       </div>
 
-      {/* Main Card */}
       <div
         className="
         relative z-10
@@ -71,7 +64,6 @@ export default function VisitorCheckIn() {
     "
       >
         <div className="flex h-full flex-col">
-          {/* Top Header */}
           <div
             className="
     shrink-0
@@ -104,7 +96,6 @@ export default function VisitorCheckIn() {
             </div>
           </div>
 
-          {/* Content */}
           <div
             className="
     flex-1 overflow-y-auto overflow-x-hidden
@@ -119,7 +110,6 @@ export default function VisitorCheckIn() {
     space-y-5
 "
               >
-                {/* Hero */}
                 <div className="text-center">
                   <p className="text-sm font-medium text-[#8b1a30]">
                     Welcome to {org.name}
@@ -139,7 +129,6 @@ export default function VisitorCheckIn() {
                   </p>
                 </div>
 
-                {/* CTA */}
                 <div className="space-y-3 text-center">
                   <Button
                     onClick={() => setPhase("camera")}
@@ -165,18 +154,14 @@ export default function VisitorCheckIn() {
                   </p>
                 </div>
 
-                {/* Divider */}
                 <div className="flex items-center gap-3 max-w-sm justify-center mx-auto">
                   <div className="h-px flex-1 bg-gray-200" />
-
                   <span className="text-xs text-gray-400">OR</span>
-
                   <div className="h-px flex-1 bg-gray-200" />
                 </div>
 
-                {/* QR encodes this page URL (includes org slug) */}
                 <CheckInQRCode />
-                {/* Footer */}
+
                 <div
                   className="
                                     flex items-center justify-center gap-2
@@ -185,7 +170,6 @@ export default function VisitorCheckIn() {
                                 "
                 >
                   <Lock size={15} className="text-gray-500" />
-
                   <p className="text-xs text-gray-500">
                     Your information is encrypted and secure
                   </p>
@@ -205,9 +189,7 @@ export default function VisitorCheckIn() {
                   onBack={() => setPhase("qr")}
                   onComplete={(file, preview) => {
                     setCapturedFile(file);
-
                     setCapturedImage(preview);
-
                     setPhase("form");
                   }}
                   centered
@@ -217,7 +199,7 @@ export default function VisitorCheckIn() {
 
             {phase === "form" && (
               <VisitorForm
-                slug={slug!}
+                slug={slug}
                 setPhase={setPhase}
                 capturedImage={capturedImage}
                 capturedFile={capturedFile}
@@ -229,5 +211,15 @@ export default function VisitorCheckIn() {
         </div>
       </div>
     </section>
+  );
+}
+
+export default function VisitorCheckIn() {
+  const { slug } = useParams<{ slug: string }>();
+
+  return (
+    <RequireValidOrgSlug slug={slug}>
+      {(org) => <VisitorCheckInContent slug={org.slug} org={org} />}
+    </RequireValidOrgSlug>
   );
 }

@@ -93,6 +93,18 @@ export interface ApiResponse<T = unknown> {
   data: T;
 }
 
+export type CheckSlugOrganization = {
+  id: string;
+  name: string;
+  slug: string;
+  is_active: boolean;
+};
+
+export type CheckSlugResult = {
+  exists: boolean;
+  organization: CheckSlugOrganization | null;
+};
+
 type SendOtpPayloadVisitor = {
   email: string;
 };
@@ -104,6 +116,18 @@ interface VerifyOtpResponse {
 
 export const visitorApi = api.injectEndpoints({
   endpoints: (builder) => ({
+    checkSlug: builder.query<CheckSlugResult, string>({
+      query: (slug) => ({
+        url: `/api/v1/appointments/check-slug/${encodeURIComponent(slug)}`,
+        method: "GET",
+      }),
+      transformResponse: (response: ApiResponse<CheckSlugResult>) =>
+        response.data ?? { exists: false, organization: null },
+      extraOptions: {
+        skipToast: true,
+      },
+    }),
+
     // GET DEPARTMENTS
     getDepartments: builder.query<Department[], void>({
       query: () => ({
@@ -212,6 +236,7 @@ export const visitorApi = api.injectEndpoints({
 });
 
 export const {
+  useCheckSlugQuery,
   useGetDepartmentsQuery,
   useGetEmployeesQuery,
   useVisitorCheckInMutation,

@@ -4,6 +4,7 @@ import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import {
+  useCheckSlugQuery,
   useEmpoyeeSendOtpMutation,
   useEmpoyeeVerifyOtpMutation,
   usePreScheduleVisitorMutation,
@@ -11,7 +12,7 @@ import {
 import z from "zod";
 import { useEffect, useState } from "react";
 
-import { CalendarIcon, Clock3, Plus } from "lucide-react";
+import { CalendarIcon, Clock3, Loader2, Plus } from "lucide-react";
 
 import { format } from "date-fns";
 
@@ -45,7 +46,6 @@ import { visitorSchema } from "@/schema/visitorSchema";
 import OTPVerification from "@/components/OTPVerification";
 import { useGetGoogleCalendarStatusQuery } from "@/lib/features/employee/employeeApi";
 import { getBaseUrl } from "@/lib/utils/urlConfig";
-import { resolveOrgBySlug } from "@/data/demoSaaS";
 
 const singleVisitorSchema = visitorSchema.pick({
   first_name: true,
@@ -64,8 +64,14 @@ export type FormValues = z.infer<typeof formSchema>;
 
 export default function PreSchedule() {
   const { slug } = useParams<{ slug: string }>();
-  const org = resolveOrgBySlug(slug);
-  const employeeBasePath = slug ? `/employee/${slug}` : "/employee";
+  const trimmedSlug = slug?.trim() ?? "";
+  const {
+    data: slugCheck,
+    isLoading: slugLoading,
+    isError: slugError,
+  } = useCheckSlugQuery(trimmedSlug, { skip: !trimmedSlug });
+  const org = slugCheck?.organization ?? null;
+  const employeeBasePath = trimmedSlug ? `/employee/${trimmedSlug}` : "/employee";
 
   const [date, setDate] = useState<Date>();
   const [time, setTime] = useState("");
@@ -143,7 +149,7 @@ export default function PreSchedule() {
 
   const onSubmit = async (data: FormValues) => {
     if (!date || !time) return;
-    if (!slug) {
+    if (!trimmedSlug) {
       console.error("Organization slug is required for pre-schedule");
       return;
     }
@@ -154,7 +160,7 @@ export default function PreSchedule() {
 
     try {
       await preScheduleVisitor({
-        slug,
+        slug: trimmedSlug,
         date_time,
         employee_email: empEmail,
         visitors: data.visitors,
@@ -259,7 +265,19 @@ export default function PreSchedule() {
 
   const canSchedule = otpVerified && isGoogleConnected;
 
-  if (!org) {
+  if (!trimmedSlug) {
+    return <Navigate to="/404" replace />;
+  }
+
+  if (slugLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <Loader2 className="h-8 w-8 animate-spin text-maroon" />
+      </div>
+    );
+  }
+
+  if (slugError || !slugCheck?.exists || !org) {
     return <Navigate to="/404" replace />;
   }
 
