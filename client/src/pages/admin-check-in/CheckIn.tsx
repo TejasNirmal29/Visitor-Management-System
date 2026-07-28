@@ -808,8 +808,6 @@ import { type SearchEmployee } from "@/lib/features/employee/employeeApi";
 import PreScheduleForm from "@/components/appointment/PrescheduleForm";
 import type { WalkinFormValues } from "@/schema/visitorSchema";
 import { homePathForRole } from "@/contants";
-import { DEMO_CURRENT_ORG_ID } from "@/data/demoSaaS";
-import { useDemoSaaS } from "@/lib/demoSaaSContext";
 
 // type AppointmentFormValues = z.infer<
 //     typeof visitorSchema

@@ -4,7 +4,6 @@ import {
   ChartNoAxesCombined,
   CreditCard,
   Layers,
-  LayoutDashboard,
   Search,
   Settings,
   UserRound,

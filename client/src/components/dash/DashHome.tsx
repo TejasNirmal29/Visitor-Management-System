@@ -32,7 +32,7 @@ export default function DashHome() {
   const tasks = useMemo(() => {
     if (role === "super_admin") {
       return PLATFORM_SUPER_ADMIN_TASKS.map((t) =>
-        t.key === "overview"
+        t.key === "organizations"
           ? { ...t, badge: platformStats.pendingUpgradeRequests }
           : t,
       );

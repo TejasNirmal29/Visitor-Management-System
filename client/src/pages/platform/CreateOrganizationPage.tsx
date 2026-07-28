@@ -15,7 +15,6 @@ import {
   slugifyOrgName,
   type CreateOrganizationFormValues,
 } from "@/schema/createOrganizationSchema";
-import { toast } from "sonner";
 
 export default function CreateOrganizationPage() {
   const navigate = useNavigate();

@@ -772,7 +772,7 @@ export const platformApi = api.injectEndpoints({
     }),
 
     getSuperAdminById: builder.query<PlatformAdmin, string>({
-      query: (id) => ({
+      query: (_id) => ({
         url: "/api/v1/super-admin/all-super-admins",
         method: "GET",
         params: { page: 1, limit: 500 },

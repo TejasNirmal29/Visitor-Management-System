@@ -7,7 +7,6 @@ import { formatLimit, PLAN_FEATURE_OPTIONS } from "@/data/demoSaaS";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { useGetOrganizationByIdQuery } from "@/lib/features/platform/platformApi";
 import { CircleCheck } from "lucide-react";
-import { Button } from "@/components/ui/button";
 
 function enabledFeatureKeys(
   features: Record<string, boolean> | string[] | null | undefined,
