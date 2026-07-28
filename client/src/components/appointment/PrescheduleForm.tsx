@@ -51,11 +51,11 @@ const formSchema = z.object({
 
 export type FormValues = z.infer<typeof formSchema>;
 
-// type PreScheduleFormProps = {
-//     slug: string;
-// };
+type PreScheduleFormProps = {
+    org_slug: string | null;
+};
 
-export default function PreScheduleForm() {
+export default function PreScheduleForm({org_slug}: PreScheduleFormProps) {
 // export default function PreScheduleForm({ slug }: PreScheduleFormProps) {
     const user = useSelector(selectUser)
     const isGoogleCalendarConnected = user?.google_calendar_connected === true;
@@ -125,7 +125,9 @@ export default function PreScheduleForm() {
     }, [employeeSearch, selectedEmployee]);
 
 
-    const { data: employeeData, isLoading: empSearchLoading } = useSearchEmployeesQuery(debounced, {
+    const { data: employeeData, isLoading: empSearchLoading } = useSearchEmployeesQuery({
+        search: debounced, slug: org_slug
+    }, {
         skip: !debounced.trim(),
     });
 
