@@ -730,6 +730,7 @@ type CheckInFormProps = {
   errorMsg?: string | null;
 
   // Walk-in specific props
+  org_slug: string | null;
   isWalkIn?: boolean;
   showVisitorEmailVerification?: boolean;
   visitorOtpSent?: boolean;
@@ -756,6 +757,7 @@ export default function CheckInForm({
   selectedEmployee,
   setSelectedEmployee,
   errorMsg,
+  org_slug,
   isWalkIn = false,
   showVisitorEmailVerification,
   visitorOtpSent,
@@ -786,7 +788,7 @@ export default function CheckInForm({
   }, [employeeSearch, selectedEmployee]);
 
   const { data, isLoading: empSearchLoading } = useSearchEmployeesQuery(
-    debounced,
+    {search: debounced, slug: org_slug},
     {
       skip: !debounced.trim(),
     },

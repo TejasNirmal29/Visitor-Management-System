@@ -8,6 +8,10 @@ import type { Department } from "../visitor-check-in/visitorApi";
 export interface AddDepartmentPayload {
   name: string;
 }
+export interface SearchEmployeePayload {
+  search: string;
+  slug: string | null;
+}
 
 export interface Employee {
   id: string;
@@ -203,13 +207,14 @@ export const employeeApi = api.injectEndpoints({
 
     searchEmployees: builder.query<
       SearchEmployeeResponse,
-      string
+      SearchEmployeePayload
     >({
-      query: (search = "") => ({
+      query: ({search = "", slug}) => ({
         url: "/api/v1/admin/employee",
         method: "GET",
         params: {
           search,
+          slug
         },
       }),
 

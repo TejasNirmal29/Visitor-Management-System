@@ -823,20 +823,22 @@ import { useDemoSaaS } from "@/lib/demoSaaSContext";
 
 export default function CheckIn() {
     const user = useSelector(selectUser);
-    const { getOrg, getPlan } = useDemoSaaS();
+    console.log("user", user);
+    
+    // const { getOrg, getPlan } = useDemoSaaS();
     const canPreschedule = useMemo(() => {
         // Receptionist check-in is walk-in only. Org admin follows plan features.
         if (user?.role !== "admin" && user?.role !== "super_admin") {
             return false;
         }
-        const org = getOrg(DEMO_CURRENT_ORG_ID);
-        const plan = org ? getPlan(org.plan_id) : undefined;
-        return Boolean(plan?.features.includes("pre_schedule_check_in"));
-    }, [getOrg, getPlan, user?.role]);
+        // const org = getOrg(DEMO_CURRENT_ORG_ID);
+        // const plan = org ? getPlan(org.plan_id) : undefined;
+        return Boolean(user?.features["pre_schedule_check_in"]);
+    }, [user?.role]);
 
     const showModeTabs = canPreschedule;
     const isSuperAdmin = user?.role === "super_admin" || user?.role === "admin";
-    const orgSlug = getOrg(DEMO_CURRENT_ORG_ID)?.slug ?? "";
+    // const orgSlug = getOrg(DEMO_CURRENT_ORG_ID)?.slug ?? "";
     const [activeTab, setActiveTab] = useState<"walkin" | "preschedule">("walkin");
     
     // Walk-in states ONLY
@@ -927,10 +929,10 @@ export default function CheckIn() {
     // Walk-in form submission
     const onSubmit = async (data: WalkinFormValues) => {
         try {
-            if (!orgSlug) {
-                console.error("Organization slug is required for check-in");
-                return;
-            }
+            // if (!orgSlug) {
+            //     console.error("Organization slug is required for check-in");
+            //     return;
+            // }
 
              const loggedin_user = user
         ? {
@@ -990,7 +992,7 @@ export default function CheckIn() {
                 formData.append("vehicle_no", "");
             }
 
-            await createAppointment({ slug: orgSlug, formData }).unwrap();
+            await createAppointment({ slug: user?.slug ?? null, formData }).unwrap();
             resetForm();
         } catch (err) {
             console.error(err);
@@ -1136,6 +1138,7 @@ export default function CheckIn() {
 
                                         {/* Walk-in Form */}
                                         <CheckInForm
+                                            org_slug={user?.slug ?? null}
                                             isWalkIn={true}
                                             control={control}
                                             register={register}
@@ -1194,7 +1197,7 @@ export default function CheckIn() {
 
                     {/* PRE-SCHEDULE TAB — plan feature `pre_schedule_check_in` */}
                     {activeTab === "preschedule" && canPreschedule && (
-                        <PreScheduleForm slug={orgSlug} />
+                        <PreScheduleForm />
                     )}
                 </div>
             </div>

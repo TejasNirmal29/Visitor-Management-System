@@ -37,7 +37,9 @@ export default function SetPassIdDialog({
   onOpenChange,
   appointment,
 }: SetPassIdDialogProps) {
-
+  
+  console.log("SetPassIdDialog");
+  
   const {
     control,
     handleSubmit,

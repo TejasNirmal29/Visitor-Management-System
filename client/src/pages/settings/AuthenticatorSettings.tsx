@@ -104,7 +104,7 @@ export default function AuthenticatorSettings() {
       if (user) {
         dispatch(updateUserProfile({ ...user, is_2fa_enabled: false }));
       }
-      toast.success("Authenticator MFA disabled");
+      // toast.success("Authenticator MFA disabled");
     } catch (error) {
       console.error("Could not disable MFA", error);
     }

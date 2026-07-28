@@ -126,7 +126,7 @@ const checkIn = asyncHandler(async (req, res) => {
       SELECT COUNT(*)::int AS total_visitors
     FROM "Users"
     WHERE organization_id = ${org_plan.organization_id}
-      AND role = 'VISITOR'
+      AND role = 'visitor'
   `
 
   if(org_plan.no_of_visitors <= total_visitors.total_visitors){

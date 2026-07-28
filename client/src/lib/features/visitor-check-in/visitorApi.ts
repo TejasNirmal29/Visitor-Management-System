@@ -47,7 +47,7 @@ export interface PreScheduleVisitor {
 }
 
 export interface PreSchedulePayload {
-  slug: string;
+  slug: string | null;
   employee_email: string | "";
   date_time: string;
   visitors: PreScheduleVisitor[];
@@ -65,7 +65,7 @@ export interface PreSchedulePayload {
 }
 
 export type VisitorCheckInArgs = {
-  slug: string;
+  slug: string | null;
   formData: FormData;
 };
 
@@ -104,20 +104,17 @@ interface VerifyOtpResponse {
 
 export const visitorApi = api.injectEndpoints({
   endpoints: (builder) => ({
-
     // GET DEPARTMENTS
     getDepartments: builder.query<Department[], void>({
       query: () => ({
         url: "/api/v1/visitors/departments",
         method: "GET",
-
       }),
       extraOptions: {
-        skipToast: true
+        skipToast: true,
       },
 
-      transformResponse: (response: ApiResponse<Department[]>) =>
-        response.data,
+      transformResponse: (response: ApiResponse<Department[]>) => response.data,
 
       providesTags: ["Department"],
     }),
@@ -129,21 +126,19 @@ export const visitorApi = api.injectEndpoints({
         method: "GET",
       }),
       extraOptions: {
-        skipToast: true
+        skipToast: true,
       },
 
-      transformResponse: (response: ApiResponse<Employee[]>) =>
-        response.data,
+      transformResponse: (response: ApiResponse<Employee[]>) => response.data,
 
       providesTags: ["Employees"],
     }),
 
-    preScheduleVisitor: builder.mutation<
-      ApiResponse,
-      PreSchedulePayload
-    >({
+    preScheduleVisitor: builder.mutation<ApiResponse, PreSchedulePayload>({
       query: ({ slug, ...body }) => ({
-        url: `/api/v1/employee/preschedule/${slug}`,
+        url: slug
+          ? `/api/v1/employee/preschedule/${slug}`
+          : "/api/v1/employee/preschedule",
         method: "POST",
         body,
       }),
@@ -152,24 +147,31 @@ export const visitorApi = api.injectEndpoints({
     }),
 
     // VISITOR CHECK-IN
-    visitorCheckIn: builder.mutation<
-      ApiResponse,
-      VisitorCheckInArgs
-    >({
+    // visitorCheckIn: builder.mutation<
+    //   ApiResponse,
+    //   VisitorCheckInArgs
+    // >({
+    //   query: ({ slug, formData }) => ({
+    //     url: `/api/v1/visitors/check-in/${slug}`,
+    //     method: "POST",
+    //     body: formData,
+    //   }),
+
+    //   invalidatesTags: ["Appointments", 'Visitor'],
+    // }),
+
+    visitorCheckIn: builder.mutation<ApiResponse, VisitorCheckInArgs>({
       query: ({ slug, formData }) => ({
         url: `/api/v1/visitors/check-in/${slug}`,
         method: "POST",
         body: formData,
       }),
 
-      invalidatesTags: ["Appointments", 'Visitor'],
+      invalidatesTags: ["Appointments", "Visitor"],
     }),
 
     // SEND OTP
-    empoyeeSendOtp: builder.mutation<
-      ApiResponse,
-      SendOtpPayload
-    >({
+    empoyeeSendOtp: builder.mutation<ApiResponse, SendOtpPayload>({
       query: (body) => ({
         url: "/api/v1/employee/send-otp",
         method: "POST",
@@ -189,11 +191,7 @@ export const visitorApi = api.injectEndpoints({
       }),
     }),
 
-
-    visitorSendOtp: builder.mutation<
-      SendOtpResponse,
-      SendOtpPayloadVisitor
-    >({
+    visitorSendOtp: builder.mutation<SendOtpResponse, SendOtpPayloadVisitor>({
       query: (body) => ({
         url: "/api/v1/visitors/send-otp",
         method: "POST",
@@ -201,10 +199,7 @@ export const visitorApi = api.injectEndpoints({
       }),
     }),
 
-    visitorVerifyOtp: builder.mutation<
-      any,
-      VerifyOtpPayload
-    >({
+    visitorVerifyOtp: builder.mutation<any, VerifyOtpPayload>({
       query: (body) => ({
         url: "/api/v1/visitors/verify-otp",
         method: "POST",
@@ -213,7 +208,6 @@ export const visitorApi = api.injectEndpoints({
 
       // invalidatesTags: ['Auth']
     }),
-
   }),
 });
 
@@ -225,5 +219,5 @@ export const {
   useEmpoyeeSendOtpMutation,
   useEmpoyeeVerifyOtpMutation,
   useVisitorSendOtpMutation,
-  useVisitorVerifyOtpMutation
+  useVisitorVerifyOtpMutation,
 } = visitorApi;
