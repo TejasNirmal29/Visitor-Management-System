@@ -22,6 +22,7 @@ const getALLEmployeesservice = async (
             u.id,
             u.email,
             u.phone,
+            u.is_active,
             u.birth_date,
             u.last_login,
             u.role,

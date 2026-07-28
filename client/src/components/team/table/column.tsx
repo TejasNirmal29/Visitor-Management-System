@@ -7,7 +7,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Pencil, Clock } from "lucide-react";
+import { Pencil, Clock, CheckCircle2, Loader2 } from "lucide-react";
 import { format, parseISO, formatDistanceToNow } from "date-fns";
 import { getNameInitials } from "@/lib/utils/helperFunctions";
 import {
@@ -33,10 +33,9 @@ function roleLabel(role?: string) {
 // ── Actions cell ──────────────────────────────────────────────────────────────
 function ActionsCell({ row, table }: { row: any; table: any }) {
   const member: Employee = row.original;
-  console.log("member",member);
-  
   const currentUser = useSelector(selectUser);
   const isAdmin = member.role === "admin";
+  const adminId = member.user_id || member.id;
 
   const {
     setEditMember,
@@ -48,7 +47,7 @@ function ActionsCell({ row, table }: { row: any; table: any }) {
 
   const [deleteEmployee, { isLoading: isDeleting }] =
     useDeleteEmployeeMutation();
-  const [updateAdmin, { isLoading: isDeactivating }] =
+  const [updateAdmin, { isLoading: isUpdatingAdmin }] =
     useUpdateAdminMutation();
 
   const handleEdit = () => {
@@ -62,31 +61,37 @@ function ActionsCell({ row, table }: { row: any; table: any }) {
     setEditOpen?.(true);
   };
 
-  const handleDeleteOrDeactivate = async () => {
+  const handleSetAdminActive = async (is_active: boolean) => {
     try {
-      if (isAdmin) {
-        const adminId = member.id;
-        if (currentUser?.id === adminId) return;
-        await updateAdmin({
-          id: adminId,
-          body: { is_active: false },
-        }).unwrap();
-        return;
-      }
-
-      await deleteEmployee(member.id).unwrap();
+      if (currentUser?.id === adminId) return;
+      await updateAdmin({
+        id: adminId,
+        body: { is_active },
+      }).unwrap();
     } catch (error) {
       console.error(
-        isAdmin
-          ? "Failed to deactivate admin"
-          : "Failed to delete employee",
+        is_active
+          ? "Failed to reactivate admin"
+          : "Failed to deactivate admin",
         error,
       );
     }
   };
 
-  const isOwnAdmin =
-    isAdmin && currentUser?.id === (member.user_id || member.id);
+  const handleDeleteOrDeactivate = async () => {
+    try {
+      if (isAdmin) {
+        await handleSetAdminActive(false);
+        return;
+      }
+
+      await deleteEmployee(member.id).unwrap();
+    } catch (error) {
+      console.error("Failed to delete employee", error);
+    }
+  };
+
+  const isOwnAdmin = isAdmin && currentUser?.id === adminId;
   const alreadyInactive = isAdmin && member.is_active === false;
 
   return (
@@ -100,6 +105,23 @@ function ActionsCell({ row, table }: { row: any; table: any }) {
         <Pencil size={14} />
       </Button>
 
+      {alreadyInactive && !isOwnAdmin && (
+        <Button
+          variant="outline"
+          size="xs"
+          className="hover:bg-green-600 hover:text-white cursor-pointer text-green-700"
+          title="Reactivate admin"
+          disabled={isUpdatingAdmin}
+          onClick={() => handleSetAdminActive(true)}
+        >
+          {isUpdatingAdmin ? (
+            <Loader2 size={14} className="animate-spin" />
+          ) : (
+            <CheckCircle2 size={14} />
+          )}
+        </Button>
+      )}
+
       {!alreadyInactive && !isOwnAdmin && (
         <DeleteModal
           who={member.full_name}
@@ -109,7 +131,7 @@ function ActionsCell({ row, table }: { row: any; table: any }) {
               : "Employee will not be assignable for visitor appointments"
           }
           onConfirm={handleDeleteOrDeactivate}
-          isLoading={isDeleting || isDeactivating}
+          isLoading={isDeleting || isUpdatingAdmin}
           isCancel={isAdmin}
         />
       )}
@@ -212,7 +234,7 @@ export const teamColumns = [
             {roleLabel(role)}
           </Badge>
           {member.is_active === false && (
-            <p className="text-[10px] text-red-500">Inactive</p>
+            <p className="text-[10px] max-w-fit ms-2 text-red-500">Inactive</p>
           )}
         </div>
       );

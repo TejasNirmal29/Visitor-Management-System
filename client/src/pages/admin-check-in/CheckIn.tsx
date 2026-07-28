@@ -1197,7 +1197,7 @@ export default function CheckIn() {
 
                     {/* PRE-SCHEDULE TAB — plan feature `pre_schedule_check_in` */}
                     {activeTab === "preschedule" && canPreschedule && (
-                        <PreScheduleForm  org_slug={user?.slug ?? null}/>
+                        <PreScheduleForm/>
                     )}
                 </div>
             </div>
