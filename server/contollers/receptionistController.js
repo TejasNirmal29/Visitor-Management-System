@@ -108,7 +108,7 @@ const checkIsApprove = asyncHandler(async (req, res) => {
         message: "Bad request",
       },
     };
-    await auditService(audit_data, req.organization_id);
+    await auditService(audit_data, req.user.organization_id);
     throw new ApiError(400, "Bad request");
   }
 });

@@ -160,7 +160,7 @@ export default function PreSchedule() {
 
     try {
       await preScheduleVisitor({
-        slug: trimmedSlug,
+        slug: trimmedSlug ?? null,
         date_time,
         employee_email: empEmail,
         visitors: data.visitors,

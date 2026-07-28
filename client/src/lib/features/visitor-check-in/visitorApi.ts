@@ -160,9 +160,7 @@ export const visitorApi = api.injectEndpoints({
 
     preScheduleVisitor: builder.mutation<ApiResponse, PreSchedulePayload>({
       query: ({ slug, ...body }) => ({
-        url: slug
-          ? `/api/v1/employee/preschedule/${slug}`
-          : "/api/v1/employee/preschedule",
+        url: `/api/v1/employee/preschedule/${slug}`,
         method: "POST",
         body,
       }),

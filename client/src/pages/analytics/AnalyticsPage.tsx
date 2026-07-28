@@ -189,7 +189,7 @@ const chartTitle = last15Days
 }
 
   return (
-    <section className="mb-12">
+    <section className="mb-12 overflow-x-hidden">
       <AdminSubHeader
       showBack={true}
         to={homePathForRole(user?.role)}

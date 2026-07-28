@@ -33,6 +33,8 @@ function roleLabel(role?: string) {
 // ── Actions cell ──────────────────────────────────────────────────────────────
 function ActionsCell({ row, table }: { row: any; table: any }) {
   const member: Employee = row.original;
+  console.log("member",member);
+  
   const currentUser = useSelector(selectUser);
   const isAdmin = member.role === "admin";
 
@@ -63,7 +65,7 @@ function ActionsCell({ row, table }: { row: any; table: any }) {
   const handleDeleteOrDeactivate = async () => {
     try {
       if (isAdmin) {
-        const adminId = member.user_id || member.id;
+        const adminId = member.id;
         if (currentUser?.id === adminId) return;
         await updateAdmin({
           id: adminId,

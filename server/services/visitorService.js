@@ -43,6 +43,8 @@ const checkInService = async (
 ) => {
   const loggedInUserId = loggedin_user?.id ?? null;
   const checkin_by = loggedin_user ?? { first_name, last_name, email, phone };
+  is_laptop = is_laptop === "true";
+  is_vehicle = is_vehicle === "true";
 
   let photo_url = null;
 

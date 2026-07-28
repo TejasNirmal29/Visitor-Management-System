@@ -19,6 +19,7 @@ const getALLEmployeesservice = async (
   const emp = await sql`
         SELECT 
             e.*,
+            u.id,
             u.email,
             u.phone,
             u.birth_date,
@@ -405,10 +406,15 @@ const deleteDeparmentService = async (id, user) => {
   return dept;
 };
 const deleteEmployeeService = async (id, user) => {
+  console.log("delete", user);
+  
   const emp = await sql`
-        DELETE FROM "Employee"
-        WHERE id = ${id} AND organization_id = ${user.organization_id}
-        RETURNING *
+      DELETE FROM "Employee" e
+USING "Users" u
+WHERE u.id = e.user_id
+  AND e.id = ${id}
+  AND u.organization_id = ${user.organization_id}
+RETURNING e.*;
     `;
 
   return emp;
