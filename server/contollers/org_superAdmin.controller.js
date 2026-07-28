@@ -1,4 +1,4 @@
-import { generateToken } from "../services/token.service.js";
+import { generateToken, getPlanDetailsBySlugService } from "../services/token.service.js";
 import sendResponse from "../utils/sendResponse.js";
 import ApiResponse from "../utils/ApiResponse.js";
 import bcrypt from "bcryptjs";
@@ -17,7 +17,7 @@ import {
     deleteDeparmentService,
     deleteEmployeeService,
     getEmpbySearchService
-} from "../services/superAdmin.service.js";
+} from "../services/org_superAdmin.service.js";
 import { request } from "http";
 import fs from "fs";
 import csv from "csv-parser";
@@ -25,7 +25,7 @@ import { Readable } from "stream";
 import { sendEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
-import { getAllAuditService } from "../services/superAdmin.service.js";
+import { getAllAuditService } from "../services/org_superAdmin.service.js";
 import { auditService } from "../services/audit.service.js";
 
 const parseExcel = (buffer) => {
@@ -55,6 +55,7 @@ const parseCSV = async (buffer) => {
 };
 
 const addEmployee = asyncHandler(async (req, res) => {
+    // const {login_user} = req.user
     const employee = await addEmployeeService(req.body, req.user, req.ip);
 
     if (employee) {
@@ -70,7 +71,7 @@ const addEmployee = asyncHandler(async (req, res) => {
                 "message": "Added employee successfully"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data, req.user.organization_id)
         sendResponse(res, 200, employee, "Added employee successfully");
     } else {
         const audit_data = {
@@ -85,12 +86,17 @@ const addEmployee = asyncHandler(async (req, res) => {
                 "message": "Bad request"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data, req.user.organization_id)
         throw new ApiError(400, "Bad request");
     }
 });
 
 const addEmployees = asyncHandler(async (req, res) => {
+    const login_user = req.user
+    
+    if (!login_user?.organization_id) {
+        throw new ApiError(401, "Unauthorized");
+    }
     if (!req.file) {
         const audit_data = {
             "ip": req.ip,
@@ -102,7 +108,7 @@ const addEmployees = asyncHandler(async (req, res) => {
                 "message": "File is required"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data, login_user.organization_id)
         throw new ApiError(400, "File is required");
     }
 
@@ -111,6 +117,12 @@ const addEmployees = asyncHandler(async (req, res) => {
     const ext = req.file.originalname.split(".").pop().toLowerCase();
 
     let employees = [];
+    const requiredColumns = [
+        "first_name",
+        "last_name",
+        "email",
+        "department",
+    ];
 
     if (ext === "csv") {
         employees = await parseCSV(fileBuffer);
@@ -127,7 +139,7 @@ const addEmployees = asyncHandler(async (req, res) => {
                 "message": "Only CSV or Excel files are allowed"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data, login_user.organization_id)
         throw new ApiError(400, "Only CSV or Excel files are allowed");
     }
 
@@ -136,7 +148,22 @@ const addEmployees = asyncHandler(async (req, res) => {
     const failed = [];
     const publicAppUrl = getPublicAppUrl();
 
-    for (const row of employees) {
+    if (employees.length > 0) {
+        const firstRow = employees[0] || {};
+        const missingColumns = requiredColumns.filter(
+            (column) => !(column in firstRow),
+        );
+
+        if (missingColumns.length > 0) {
+            throw new ApiError(
+                400,
+                `Missing required column(s): ${missingColumns.join(", ")}`,
+            );
+        }
+    }
+
+    for (let index = 0; index < employees.length; index++) {
+        const row = employees[index];
         try {
             const {
                 first_name,
@@ -145,16 +172,17 @@ const addEmployees = asyncHandler(async (req, res) => {
                 phone,
                 role,
                 birth_date,
-                company,
                 department,
                 position,
             } = row;
 
             if (!first_name || !last_name || !email || !department) {
                 failed.push({
+                    rowNumber: index + 2,
                     row,
                     email,
-                    reason: "Required fields are missing",
+                    reason:
+                        "Required fields are missing: first_name, last_name, email, and department are mandatory",
                 });
 
                 continue;
@@ -163,14 +191,16 @@ const addEmployees = asyncHandler(async (req, res) => {
             const [departmentData] = await sql`
                 SELECT id, name
                 FROM "Departments"
-                WHERE LOWER(name) = LOWER(${department})
+                WHERE LOWER(name) = LOWER(${department}) 
+                AND (organization_id = ${login_user.organization_id})
             `;
 
             if (!departmentData) {
                 failed.push({
+                    rowNumber: index + 2,
                     row,
                     email,
-                    reason: `Department "${department}" does not exist`,
+                    reason: `Department "${department}" does not exist. Create it first or correct the department name.`,
                 });
 
                 continue;
@@ -180,13 +210,15 @@ const addEmployees = asyncHandler(async (req, res) => {
           SELECT id
           FROM "Users"
           WHERE LOWER(email) = LOWER(${email})
+          AND (organization_id = ${login_user.organization_id})
       `;
 
             if (existingUser.length > 0) {
                 failed.push({
+                    rowNumber: index + 2,
                     row,
                     email,
-                    reason: "Email already exists",
+                    reason: "Email already exists. Use a different email address.",
                 });
 
                 continue;
@@ -210,7 +242,8 @@ const addEmployees = asyncHandler(async (req, res) => {
                         "phone",
                         "role",
                         "password",
-                        "birth_date"
+                        "birth_date",
+                        "organization_id"
                     )
                     VALUES
                     (
@@ -220,7 +253,8 @@ const addEmployees = asyncHandler(async (req, res) => {
                         ${phone || null},
                         ${role || "user"},
                         ${hashedPassword},
-                        ${birth_date || null}
+                        ${birth_date || null},
+                        ${login_user.organization_id}
                     )
                     RETURNING
                     "id",
@@ -235,14 +269,14 @@ const addEmployees = asyncHandler(async (req, res) => {
                 const [emp] = await sql`
                     INSERT INTO "Employee"
                     (
-                        "company",
+                        
                         "department",
                         "position",
                         "user_id"
                     )
                     VALUES
                     (
-                        ${company || null},
+                        
                         ${departmentData.id},
                         ${position || null},
                         ${user.id}
@@ -292,10 +326,13 @@ const addEmployees = asyncHandler(async (req, res) => {
                 });
             });
         } catch (error) {
+            console.log(error);
+            
             failed.push({
+                rowNumber: index + 2,
                 row,
                 email: row.email || null,
-                reason: error.message,
+                reason: error.message || "Unexpected import error",
             });
         }
     }
@@ -324,28 +361,29 @@ const addEmployees = asyncHandler(async (req, res) => {
             "message": message
         },
     }
-    await auditService(audit_data)
+    await auditService(audit_data, login_user.organization_id)
     sendResponse(res, 200, results, message);
 });
 
 const deleteEmployee = asyncHandler(async (req, res) => {
     const { id } = req.params;
     // id logging removed
-
-    const employee = await deleteEmployeeService(id);
+    const login_user = req.user
+    
+    const employee = await deleteEmployeeService(id, login_user);
     if (employee) {
         const audit_data = {
             "ip": req.ip,
             "action": 'delete_employee',
             "audit_record": {
                 "updated_by": {
-                    ...req.user,
+                    ...login_user,
                 },
                 ...employee,
                 "message": "Employee deleted successfully"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data, login_user.organization_id)
         sendResponse(res, 200, employee, "Employee deleted successfully");
     } else {
         const audit_data = {
@@ -353,13 +391,13 @@ const deleteEmployee = asyncHandler(async (req, res) => {
             "action": 'delete_employee',
             "audit_record": {
                 "updated_by": {
-                    ...req.user,
+                    ...login_user,
                 },
                 "employee": id,
                 "message": "Bad request"
             },
         }
-        await auditService(audit_data)
+        await auditService(audit_data,login_user.organization_id)
         throw new ApiError(400, "Bad request");
     }
 });
@@ -367,13 +405,14 @@ const deleteEmployee = asyncHandler(async (req, res) => {
 const getALLEmployees = asyncHandler(async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
-    const { search = "", department = null } = req.query;
+    const { search = "", department = null, role = null } = req.query;
     const employees = await getALLEmployeesservice({
         page,
         limit,
         search,
         department,
-    });
+        role
+    }, req.user);
     sendResponse(res, 201, employees, "All employess");
 });
 
@@ -381,12 +420,12 @@ const getAllUsers = asyncHandler(async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const { search = "", role } = req.query;
-    const users = await getAllUserService({ page, limit, search, role });
+    const users = await getAllUserService({ page, limit, search, role }, req.user);
     sendResponse(res, 201, users, "All Users");
 });
 
 const addDepartment = asyncHandler(async (req, res) => {
-    const department = await addDepartmentService(req.body);
+    const department = await addDepartmentService(req.body, req.user);
     if (department) {
         sendResponse(res, 200, department, "Added department");
     } else {
@@ -396,7 +435,7 @@ const addDepartment = asyncHandler(async (req, res) => {
 
 const deleteDeparment = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const dept = await deleteDeparmentService(id);
+    const dept = await deleteDeparmentService(id, req.user);
     // dept logging removed
 
     if (dept) {
@@ -445,7 +484,7 @@ const updateEmployee = asyncHandler(async (req, res) => {
 
 const updateUser = asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const user = await updateUserService(id, req.body);
+    const user = await updateUserService(id, req.body, req.user);
     if (user) {
         sendResponse(res, 200, user, "User updated successfully");
     } else {
@@ -454,12 +493,14 @@ const updateUser = asyncHandler(async (req, res) => {
 });
 
 const getEmpbySearch = asyncHandler(async (req, res) => {
-    const { search = null } = req.query;
+    const { search = null, slug } = req.query;
+
+    const org_plan = await getPlanDetailsBySlugService(slug)
     if (!search) {
         throw new ApiError(400, 'Please provide Employee name, email or number to search')
     }
 
-    const users = await getEmpbySearchService(search)
+    const users = await getEmpbySearchService(search, org_plan)
     sendResponse(res, 200, users, 'Got the searched employee.')
 })
 
@@ -477,7 +518,7 @@ const getAllAudits = asyncHandler(async (req, res) => {
         limit: Number(limit),
         action,
         date,
-    });
+    }, req.user);
 
     sendResponse(res, 200, audits, "All Audits");
 });

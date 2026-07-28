@@ -127,10 +127,12 @@ function ActionsCell({
       let login_user = null;
       if(user){
         login_user = {
+          id: user.id,
           first_name: user?.first_name,
           last_name: user?.last_name,
           email: user?.email,
-          phone: user?.phone
+          phone: user?.phone,
+          organization_id: user?.organization_id ?? null,
         }
       }
 
@@ -153,10 +155,12 @@ function ActionsCell({
       let login_user = null;
       if(user){
         login_user = {
+          id: user.id,
           first_name: user?.first_name,
           last_name: user?.last_name,
           email: user?.email,
-          phone: user?.phone
+          phone: user?.phone,
+          organization_id: user?.organization_id ?? null,
         }
       }
 

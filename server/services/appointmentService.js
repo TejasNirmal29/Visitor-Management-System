@@ -146,7 +146,7 @@ export const getAppointmentsService = async ({
   is_approve = null,
   is_preschedule = null,
   date = null,
-}) => {
+},login_user) => {
   const offset = (page - 1) * limit;
 
   const today = sql`
@@ -288,7 +288,7 @@ export const getAppointmentsService = async ({
     JOIN "Visitors" v ON v.id = a.visitor_id
     JOIN "Users" eu ON eu.id = e.user_id
     JOIN "Users" vu ON vu.id = v.user_id
-    WHERE ${whereClause}
+    WHERE a.organization_id = ${login_user.organization_id} AND ${whereClause}
     ORDER BY ${orderClause}
     LIMIT ${limit}
     OFFSET ${offset}
@@ -301,7 +301,7 @@ export const getAppointmentsService = async ({
     JOIN "Visitors" v ON v.id = a.visitor_id
     JOIN "Users" eu ON eu.id = e.user_id
     JOIN "Users" vu ON vu.id = v.user_id
-    WHERE ${whereClause}
+    WHERE a.organization_id = ${login_user.organization_id} AND ${whereClause}
   `;
 
   const total = Number(countResult.total);
@@ -318,3 +318,38 @@ export const getAppointmentsService = async ({
     },
   };
 };
+
+const checkSlugService = async (slug) => {
+  const trimmed = String(slug ?? "").trim().toLowerCase();
+
+  if (!trimmed) {
+    return { exists: false, organization: null };
+  }
+
+  const [organization] = await sql`
+    SELECT
+      id,
+      name,
+      slug,
+      is_active
+    FROM "Organizations"
+    WHERE LOWER(slug) = ${trimmed}
+      AND is_active = true
+    LIMIT 1;
+  `;
+
+   if (!organization) {
+    return { exists: false, organization: null };
+  }
+
+  return {
+    exists: true,
+    organization,
+  };
+
+  // return result
+}
+
+export{
+  checkSlugService
+}

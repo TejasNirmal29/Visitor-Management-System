@@ -22,9 +22,42 @@ const Profile = lazy(() => import("@/pages/settings/Profile"));
 const CheckIn = lazy(() => import("@/pages/admin-check-in/CheckIn"));
 const Settings = lazy(() => import("@/pages/settings/Settings"));
 const Audit = lazy(() => import("@/pages/audit/Audit"));
+const OrganizationsPage = lazy(
+  () => import("@/pages/platform/OrganizationsPage"),
+);
+const CreateOrganizationPage = lazy(
+  () => import("@/pages/platform/CreateOrganizationPage"),
+);
+const EditOrganizationPage = lazy(
+  () => import("@/pages/platform/EditOrganizationPage"),
+);
+const OrganizationDetailPage = lazy(
+  () => import("@/pages/platform/OrganizationDetailPage"),
+);
+const PlansPage = lazy(() => import("@/pages/platform/PlansPage"));
+const CreatePlanPage = lazy(() => import("@/pages/platform/CreatePlanPage"));
+const EditPlanPage = lazy(() => import("@/pages/platform/EditPlanPage"));
+const OverviewPage = lazy(() => import("@/pages/platform/OverviewPage"));
+const AdminsPage = lazy(() => import("@/pages/platform/AdminsPage"));
+const CreateAdminPage = lazy(() => import("@/pages/platform/CreateAdminPage"));
+const EditAdminPage = lazy(() => import("@/pages/platform/EditAdminPage"));
+const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
+const NotFoundPage = lazy(() => import("@/pages/NotFoundPage"));
+
+const orgOpsChildren = [
+  { index: true, element: <DashHome /> },
+  { path: "visitors", element: <ManageAppointment /> },
+  { path: "team", element: <ManageTeam /> },
+  { path: "audit", element: <Audit /> },
+  { path: "settings", element: <Settings /> },
+  { path: "check-in", element: <CheckIn /> },
+  { path: "analytics", element: <AnalyticsPage /> },
+  { path: "change-password", element: <ChangePassword /> },
+  { path: "profile", element: <Profile /> },
+  { path: "subscription", element: <SubscriptionPage /> },
+];
 
 const router = createBrowserRouter([
-  //Auth Routes
   {
     element: <PublicRoute />,
     children: [
@@ -41,7 +74,7 @@ const router = createBrowserRouter([
     ],
   },
 
-  //Super Admin Routes
+  // Platform Super Admin (SaaS)
   {
     element: <ProtectedRoute allowedRoles={[ROLES.super_admin.role]} />,
     children: [
@@ -49,47 +82,40 @@ const router = createBrowserRouter([
         path: "/admin",
         element: <AdminLayout />,
         children: [
-          {
-            index: true,
-            element: <DashHome />,
-          },
-          {
-            path: "visitors",
-            element: <ManageAppointment />,
-          },
-          {
-            path: "team",
-            element: <ManageTeam />,
-          },
-          {
-            path: "audit",
-            element: <Audit />,
-          },
-          {
-            path: "settings",
-            element: <Settings />,
-          },
-          {
-            path: "check-in",
-            element: <CheckIn />,
-          },
-          {
-            path: "analytics",
-            element: <AnalyticsPage />,
-          },
-          {
-            path: "change-password",
-            element: <ChangePassword />,
-          },
-          {
-            path: "profile",
-            element: <Profile />,
-          },
+          { index: true, element: <DashHome /> },
+          { path: "organizations", element: <OrganizationsPage /> },
+          { path: "organizations/new", element: <CreateOrganizationPage /> },
+          { path: "organizations/:id/edit", element: <EditOrganizationPage /> },
+          { path: "organizations/:id", element: <OrganizationDetailPage /> },
+          { path: "plans", element: <PlansPage /> },
+          { path: "plans/new", element: <CreatePlanPage /> },
+          { path: "plans/:id/edit", element: <EditPlanPage /> },
+          { path: "admins", element: <AdminsPage /> },
+          { path: "admins/new", element: <CreateAdminPage /> },
+          { path: "admins/:id/edit", element: <EditAdminPage /> },
+          { path: "overview", element: <OverviewPage /> },
+          { path: "settings", element: <Settings /> },
+          { path: "change-password", element: <ChangePassword /> },
+          { path: "profile", element: <Profile /> },
+          { path: "subscription", element: <SubscriptionPage /> },
         ],
       },
     ],
   },
-  //Receptionist Routes
+
+  // Org Admin
+  {
+    element: <ProtectedRoute allowedRoles={[ROLES.admin.role]} />,
+    children: [
+      {
+        path: "/org",
+        element: <AdminLayout />,
+        children: orgOpsChildren,
+      },
+    ],
+  },
+
+  // Receptionist
   {
     element: <ProtectedRoute allowedRoles={[ROLES.user.role]} />,
     children: [
@@ -97,49 +123,32 @@ const router = createBrowserRouter([
         path: "/user",
         element: <AdminLayout />,
         children: [
-          {
-            index: true,
-            // element: <ManageAppointment />
-            element: <DashHome />,
-          },
-          {
-            path: "visitors",
-            element: <ManageAppointment />,
-          },
-          {
-            path: "check-in",
-            element: <CheckIn />,
-          },
-          {
-            path: "change-password",
-            element: <ChangePassword />,
-          },
-          {
-            path: "profile",
-            element: <Profile />,
-          },
-          {
-            path: "settings",
-            element: <Settings />,
-          },
+          { index: true, element: <DashHome /> },
+          { path: "visitors", element: <ManageAppointment /> },
+          { path: "check-in", element: <CheckIn /> },
+          { path: "change-password", element: <ChangePassword /> },
+          { path: "profile", element: <Profile /> },
+          { path: "settings", element: <Settings /> },
         ],
       },
     ],
   },
-
-  //public pages
   {
-    path: "visitor-check-in",
+    path: "visitor-check-in/:slug",
     element: <VisitorCheckIn />,
   },
   {
-    path: "employee",
+    path: "employee/:slug",
     element: <PreSchedule />,
   },
-  // {
-  //     path: "ana",
-  //     element: <DummyAnalytics/>
-  // }
+  {
+    path: "404",
+    element: <NotFoundPage />,
+  },
+  {
+    path: "*",
+    element: <NotFoundPage />,
+  },
 ]);
 
 export default router;

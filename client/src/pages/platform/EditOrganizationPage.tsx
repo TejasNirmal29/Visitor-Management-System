@@ -1,0 +1,252 @@
+import { useEffect, useMemo } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Loader2 } from "lucide-react";
+import AdminSubHeader from "@/components/AdminSubHeader";
+import { Button } from "@/components/ui/button";
+import { CustomInputField, SelectField } from "@/components/form/FormFields";
+import {
+  useGetAllPlansQuery,
+  useGetOrganizationByIdQuery,
+  useUpdateOrganizationMutation,
+  type ApiOrganization,
+} from "@/lib/features/platform/platformApi";
+import {
+  editOrganizationSchema,
+  type EditOrganizationFormValues,
+} from "@/schema/createOrganizationSchema";
+
+function orgToFormValues(org: ApiOrganization): EditOrganizationFormValues {
+  return {
+    name: org.name,
+    slug: org.slug,
+    planId: org.plan_id,
+    email: org.email,
+    phone: org.phone,
+    gstin: org.gstin || "",
+    address: org.address || "",
+    city: org.city,
+    state: org.state,
+    country: org.country,
+    pincode: org.pincode || "",
+  };
+}
+
+function EditOrganizationForm({ org }: { org: ApiOrganization }) {
+  const navigate = useNavigate();
+  const { data: plans = [], isLoading: plansLoading } = useGetAllPlansQuery();
+  const [updateOrganization, { isLoading: isUpdating }] =
+    useUpdateOrganizationMutation();
+
+  const activePlans = useMemo(
+    () => plans.filter((plan) => plan.is_active || plan.id === org.plan_id),
+    [plans, org.plan_id],
+  );
+
+  const { control, handleSubmit, reset, watch } = useForm<EditOrganizationFormValues>({
+    resolver: zodResolver(editOrganizationSchema),
+    defaultValues: orgToFormValues(org),
+  });
+
+  const planId = watch("planId");
+  const selectedPlan = activePlans.find((p) => p.id === planId);
+  const planIncludesPreschedule = Boolean(
+    selectedPlan?.features.includes("pre_schedule_check_in"),
+  );
+
+  useEffect(() => {
+    reset(orgToFormValues(org));
+  }, [org, reset]);
+
+  const onSubmit = async (data: EditOrganizationFormValues) => {
+    const { slug: _slug, ...body } = data;
+    try {
+      await updateOrganization({ id: org.id, body }).unwrap();
+      navigate(`/admin/organizations/${org.id}`);
+    } catch (error) {
+      console.error("Could not update organization", error);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={handleSubmit(onSubmit)}
+      className="px-4 lg:px-10 py-6 max-w-3xl mx-auto space-y-4"
+    >
+      <div className="bg-white border rounded-2xl p-4 lg:p-6 space-y-3">
+        <div>
+          <h2 className="text-base font-semibold text-gray-800">
+            Organization details
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            Company info and subscription plan
+          </p>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <CustomInputField
+            name="name"
+            label="Organization name"
+            control={control}
+            placeholder="Acme Corp"
+            className="sm:col-span-2"
+          />
+          <div className="space-y-1">
+            <CustomInputField
+              name="slug"
+              label="Slug"
+              control={control}
+              placeholder="acme-corp"
+              inputClassName="lowercase"
+              disabled
+            />
+            <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-2.5 py-1.5">
+              Slug cannot be changed after create. It is used in this org&apos;s
+              public visitor check-in
+              {planIncludesPreschedule
+                ? " and employee pre-schedule URLs."
+                : " URL."}
+            </p>
+          </div>
+          <SelectField
+            name="planId"
+            label="Plan"
+            control={control}
+            disabled={plansLoading || activePlans.length === 0}
+            options={activePlans.map((p) => ({
+              label: `${p.name} · ${p.no_users != null ? p.no_users : "Unlimited"} users · ${p.storage_gb != null ? `${p.storage_gb} GB` : "Custom"} storage`,
+              value: p.id,
+            }))}
+          />
+          <CustomInputField
+            name="email"
+            label="Organization email"
+            type="email"
+            control={control}
+            placeholder="hello@acme.com"
+          />
+          <CustomInputField
+            name="phone"
+            label="Organization phone"
+            control={control}
+            placeholder="10-digit phone"
+          />
+          <CustomInputField
+            name="gstin"
+            label="GSTIN"
+            control={control}
+            placeholder="Optional"
+            required={false}
+          />
+          <CustomInputField
+            name="address"
+            label="Address"
+            control={control}
+            placeholder="Street address"
+            className="sm:col-span-2"
+            required={false}
+          />
+          <CustomInputField name="city" label="City" control={control} />
+          <CustomInputField name="state" label="State" control={control} />
+          <CustomInputField name="country" label="Country" control={control} />
+          <CustomInputField name="pincode" label="Pincode" control={control} />
+        </div>
+      </div>
+
+      <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => navigate(`/admin/organizations/${org.id}`)}
+          disabled={isUpdating}
+        >
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          disabled={isUpdating || plansLoading || activePlans.length === 0}
+          className="bg-maroon hover:bg-maroon-dark text-white"
+        >
+          {isUpdating && <Loader2 className="animate-spin" />}
+          Save changes
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export default function EditOrganizationPage() {
+  const { id } = useParams<{ id: string }>();
+  const {
+    data: org,
+    isLoading,
+    isError,
+  } = useGetOrganizationByIdQuery(id!, { skip: !id });
+
+  if (!id) {
+    return (
+      <section>
+        <AdminSubHeader
+          showBack
+          to="/admin/organizations"
+          heading="Edit Organization"
+          subh="Not found"
+        />
+        <p className="p-6 text-center text-muted-foreground">
+          Invalid organization id.{" "}
+          <Link to="/admin/organizations" className="text-maroon underline">
+            Back to list
+          </Link>
+        </p>
+      </section>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <section>
+        <AdminSubHeader
+          showBack
+          to="/admin/organizations"
+          heading="Edit Organization"
+          subh="Loading organization details"
+        />
+        <div className="flex justify-center py-16">
+          <Loader2 className="h-8 w-8 animate-spin text-maroon" />
+        </div>
+      </section>
+    );
+  }
+
+  if (isError || !org) {
+    return (
+      <section>
+        <AdminSubHeader
+          showBack
+          to="/admin/organizations"
+          heading="Edit Organization"
+          subh="Not found"
+        />
+        <p className="p-6 text-center text-muted-foreground">
+          Organization not found.{" "}
+          <Link to="/admin/organizations" className="text-maroon underline">
+            Back to list
+          </Link>
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section>
+      <AdminSubHeader
+        showBack
+        to={`/admin/organizations/${org.id}`}
+        heading="Edit Organization"
+        subh="Update organization details"
+      />
+      <EditOrganizationForm key={org.id} org={org} />
+    </section>
+  );
+}

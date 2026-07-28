@@ -1,5 +1,8 @@
-import { getAppointmentsService } from "../services/appointmentService.js";
+import { getAppointmentsService,
+  checkSlugService
+ } from "../services/appointmentService.js";
 import asyncHandler from "../utils/asyncHandler.js";
+import sendResponse from "../utils/sendResponse.js";
 
 
 // export const getWalkInAppointments = asyncHandler(async (req, res) => {
@@ -83,10 +86,25 @@ export const getAppointments = asyncHandler(async (req, res) => {
         ? false
         : null,
     date,
-  });
+  }, req.user);
 
   res.status(200).json({
     success: true,
     ...data,
   });
 });
+
+const checkSlug = asyncHandler(async (req, res) => {
+  const { slug } = req.params;
+  const result = await checkSlugService(slug);
+  sendResponse(
+    res,
+    200,
+    result,
+    result.exists ? "Organization found" : "Organization not found",
+  );
+});
+
+export{
+  checkSlug
+}

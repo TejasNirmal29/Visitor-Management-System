@@ -51,7 +51,12 @@ const formSchema = z.object({
 
 export type FormValues = z.infer<typeof formSchema>;
 
+// type PreScheduleFormProps = {
+//     org_slug: string | null;
+// };
+
 export default function PreScheduleForm() {
+// export default function PreScheduleForm({ slug }: PreScheduleFormProps) {
     const user = useSelector(selectUser)
     const isGoogleCalendarConnected = user?.google_calendar_connected === true;
 
@@ -120,7 +125,9 @@ export default function PreScheduleForm() {
     }, [employeeSearch, selectedEmployee]);
 
 
-    const { data: employeeData, isLoading: empSearchLoading } = useSearchEmployeesQuery(debounced, {
+    const { data: employeeData, isLoading: empSearchLoading } = useSearchEmployeesQuery({
+        search: debounced, slug: user?.slug ?? null
+    }, {
         skip: !debounced.trim(),
     });
 
@@ -129,6 +136,10 @@ export default function PreScheduleForm() {
     // Form submission
     const onSubmit = async (data: FormValues) => {
         if (!date || !time || !selectedEmployee?.email) return;
+        // if (!slug) {
+        //     console.error("Organization slug is required for pre-schedule");
+        //     return;
+        // }
 
         const date_time = new Date(
             `${format(date, "yyyy-MM-dd")}T${time}`
@@ -136,10 +147,20 @@ export default function PreScheduleForm() {
 
         try {
             await preScheduleVisitor({
+                slug: user?.slug ?? null,
                 date_time,
                 employee_email: selectedEmployee.email,
                 visitors: data.visitors,
-                login_user: user?.id ?? ""
+                login_user: user
+                    ? {
+                        id: user.id,
+                        first_name: user.first_name ?? "",
+                        last_name: user.last_name ?? "",
+                        email: user.email ?? "",
+                        phone: user.phone ?? "",
+                        organization_id: user.organization_id ?? null,
+                      }
+                    : "",
             }).unwrap();
 
             // Reset everything

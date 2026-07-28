@@ -18,9 +18,10 @@ import { sendEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "../services/audit.service.js";
 import { log } from "console";
+import { getPlanDetailsBySlugService } from "../services/token.service.js";
 
-const sendEmailToSuperAdmin = asyncHandler(async (employee) => {
-  const super_admin = await allSuperAdminService();
+const sendEmailToSuperAdmin = asyncHandler(async (employee,login_user) => {
+  const super_admin = await allSuperAdminService(login_user);
   for (let s of super_admin) {
     await sendEmail({
       to: s.email,
@@ -153,11 +154,12 @@ const generateOTP = () => {
 
 const chekIsApprove = asyncHandler(async (req, res) => {
   const is_approve = req.query.is_approve === "true";
+  const org_slug = req.query.org_slug
   const { appointment_id } = req.params;
-  const { amp, visitor } = await chekIsApproveService(
+  const { amp, visitor, org } = await chekIsApproveService(
     is_approve,
     appointment_id,
-    req.ip,
+    req.ip, req.user, org_slug
   );
   // console.log(req.user.email);
 
@@ -173,14 +175,15 @@ const chekIsApprove = asyncHandler(async (req, res) => {
           user.last_name || amp.employee_last_name
         }`,
         phone: user.phone || amp.employee_phone,
+        
       },
       ...amp,
       visitor,
       message: "Data is updated successfully",
     },
   };
-
-  await auditService(audit_data);
+  const org_id = org.id
+  await auditService(audit_data, org_id);
   res.send(`'
         <!DOCTYPE html>
             <html lang="en">
@@ -406,7 +409,7 @@ const chekIsApprove = asyncHandler(async (req, res) => {
                 <div class="top-line"></div>
 
                 <div class="brand">
-                <h2>VisitMi</h2>
+                <h2>${org.name} VisitMi</h2>
         
                 </div>
 
@@ -522,7 +525,7 @@ const sendOtp = asyncHandler(async (req, res) => {
 
     await sql`
 
-            INSERT INTO email_otp
+            INSERT INTO "EmailOtp"
             (
                 email,
                 otp,
@@ -592,7 +595,7 @@ const verifyOtp = asyncHandler(async (req, res) => {
 
         SELECT *
 
-        FROM email_otp
+        FROM "EmailOtp"
 
         WHERE email = ${email}
 
@@ -631,9 +634,25 @@ const verifyOtp = asyncHandler(async (req, res) => {
 const preSchedule = asyncHandler(async (req, res) => {
   const { employee_email } = req.body;
   const { login_user } = req.body;
+  const {slug} = req.params
+  console.log("slug", slug);
+  
+  const plan = await getPlanDetailsBySlugService(slug)
   // removed debug log for employee_email
+
+  const [total_visitors] = await sql`
+    SELECT COUNT(*)::int AS total_visitors
+    FROM "Users"
+    WHERE organization_id = ${plan.organization_id}
+      AND role = 'visitor'
+  `;
+  if(plan.no_of_visitors <= total_visitors.total_visitors){
+    throw new ApiError(403, "Visitor limit reach")
+    return;
+  }
   const preschedule_by = login_user ? login_user : employee_email;
-  const appoinment = await preScheduleService(req.body, req.ip);
+  
+  const appoinment = await preScheduleService(req.body, req.ip, plan);
   if (appoinment) {
     const audit_data = {
       ip: req.ip,
@@ -647,7 +666,7 @@ const preSchedule = asyncHandler(async (req, res) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, plan.organization_id);
     const io = getIO();
 
     io.emit("appointment_updated", {
@@ -668,7 +687,7 @@ const preSchedule = asyncHandler(async (req, res) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, plan.organization_id);
     throw new ApiError(400, "Failed to schedule");
   }
 });

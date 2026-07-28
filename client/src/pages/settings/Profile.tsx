@@ -68,6 +68,10 @@ import {
 } from "@/lib/features/visitor-check-in/visitorApi";
 
 import {
+    useGetOrganizationByIdQuery,
+} from "@/lib/features/platform/platformApi";
+
+import {
     useSelector,
 } from "react-redux";
 
@@ -97,8 +101,6 @@ const profileSchema = z
       .string()
       .min(1, "Birth date is required"),
 
-    company: z.string().optional(),
-
     position: z.string().optional(),
 
     department: z.string().optional(),
@@ -107,18 +109,8 @@ const profileSchema = z
   })
 
   .superRefine((data, ctx) => {
-
-    // only validate for non-super-admin
-    if (data.role !== "super_admin") {
-
-      if (!data.company?.trim()) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["company"],
-          message: "Company is required",
-        });
-      }
-
+    // only validate for non-super-admin / non-admin
+    if (data.role !== "super_admin" && data.role !== "admin") {
       if (!data.department?.trim()) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
@@ -136,7 +128,9 @@ export default function Profile() {
 
     const user =
         useSelector(selectUser);
-    const isSuperAdmin = user?.role === "super_admin";
+    const isSuperAdmin =
+      user?.role === "super_admin" || user?.role === "admin";
+    const organizationId = user?.organization_id ?? "";
 
     const [
         updateMe,
@@ -147,10 +141,17 @@ export default function Profile() {
 
     const {
         data: departmentsData,
-    } = useGetDepartmentsQuery();
+    } = useGetDepartmentsQuery(undefined, {
+        skip: isSuperAdmin,
+    });
 
-    console.log(departmentsData);
-    
+    const { data: organization } = useGetOrganizationByIdQuery(
+        organizationId,
+        { skip: !organizationId },
+    );
+
+    const organizationName =
+        organization?.name || user?.company || "—";
 
     const departments =
         departmentsData || [];
@@ -168,7 +169,6 @@ export default function Profile() {
             last_name: "",
             phone: "",
             birth_date: "",
-            company: "",
             position: "",
             department: "",
             role: user?.role || "",
@@ -205,9 +205,6 @@ export default function Profile() {
                             "yyyy-MM-dd"
                         )
                         : "",
-
-                company:
-                    user.company || "",
 
                 position:
                     user.position || "",
@@ -454,17 +451,22 @@ export default function Profile() {
                                             {
                                                 !isSuperAdmin && (
                                                     <>
-                                                        {/* COMPANY + POSITION */}
+                                                        {/* ORGANIZATION (read-only) + POSITION + DEPARTMENT */}
 
                                                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-
-                                                            <CustomInputField<ProfileFormValues>
-                                                                name="company"
-                                                                label="Company"
-                                                                placeholder="VisitMi"
-                                                                control={control}
-                                                                icon={Building2}
-                                                            />
+                                                            <div className="space-y-2">
+                                                                <FormLabel
+                                                                    htmlFor="organization"
+                                                                    label="Organization"
+                                                                    required={false}
+                                                                />
+                                                                <div className="flex h-9 items-center gap-2 rounded-md border border-input bg-muted/40 px-3 text-sm text-muted-foreground">
+                                                                    <Building2 className="h-4 w-4 shrink-0" />
+                                                                    <span className="truncate">
+                                                                        {organizationName}
+                                                                    </span>
+                                                                </div>
+                                                            </div>
 
                                                             <CustomInputField<ProfileFormValues>
                                                                 name="position"
@@ -474,10 +476,6 @@ export default function Profile() {
                                                                 icon={Briefcase}
                                                                 required={false}
                                                             />
-
-                                                        </div>
-
-                                                        {/* DEPARTMENT */}
 
                                                         <SelectField<ProfileFormValues>
                                                             name="department"
@@ -493,6 +491,8 @@ export default function Profile() {
                                                                 })
                                                             )}
                                                         />
+
+                                                        </div>
                                                     </>
                                                 )
                                             }
@@ -631,11 +631,11 @@ export default function Profile() {
                                                     <div>
 
                                                         <p className="text-muted-foreground">
-                                                            Company
+                                                            Organization
                                                         </p>
 
                                                         <p className="font-medium">
-                                                            {user?.company || "-"}
+                                                            {organizationName}
                                                         </p>
 
                                                     </div>

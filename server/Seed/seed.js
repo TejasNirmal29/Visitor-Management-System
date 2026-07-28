@@ -29,18 +29,19 @@ const getConnectionString = () => {
 const pool = new Pool({
   connectionString: getConnectionString(),
 });
-console.log(
-  "Using database connection string:",
-  process.env.POSTGRES_URL || "constructed string",
-);
 
 async function seed() {
+  const client = await pool.connect();
+
   try {
+    await client.query("BEGIN");
+
+    const defaultPassword = process.env.SEED_DEFAULT_PASSWORD || "Password123";
     const seedUsers = [
       {
         first_name: process.env.SEED_ADMIN1_FIRST_NAME || "Super",
         last_name: process.env.SEED_ADMIN1_LAST_NAME || "Admin",
-        email: process.env.SEED_ADMIN1_EMAIL,
+        email: process.env.SEED_ADMIN1_EMAIL|| "manjusha.racca@gmail.com",
         phone: process.env.SEED_ADMIN1_PHONE || 9999999991,
         role: process.env.SEED_ADMIN1_ROLE || "super_admin",
         password: process.env.SEED_ADMIN1_PASSWORD || "Admin@123",
@@ -48,61 +49,268 @@ async function seed() {
       {
         first_name: process.env.SEED_ADMIN2_FIRST_NAME || "System",
         last_name: process.env.SEED_ADMIN2_LAST_NAME || "Admin",
-        email: process.env.SEED_ADMIN2_EMAIL,
+        email: process.env.SEED_ADMIN2_EMAIL|| "mgkmovies.m@gmail.com",
         phone: process.env.SEED_ADMIN2_PHONE || 9999999992,
-        role: process.env.SEED_ADMIN2_ROLE || "super_admin",
-        password: process.env.SEED_ADMIN2_PASSWORD || "Admin@456",
+        role: process.env.SEED_ADMIN2_ROLE || "user",
+        password: process.env.SEED_ADMIN2_PASSWORD || "Admin@123",
       },
     ];
 
-    const hashedPasswords = await Promise.all(
-      seedUsers.map((user) => bcrypt.hash(user.password, 10)),
-    );
+    const demoPlans = [
+      {
+        type: "basic",
+        name: "Basic",
+        no_of_users: 5,
+        no_of_admins: 1,
+        no_of_visitors: 500,
+        storage_gb: 10,
+        price: 999,
+        support: "48/hrs Support",
+        description: "Entry plan with walk-in check-in only.",
+        features: {
+          walk_in_check_in: true,
+          email_notifications: true,
+          audit_logs: true,
+          role_based_access: true,
+        },
+      },
+      {
+        type: "business",
+        name: "Business",
+        no_of_users: 25,
+        no_of_admins: 5,
+        no_of_visitors: 10000,
+        storage_gb: 60,
+        price: 2999,
+        support: "24/hrs Support",
+        description: "Mid-tier plan with pre-scheduling and MFA.",
+        features: {
+          walk_in_check_in: true,
+          pre_schedule_check_in: true,
+          email_notifications: true,
+          audit_logs: true,
+          role_based_access: true,
+          mfa_security: true,
+        },
+      },
+      {
+        type: "enterprise",
+        name: "Enterprise",
+        no_of_users: 100,
+        no_of_admins: 20,
+        no_of_visitors: 50000,
+        storage_gb: 500,
+        price: 9999,
+        support: "8/5 Dedicated Support",
+        description: "Full-featured plan for large organizations.",
+        features: {
+          walk_in_check_in: true,
+          pre_schedule_check_in: true,
+          email_notifications: true,
+          audit_logs: true,
+          role_based_access: true,
+          mfa_security: true,
+          smart_reports: true,
+        },
+      },
+    ];
 
-    await pool.query(
+    let planId = null;
+
+    for (const plan of demoPlans) {
+      const planResult = await client.query(
+        `SELECT id FROM public."Plans" WHERE type = $1 LIMIT 1`,
+        [plan.type],
+      );
+      const existingPlanId = planResult.rows[0]?.id;
+
+      if (!existingPlanId) {
+        const insertedPlan = await client.query(
+          `
+            INSERT INTO public."Plans"
+              (
+                name, type, no_of_users, no_of_admins, no_of_visitors,
+                storage_gb, features, description, support, price, is_active
+              )
+            VALUES
+              ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, true)
+            RETURNING id
+          `,
+          [
+            plan.name,
+            plan.type,
+            plan.no_of_users,
+            plan.no_of_admins,
+            plan.no_of_visitors,
+            plan.storage_gb,
+            JSON.stringify(plan.features),
+            plan.description,
+            plan.support,
+            plan.price,
+          ],
+        );
+        if (plan.type === "business") {
+          planId = insertedPlan.rows[0].id;
+        }
+      } else {
+        await client.query(
+          `
+            UPDATE public."Plans"
+            SET
+              name = $2,
+              no_of_users = $3,
+              no_of_admins = $4,
+              no_of_visitors = $5,
+              storage_gb = $6,
+              features = $7::jsonb,
+              description = $8,
+              support = $9,
+              price = $10,
+              is_active = true
+            WHERE id = $1
+          `,
+          [
+            existingPlanId,
+            plan.name,
+            plan.no_of_users,
+            plan.no_of_admins,
+            plan.no_of_visitors,
+            plan.storage_gb,
+            JSON.stringify(plan.features),
+            plan.description,
+            plan.support,
+            plan.price,
+          ],
+        );
+        if (plan.type === "business") {
+          planId = existingPlanId;
+        }
+      }
+    }
+
+    if (!planId) {
+      throw new Error('Business plan could not be seeded.');
+    }
+
+    const orgResult = await client.query(
+      `SELECT id FROM public."Organizations" WHERE slug = $1 LIMIT 1`,
+      ["nimbus"],
+    );
+    let organizationId = orgResult.rows[0]?.id;
+
+    if (!organizationId) {
+      const insertedOrg = await client.query(
+        `
+          INSERT INTO public."Organizations"
+            (
+              plan_id, name, contact_person, phone, email, gstin, address,
+              city, state, country, pincode, is_active, slug, storage_used,
+              updated_at
+            )
+          VALUES
+            ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, $12, 0, now())
+          RETURNING id
+        `,
+        [
+          planId,
+          "Nimbus Labs",
+          "Nimbus Admin",
+          "9123456780",
+          "orgadmin@visitmi.local",
+          "29AABCT1332L1ZV",
+          "88 Tech Hub",
+          "Bengaluru",
+          "Karnataka",
+          "India",
+          "560001",
+          "nimbus",
+        ],
+      );
+      organizationId = insertedOrg.rows[0].id;
+    } else {
+      await client.query(
+        `
+          UPDATE public."Organizations"
+          SET plan_id = $1, is_active = true, updated_at = now()
+          WHERE id = $2
+        `,
+        [planId, organizationId],
+      );
+    }
+
+    const seeded = {};
+
+    for (const seedUser of seedUsers) {
+      const password = await bcrypt.hash(seedUser.password, 10);
+      const organization =
+        seedUser.role === "super_admin" ? null : organizationId;
+      const result = await client.query(
+        `
+          INSERT INTO public."Users"
+            (
+              first_name, last_name, email, phone, role, password,
+              birth_date, organization_id, is_active, is_verified
+            )
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, true, true)
+          ON CONFLICT (email) DO UPDATE
+          SET first_name = EXCLUDED.first_name,
+              last_name = EXCLUDED.last_name,
+              phone = EXCLUDED.phone,
+              role = EXCLUDED.role,
+              password = EXCLUDED.password,
+              birth_date = EXCLUDED.birth_date,
+              organization_id = EXCLUDED.organization_id,
+              is_active = EXCLUDED.is_active,
+              is_verified = EXCLUDED.is_verified
+          RETURNING id, email, role
+        `,
+        [
+          seedUser.first_name,
+          seedUser.last_name,
+          seedUser.email.toLowerCase(),
+          seedUser.phone,
+          seedUser.role,
+          password,
+          seedUser.birth_date,
+          organization,
+        ],
+      );
+      seeded[seedUser.key] = result.rows[0];
+    }
+
+    await client.query(
       `
-      INSERT INTO public."Users"
-      (
-        first_name,
-        last_name,
-        email,
-        phone,
-        role,
-        password
-      )
-      VALUES
-      ($1,$2,$3,$4,$5,$6),
-      ($7,$8,$9,$10,$11,$12)
-      ON CONFLICT (email) DO UPDATE
-      SET first_name = EXCLUDED.first_name,
-          last_name = EXCLUDED.last_name,
-          phone = EXCLUDED.phone,
-          role = EXCLUDED.role,
-          password = EXCLUDED.password;
+        UPDATE public."Organizations"
+        SET org_admin_id = $1, updated_at = now()
+        WHERE id = $2
       `,
-      [
-        seedUsers[0].first_name,
-        seedUsers[0].last_name,
-        seedUsers[0].email,
-        seedUsers[0].phone,
-        seedUsers[0].role,
-        hashedPasswords[0],
-        seedUsers[1].first_name,
-        seedUsers[1].last_name,
-        seedUsers[1].email,
-        seedUsers[1].phone,
-        seedUsers[1].role,
-        hashedPasswords[1],
-      ],
+      [seeded.orgAdmin.id, organizationId],
     );
 
-    console.log("✅ Admin users seeded successfully");
+    await client.query(
+      `
+        INSERT INTO public."Receptionist" (user_id)
+        SELECT $1
+        WHERE NOT EXISTS (
+          SELECT 1 FROM public."Receptionist" WHERE user_id = $1
+        )
+      `,
+      [seeded.user.id],
+    );
+
+    await client.query("COMMIT");
+    console.log("✅ Authentication demo data seeded successfully");
+    console.log(`   Super admin: ${seeded.superAdmin.email} / ${seedUsers[0].password}`);
+    console.log(`   Org admin:   ${seeded.orgAdmin.email} / ${seedUsers[1].password}`);
+    console.log(`   User:        ${seeded.user.email} / ${seedUsers[2].password}`);
+    console.log("   MFA starts disabled; each user enrolls from Settings.");
   } catch (err) {
+    await client.query("ROLLBACK");
     console.error("❌ Seed failed:", err);
     process.exit(1);
   } finally {
+    client.release();
     await pool.end();
-    process.exit(0);
   }
 }
 

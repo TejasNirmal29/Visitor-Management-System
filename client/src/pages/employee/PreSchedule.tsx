@@ -4,6 +4,7 @@ import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import {
+  useCheckSlugQuery,
   useEmpoyeeSendOtpMutation,
   useEmpoyeeVerifyOtpMutation,
   usePreScheduleVisitorMutation,
@@ -11,7 +12,7 @@ import {
 import z from "zod";
 import { useEffect, useState } from "react";
 
-import { CalendarIcon, Clock3, Plus } from "lucide-react";
+import { CalendarIcon, Clock3, Loader2, Plus } from "lucide-react";
 
 import { format } from "date-fns";
 
@@ -32,7 +33,13 @@ import {
 } from "@/components/ui/select";
 
 import { FormLabel } from "@/components/form/FormFields";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  Navigate,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import VisitorCard from "./VisitorCard";
 import { visitorSchema } from "@/schema/visitorSchema";
@@ -56,6 +63,16 @@ const formSchema = z.object({
 export type FormValues = z.infer<typeof formSchema>;
 
 export default function PreSchedule() {
+  const { slug } = useParams<{ slug: string }>();
+  const trimmedSlug = slug?.trim() ?? "";
+  const {
+    data: slugCheck,
+    isLoading: slugLoading,
+    isError: slugError,
+  } = useCheckSlugQuery(trimmedSlug, { skip: !trimmedSlug });
+  const org = slugCheck?.organization ?? null;
+  const employeeBasePath = trimmedSlug ? `/employee/${trimmedSlug}` : "/employee";
+
   const [date, setDate] = useState<Date>();
   const [time, setTime] = useState("");
   const [empEmail, setEmpEmail] = useState("");
@@ -132,6 +149,10 @@ export default function PreSchedule() {
 
   const onSubmit = async (data: FormValues) => {
     if (!date || !time) return;
+    if (!trimmedSlug) {
+      console.error("Organization slug is required for pre-schedule");
+      return;
+    }
 
     const date_time = new Date(
       `${format(date, "yyyy-MM-dd")}T${time}`,
@@ -139,6 +160,7 @@ export default function PreSchedule() {
 
     try {
       await preScheduleVisitor({
+        slug: trimmedSlug ?? null,
         date_time,
         employee_email: empEmail,
         visitors: data.visitors,
@@ -232,16 +254,32 @@ export default function PreSchedule() {
   useEffect(() => {
     if (status) {
       const timer = setTimeout(() => {
-        navigate("/employee", {
+        navigate(employeeBasePath, {
           replace: true,
         });
       }, 4000);
 
       return () => clearTimeout(timer);
     }
-  }, [status, navigate]);
+  }, [status, navigate, employeeBasePath]);
 
   const canSchedule = otpVerified && isGoogleConnected;
+
+  if (!trimmedSlug) {
+    return <Navigate to="/404" replace />;
+  }
+
+  if (slugLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+        <Loader2 className="h-8 w-8 animate-spin text-maroon" />
+      </div>
+    );
+  }
+
+  if (slugError || !slugCheck?.exists || !org) {
+    return <Navigate to="/404" replace />;
+  }
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -268,8 +306,9 @@ export default function PreSchedule() {
                             I
                         </div> */}
 
-            <Link to="/employee" className="flex flex-col leading-tight">
+            <Link to={employeeBasePath} className="flex flex-col leading-tight">
               <span className="font-bold text-white text-lg">VisitMi</span>
+              <span className="text-[10px] text-white/70">{org.name}</span>
             </Link>
           </div>
         </nav>
@@ -577,7 +616,7 @@ export default function PreSchedule() {
                   <Button
                     type="button"
                     onClick={() => {
-                      window.location.href = `${getBaseUrl()}/api/v1/auth/google/?email=${encodeURIComponent(empEmail)}&redirect=/employee`;
+                      window.location.href = `${getBaseUrl()}/api/v1/auth/google/?email=${encodeURIComponent(empEmail)}&redirect=${encodeURIComponent(employeeBasePath)}`;
                     }}
                     className="bg-[#4285F4] hover:bg-[#3367d6] text-white"
                   >

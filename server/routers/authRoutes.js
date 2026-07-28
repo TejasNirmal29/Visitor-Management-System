@@ -13,7 +13,11 @@ import {
     logoutUser,
     changePassword,
     updateMe,
-    sendOtp,verifyOtp
+    sendOtp,verifyOtp,
+    setupAuthenticator,
+    verifySetup,
+    verifyAuthenticator,
+    disableMFA
 } from "../contollers/authController.js";
 
 import {
@@ -25,12 +29,37 @@ import {
 const router = express.Router();
 
 router.get("/me", protect, getMe)
-router.post("/signup", validate, registerValidation, registerUser);
-router.post("/signin", validate, loginValidation, loginUser)
+router.post(
+    "/signup",
+    protect,
+    authorize("super_admin"),
+    registerValidation,
+    validate,
+    registerUser
+);
+router.post("/signin", loginValidation, validate, loginUser)
 router.post("/signout", protect, logoutUser);
 router.post("/change-password", protect, changePassword)
-router.put("/update-me", protect, updateMe)
+router.put("/update-me", protect, authorize("super_admin", "admin", "users"),updateMe)
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp)
 
+router.post(
+    "/2fa/setup",
+    protect,
+    setupAuthenticator
+);
+
+router.post(
+    "/2fa/enable",
+    protect,
+    verifySetup
+);
+
+router.post(
+    "/login/verify",
+    verifyAuthenticator
+)
+
+router.post("/mfa/disable", protect, authorize("super_admin", "admin", "user"),disableMFA)
 export default router;

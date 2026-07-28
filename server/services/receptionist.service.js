@@ -42,7 +42,7 @@ const checkOutService = asyncHandler(async (appointment_id, user, ip) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(404, "Appointment has already been approved/rejected.");
   }
 
@@ -50,6 +50,7 @@ const checkOutService = asyncHandler(async (appointment_id, user, ip) => {
 });
 
 const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
+  console.log("Service",appointment_id);
   const [amp] = await sql`
     WITH updated AS (
       UPDATE "Appointments"
@@ -57,6 +58,9 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
         "is_approve" = ${is_approve},
         "is_rejected" = ${!is_approve}
       WHERE "id" = ${appointment_id}
+      AND "is_approve" = FALSE
+      AND "is_rejected" = FALSE
+      AND "check_out" IS NULL
       RETURNING *
     )
 
@@ -76,6 +80,10 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
         ON u."id" = e."user_id"
   `;
 
+
+  console.log("DADAFDF",amp, is_approve, appointment_id, user, ip);
+  
+
   if (!amp) {
     const audit_data = {
       ip: ip,
@@ -90,7 +98,7 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data,user.organization_id);
     throw new ApiError(404, "Appointment not found");
   }
 
@@ -104,7 +112,7 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
         FROM "Users" u
         JOIN "Visitors" v
             ON v.user_id = u.id
-        WHERE  v.id = ${amp.visitor_id}
+        WHERE  v.id = ${amp.visitor_id} AND u.organization_id = ${user.organization_id}
     `;
 
   if (!visitor) {
@@ -121,7 +129,7 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(404, "Visitor not found");
   }
 

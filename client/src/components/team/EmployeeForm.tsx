@@ -50,6 +50,9 @@ import { z } from "zod";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { employeeSchema } from "@/schema/employeeSchema";
+import { useSelector } from "react-redux";
+import { selectUser } from "@/lib/features/auth/authSlice";
+import { useGetOrganizationByIdQuery } from "@/lib/features/platform/platformApi";
 
 
 type EmployeeFormValues =
@@ -80,6 +83,13 @@ export default function EmployeeForm({
   const isEdit =
     mode === "edit";
 
+  const user = useSelector(selectUser);
+  const organizationId = user?.organization_id ?? "";
+  const { data: organization } = useGetOrganizationByIdQuery(organizationId, {
+    skip: !organizationId,
+  });
+  const organizationName = organization?.name?.trim() || "";
+
   const {
     control,
     handleSubmit,
@@ -94,7 +104,6 @@ export default function EmployeeForm({
       birth_date: undefined,
       email: "",
       phone: "",
-      company: "",
       department: "",
       position: "",
       role: "employee",
@@ -135,8 +144,6 @@ export default function EmployeeForm({
         phone:
           employee.phone || "",
 
-        company:
-          employee.company || "",
         birth_date: employee.birth_date
           ? new Date(employee.birth_date)
           : undefined,
@@ -157,7 +164,6 @@ export default function EmployeeForm({
         email: "",
         phone: "",
         birth_date: undefined,
-        company: "",
         department: "",
         position: "",
         role: "employee",
@@ -176,6 +182,7 @@ export default function EmployeeForm({
   ) => {
      const payload = {
     ...values,
+    company: organizationName || "Organization",
 
     birth_date:
       values.birth_date
@@ -323,24 +330,9 @@ export default function EmployeeForm({
                             selected={
                               field.value || undefined
                             }
-                            // selected={
-                            //   field.value
-                            //     ? new Date(field.value)
-                            //     : undefined
-                            // }
                             onSelect={(date) =>
                               field.onChange(date)
                             }
-                            // onSelect={(date) =>
-                            //   field.onChange(
-                            //     date
-                            //       ? format(
-                            //         date,
-                            //         "yyyy-MM-dd"
-                            //       )
-                            //       : ""
-                            //   )
-                            // }
                             disabled={(date) => {
                               const today = new Date();
                               today.setHours(23, 59, 59, 59);
@@ -368,16 +360,22 @@ export default function EmployeeForm({
                 />
               </div>
 
-              <CustomInputField<EmployeeFormValues>
-                name="company"
-                label="Company"
-                placeholder="VisitMi"
-                control={control}
-                icon={Building2}
-              />
+              <div className="space-y-2">
+                <FormLabel
+                  htmlFor="organization"
+                  label="Organization"
+                  required={false}
+                />
+                <div className="flex h-9 items-center gap-2 rounded-md border border-input bg-muted/40 px-3 text-sm text-muted-foreground">
+                  <Building2 className="h-4 w-4 shrink-0" />
+                  <span className="truncate">
+                    {organizationName || "Your organization"}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            {/* Company + Position */}
+            {/* Position + Department */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
 

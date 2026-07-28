@@ -6,15 +6,49 @@ import sql from "../db/database.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
 import crypto from "crypto";
-import { addOrganizationService } from "../services/superAdmin.service.js";
+import { addOrganizationService, 
+    addPlanService,
+    editPlanService,
+    getAllPlansService,
+    getPlanByIdService,
+    updateOrganizationService,
+    updateOrgAdminService,
+    addOrgAdminService,
+    getAllOrgAdminService,
+    getAllOrganizationsService,
+    getOrganizationsService,
+    getAllSuperAdminsService
+ } from "../services/superAdmin.service.js";
+import { log } from "console";
+
+function parseQueryBoolean(value) {
+    if (value === undefined || value === null || value === "") return null;
+    if (value === true || value === "true" || value === "1") return true;
+    if (value === false || value === "false" || value === "0") return false;
+    return null;
+}
 
 const addOrganization = asyncHandler(async (req, res) => {
     const org = await addOrganizationService(req.body)
     if(org){
-        sendResponse(res, 200, org, "Added organization successfully")
+        sendResponse(res, 200, org, 
+            `Organization "${org.organization.name}" created with admin ${org.org_admin.email}`
+        )
+        // sendResponse(res, 200, org, "Organization created successfully")
     }
     else{
         throw new ApiError(400, "Bad Request")
+    }
+})
+
+const updateOrganization = asyncHandler(async (req, res) => {
+    const {id} = req.params
+    const org = await updateOrganizationService(req.body, id)
+    if(org){
+        sendResponse(res, 200, org, "Updated organization data successfully")
+    }
+    else{
+        throw new ApiError(400, "Bad request")
     }
 })
 
@@ -27,8 +61,138 @@ const addOrgAdmin = asyncHandler(async (req, res) => {
     }
 })
 
+const updateOrgAdmin = asyncHandler(async (req, res) => {
+    const {id} = req.params
+    const admin = await updateOrgAdminService(req.body, id)
+    if(admin){
+        sendResponse(res, 200, admin, "Admin updated successfully")
+    }
+    else{
+        throw new ApiError(400, "Bad request")
+    }
+})
+
+const getAllOrgAdmin = asyncHandler(async (req, res) => {
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 10;
+    const search = req.query.search || "";
+
+    const result = await getAllOrgAdminService({
+        page,
+        limit,
+        search,
+    });
+    sendResponse(res, 201, result, "All admins")
+})
+
+
+const addPlan = asyncHandler(async (req, res) => {
+    const plan = await addPlanService(req.body)
+    if(plan){
+        sendResponse(res, 200, plan, "Plan added successfully")
+    }
+    else{
+        throw new ApiError(400, "Bad request")
+    }
+})
+
+const editPlan = asyncHandler(async (req, res) => {
+    const {id} = req.params
+    const plan = await editPlanService(req.body, id)
+    if(plan){
+        sendResponse(res, 200, plan, "Plan updated successfully")
+    }
+    else{
+        throw new ApiError(400, "Bad Request")
+    }
+})
+
+const getPlan = asyncHandler(async (req, res) => {
+    const { id } = req.params
+    const plan = await getPlanByIdService(id)
+    sendResponse(res, 200, plan, "Plan fetched successfully")
+})
+
+const getAllPlans = asyncHandler(async (req, res) => {
+    const {
+        page = 1,
+        limit = 10,
+        search = "",
+        is_active,
+    } = req.query;
+
+    const plans = await getAllPlansService({
+        page: Number(page),
+        limit: Number(limit),
+        search: String(search ?? ""),
+        is_active: parseQueryBoolean(is_active),
+    });
+    console.log(plans);
+    
+    sendResponse(res, 200, plans, "All plans")
+})
+
+const getAllOrganizations = asyncHandler(async (req, res) => {
+    const {
+    page = 1,
+    limit = 10,
+    search = "",
+    is_active,
+    plan_id,
+  } = req.query;
+
+  const data = await getAllOrganizationsService({
+    page: Number(page),
+    limit: Number(limit),
+    search,
+    is_active:
+      is_active === undefined ? null : is_active === "true",
+    plan_id: plan_id || null,
+  });
+
+  sendResponse(res, 201, data, "Organization Data")
+})
+
+const getOrganization = asyncHandler(async (req, res) => {
+    const {id} = req.params
+
+    const org = await getOrganizationsService(id)
+    if(org){
+        sendResponse(res, 201, org, "Organization chnages")
+    }
+})
+
+const getAllSuperAdmins = asyncHandler(async (req, res) => {
+    const {
+    page = 1,
+    limit = 10,
+    search = "",
+    is_active,
+  } = req.query;
+
+  const data = await getAllSuperAdminsService({
+    page: Number(page),
+    limit: Number(limit),
+    search,
+    is_active:
+      is_active === undefined ? null : is_active === "true",
+  });
+
+  sendResponse(res, 201, data, "All super admins")
+
+})
 
 export{
     addOrganization,
-    addOrgAdmin
+    addOrgAdmin,
+    addPlan,
+    getAllPlans,
+    getPlan,
+    editPlan,
+    updateOrganization,
+    updateOrgAdmin,
+    getAllOrgAdmin,
+    getAllOrganizations,
+    getOrganization,
+    getAllSuperAdmins
 }

@@ -16,6 +16,7 @@
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "dependencies": {
+    "@otplib/preset-default": "^12.0.1",
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.105.4",
     "axios": "^1.16.0",
@@ -36,10 +37,12 @@
     "multer": "^2.1.1",
     "node-cron": "^4.2.1",
     "nodemailer": "^8.0.7",
+    "otplib": "^12.0.1",
     "pdfkit": "^0.18.0",
     "pg": "^8.20.0",
     "pg-pool": "^3.13.0",
     "postgres": "^3.4.9",
+    "qrcode": "^1.5.4",
     "socket.io": "^4.8.3",
     "xlsx": "^0.18.5"
   }

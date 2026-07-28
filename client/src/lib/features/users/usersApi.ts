@@ -52,7 +52,7 @@ export const usersApi = api.injectEndpoints({
         search,
         role,
       }) => ({
-        url: "/api/v1/super-admin/users",
+        url: "/api/v1/admin/users",
         method: "GET",
         params: {
           page,
@@ -77,7 +77,7 @@ export const usersApi = api.injectEndpoints({
 
     updateUser: builder.mutation({
       query: ({ user_id, ...body }) => ({
-        url: `/api/v1/super-admin/update-user/${user_id}`,
+        url: `/api/v1/admin/update-user/${user_id}`,
         method: "PUT",
         body,
       }),

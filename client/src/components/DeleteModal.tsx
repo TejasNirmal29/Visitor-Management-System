@@ -121,7 +121,7 @@ export default function DeleteModal({
                                         "
                                     >
                                         {isCancel
-                                            ? `Cancel ${who}`
+                                            ? `Deactivate ${who}`
                                             : `Delete ${who}`}
                                     </p>
 
@@ -155,12 +155,12 @@ export default function DeleteModal({
                                 {isLoading
                                     ? (
                                         isCancel
-                                            ? "Cancelling..."
+                                            ? "Deactivating..."
                                             : "Deleting..."
                                     )
                                     : (
                                         isCancel
-                                            ? "Cancel"
+                                            ? "Deactivate"
                                             : "Delete"
                                     )
                                 }

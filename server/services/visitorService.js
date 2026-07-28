@@ -8,6 +8,18 @@ import { getBackendUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "./audit.service.js";
 
+const updateStorageUsedSize = async (file_size, organizationId) => {
+  // if (organization.storage_used + fileSizeMB > org_plan.storage_mb) {
+  //   throw new ApiError(400, "Storage limit exceeded");
+  // }
+
+  await sql`
+    UPDATE "Organizations"
+    SET storage_used = storage_used + ${file_size}
+    WHERE id = ${organizationId};
+  `;
+}
+
 const checkInService = async (
   {
     first_name,
@@ -27,10 +39,12 @@ const checkInService = async (
     loggedin_user,
   },
   file,
-  ip,
+  ip, org_plan
 ) => {
   const loggedInUserId = loggedin_user?.id ?? null;
   const checkin_by = loggedin_user ?? { first_name, last_name, email, phone };
+  is_laptop = is_laptop === "true";
+  is_vehicle = is_vehicle === "true";
 
   let photo_url = null;
 
@@ -82,7 +96,7 @@ const checkInService = async (
         purpose,
         message: "Employee not found",
       },
-    });
+    }, org_plan.organization_id);
     throw new ApiError(404, "Employee not found");
   }
 
@@ -95,11 +109,11 @@ const checkInService = async (
     <p><strong>Phone:</strong> ${escapeHtml(phone)}</p>
     ${photo_url ? `<img src="${escapeHtml(backendUrl)}${photo_url}" alt="Visitor photo" style="max-width:200px;">` : ""}
     <div style="text-align:center; margin-top:25px;">
-      <a href="${escapeHtml(backendUrl)}/api/v1/employee/is-approve/${appointmentId}?is_approve=true"
+      <a href="${escapeHtml(backendUrl)}/api/v1/employee/is-approve/${appointmentId}?is_approve=true&&org_slug=${org_plan.slug}"
         style="background:#10b981;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;margin-right:10px;display:inline-block;font-weight:bold;">
         Approve
       </a>
-      <a href="${escapeHtml(backendUrl)}/api/v1/employee/is-approve/${appointmentId}?is_approve=false"
+      <a href="${escapeHtml(backendUrl)}/api/v1/employee/is-approve/${appointmentId}?is_approve=false&&org_slug=${org_plan.slug}"
         style="background:#ef4444;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:bold;">
         Deny
       </a>
@@ -130,15 +144,17 @@ const checkInService = async (
         "employee_id", "visitor_id", "check_in", "date_time",
         "is_laptop", "make", "model", "serial_no",
         "is_vehicle", "vehicle_no", "visitor_company", "visitor_position",
-        "visitor_img", "purpose", "schedule_by"
+        "visitor_img", "purpose", "schedule_by", "organization_id"
       ) VALUES (
         ${employee_id}, ${visitor[0].id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
         ${is_vehicle}, ${vehicle_no}, ${company}, ${position},
-        ${photo_url}, ${purpose}, ${loggedInUserId}
+        ${photo_url}, ${purpose}, ${loggedInUserId}, ${org_plan.organization_id}
       )
       RETURNING *
     `;
+    await updateStorageUsedSize(file.size/ (1024 * 1024),org_plan.organization_id)
+    
 
     await sendEmail({
       to: employee.email,
@@ -146,12 +162,13 @@ const checkInService = async (
       html: approvalEmailHtml(appointment[0].id),
     });
 
+
     return { visitorexist, visitor, appointment, employee };
   } else {
     const user = await sql`
-      INSERT INTO "Users" ("email", "first_name", "last_name", "role", "phone")
-      VALUES (${email}, ${first_name}, ${last_name}, ${"visitor"}, ${phone})
-      RETURNING "id", "first_name", "last_name", "email", "role", "phone"
+      INSERT INTO "Users" ("email", "first_name", "last_name", "role", "phone", "organization_id")
+      VALUES (${email}, ${first_name}, ${last_name}, ${"visitor"}, ${phone}, ${org_plan.organization_id})
+      RETURNING "id", "first_name", "last_name", "email", "role", "phone", "organization_id"
     `;
 
     visitor = await sql`
@@ -170,15 +187,16 @@ const checkInService = async (
         "employee_id", "visitor_id", "check_in", "date_time",
         "is_laptop", "make", "model", "serial_no",
         "is_vehicle", "vehicle_no", "visitor_company", "visitor_position",
-        "visitor_img", "schedule_by"
+        "visitor_img", "schedule_by", "organization_id"
       ) VALUES (
         ${employee.employee_id}, ${visitor[0].id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
         ${is_vehicle}, ${vehicle_no}, ${company}, ${position},
-        ${photo_url}, ${loggedInUserId}
+        ${photo_url}, ${loggedInUserId}, ${org_plan.organization_id}
       )
       RETURNING *
     `;
+    await updateStorageUsedSize(file.size/ (1024 * 1024),org_plan.organization_id)
 
     await sendEmail({
       to: employee.email,
@@ -206,7 +224,7 @@ const getEmployeesService = async (dept_id) => {
   `;
 };
 
-const visitorInfoService = async (appointment_id) => {
+const visitorInfoService = async (appointment_id, login_user) => {
   return await sql`
     SELECT
       a.id AS appointment_id,
@@ -224,7 +242,7 @@ const visitorInfoService = async (appointment_id) => {
     FROM "Appointments" a
     JOIN "Visitors" v ON v.id = a.visitor_id
     JOIN "Users"    u ON u.id = v.user_id
-    WHERE a.id = ${appointment_id}
+    WHERE a.id = ${appointment_id} AND a.organization_id = ${login_user.organization_id}
   `;
 };
 

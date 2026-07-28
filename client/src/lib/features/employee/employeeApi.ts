@@ -8,6 +8,10 @@ import type { Department } from "../visitor-check-in/visitorApi";
 export interface AddDepartmentPayload {
   name: string;
 }
+export interface SearchEmployeePayload {
+  search: string;
+  slug: string | null;
+}
 
 export interface Employee {
   id: string;
@@ -23,6 +27,7 @@ export interface Employee {
   created_at: string;
   company?: string;
   role?: string;
+  is_active?: boolean;
 }
 
 export interface EmployeePagination {
@@ -58,6 +63,7 @@ export interface GetAllEmployeesParams {
   limit?: number;
   search?: string;
   department?: string;
+  role?: string;
 }
 
 export interface ImportEmployeeResponse {
@@ -116,8 +122,8 @@ export const employeeApi = api.injectEndpoints({
       GetAllEmployeesResponse,
       GetAllEmployeesParams
     >({
-      query: ({ page = 1, limit = 10, search, department }) => ({
-        url: "/api/v1/super-admin/employees",
+      query: ({ page = 1, limit = 10, search, department, role }) => ({
+        url: "/api/v1/admin/employees",
         method: "GET",
         params: {
           page,
@@ -127,6 +133,9 @@ export const employeeApi = api.injectEndpoints({
           }),
           ...(department && {
             department,
+          }),
+          ...(role && {
+            role,
           }),
         },
       }),
@@ -139,7 +148,7 @@ export const employeeApi = api.injectEndpoints({
 
     addEmployee: builder.mutation({
       query: (body) => ({
-        url: "/api/v1/super-admin/add",
+        url: "/api/v1/admin/add",
         method: "POST",
         body,
       }),
@@ -149,7 +158,7 @@ export const employeeApi = api.injectEndpoints({
 
     updateEmployee: builder.mutation({
       query: ({ employee_id, ...body }) => ({
-        url: `/api/v1/super-admin/update-employee/${employee_id}`,
+        url: `/api/v1/admin/update-employee/${employee_id}`,
         method: "PUT",
         body,
       }),
@@ -159,7 +168,7 @@ export const employeeApi = api.injectEndpoints({
 
     addDepartment: builder.mutation<Department, AddDepartmentPayload>({
       query: (body) => ({
-        url: "/api/v1/super-admin/add-departmemt",
+        url: "/api/v1/admin/add-departmemt",
         method: "POST",
         body,
       }),
@@ -169,7 +178,7 @@ export const employeeApi = api.injectEndpoints({
 
     deleteDepartment: builder.mutation<DeleteDepartmentResponse, string>({
       query: (id) => ({
-        url: `/api/v1/super-admin/delete-dept/${id}`,
+        url: `/api/v1/admin/delete-dept/${id}`,
         method: "DELETE",
       }),
 
@@ -178,7 +187,7 @@ export const employeeApi = api.injectEndpoints({
 
     deleteEmployee: builder.mutation({
       query: (id) => ({
-        url: `/api/v1/super-admin/delete-emp/${id}`,
+        url: `/api/v1/admin/delete-emp/${id}`,
         method: "DELETE",
       }),
 
@@ -187,7 +196,7 @@ export const employeeApi = api.injectEndpoints({
 
     importEmployees: builder.mutation<ImportEmployeeResponse, FormData>({
       query: (formData) => ({
-        url: "/api/v1/super-admin/add-employees",
+        url: "/api/v1/admin/add-employees",
         method: "POST",
         body: formData,
       }),
@@ -198,13 +207,14 @@ export const employeeApi = api.injectEndpoints({
 
     searchEmployees: builder.query<
       SearchEmployeeResponse,
-      string
+      SearchEmployeePayload
     >({
-      query: (search = "") => ({
-        url: "/api/v1/super-admin/employee",
+      query: ({search = "", slug}) => ({
+        url: "/api/v1/admin/employee",
         method: "GET",
         params: {
           search,
+          slug
         },
       }),
 

@@ -792,7 +792,7 @@
 
 
 import AdminSubHeader from "@/components/AdminSubHeader";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 const FaceCapture = lazy(() => import("@/components/visitor/FaceCapture"))
 import CheckInForm from "@/components/appointment/CheckInForm";
 import { useVisitorCheckInMutation, useVisitorSendOtpMutation, useVisitorVerifyOtpMutation } from "@/lib/features/visitor-check-in/visitorApi";
@@ -807,6 +807,9 @@ import { walkinSchema } from "@/schema/visitorSchema";
 import { type SearchEmployee } from "@/lib/features/employee/employeeApi";
 import PreScheduleForm from "@/components/appointment/PrescheduleForm";
 import type { WalkinFormValues } from "@/schema/visitorSchema";
+import { homePathForRole } from "@/contants";
+import { DEMO_CURRENT_ORG_ID } from "@/data/demoSaaS";
+import { useDemoSaaS } from "@/lib/demoSaaSContext";
 
 // type AppointmentFormValues = z.infer<
 //     typeof visitorSchema
@@ -820,8 +823,23 @@ import type { WalkinFormValues } from "@/schema/visitorSchema";
 
 export default function CheckIn() {
     const user = useSelector(selectUser);
-    const isSuperAdmin = user?.role === "super_admin";
-    const [activeTab, setActiveTab] = useState(isSuperAdmin ? "walkin" : "walkin");
+    console.log("user", user);
+    
+    // const { getOrg, getPlan } = useDemoSaaS();
+    const canPreschedule = useMemo(() => {
+        // Receptionist check-in is walk-in only. Org admin follows plan features.
+        if (user?.role !== "admin" && user?.role !== "super_admin") {
+            return false;
+        }
+        // const org = getOrg(DEMO_CURRENT_ORG_ID);
+        // const plan = org ? getPlan(org.plan_id) : undefined;
+        return Boolean(user?.features["pre_schedule_check_in"]);
+    }, [user?.role]);
+
+    const showModeTabs = canPreschedule;
+    const isSuperAdmin = user?.role === "super_admin" || user?.role === "admin";
+    // const orgSlug = getOrg(DEMO_CURRENT_ORG_ID)?.slug ?? "";
+    const [activeTab, setActiveTab] = useState<"walkin" | "preschedule">("walkin");
     
     // Walk-in states ONLY
     const [capturedImage, setCapturedImage] = useState<string | null>(null);
@@ -911,13 +929,19 @@ export default function CheckIn() {
     // Walk-in form submission
     const onSubmit = async (data: WalkinFormValues) => {
         try {
+            // if (!orgSlug) {
+            //     console.error("Organization slug is required for check-in");
+            //     return;
+            // }
 
              const loggedin_user = user
         ? {
+            id: user.id,
             first_name: user.first_name ?? "",
             last_name: user.last_name ?? "",
             email: user.email ?? "",
             phone: user.phone ?? "",
+            organization_id: user.organization_id ?? null,
           }
         : "";
 
@@ -968,7 +992,7 @@ export default function CheckIn() {
                 formData.append("vehicle_no", "");
             }
 
-            await createAppointment(formData).unwrap();
+            await createAppointment({ slug: user?.slug ?? null, formData }).unwrap();
             resetForm();
         } catch (err) {
             console.error(err);
@@ -1026,29 +1050,33 @@ export default function CheckIn() {
     }, [visitorOtpSent, visitorResendTimer]);
 
     useEffect(() => {
-        if (!isSuperAdmin) {
+        if (!canPreschedule) {
             setActiveTab("walkin");
         }
-    }, [isSuperAdmin]);
+    }, [canPreschedule]);
 
     return (
         <section className="mb-10">
             <AdminSubHeader
                 showBack={true}
-                to="/admin"
+                to={homePathForRole(user?.role)}
                 heading="Check-in"
-                subh="Create Walk-in or Pre-Schedule Appointment"
+                subh={
+                    canPreschedule
+                        ? "Create Walk-in or Pre-Schedule Appointment"
+                        : "Create Walk-in Appointment"
+                }
             />
 
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
                 <div
-                    className={`grid gap-6 items-start ${isSuperAdmin
+                    className={`grid gap-6 items-start ${showModeTabs
                         ? "grid-cols-1 sm:grid-cols-[190px_1fr] md:grid-cols-[190px_1fr]"
                         : "grid-cols-1"
                         }`}
                 >
                     {/* Custom Tabs */}
-                    {isSuperAdmin && (
+                    {showModeTabs && (
                         <div className="sticky top-20 z-8999 flex sm:flex-col gap-2 rounded-xl border bg-white p-3 shadow-sm space-y-2 h-fit">
                             <button
                                 type="button"
@@ -1110,6 +1138,7 @@ export default function CheckIn() {
 
                                         {/* Walk-in Form */}
                                         <CheckInForm
+                                            org_slug={user?.slug ?? null}
                                             isWalkIn={true}
                                             control={control}
                                             register={register}
@@ -1166,9 +1195,9 @@ export default function CheckIn() {
                         </form>
                     )}
 
-                    {/* PRE-SCHEDULE TAB */}
-                    {activeTab === "preschedule" && isSuperAdmin && (
-                        <PreScheduleForm />
+                    {/* PRE-SCHEDULE TAB — plan feature `pre_schedule_check_in` */}
+                    {activeTab === "preschedule" && canPreschedule && (
+                        <PreScheduleForm/>
                     )}
                 </div>
             </div>

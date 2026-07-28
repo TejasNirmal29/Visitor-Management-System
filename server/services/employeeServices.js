@@ -6,15 +6,24 @@ import { userExistbyemailService } from "./auth.service.js";
 import { scheduleEvent } from "../config/googleCalender.js";
 import { auditService } from "./audit.service.js";
 
-const chekIsApproveService = async (is_approve, appointment_id, ip) => {
+const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, org_slug) => {
+  const org = await sql`
+    SELECT * FROM "Organizations"
+    WHERE slug = ${org_slug}
+  `
+  
   const [amp] = await sql`
     WITH updated AS (
       UPDATE "Appointments"
       SET 
         "is_approve" = ${is_approve},
         "is_rejected" = ${!is_approve}
-      WHERE "id" = ${appointment_id}
+      WHERE "id" = ${appointment_id} 
+      AND "is_approve" IS NULL 
+      AND "is_rejected" IS NULL
       AND "is_approve" IS NULL
+      AND "check_out" IS NULL
+      AND organization_id = ${org.id}
       RETURNING *
     )
 
@@ -24,14 +33,16 @@ const chekIsApproveService = async (is_approve, appointment_id, ip) => {
       u."first_name" AS employee_first_name,
       u."last_name" AS employee_last_name,
       u."email" AS employee_email,
-      u."phone" AS employee_phone
-
+      u."phone" AS employee_phone,
+      
+      
     FROM updated
       LEFT JOIN "Employee" e 
         ON e."id" = updated."employee_id"
 
       LEFT JOIN "Users" u 
         ON u."id" = e."user_id"
+
   `;
 
   if (!amp) {
@@ -46,7 +57,7 @@ const chekIsApproveService = async (is_approve, appointment_id, ip) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, org.id);
     throw new ApiError(404, "Appointment not found");
   }
 
@@ -60,7 +71,7 @@ const chekIsApproveService = async (is_approve, appointment_id, ip) => {
         FROM "Users" u
         JOIN "Visitors" v
             ON v.user_id = u.id
-        WHERE  v.id = ${amp.visitor_id}
+        WHERE  v.id = ${amp.visitor_id} AND  u.organization_id = ${org.id}
     `;
 
   if (!visitor) {
@@ -79,16 +90,16 @@ const chekIsApproveService = async (is_approve, appointment_id, ip) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, org.id);
     throw new ApiError(404, "Visitor not found");
   }
 
-  return { amp, visitor };
+  return { amp, visitor, org };
 };
 
 const preScheduleService = async (
   { visitors, date_time, employee_email, login_user },
-  ip,
+  ip, plan
 ) => {
   let amp = [];
   let vs = [];
@@ -127,7 +138,7 @@ const preScheduleService = async (
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, plan.organization_id);
     throw new ApiError(404, "Employee not found");
   }
 
@@ -146,7 +157,7 @@ const preScheduleService = async (
       if (!existingVisitor) {
         const [createdVisitor] = await sql`
                     INSERT INTO "Visitors"
-                    ("position", "company", "user_id")
+                    ("position", "company", "user_id", )
                     VALUES (
                         ${v.position},
                         ${v.company},
@@ -159,7 +170,7 @@ const preScheduleService = async (
 
       let [ampp] = await sql`
                 INSERT INTO "Appointments"
-                ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position")
+                ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position", "organization_id")
                 VALUES (
                   ${employee.employee_id},
                   ${existingVisitor.id},
@@ -167,7 +178,8 @@ const preScheduleService = async (
                   ${date_time},
                   ${true},
                   ${v.company},
-                  ${v.position}
+                  ${v.position},
+                  ${plan.organization_id}
                 )
                 RETURNING *
             `;
@@ -179,13 +191,14 @@ const preScheduleService = async (
       // Create user
       const [user] = await sql`
                 INSERT INTO "Users"
-                ("email", "first_name", "last_name", "role", "phone")
+                ("email", "first_name", "last_name", "role", "phone", "organization_id")
                 VALUES (
                     ${v.email},
                     ${v.first_name},
                     ${v.last_name},
                     ${"visitor"},
-                    ${v.phone}
+                    ${v.phone},
+                    ${plan.organization_id}
                 )
                 RETURNING
                     "id",
@@ -211,7 +224,7 @@ const preScheduleService = async (
       // Create appointment
       let [ampp] = await sql`
                 INSERT INTO "Appointments"
-                ("employee_id", "visitor_id", "is_preschedule", "date_time","is_approve", "visitor_company", "visitor_position")
+                ("employee_id", "visitor_id", "is_preschedule", "date_time","is_approve", "visitor_company", "visitor_position", "organization_id")
                 VALUES (
                   ${employee.employee_id},
                   ${visitor.id},
@@ -219,7 +232,8 @@ const preScheduleService = async (
                   ${date_time},
                   ${true},
                   ${v.company},
-                  ${v.position}
+                  ${v.position},
+                  ${plan.organization_id}
                 )
                 RETURNING *
             `;
@@ -249,7 +263,7 @@ const preScheduleService = async (
 `;
 
   const event = {
-    summary: "Visitor Meeting",
+    summary: `${plan.organization_name} Visitor Meeting`,
 
     description: descriptions,
 
@@ -292,10 +306,10 @@ const employeeEsistService = async (email) => {
   return emp;
 };
 
-const allSuperAdminService = async () => {
+const allSuperAdminService = async (login_user) => {
   const super_admin = await sql`
         SELECT * FROM "Users"
-        WHERE role = 'super_admin'
+        WHERE role = 'super_admin' AND organization_id = ${login_user.organization_id}
     `;
   return super_admin;
 };

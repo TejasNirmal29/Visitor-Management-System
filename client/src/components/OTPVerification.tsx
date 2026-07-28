@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Loader2 } from "lucide-react";
+import { useLocation } from "react-router-dom";
 
 type OTPVerificationProps = {
     otp: string[];
@@ -14,9 +15,10 @@ type OTPVerificationProps = {
 
     resendLoading?: boolean;
     resendTimer?: number;
+    showResend?: boolean;
 
     handleVerifyOtp: () => void;
-    handleResendOtp: () => void;
+    handleResendOtp?: () => void;
 
     className?: string;
 };
@@ -33,16 +35,18 @@ export default function OTPVerification({
 
     resendLoading = false,
     resendTimer = 0,
+    showResend = true,
 
     handleVerifyOtp,
     handleResendOtp,
 
     className = "",
 }: OTPVerificationProps) {
-
+    const { pathname } = useLocation();
+    console.log("pathname", pathname);
     return (
 <>
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+    <div className={`flex flex-col gap-4 ${pathname !== '/' && 'sm:flex-row'} sm:items-center`}>
         
         {/* OTP Inputs */}
         <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
@@ -146,7 +150,7 @@ export default function OTPVerification({
     </div>
 
     {/* Resend Section */}
-    <div
+    {showResend && <div
         className={`
             flex flex-col items-center gap-1
             text-center
@@ -161,7 +165,7 @@ export default function OTPVerification({
         <Button
             type="button"
             variant="link"
-            onClick={handleResendOtp}
+        onClick={handleResendOtp}
             disabled={
                 resendTimer > 0 ||
                 resendLoading
@@ -178,7 +182,7 @@ export default function OTPVerification({
                     ? `Resend in ${resendTimer}s`
                     : "Resend OTP"}
         </Button>
-    </div>
+    </div>}
 </>
     );
 }

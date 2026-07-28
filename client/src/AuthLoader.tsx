@@ -1,39 +1,38 @@
 import { useDispatch, useSelector } from "react-redux"
 import React, { useEffect } from "react"
-import { clearUser, selectUser, setUser } from "./lib/features/auth/authSlice"
+import { clearUser, selectAuth, setUser } from "./lib/features/auth/authSlice"
 import LoadingSpinner from "./components/LoadinSpinner"
 import { useGetMeQuery } from "./lib/features/auth/authApi"
+import type { User } from "./types"
 
 interface AuthLoaderProps {
   children: React.ReactNode
 }
 
 export default function AuthLoader({ children }: AuthLoaderProps) {
+  const dispatch = useDispatch()
+  const { isAuthChecked } = useSelector(selectAuth)
+  const { data, isLoading, isError, isSuccess } = useGetMeQuery(undefined, {
+    refetchOnMountOrArgChange: false,
+    refetchOnFocus: false,
+    refetchOnReconnect: false,
+  })
 
-    const dispatch = useDispatch()
-    // const navigate = useNavigate()
-    const user = useSelector(selectUser)
-
-
-    const { data, isLoading } = useGetMeQuery(undefined, {
-        skip: !!user,
-        refetchOnMountOrArgChange: false,
-        refetchOnFocus: false,
-        refetchOnReconnect: false
-    })
-
-    useEffect(() => {
-        if (data?.data) {
-
-            dispatch(setUser(data.data))
-        }else if (!isLoading) {
-    dispatch(clearUser()) 
-  }
-    }, [data, dispatch, isLoading])
-
-    if (isLoading && !user) {
-        return <LoadingSpinner/>
+  useEffect(() => {
+    // Check errors first: on a failed refetch RTK Query keeps the last
+    // successful data, which must not re-authenticate the user.
+    if (isError) {
+      dispatch(clearUser())
+    } else if (data?.data) {
+      dispatch(setUser(data.data as User))
+    } else if (isSuccess) {
+      dispatch(clearUser())
     }
+  }, [data, dispatch, isError, isSuccess])
 
-    return children
+  if (isLoading || !isAuthChecked) {
+    return <LoadingSpinner />
+  }
+
+  return children
 }

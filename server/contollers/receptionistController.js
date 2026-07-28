@@ -52,7 +52,7 @@ const checkOut = asyncHandler(async (req, res) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, req.user.organization_id);
     const io = getIO();
 
     io.emit("appointment_updated", {
@@ -69,6 +69,8 @@ const checkIsApprove = asyncHandler(async (req, res) => {
   // approval flag logging removed
 
   const { appointment_id } = req.params;
+  console.log("controller",appointment_id);
+  
   const appoinment = await chekIsApproveService(
     is_approve,
     appointment_id,
@@ -91,7 +93,7 @@ const checkIsApprove = asyncHandler(async (req, res) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, req.user.organization_id);
     sendResponse(res, 200, appoinment, msg);
   } else {
     const audit_data = {
@@ -106,7 +108,7 @@ const checkIsApprove = asyncHandler(async (req, res) => {
         message: "Bad request",
       },
     };
-    await auditService(audit_data);
+    await auditService(audit_data, req.user.organization_id);
     throw new ApiError(400, "Bad request");
   }
 });

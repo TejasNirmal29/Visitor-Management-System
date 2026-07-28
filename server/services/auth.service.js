@@ -2,6 +2,8 @@ import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
 import { auditService } from "./audit.service.js";
+import { authenticator } from "@otplib/preset-default";
+import QRCode from "qrcode";
 
 const getMeService = async (id) => {
   const me = await sql`
@@ -16,7 +18,10 @@ const getMeService = async (id) => {
             u.phone,
             DATE(u.birth_date AT TIME ZONE 'Asia/Kolkata') AS birth_date,
             u.role,
-
+            u.organization_id,
+            u.is_2fa_enabled,
+            p.features,
+            o.slug,
             e.position,
             e.company,
 
@@ -30,6 +35,12 @@ const getMeService = async (id) => {
 
         LEFT JOIN "Departments" d
             ON d.id = e.department
+
+        LEFT JOIN "Organizations" o
+        ON o.id = u.organization_id
+
+        LEFT JOIN "Plans" p
+        ON p.id = o.plan_id
 
         WHERE u.id = ${id}
     `;
@@ -50,39 +61,56 @@ const registerUserService = async (userData) => {
     VALUES (${email}, ${first_name}, ${last_name}, ${hashedPassword}, ${role}, ${phone}, ${birth_date})
     RETURNING "id", "first_name", "last_name", "email", "role", "phone"
     `;
-  // await sendEmail({
-  //     to: email,
-  //     subject: "Welcome to Iravya | Account Creation",
-  //     html: `
-  //         <h2>Welcome ${first_name}</h2>
-  //         <p>Thank you for registering with VMS. Your account has been created successfully.
-  //         Below are the details you submitted during signup — please keep them safe and do not share your credentials
-  //         with anyone.</p>
-  //         <p>Your Signup Details</p>
-  //         <p>Name: ${first_name} ${last_name}</p>
-  //         <p>Email: ${email}</p>
-  //         <p>Password: ${password}</p>
-  //         <div >
-  //             <a href="${getPublicAppUrl()}">Signin to Your Account →</a>
-  //         </div>
-  //     `
-  // })
+  await sendEmail({
+      to: email,
+      subject: "Welcome to VisitMI | Account Creation",
+      html: `
+          <h2>Welcome ${first_name}</h2>
+          <p>Thank you for registering with VMS. Your account has been created successfully.
+          Below are the details you submitted during signup — please keep them safe and do not share your credentials
+          with anyone.</p>
+          <p>Your Signup Details</p>
+          <p>Name: ${first_name} ${last_name}</p>
+          <p>Email: ${email}</p>
+          <p>Password: ${password}</p>
+          <div >
+              <a href="${getPublicAppUrl()}">Signin to Your Account →</a>
+          </div>
+      `
+  })
   return newUser[0];
 };
 
 const loginUserService = async (email, password, ip) => {
   const users = await sql`
         SELECT 
-            *
-        FROM "Users" WHERE "email" = ${email}
+            u.*,
+            o.slug
+        FROM "Users" u
+        LEFT JOIN "Organizations" o
+        ON o.id = u.organization_id
+        WHERE u.email = ${email}
     `;
+  // const users = await sql`
+  //   SELECT
+  //     u.*,
+  //     o.*
+  //   FROM "Users" u
+  //   LEFT JOIN "Organizations" o
+  //     ON o.id = u.organization_id
+  //   WHERE
+  //     u.email = ${email}
+      
+  // `;
+
+  
+
   if (!users || users.length === 0) {
     const audit_data = {
       ip: ip,
       action: "signin_failed",
       audit_record: {
         email,
-        password,
         error: "Invalid credentials",
       },
       message: "Invalid credentials",
@@ -91,6 +119,21 @@ const loginUserService = async (email, password, ip) => {
     await auditService(audit_data);
     throw new ApiError(401, "Invalid credentials");
   }
+
+  // if((users.role === "admin" || users.role === "user") && user.organization_id !== null){
+  //   const audit_data = {
+  //     ip: ip,
+  //     action: "signin_failed",
+  //     audit_record: {
+  //       email,
+  //       error: "Not allowed to use this app",
+  //     },
+  //     message: "Not allowed to use this app",
+  //   };
+
+  //   await auditService(audit_data, user.organization_id);
+  //   throw new ApiError(403, "Not allowed to use this app");
+  // }
 
   const user = users[0];
 
@@ -102,10 +145,10 @@ const loginUserService = async (email, password, ip) => {
       action: "signin_failed",
       audit_record: {
         email: email,
-        password: password,
         error: "Invalid credentials",
       },
     };
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(401, "Invalid credentials");
   }
 
@@ -127,6 +170,9 @@ const loginUserService = async (email, password, ip) => {
         u.birth_date,
         u.last_login,
         u.created_at,
+        u.organization_id,
+        u.is_2fa_enabled,
+        p.features,
 
         e.position,
         e.company,
@@ -141,6 +187,12 @@ const loginUserService = async (email, password, ip) => {
 
     LEFT JOIN "Departments" d
         ON d.id = e.department
+    
+    LEFT JOIN "Organizations" o
+        ON o.id = u.organization_id
+
+    LEFT JOIN "Plans" p
+        ON p.id = o.plan_id
 
     WHERE u.id = ${user.id}
 `;
@@ -177,7 +229,7 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
         message: "User not found",
       },
     };
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(404, "User not found");
   }
 
@@ -199,7 +251,7 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
         message: "Old password is incorrect",
       },
     };
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(400, "Old password is incorrect");
   }
 
@@ -219,7 +271,7 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
         message: "Old and new password should not be the same",
       },
     };
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(400, "Old and new password should not be the same");
   }
 
@@ -251,6 +303,9 @@ const updateMeService = async (data, user, ip) => {
         WHERE id = ${user.id}
     `;
 
+  console.log("user_", user_);
+  
+
   if (!user_.length) {
     const audit_data = {
       ip: ip,
@@ -267,11 +322,11 @@ const updateMeService = async (data, user, ip) => {
       },
     };
 
-    await auditService(audit_data);
+    await auditService(audit_data, user.organization_id);
     throw new ApiError(404, "User not found");
   }
 
-  await sql`
+ await sql`
         UPDATE "Users"
         SET
             first_name = COALESCE(${first_name}, first_name),
@@ -280,7 +335,8 @@ const updateMeService = async (data, user, ip) => {
             birth_date = COALESCE(${birth_date}, birth_date)
         WHERE id = ${user.id}
     `;
-  if (user.role !== "super_admin") {
+    
+  if (user.role === "user" ) {
     await sql`
         UPDATE "Employee"
         SET
@@ -319,6 +375,105 @@ const updateMeService = async (data, user, ip) => {
   return profile[0];
 };
 
+export const setupAuthenticatorService = async (userId, email) => {
+
+    const secret = authenticator.generateSecret();
+
+    await sql`
+        UPDATE "Users"
+        SET
+            totp_secret = ${secret},
+            is_2fa_enabled = false
+        WHERE id = ${userId}
+    `;
+
+    const otpauth = authenticator.keyuri(
+        email,
+        "Visitor Management System",
+        secret
+    );
+
+    const qrCode = await QRCode.toDataURL(otpauth);
+
+    return {
+        qrCode,
+        secret
+    };
+};
+
+export const verifySetupService = async (userId, otp) => {
+
+    const [user] = await sql`
+        SELECT totp_secret
+        FROM "Users"
+        WHERE id=${userId}
+    `;
+
+    const valid = authenticator.verify({
+        token: otp,
+        secret: user.totp_secret
+    });
+
+    if (!valid) {
+        throw new ApiError(401, "Invalid Code");
+    }
+
+    await sql`
+        UPDATE "Users"
+        SET is_2fa_enabled=true
+        WHERE id=${userId}
+    `;
+
+    return true;
+};
+
+// const calculateDBStorageService = async (params) => {
+//   const storage = await sql`
+  
+//   `
+// }
+
+const disableMFAService = async (userId, password, otp) => {
+
+    const [user] = await sql`
+        SELECT *
+        FROM "Users"
+        WHERE id=${userId}
+    `;
+
+    if (!user) {
+        throw new ApiError(404, "User not found");
+    }
+
+    const validPassword = await bcrypt.compare(
+        password,
+        user.password
+    );
+
+    if (!validPassword) {
+        throw new ApiError(401, "Invalid password");
+    }
+
+    const validOTP = authenticator.verify({
+        token: otp,
+        secret: user.totp_secret
+    });
+
+    if (!validOTP) {
+        throw new ApiError(401, "Invalid authenticator code");
+    }
+
+    await sql`
+        UPDATE "Users"
+        SET
+            is_2fa_enabled = false,
+            totp_secret = NULL
+        WHERE id=${userId}
+    `;
+
+    return true;
+};
+
 export {
   registerUserService,
   userExistbyemailService,
@@ -326,4 +481,6 @@ export {
   getMeService,
   changePasswordService,
   updateMeService,
+  disableMFAService
+  
 };

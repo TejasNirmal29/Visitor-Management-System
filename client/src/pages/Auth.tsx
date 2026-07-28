@@ -201,8 +201,10 @@ import z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 
 import {
+  useLazyGetMeQuery,
   useSendOtpMutation,
   useSignInMutation,
+  useVerifyAuthenticatorMutation,
   useVerifyOtpMutation,
 } from "@/lib/features/auth/authApi";
 
@@ -210,7 +212,8 @@ import { useDispatch } from "react-redux";
 
 import { setUser } from "@/lib/features/auth/authSlice";
 
-import { CREDENTIALS } from "@/contants";
+import { CREDENTIALS, homePathForRole } from "@/contants";
+import type { User } from "@/types";
 
 import { Button } from "@/components/ui/button";
 
@@ -220,8 +223,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { signInSchema } from "@/schema/signInSchema";
 import OTPVerification from "@/components/OTPVerification";
 import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
+import { toast } from "sonner";
 
 type SignFormValues = z.infer<typeof signInSchema>;
+
 
 type UseMeCred = {
   role: string;
@@ -239,13 +244,16 @@ export default function Auth() {
   const [showPw, setShowPw] = useState(false);
 
   // MFA STATES
-  const [step, setStep] = useState<"login" | "otp">("login");
+  const [step, setStep] = useState<"login" | "otp" | "authenticator">(
+    "login",
+  );
 
   const [email, setEmail] = useState("");
 
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
 
   const [resendTimer, setResendTimer] = useState(30);
+  const [loginToken, setLoginToken] = useState("");
 
   // API
   const [login, { isLoading }] = useSignInMutation();
@@ -253,9 +261,12 @@ export default function Auth() {
   const [verifyOtp, { isLoading: verifyOtpLoading }] = useVerifyOtpMutation();
 
   const [resendOtp, { isLoading: resendLoading }] = useSendOtpMutation();
+  const [verifyAuthenticator, { isLoading: authenticatorLoading }] =
+    useVerifyAuthenticatorMutation();
+  const [getMe] = useLazyGetMeQuery();
 
   // FORM
-  const { handleSubmit, setValue, control } = useForm<SignFormValues>({
+  const { handleSubmit, control, setValue } = useForm<SignFormValues>({
     resolver: zodResolver(signInSchema),
 
     defaultValues: {
@@ -264,7 +275,7 @@ export default function Auth() {
     },
   });
 
-  // AUTO FILL
+
   const handleUse = (cred: UseMeCred) => {
     setValue("email", cred.email);
 
@@ -275,6 +286,7 @@ export default function Auth() {
   async function onSubmit(data: SignFormValues) {
     try {
       const response = await login(data).unwrap();
+      console.log("response", response);
 
       if (response?.data?.otpRequired) {
         setEmail(data.email);
@@ -282,6 +294,14 @@ export default function Auth() {
         setStep("otp");
 
         setResendTimer(30);
+        return;
+      }
+
+      if (response?.data?.requires2FA && response.data.loginToken) {
+        setEmail(data.email);
+        setLoginToken(response.data.loginToken);
+        setOtp(["", "", "", "", "", ""]);
+        setStep("authenticator");
       }
     } catch (err) {
       console.error("Failed to login:", err);
@@ -296,19 +316,45 @@ export default function Auth() {
         otp: otp.join(""),
       }).unwrap();
 
-      dispatch(setUser(response.data));
-
-      if (response?.data?.role === "super_admin") {
-        navigate("/admin", {
-          replace: true,
-        });
-      } else {
-        navigate("/user", {
-          replace: true,
-        });
-      }
+      const user = response.data as User;
+      dispatch(setUser(user));
+      navigate(homePathForRole(user.role), { replace: true });
     } catch (err) {
       console.error("OTP verification failed", err);
+    }
+  };
+
+  const handleVerifyAuthenticator = async () => {
+    try {
+      const response = await verifyAuthenticator({
+        loginToken,
+        otp: otp.join(""),
+      }).unwrap();
+
+      let authenticatedUser = response?.data?.user;
+
+      if (!authenticatedUser) {
+        try {
+          const meResponse = await getMe(undefined).unwrap();
+          authenticatedUser = meResponse?.data;
+        } catch {
+          // The current backend verifier returns an access token but does not
+          // establish the cookie consumed by /auth/me.
+        }
+      }
+
+      if (!authenticatedUser?.role) {
+        toast.error(
+          "Authenticator was verified, but the server did not establish an authenticated session.",
+        );
+        return;
+      }
+
+      const user = authenticatedUser as User;
+      dispatch(setUser(user));
+      navigate(homePathForRole(user.role), { replace: true });
+    } catch (err) {
+      console.error("Authenticator verification failed", err);
     }
   };
 
@@ -525,7 +571,7 @@ export default function Auth() {
             {/* CREDENTIALS */}
             {CREDENTIALS.map((cred) => (
               <div
-                key={cred.role}
+                key={cred.email}
                 className="
                                     cred-card
                                     flex
@@ -665,6 +711,43 @@ export default function Auth() {
                             text-center
                         "
             />
+          </div>
+        )}
+
+        {/* AUTHENTICATOR STEP */}
+        {step === "authenticator" && (
+          <div className="rounded-2xl border bg-white p-5 space-y-5">
+            <div>
+              <h3 className="text-center font-semibold text-lg">
+                Authenticator app
+              </h3>
+              <p className="text-center text-sm text-muted-foreground leading-5 mt-1">
+                Open your authenticator app and enter the six-digit code for{" "}
+                {email}.
+              </p>
+            </div>
+
+            <OTPVerification
+              otp={otp}
+              setOtp={setOtp}
+              handleVerifyOtp={handleVerifyAuthenticator}
+              verifyButtonText="Verify and sign in"
+              verifyOtpLoading={authenticatorLoading}
+              showResend={false}
+              className="border-0 p-0 justify-center text-center"
+            />
+
+            <button
+              type="button"
+              onClick={() => {
+                setStep("login");
+                setOtp(["", "", "", "", "", ""]);
+                setLoginToken("");
+              }}
+              className="block mx-auto text-xs font-medium text-maroon hover:underline"
+            >
+              Back to sign in
+            </button>
           </div>
         )}
 
