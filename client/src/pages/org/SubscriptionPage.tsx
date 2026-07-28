@@ -206,13 +206,13 @@ export default function SubscriptionPage() {
           )}
         </div>
 
-        <Button
+        {/* <Button
             className="bg-maroon hover:bg-maroon-dark text-white w-full sm:w-auto"
             // onClick={handleRequestUpgrade}
             // disabled={Boolean(pendingRequest)}
           >
              Request upgrade
-          </Button>
+          </Button> */}
       </div>
     </section>
   );

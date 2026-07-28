@@ -93,8 +93,10 @@ const addEmployee = asyncHandler(async (req, res) => {
 
 const addEmployees = asyncHandler(async (req, res) => {
     const login_user = req.user
-    console.log(login_user);
     
+    if (!login_user?.organization_id) {
+        throw new ApiError(401, "Unauthorized");
+    }
     if (!req.file) {
         const audit_data = {
             "ip": req.ip,
@@ -115,6 +117,12 @@ const addEmployees = asyncHandler(async (req, res) => {
     const ext = req.file.originalname.split(".").pop().toLowerCase();
 
     let employees = [];
+    const requiredColumns = [
+        "first_name",
+        "last_name",
+        "email",
+        "department",
+    ];
 
     if (ext === "csv") {
         employees = await parseCSV(fileBuffer);
@@ -140,7 +148,22 @@ const addEmployees = asyncHandler(async (req, res) => {
     const failed = [];
     const publicAppUrl = getPublicAppUrl();
 
-    for (const row of employees) {
+    if (employees.length > 0) {
+        const firstRow = employees[0] || {};
+        const missingColumns = requiredColumns.filter(
+            (column) => !(column in firstRow),
+        );
+
+        if (missingColumns.length > 0) {
+            throw new ApiError(
+                400,
+                `Missing required column(s): ${missingColumns.join(", ")}`,
+            );
+        }
+    }
+
+    for (let index = 0; index < employees.length; index++) {
+        const row = employees[index];
         try {
             const {
                 first_name,
@@ -155,9 +178,11 @@ const addEmployees = asyncHandler(async (req, res) => {
 
             if (!first_name || !last_name || !email || !department) {
                 failed.push({
+                    rowNumber: index + 2,
                     row,
                     email,
-                    reason: "Required fields are missing",
+                    reason:
+                        "Required fields are missing: first_name, last_name, email, and department are mandatory",
                 });
 
                 continue;
@@ -172,9 +197,10 @@ const addEmployees = asyncHandler(async (req, res) => {
 
             if (!departmentData) {
                 failed.push({
+                    rowNumber: index + 2,
                     row,
                     email,
-                    reason: `Department "${department}" does not exist`,
+                    reason: `Department "${department}" does not exist. Create it first or correct the department name.`,
                 });
 
                 continue;
@@ -189,9 +215,10 @@ const addEmployees = asyncHandler(async (req, res) => {
 
             if (existingUser.length > 0) {
                 failed.push({
+                    rowNumber: index + 2,
                     row,
                     email,
-                    reason: "Email already exists",
+                    reason: "Email already exists. Use a different email address.",
                 });
 
                 continue;
@@ -302,9 +329,10 @@ const addEmployees = asyncHandler(async (req, res) => {
             console.log(error);
             
             failed.push({
+                rowNumber: index + 2,
                 row,
                 email: row.email || null,
-                reason: error.message,
+                reason: error.message || "Unexpected import error",
             });
         }
     }
@@ -340,21 +368,22 @@ const addEmployees = asyncHandler(async (req, res) => {
 const deleteEmployee = asyncHandler(async (req, res) => {
     const { id } = req.params;
     // id logging removed
-
-    const employee = await deleteEmployeeService(id, req.user);
+    const login_user = req.user
+    
+    const employee = await deleteEmployeeService(id, login_user);
     if (employee) {
         const audit_data = {
             "ip": req.ip,
             "action": 'delete_employee',
             "audit_record": {
                 "updated_by": {
-                    ...req.user,
+                    ...login_user,
                 },
                 ...employee,
                 "message": "Employee deleted successfully"
             },
         }
-        await auditService(audit_data, req.user.organization_id)
+        await auditService(audit_data, login_user.organization_id)
         sendResponse(res, 200, employee, "Employee deleted successfully");
     } else {
         const audit_data = {
@@ -362,13 +391,13 @@ const deleteEmployee = asyncHandler(async (req, res) => {
             "action": 'delete_employee',
             "audit_record": {
                 "updated_by": {
-                    ...req.user,
+                    ...login_user,
                 },
                 "employee": id,
                 "message": "Bad request"
             },
         }
-        await auditService(audit_data,req.user.organization_id)
+        await auditService(audit_data,login_user.organization_id)
         throw new ApiError(400, "Bad request");
     }
 });

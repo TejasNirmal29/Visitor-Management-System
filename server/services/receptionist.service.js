@@ -80,6 +80,10 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
         ON u."id" = e."user_id"
   `;
 
+
+  console.log("DADAFDF",amp, is_approve, appointment_id, user, ip);
+  
+
   if (!amp) {
     const audit_data = {
       ip: ip,

@@ -22,8 +22,7 @@ export const employeeSchema = z.object({
 
   phone: z
     .string()
-    .min(10, "Phone number must be 10 digits")
-    .max(15, "Phone number is too long"),
+    .max(10, "Phone number must be 10 digits"),
 
   department: z
     .string()
