@@ -8,14 +8,14 @@ import { getBackendUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "./audit.service.js";
 
-const updateStorageUsedSize = async (file_size, org_plan) => {
+const updateStorageUsedSize = async (file_size, organizationId) => {
   // if (organization.storage_used + fileSizeMB > org_plan.storage_mb) {
   //   throw new ApiError(400, "Storage limit exceeded");
   // }
 
   await sql`
     UPDATE "Organizations"
-    SET storage_used = storage_used + ${fileSizeMB}
+    SET storage_used = storage_used + ${file_size}
     WHERE id = ${organizationId};
   `;
 }
@@ -142,7 +142,7 @@ const checkInService = async (
         "employee_id", "visitor_id", "check_in", "date_time",
         "is_laptop", "make", "model", "serial_no",
         "is_vehicle", "vehicle_no", "visitor_company", "visitor_position",
-        "visitor_img", "purpose", "schedule_by", "organiztaion_id"
+        "visitor_img", "purpose", "schedule_by", "organization_id"
       ) VALUES (
         ${employee_id}, ${visitor[0].id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
@@ -151,7 +151,7 @@ const checkInService = async (
       )
       RETURNING *
     `;
-    await updateStorageUsedSize(file.size/ (1024 * 1024),org_plan)
+    await updateStorageUsedSize(file.size/ (1024 * 1024),org_plan.organization_id)
     
 
     await sendEmail({
@@ -194,7 +194,7 @@ const checkInService = async (
       )
       RETURNING *
     `;
-    await updateStorageUsedSize(file.size/ (1024 * 1024),org_plan)
+    await updateStorageUsedSize(file.size/ (1024 * 1024),org_plan.organization_id)
 
     await sendEmail({
       to: employee.email,

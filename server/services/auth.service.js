@@ -20,7 +20,8 @@ const getMeService = async (id) => {
             u.role,
             u.organization_id,
             u.is_2fa_enabled,
-
+            p.features,
+            o.slug,
             e.position,
             e.company,
 
@@ -34,6 +35,12 @@ const getMeService = async (id) => {
 
         LEFT JOIN "Departments" d
             ON d.id = e.department
+
+        LEFT JOIN "Organizations" o
+        ON o.id = u.organization_id
+
+        LEFT JOIN "Plans" p
+        ON p.id = o.plan_id
 
         WHERE u.id = ${id}
     `;
@@ -77,8 +84,12 @@ const registerUserService = async (userData) => {
 const loginUserService = async (email, password, ip) => {
   const users = await sql`
         SELECT 
-            *
-        FROM "Users" WHERE "email" = ${email}
+            *,
+            o.slug
+        FROM "Users" 
+        LEFT JOIN "Organizations" o
+        ON o.id = u.organization_id
+        WHERE "email" = ${email}
     `;
   // const users = await sql`
   //   SELECT
@@ -161,6 +172,7 @@ const loginUserService = async (email, password, ip) => {
         u.created_at,
         u.organization_id,
         u.is_2fa_enabled,
+        p.features,
 
         e.position,
         e.company,
@@ -175,6 +187,12 @@ const loginUserService = async (email, password, ip) => {
 
     LEFT JOIN "Departments" d
         ON d.id = e.department
+    
+    LEFT JOIN "Organizations" o
+        ON o.id = u.organization_id
+
+    LEFT JOIN "Plans" p
+        ON p.id = o.plan_id
 
     WHERE u.id = ${user.id}
 `;

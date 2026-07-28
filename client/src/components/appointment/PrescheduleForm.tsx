@@ -51,11 +51,12 @@ const formSchema = z.object({
 
 export type FormValues = z.infer<typeof formSchema>;
 
-type PreScheduleFormProps = {
-    slug: string;
-};
+// type PreScheduleFormProps = {
+//     slug: string;
+// };
 
-export default function PreScheduleForm({ slug }: PreScheduleFormProps) {
+export default function PreScheduleForm() {
+// export default function PreScheduleForm({ slug }: PreScheduleFormProps) {
     const user = useSelector(selectUser)
     const isGoogleCalendarConnected = user?.google_calendar_connected === true;
 
@@ -133,10 +134,10 @@ export default function PreScheduleForm({ slug }: PreScheduleFormProps) {
     // Form submission
     const onSubmit = async (data: FormValues) => {
         if (!date || !time || !selectedEmployee?.email) return;
-        if (!slug) {
-            console.error("Organization slug is required for pre-schedule");
-            return;
-        }
+        // if (!slug) {
+        //     console.error("Organization slug is required for pre-schedule");
+        //     return;
+        // }
 
         const date_time = new Date(
             `${format(date, "yyyy-MM-dd")}T${time}`
@@ -144,7 +145,7 @@ export default function PreScheduleForm({ slug }: PreScheduleFormProps) {
 
         try {
             await preScheduleVisitor({
-                slug,
+                slug: null,
                 date_time,
                 employee_email: selectedEmployee.email,
                 visitors: data.visitors,

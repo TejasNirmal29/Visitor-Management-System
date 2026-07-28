@@ -30,7 +30,7 @@ const getPlanDetailsService = async (org_id) => {
       p.features,
       p.no_of_users,
       p.no_of_visitors,
-      p.storage_db,
+      p.storage_gb,
       p.is_active as plan_is_active
     FROM "Organizations" o
     JOIN "Plans" p
@@ -56,7 +56,7 @@ export const getPlanDetailsBySlugService = async (org_slug) => {
       p.features,
       p.no_of_users,
       p.no_of_visitors,
-      p.storage_db,
+      p.storage_gb,
       p.is_active as plan_is_active
     FROM "Organizations" o
     JOIN "Plans" p

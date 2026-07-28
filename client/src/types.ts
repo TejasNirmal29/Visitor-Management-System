@@ -55,6 +55,15 @@ export type AdminSubHeadingProp = {
     subh: string;
 }
 
+type FeaturesDto = {
+    "audit_logs": boolean,
+    "mfa_security": boolean,
+    "walk_in_check_in": boolean,
+    "role_based_access": boolean,
+    "email_notifications": boolean,
+    "pre_schedule_check_in": boolean
+}
+
 //auth slice Users
 export interface User {
     id: string;
@@ -66,6 +75,8 @@ export interface User {
     role: "super_admin" | "admin" | "user";
     last_login: Date | string | null;
     organization_id?: string | null;
+    features: FeaturesDto,
+    slug: string | null;
     company?: string;
     department?: string;
     department_id?: string;

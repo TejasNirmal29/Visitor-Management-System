@@ -18,7 +18,8 @@ import { userExistbyemailService,
     changePasswordService,
     updateMeService,
     verifySetupService,
-    setupAuthenticatorService
+    setupAuthenticatorService,
+    disableMFAService
  } from "../services/auth.service.js";
 import { sendEmail } from "../utils/mailer.js";
 import { error } from "console";
@@ -638,7 +639,7 @@ const disableMFA = asyncHandler(async (req, res) => {
         res,
         200,
         {},
-        "MFA disabled successfully"
+        "Authenticator MFA disabled"
     );
 
 });
