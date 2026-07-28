@@ -84,12 +84,12 @@ const registerUserService = async (userData) => {
 const loginUserService = async (email, password, ip) => {
   const users = await sql`
         SELECT 
-            *,
+            u.*,
             o.slug
-        FROM "Users" 
+        FROM "Users" u
         LEFT JOIN "Organizations" o
         ON o.id = u.organization_id
-        WHERE "email" = ${email}
+        WHERE u.email = ${email}
     `;
   // const users = await sql`
   //   SELECT
