@@ -8,7 +8,7 @@ import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "./audit.service.js";
 
 const getALLEmployeesservice = async (
-  { page = 1, limit = 10, search = "", department = null },
+  { page = 1, limit = 10, search = "", department = null, role = null },
   user,
 ) => {
   const offset = (page - 1) * limit;
@@ -56,6 +56,11 @@ const getALLEmployeesservice = async (
 
     AND u.role IN ('employee', 'admin', 'user')
 
+    AND (
+        ${role || null}::varchar IS NULL
+        OR u.role = ${role}
+    )
+
         ORDER BY e.created_at DESC
 
         LIMIT ${limit}
@@ -91,7 +96,12 @@ const getALLEmployeesservice = async (
         OR d.name = ${department}
     )
 
-    AND u.role IN ('employee', 'admin', 'user')    `;
+    AND u.role IN ('employee', 'admin', 'user')
+
+    AND (
+        ${role || null}::varchar IS NULL
+        OR u.role = ${role}
+    )    `;
 
   const total = Number(total_count.total_count);
 

@@ -525,7 +525,7 @@ const sendOtp = asyncHandler(async (req, res) => {
 
     await sql`
 
-            INSERT INTO email_otp
+            INSERT INTO "EmailOtp"
             (
                 email,
                 otp,
@@ -595,7 +595,7 @@ const verifyOtp = asyncHandler(async (req, res) => {
 
         SELECT *
 
-        FROM email_otp
+        FROM "EmailOtp"
 
         WHERE email = ${email}
 
@@ -635,6 +635,8 @@ const preSchedule = asyncHandler(async (req, res) => {
   const { employee_email } = req.body;
   const { login_user } = req.body;
   const {slug} = req.params
+  console.log("slug", slug);
+  
   const plan = await getPlanDetailsBySlugService(slug)
   // removed debug log for employee_email
 
