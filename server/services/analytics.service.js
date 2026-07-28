@@ -41,8 +41,7 @@ const analyticsHederDataService = async (login_user) => {
                   AND pass_id <> ''
             ) AS total_passes_issued
 
-        FROM "Appointments"
-        WHERE organization_id = ${login_user.organization_id}
+        FROM "Appointments" 
         ;
     `;
 

@@ -50,6 +50,7 @@ const checkOutService = asyncHandler(async (appointment_id, user, ip) => {
 });
 
 const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
+  console.log("Service",appointment_id);
   const [amp] = await sql`
     WITH updated AS (
       UPDATE "Appointments"
@@ -57,8 +58,8 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
         "is_approve" = ${is_approve},
         "is_rejected" = ${!is_approve}
       WHERE "id" = ${appointment_id}
-      AND "is_approve" IS NULL
-      AND "is_rejected" IS NULL
+      AND "is_approve" = FALSE
+      AND "is_rejected" = FALSE
       AND "check_out" IS NULL
       RETURNING *
     )

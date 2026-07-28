@@ -93,6 +93,8 @@ const addEmployee = asyncHandler(async (req, res) => {
 
 const addEmployees = asyncHandler(async (req, res) => {
     const login_user = req.user
+    console.log(login_user);
+    
     if (!req.file) {
         const audit_data = {
             "ip": req.ip,
@@ -147,7 +149,6 @@ const addEmployees = asyncHandler(async (req, res) => {
                 phone,
                 role,
                 birth_date,
-                company,
                 department,
                 position,
             } = row;
@@ -225,7 +226,7 @@ const addEmployees = asyncHandler(async (req, res) => {
                         ${phone || null},
                         ${role || "user"},
                         ${hashedPassword},
-                        ${birth_date || null}
+                        ${birth_date || null},
                         ${login_user.organization_id}
                     )
                     RETURNING
@@ -241,14 +242,14 @@ const addEmployees = asyncHandler(async (req, res) => {
                 const [emp] = await sql`
                     INSERT INTO "Employee"
                     (
-                        "company",
+                        
                         "department",
                         "position",
                         "user_id"
                     )
                     VALUES
                     (
-                        ${company || null},
+                        
                         ${departmentData.id},
                         ${position || null},
                         ${user.id}
@@ -298,6 +299,8 @@ const addEmployees = asyncHandler(async (req, res) => {
                 });
             });
         } catch (error) {
+            console.log(error);
+            
             failed.push({
                 row,
                 email: row.email || null,

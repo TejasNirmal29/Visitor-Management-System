@@ -24,7 +24,7 @@ const router = express.Router();
 router.get('/employees',protect, authorize('admin', 'user'),  getALLEmployees) //protect, authorize('super_admin'),
 router.get('/users', protect, authorize('admin'), getAllUsers)
 router.post('/add', protect, authorize('admin', 'user'), validate, addEmployeeValidator, addEmployee)
-router.post('/add-employees',  memoryUpload.single('file'), addEmployees) //protect, authorize('super_admin'),
+router.post('/add-employees', protect, authorize('super_admin', 'admin'), memoryUpload.single('file'), addEmployees) //protect, authorize('super_admin'),
 router.post('/add-departmemt', protect, authorize('admin'), addDepartment)
 router.put('/update-employee/:id', protect, authorize('admin'),updateEmployee)
 router.put('/update-user/:id', protect, authorize('admin'), updateUser)
