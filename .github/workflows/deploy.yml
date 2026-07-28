@@ -138,6 +138,8 @@ jobs:
           GOOGLE_CLIENT_SECRET_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REDIRECT_URI_VAR: ${{ vars.GOOGLE_REDIRECT_URI }}
           GOOGLE_REDIRECT_URI_SECRET: ${{ secrets.GOOGLE_REDIRECT_URI }}
+          BACKUP_ENCRYPTION_KEY_VAR: ${{ vars.BACKUP_ENCRYPTION_KEY }}
+          BACKUP_ENCRYPTION_KEY_SECRET: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
         run: |
           set -euo pipefail
           mkdir -p .deploy
@@ -196,6 +198,7 @@ jobs:
           GOOGLE_CLIENT_ID="$(resolve_value "$GOOGLE_CLIENT_ID_VAR" "$GOOGLE_CLIENT_ID_SECRET" "")"
           GOOGLE_CLIENT_SECRET="$(resolve_value "$GOOGLE_CLIENT_SECRET_VAR" "$GOOGLE_CLIENT_SECRET_SECRET" "")"
           GOOGLE_REDIRECT_URI="$(resolve_value "$GOOGLE_REDIRECT_URI_VAR" "$GOOGLE_REDIRECT_URI_SECRET" "")"
+          BACKUP_ENCRYPTION_KEY="$(resolve_value "$BACKUP_ENCRYPTION_KEY_VAR" "$BACKUP_ENCRYPTION_KEY_SECRET" "")"
 
           DB_NAME_ESC="$(escape_dollars "$DB_NAME")"
           DB_USER_ESC="$(escape_dollars "$DB_USER")"
@@ -226,6 +229,7 @@ jobs:
           GOOGLE_CLIENT_ID_ESC="$(escape_dollars "$GOOGLE_CLIENT_ID")"
           GOOGLE_CLIENT_SECRET_ESC="$(escape_dollars "$GOOGLE_CLIENT_SECRET")"
           GOOGLE_REDIRECT_URI_ESC="$(escape_dollars "$GOOGLE_REDIRECT_URI")"
+          BACKUP_ENCRYPTION_KEY_ESC="$(escape_dollars "$BACKUP_ENCRYPTION_KEY")"
 
           {
             printf 'NODE_ENV=production\n'
@@ -267,6 +271,7 @@ jobs:
             printf 'GOOGLE_CLIENT_ID=%s\n'         "${GOOGLE_CLIENT_ID_ESC}"
             printf 'GOOGLE_CLIENT_SECRET=%s\n'     "${GOOGLE_CLIENT_SECRET_ESC}"
             printf 'GOOGLE_REDIRECT_URI=%s\n'      "${GOOGLE_REDIRECT_URI_ESC}"
+            printf 'BACKUP_ENCRYPTION_KEY=%s\n'    "${BACKUP_ENCRYPTION_KEY_ESC}"
           } > .deploy/.env.production
           chmod 600 .deploy/.env.production
 
@@ -396,6 +401,14 @@ jobs:
             docker compose -f compose.yaml --env-file .env.production up -d --force-recreate --no-build --remove-orphans
 
             docker compose -f compose.yaml --env-file .env.production ps
+
+            DB_USER="$(grep '^DB_USER=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
+            DB_NAME="$(grep '^DB_NAME=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
+            DB_USER="${DB_USER:-visitmi}"
+            DB_NAME="${DB_NAME:-visitmi}"
+
+            echo "Running visitmi_migration.sql..."
+            cat server/db/init/visitmi_migration.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_USER}" -d "${DB_NAME}"
 
             wait_for_url() {
               local url="$1"
