@@ -27,7 +27,7 @@ export const sendEmail = async ({ to, subject, text, html }) => {
     const fromAddress = process.env.SMTP_USER || process.env.EMAIL_USER || "no-reply@geofence.local";
 
     const info = await transporter.sendMail({
-      from: `"Geofence App" <${fromAddress}>`,
+      from: `"VisitMI App" <${fromAddress}>`,
       to,
       subject,
       text,

@@ -61,23 +61,23 @@ const registerUserService = async (userData) => {
     VALUES (${email}, ${first_name}, ${last_name}, ${hashedPassword}, ${role}, ${phone}, ${birth_date})
     RETURNING "id", "first_name", "last_name", "email", "role", "phone"
     `;
-  // await sendEmail({
-  //     to: email,
-  //     subject: "Welcome to Iravya | Account Creation",
-  //     html: `
-  //         <h2>Welcome ${first_name}</h2>
-  //         <p>Thank you for registering with VMS. Your account has been created successfully.
-  //         Below are the details you submitted during signup — please keep them safe and do not share your credentials
-  //         with anyone.</p>
-  //         <p>Your Signup Details</p>
-  //         <p>Name: ${first_name} ${last_name}</p>
-  //         <p>Email: ${email}</p>
-  //         <p>Password: ${password}</p>
-  //         <div >
-  //             <a href="${getPublicAppUrl()}">Signin to Your Account →</a>
-  //         </div>
-  //     `
-  // })
+  await sendEmail({
+      to: email,
+      subject: "Welcome to VisitMI | Account Creation",
+      html: `
+          <h2>Welcome ${first_name}</h2>
+          <p>Thank you for registering with VMS. Your account has been created successfully.
+          Below are the details you submitted during signup — please keep them safe and do not share your credentials
+          with anyone.</p>
+          <p>Your Signup Details</p>
+          <p>Name: ${first_name} ${last_name}</p>
+          <p>Email: ${email}</p>
+          <p>Password: ${password}</p>
+          <div >
+              <a href="${getPublicAppUrl()}">Signin to Your Account →</a>
+          </div>
+      `
+  })
   return newUser[0];
 };
 

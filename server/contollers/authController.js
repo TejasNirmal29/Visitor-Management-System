@@ -360,7 +360,7 @@ const sendOtp = asyncHandler(async (req, res) => {
     // SAVE OTP
     await sql`
 
-        INSERT INTO email_otp
+        INSERT INTO "EmailOtp"
         (
             email,
             otp,

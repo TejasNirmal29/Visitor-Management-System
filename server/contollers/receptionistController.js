@@ -69,6 +69,8 @@ const checkIsApprove = asyncHandler(async (req, res) => {
   // approval flag logging removed
 
   const { appointment_id } = req.params;
+  console.log("controller",appointment_id);
+  
   const appoinment = await chekIsApproveService(
     is_approve,
     appointment_id,
