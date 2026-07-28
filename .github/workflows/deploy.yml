@@ -200,6 +200,19 @@ jobs:
           GOOGLE_REDIRECT_URI="$(resolve_value "$GOOGLE_REDIRECT_URI_VAR" "$GOOGLE_REDIRECT_URI_SECRET" "")"
           BACKUP_ENCRYPTION_KEY="$(resolve_value "$BACKUP_ENCRYPTION_KEY_VAR" "$BACKUP_ENCRYPTION_KEY_SECRET" "")"
 
+          if [[ -z "$POSTGRES_PASSWORD" ]]; then
+            echo "❌ POSTGRES_PASSWORD is required — set GitHub secret POSTGRES_PASSWORD"
+            exit 1
+          fi
+          if [[ -z "$JWT_SECRET" || "$JWT_SECRET" == "change_me" ]]; then
+            echo "❌ JWT_SECRET must be set to a strong value (not change_me)"
+            exit 1
+          fi
+          if [[ -z "$BACKUP_ENCRYPTION_KEY" ]]; then
+            echo "❌ BACKUP_ENCRYPTION_KEY is required — add GitHub secret BACKUP_ENCRYPTION_KEY"
+            exit 1
+          fi
+
           DB_NAME_ESC="$(escape_dollars "$DB_NAME")"
           DB_USER_ESC="$(escape_dollars "$DB_USER")"
           POSTGRES_PASSWORD_ESC="$(escape_dollars "$POSTGRES_PASSWORD")"
@@ -273,7 +286,8 @@ jobs:
             printf 'GOOGLE_REDIRECT_URI=%s\n'      "${GOOGLE_REDIRECT_URI_ESC}"
             printf 'BACKUP_ENCRYPTION_KEY=%s\n'    "${BACKUP_ENCRYPTION_KEY_ESC}"
           } > .deploy/.env.production
-          chmod 600 .deploy/.env.production
+          # scp-action runs in Docker; mode 600 blocks the copy step. Server sets 600 after deploy.
+          chmod 644 .deploy/.env.production
 
       - name: Prepare deploy directory on host
         uses: appleboy/ssh-action@v1.0.3
@@ -319,6 +333,14 @@ jobs:
               echo "Create data dirs once as admin (infra/FIRST_DEPLOY.md) — CI will not sudo chown."
               exit 1
             fi
+
+            for subdir in uploads export; do
+              owner_uid="$(stat -c '%u' "$DATA/$subdir" 2>/dev/null || echo unknown)"
+              if [ "$owner_uid" != "1000" ]; then
+                echo "⚠️  $DATA/$subdir owner uid is $owner_uid (expected 1000)."
+                echo "    Fix once as admin: sudo chown -R 1000:1000 $DATA/$subdir"
+              fi
+            done
 
             if [ -f "$ROOT/.env.production" ]; then
               chmod 600 "$ROOT/.env.production" || true
@@ -406,6 +428,19 @@ jobs:
             DB_NAME="$(grep '^DB_NAME=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
             DB_USER="${DB_USER:-visitmi}"
             DB_NAME="${DB_NAME:-visitmi}"
+
+            echo "Waiting for database..."
+            for i in $(seq 1 30); do
+              if docker compose -f compose.yaml --env-file .env.production exec -T database pg_isready -U "${DB_USER}" -d "${DB_NAME}" >/dev/null 2>&1; then
+                echo "database is ready"
+                break
+              fi
+              if [ "$i" -eq 30 ]; then
+                echo "database failed readiness check" >&2
+                exit 1
+              fi
+              sleep 2
+            done
 
             echo "Running visitmi_migration.sql..."
             cat server/db/init/visitmi_migration.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_USER}" -d "${DB_NAME}"
