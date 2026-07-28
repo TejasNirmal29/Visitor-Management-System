@@ -58,7 +58,10 @@ ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS is_active boolean DEFAULT tr
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Plans_pkey') THEN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public."Plans"'::regclass AND contype = 'p'
+    ) THEN
         ALTER TABLE ONLY public."Plans" ADD CONSTRAINT "Plans_pkey" PRIMARY KEY (id);
     END IF;
 END$$;
@@ -86,7 +89,10 @@ CREATE TABLE IF NOT EXISTS public."Organizations" (
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Organizations_pkey') THEN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public."Organizations"'::regclass AND contype = 'p'
+    ) THEN
         ALTER TABLE ONLY public."Organizations" ADD CONSTRAINT "Organizations_pkey" PRIMARY KEY (id);
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'Organizations_plan_id_fkey') THEN
@@ -170,10 +176,22 @@ ALTER TABLE public."EmailOtp" ADD COLUMN IF NOT EXISTS organization_id uuid;
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'EmailOtp_pkey') THEN
+    -- Legacy rename keeps old names (email_otp_pkey / email_otp_email_key)
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'public."EmailOtp"'::regclass AND contype = 'p'
+    ) THEN
         ALTER TABLE ONLY public."EmailOtp" ADD CONSTRAINT "EmailOtp_pkey" PRIMARY KEY (id);
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'EmailOtp_email_key') THEN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint c
+        WHERE c.conrelid = 'public."EmailOtp"'::regclass
+          AND c.contype = 'u'
+          AND c.conkey = ARRAY[
+            (SELECT attnum FROM pg_attribute
+             WHERE attrelid = 'public."EmailOtp"'::regclass AND attname = 'email')
+          ]
+    ) THEN
         ALTER TABLE ONLY public."EmailOtp" ADD CONSTRAINT "EmailOtp_email_key" UNIQUE (email);
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_otp_org') THEN
