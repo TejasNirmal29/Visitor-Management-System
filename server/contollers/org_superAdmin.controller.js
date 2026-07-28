@@ -405,12 +405,13 @@ const deleteEmployee = asyncHandler(async (req, res) => {
 const getALLEmployees = asyncHandler(async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
-    const { search = "", department = null } = req.query;
+    const { search = "", department = null, role = null } = req.query;
     const employees = await getALLEmployeesservice({
         page,
         limit,
         search,
         department,
+        role
     }, req.user);
     sendResponse(res, 201, employees, "All employess");
 });
