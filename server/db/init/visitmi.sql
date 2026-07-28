@@ -88,7 +88,7 @@ CREATE TABLE public."Organizations" (
     is_active boolean DEFAULT true,
     org_admin_id uuid,
     slug character varying(200),
-    storage_used bigint DEFAULT 0 NOT NULL
+    storage_used double precision DEFAULT 0 NOT NULL
 );
 
 --
