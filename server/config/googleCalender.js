@@ -14,13 +14,15 @@ export const scheduleEvent = async ({summary,
       startDateTime,
       endDateTime,
       attendees}, employeeId) => {
+        console.log("employeeId", employeeId);
+        
 
 
         const [employee] = await sql`
             SELECT
             *
             FROM "Users"
-            WHERE id = ${employeeId}
+            WHERE id = ${employeeId.id}
         `;
 
     if (!employee) {
