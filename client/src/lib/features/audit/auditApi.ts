@@ -4,7 +4,7 @@ export interface AuditRecord {
   id: string;
   created_at: string;
   ip_address: string;
-  audit_record: string;
+  audit_record: Record<string, unknown>;
   action: string;
 }
 

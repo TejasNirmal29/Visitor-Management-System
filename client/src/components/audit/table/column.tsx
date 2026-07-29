@@ -249,25 +249,28 @@ function AuditDetailsDialog({ audit }: { audit: AuditRecord }) {
 }
 
 const getAuditUserInfo = (auditRecord: any) => {
-  // Most actions
-  if (auditRecord?.updated_by) {
-    return {
-      name: auditRecord.updated_by.name,
-      email: auditRecord.updated_by.email,
-      phone: auditRecord.updated_by.phone,
-    };
-  }
+  const updatedBy = auditRecord?.updated_by;
+  const source =
+    updatedBy?.email && typeof updatedBy.email === "object"
+      ? updatedBy.email
+      : updatedBy ||
+        auditRecord?.profile ||
+        auditRecord?.login_user;
 
-  // Fallbacks
-  if (auditRecord?.profile) {
-    return {
-      name: auditRecord.profile.name,
-      email: auditRecord.profile.email,
-      phone: auditRecord.profile.phone,
-    };
-  }
+  if (!source || typeof source !== "object") return null;
 
-  return null;
+  const name =
+    (typeof source.name === "string" && source.name) ||
+    [source.first_name, source.last_name]
+      .filter((value) => typeof value === "string" && value)
+      .join(" ");
+  const email = typeof source.email === "string" ? source.email : "";
+  const phone =
+    typeof source.phone === "string" || typeof source.phone === "number"
+      ? String(source.phone)
+      : "";
+
+  return name || email || phone ? { name, email, phone } : null;
 };
 
 export const auditColumns = [
