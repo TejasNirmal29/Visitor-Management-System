@@ -301,7 +301,7 @@ const addDepartmentService = async ({ name }, login_user) => {
 
 const updateEmployeeService = async (
   id,
-  { first_name, last_name, email, phone, company, department, position, role },
+  { first_name, last_name, birth_date,email, phone, company, department, position, role },
   user,
   ip,
 ) => {
@@ -356,7 +356,8 @@ const updateEmployeeService = async (
             "last_name" = ${last_name},
             "email" = ${email},
             "phone" = ${phone},
-            "role" = ${role}
+            "role" = ${role},
+            "birth_date" = ${birth_date}
         WHERE "id" = ${id}
           AND "organization_id" = ${user.organization_id}
         RETURNING
