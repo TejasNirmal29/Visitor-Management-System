@@ -7,10 +7,14 @@ import { scheduleEvent } from "../config/googleCalender.js";
 import { auditService } from "./audit.service.js";
 
 const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, org_slug) => {
-  const org = await sql`
+  const [org] = await sql`
     SELECT * FROM "Organizations"
     WHERE slug = ${org_slug}
   `
+  console.log(is_approve, appointment_id);
+  
+  console.log("org", org);
+  
   
   const [amp] = await sql`
     WITH updated AS (
@@ -19,9 +23,8 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, 
         "is_approve" = ${is_approve},
         "is_rejected" = ${!is_approve}
       WHERE "id" = ${appointment_id} 
-      AND "is_approve" IS NULL 
-      AND "is_rejected" IS NULL
-      AND "is_approve" IS NULL
+      AND "is_approve" IS FALSE 
+      AND "is_rejected" IS FALSE
       AND "check_out" IS NULL
       AND organization_id = ${org.id}
       RETURNING *
@@ -33,7 +36,7 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, 
       u."first_name" AS employee_first_name,
       u."last_name" AS employee_last_name,
       u."email" AS employee_email,
-      u."phone" AS employee_phone,
+      u."phone" AS employee_phone
       
       
     FROM updated
