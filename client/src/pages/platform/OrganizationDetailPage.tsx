@@ -74,7 +74,19 @@ export default function OrganizationDetailPage() {
   const storageUsedGb =
     storageUsedMb > 0 ? Math.round((storageUsedMb / 1024) * 100) / 100 : 0;
 
-  const contact = org.email || org.contact_person || "—";
+  const contactPerson = org.contact_person as
+    | string
+    | { first_name?: string; last_name?: string; email?: string }
+    | null;
+  const contact =
+    org.email ||
+    (typeof contactPerson === "string"
+      ? contactPerson
+      : [contactPerson?.first_name, contactPerson?.last_name]
+          .filter(Boolean)
+          .join(" ") ||
+        contactPerson?.email) ||
+    "—";
   const location = [org.city, org.state, org.country, org.pincode]
     .filter(Boolean)
     .join(", ");

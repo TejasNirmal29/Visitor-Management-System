@@ -43,6 +43,7 @@ const CreateAdminPage = lazy(() => import("@/pages/platform/CreateAdminPage"));
 const EditAdminPage = lazy(() => import("@/pages/platform/EditAdminPage"));
 const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
 const NotFoundPage = lazy(() => import("@/pages/NotFoundPage"));
+const RouteErrorPage = lazy(() => import("@/pages/RouteErrorPage"));
 
 const orgOpsChildren = [
   { index: true, element: <DashHome /> },
@@ -60,6 +61,7 @@ const orgOpsChildren = [
 const router = createBrowserRouter([
   {
     element: <PublicRoute />,
+    errorElement: <RouteErrorPage />,
     children: [
       {
         path: "/",
@@ -77,6 +79,7 @@ const router = createBrowserRouter([
   // Platform Super Admin (SaaS)
   {
     element: <ProtectedRoute allowedRoles={[ROLES.super_admin.role]} />,
+    errorElement: <RouteErrorPage />,
     children: [
       {
         path: "/admin",
@@ -106,6 +109,7 @@ const router = createBrowserRouter([
   // Org Admin
   {
     element: <ProtectedRoute allowedRoles={[ROLES.admin.role]} />,
+    errorElement: <RouteErrorPage />,
     children: [
       {
         path: "/org",
@@ -118,6 +122,7 @@ const router = createBrowserRouter([
   // Receptionist
   {
     element: <ProtectedRoute allowedRoles={[ROLES.user.role]} />,
+    errorElement: <RouteErrorPage />,
     children: [
       {
         path: "/user",
@@ -136,10 +141,12 @@ const router = createBrowserRouter([
   {
     path: "visitor-check-in/:slug",
     element: <VisitorCheckIn />,
+    errorElement: <RouteErrorPage />,
   },
   {
     path: "employee/:slug",
     element: <PreSchedule />,
+    errorElement: <RouteErrorPage />,
   },
   {
     path: "404",
