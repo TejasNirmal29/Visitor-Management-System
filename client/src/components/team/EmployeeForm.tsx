@@ -17,7 +17,6 @@ import {
 
 import { Calendar as CalendarUI } from "@/components/ui/calendar";
 import {
-  X,
   Calendar as CalendarIcon,
 } from "lucide-react";
 import { format } from 'date-fns'
