@@ -343,7 +343,7 @@ export default function EmployeeForm({
                         </PopoverContent>
                       </Popover>
 
-                      {field.value && (
+                      {/* {field.value && (
                         <Button
                           size="icon"
                           variant="ghost"
@@ -354,7 +354,7 @@ export default function EmployeeForm({
                         >
                           <X className="w-4 h-4" />
                         </Button>
-                      )}
+                      )} */}
                     </div>
                   )}
                 />
