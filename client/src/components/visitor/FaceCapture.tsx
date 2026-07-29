@@ -1,5 +1,6 @@
 import Webcam from "react-webcam";
-import type * as FaceApi from "face-api.js";
+import * as tf from "@tensorflow/tfjs";
+import type * as FaceApi from "@vladmandic/face-api";
 // import * as faceapi from "face-api.js";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
@@ -44,7 +45,8 @@ export default function FaceCapture({
     useEffect(() => {
         const loadModels = async () => {
             try {
-                const faceapi = await import("face-api.js");
+                await tf.ready();
+                const faceapi = await import("@vladmandic/face-api");
                 faceApiRef.current = faceapi;
                 await faceapi.nets.tinyFaceDetector.loadFromUri("/models");
 
