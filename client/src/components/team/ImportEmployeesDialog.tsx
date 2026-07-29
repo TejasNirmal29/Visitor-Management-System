@@ -20,7 +20,7 @@ const EMPLOYEE_IMPORT_COLUMNS = [
   "last_name",
   "email",
   "phone",
-  "role",
+  // "role",
   "birth_date",
   "company",
   "department",
@@ -104,7 +104,7 @@ export default function ImportEmployeesDialog({
         last_name: "Sharma",
         email: "rahul.sharma@example.com",
         phone: "9876543210",
-        role: "user",
+        // role: "user",
         birth_date: "1998-05-15",
         company: "Acme Pvt Ltd",
         department: "HR",
@@ -167,10 +167,10 @@ export default function ImportEmployeesDialog({
               <span className="font-medium text-foreground">Columns: </span>
               {EMPLOYEE_IMPORT_COLUMNS.join(", ")}
             </p>
-            <p>
+            {/* <p>
               <span className="font-medium text-foreground">role: </span>
               `user` or `employee`
-            </p>
+            </p> */}
             <p>
               <span className="font-medium text-foreground">birth_date: </span>
               YYYY-MM-DD (e.g. 1998-05-15)
