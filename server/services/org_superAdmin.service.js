@@ -308,7 +308,7 @@ const updateEmployeeService = async (
   // Check user exists
   const [existingUser] = await sql`
         SELECT *
-        FROM "Employee"
+        FROM "Users"
         WHERE "id" = ${id}
     `;
 
@@ -344,7 +344,7 @@ const updateEmployeeService = async (
             "department" = ${department},
             "position" = ${position}
           
-        WHERE "id" = ${id}
+        WHERE "user_id" = ${id}
         RETURNING *
     `;
 
@@ -357,7 +357,7 @@ const updateEmployeeService = async (
             "email" = ${email},
             "phone" = ${phone},
             "role" = ${role}
-        WHERE "id" = ${updatedEmployee.user_id}
+        WHERE "id" = ${id}
           AND "organization_id" = ${user.organization_id}
         RETURNING
             "id",
@@ -417,18 +417,42 @@ const deleteDeparmentService = async (id, user) => {
   return dept;
 };
 const deleteEmployeeService = async (id, user) => {
-  console.log("delete", user);
-  
-  const emp = await sql`
-      DELETE FROM "Employee" e
-USING "Users" u
-WHERE u.id = e.user_id
-  AND e.id = ${id}
-  AND u.organization_id = ${user.organization_id}
-RETURNING e.*;
+  return await sql.begin(async (sql) => {
+    // Verify the user belongs to the organization
+    const [existingUser] = await sql`
+      SELECT *
+      FROM "Users"
+      WHERE id = ${id}
+        AND organization_id = ${user.organization_id};
     `;
 
-  return emp;
+    if (!existingUser) {
+      throw new ApiError(404, "User not found");
+    }
+
+    // Remove the reference from appointments
+    await sql`
+      UPDATE "Appointments"
+      SET schedule_by = NULL
+      WHERE schedule_by = ${id};
+    `;
+
+    // Delete employee if it exists
+    await sql`
+      DELETE FROM "Employee"
+      WHERE user_id = ${id};
+    `;
+
+    // Delete the user
+    const [deletedUser] = await sql`
+      DELETE FROM "Users"
+      WHERE id = ${id}
+        AND organization_id = ${user.organization_id}
+      RETURNING *;
+    `;
+
+    return deletedUser;
+  });
 };
 
 const getEmpbySearchService = async (search, org_plan) => {

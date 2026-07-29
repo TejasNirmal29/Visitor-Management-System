@@ -251,7 +251,7 @@ const addEmployees = asyncHandler(async (req, res) => {
                         ${last_name},
                         ${email},
                         ${phone || null},
-                        ${role || "user"},
+                        ${role || 'employee'},
                         ${hashedPassword},
                         ${birth_date || null},
                         ${login_user.organization_id}
