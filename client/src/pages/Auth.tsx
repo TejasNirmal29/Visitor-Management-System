@@ -436,8 +436,8 @@ export default function Auth() {
           <img
             src={getPublicAssetUrl("/iravya-logo.png")}
             alt="Iravya logo"
-            width={160}
-            height={160}
+            width={140}
+            height={140}
             loading="eager"
             decoding="async"
             className="text-center mx-auto"
@@ -531,7 +531,7 @@ export default function Auth() {
             </form>
 
             {/* DIVIDER */}
-            <div
+            {/* <div
               className="
                                 flex
                                 items-center
@@ -566,10 +566,10 @@ export default function Auth() {
                                     bg-[#e8e8f0]
                                 "
               />
-            </div>
+            </div> */}
 
             {/* CREDENTIALS */}
-            {CREDENTIALS.map((cred) => (
+            {/* {CREDENTIALS.map((cred) => (
               <div
                 key={cred.email}
                 className="
@@ -661,7 +661,7 @@ export default function Auth() {
                   Use →
                 </button>
               </div>
-            ))}
+            ))} */}
           </>
         )}
 
