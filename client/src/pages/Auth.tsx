@@ -212,7 +212,7 @@ import { useDispatch } from "react-redux";
 
 import { setUser } from "@/lib/features/auth/authSlice";
 
-import { CREDENTIALS, homePathForRole } from "@/contants";
+import { homePathForRole } from "@/contants";
 import type { User } from "@/types";
 
 import { Button } from "@/components/ui/button";
@@ -228,13 +228,13 @@ import { toast } from "sonner";
 type SignFormValues = z.infer<typeof signInSchema>;
 
 
-type UseMeCred = {
-  role: string;
-  badge: string;
-  badgeClass: string;
-  email: string;
-  pass: string;
-};
+// type UseMeCred = {
+//   role: string;
+//   badge: string;
+//   badgeClass: string;
+//   email: string;
+//   pass: string;
+// };
 
 export default function Auth() {
   const navigate = useNavigate();
@@ -266,7 +266,7 @@ export default function Auth() {
   const [getMe] = useLazyGetMeQuery();
 
   // FORM
-  const { handleSubmit, control, setValue } = useForm<SignFormValues>({
+  const { handleSubmit, control } = useForm<SignFormValues>({
     resolver: zodResolver(signInSchema),
 
     defaultValues: {
@@ -276,11 +276,11 @@ export default function Auth() {
   });
 
 
-  const handleUse = (cred: UseMeCred) => {
-    setValue("email", cred.email);
+  // const handleUse = (cred: UseMeCred) => {
+  //   setValue("email", cred.email);
 
-    setValue("password", cred.pass);
-  };
+  //   setValue("password", cred.pass);
+  // };
 
   // LOGIN
   async function onSubmit(data: SignFormValues) {
