@@ -427,8 +427,10 @@ export default function Auth() {
                     bg-white
                     rounded-2xl
                     w-full
-                    max-w-md
+                    max-w-sm
+                    min-h-[450px]
                     animate-fade-up
+                    flex flex-col justify-center
                     p-6
                 "
       >
@@ -449,7 +451,7 @@ export default function Auth() {
           <>
             <p
               className="
-                                text-sm
+                                text-lg
                                 text-[#7a7a8a]
                                 text-center
                                 mb-7
