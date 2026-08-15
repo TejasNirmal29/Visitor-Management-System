@@ -190,6 +190,10 @@ export type AddOrgAdminBody = {
   password?: string;
 };
 
+export type DelteOrgAdminBody = {
+  id: string;
+};
+
 export type AddOrgAdminResponse = {
   statusCode: number;
   success: boolean;
@@ -204,6 +208,22 @@ export type AddOrgAdminResponse = {
     organization_id: string;
   };
 };
+
+export type DeleteOrgAdminResponse = {
+  statusCode: number;
+  success: boolean;
+  message: string;
+  data: {
+    id: string;
+    first_name: string;
+    last_name: string;
+    email: string;
+    phone: string;
+    role: string;
+    organization_id: string;
+  };
+
+}
 
 /** Raw organization row from GET /all-orgs */
 export type ApiOrganizationRow = {
@@ -819,6 +839,17 @@ export const platformApi = api.injectEndpoints({
       }),
       invalidatesTags: ["Organizations", "Employees"],
     }),
+
+    deleteOrgAdmin: builder.mutation<
+      DeleteOrgAdminResponse,
+      string
+    >({
+      query: (id) => ({
+        url: `/api/v1/super-admin/delete-admin/${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["PlatformAdmins", "Organizations"],
+    }),
   }),
 });
 
@@ -836,4 +867,5 @@ export const {
   useGetSuperAdminByIdQuery,
   useUpdateAdminMutation,
   useAddOrgAdminMutation,
+  useDeleteOrgAdminMutation
 } = platformApi;

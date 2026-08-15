@@ -14,6 +14,7 @@ import {
   useDeleteEmployeeMutation,
   type Employee,
 } from "@/lib/features/employee/employeeApi";
+import { useDeleteOrgAdminMutation } from "@/lib/features/platform/platformApi";
 import { useUpdateAdminMutation } from "@/lib/features/platform/platformApi";
 import DeleteModal from "@/components/DeleteModal";
 import { useSelector } from "react-redux";
@@ -34,6 +35,7 @@ function roleLabel(role?: string) {
 function ActionsCell({ row, table }: { row: any; table: any }) {
   const member: Employee = row.original;
   const currentUser = useSelector(selectUser);
+
   const isAdmin = member.role === "admin";
   const adminId = member.user_id || member.id;
 
@@ -45,10 +47,11 @@ function ActionsCell({ row, table }: { row: any; table: any }) {
     setEditAdminOpen,
   } = table.options.meta || {};
 
-  const [deleteEmployee, { isLoading: isDeleting }] =
+  const [deleteEmployee, { isLoading: isDeletingEmployee }] =
     useDeleteEmployeeMutation();
-  const [updateAdmin, { isLoading: isUpdatingAdmin }] =
-    useUpdateAdminMutation();
+
+  const [deleteOrgAdmin, { isLoading: isDeletingAdmin }] =
+    useDeleteOrgAdminMutation();
 
   const handleEdit = () => {
     if (isAdmin) {
@@ -56,46 +59,38 @@ function ActionsCell({ row, table }: { row: any; table: any }) {
       setEditAdminOpen?.(true);
       return;
     }
+
     setSheetMode?.("edit");
     setEditMember?.(member);
     setEditOpen?.(true);
   };
 
-  const handleSetAdminActive = async (is_active: boolean) => {
+  const handleDelete = async () => {
     try {
-      if (currentUser?.id === adminId) return;
-      await updateAdmin({
-        id: adminId,
-        body: { is_active },
-      }).unwrap();
-    } catch (error) {
-      console.error(
-        is_active
-          ? "Failed to reactivate admin"
-          : "Failed to deactivate admin",
-        error,
-      );
-    }
-  };
+      // Prevent admin from deleting himself
+      if (isAdmin && currentUser?.id === adminId) {
+        return;
+      }
 
-  const handleDeleteOrDeactivate = async () => {
-    try {
       if (isAdmin) {
-        await handleSetAdminActive(false);
+        await deleteOrgAdmin(adminId).unwrap();
         return;
       }
 
       await deleteEmployee(member.id).unwrap();
     } catch (error) {
-      console.error("Failed to delete employee", error);
+      console.error(
+        isAdmin ? "Failed to delete admin" : "Failed to delete employee",
+        error,
+      );
     }
   };
 
   const isOwnAdmin = isAdmin && currentUser?.id === adminId;
-  const alreadyInactive = isAdmin && member.is_active === false;
 
   return (
     <div className="flex items-center gap-2 justify-end">
+      {/* Edit */}
       <Button
         variant="outline"
         size="xs"
@@ -105,34 +100,18 @@ function ActionsCell({ row, table }: { row: any; table: any }) {
         <Pencil size={14} />
       </Button>
 
-      {alreadyInactive && !isOwnAdmin && (
-        <Button
-          variant="outline"
-          size="xs"
-          className="hover:bg-green-600 hover:text-white cursor-pointer text-green-700"
-          title="Reactivate admin"
-          disabled={isUpdatingAdmin}
-          onClick={() => handleSetAdminActive(true)}
-        >
-          {isUpdatingAdmin ? (
-            <Loader2 size={14} className="animate-spin" />
-          ) : (
-            <CheckCircle2 size={14} />
-          )}
-        </Button>
-      )}
-
-      {!alreadyInactive && !isOwnAdmin && (
+      {/* Delete */}
+      {!isOwnAdmin && (
         <DeleteModal
           who={member.full_name}
           m1active={
             isAdmin
-              ? "Admin will no longer be able to sign in"
-              : "Employee will not be assignable for visitor appointments"
+              ? "This admin will be permanently deleted and will no longer be able to sign in."
+              : "Employee will not be assignable for visitor appointments."
           }
-          onConfirm={handleDeleteOrDeactivate}
-          isLoading={isDeleting || isUpdatingAdmin}
-          isCancel={isAdmin}
+          onConfirm={handleDelete}
+          isLoading={isDeletingEmployee || isDeletingAdmin}
+          isCancel={false}
         />
       )}
     </div>

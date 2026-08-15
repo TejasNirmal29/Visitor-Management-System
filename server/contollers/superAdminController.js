@@ -17,7 +17,8 @@ import { addOrganizationService,
     getAllOrgAdminService,
     getAllOrganizationsService,
     getOrganizationsService,
-    getAllSuperAdminsService
+    getAllSuperAdminsService,
+    deleteOrgAdminService
  } from "../services/superAdmin.service.js";
 import { log } from "console";
 
@@ -71,6 +72,27 @@ const updateOrgAdmin = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Bad request")
     }
 })
+
+const deleteOrgAdmin = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+
+  const admin = await deleteOrgAdminService(
+    id,
+    req.user,
+    req.ip,
+  );
+
+  if (admin) {
+    sendResponse(
+      res,
+      200,
+      admin,
+      "Admin Deleted Successfully",
+    );
+  } else {
+    throw new ApiError(400, "Bad Request");
+  }
+});
 
 const getAllOrgAdmin = asyncHandler(async (req, res) => {
     const page = Number(req.query.page) || 1;
@@ -194,5 +216,6 @@ export{
     getAllOrgAdmin,
     getAllOrganizations,
     getOrganization,
-    getAllSuperAdmins
+    getAllSuperAdmins,
+    deleteOrgAdmin
 }
