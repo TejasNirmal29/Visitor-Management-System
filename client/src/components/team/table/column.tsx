@@ -7,7 +7,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Pencil, Clock, CheckCircle2, Loader2 } from "lucide-react";
+import { Pencil, Clock } from "lucide-react";
 import { format, parseISO, formatDistanceToNow } from "date-fns";
 import { getNameInitials } from "@/lib/utils/helperFunctions";
 import {
@@ -15,7 +15,7 @@ import {
   type Employee,
 } from "@/lib/features/employee/employeeApi";
 import { useDeleteOrgAdminMutation } from "@/lib/features/platform/platformApi";
-import { useUpdateAdminMutation } from "@/lib/features/platform/platformApi";
+// import { useUpdateAdminMutation } from "@/lib/features/platform/platformApi";
 import DeleteModal from "@/components/DeleteModal";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
