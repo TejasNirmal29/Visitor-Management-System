@@ -5,6 +5,7 @@ import { sendEmail } from "../utils/mailer.js";
 import { auditService } from "./audit.service.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 
+
 const addOrganizationService = async (data) => {
   const {
     name,
@@ -606,6 +607,37 @@ const updateOrgAdminService = async (data, id) => {
   return admin;
 };
 
+const deleteOrgAdminService = async (id, sign_user, ip) => {
+  const [admin] = await sql`
+    DELETE FROM "Users"
+    WHERE id = ${id}
+    RETURNING *
+  `;
+
+  if (!admin) {
+    return null;
+  }
+
+  const audit_data = {
+    ip,
+    action: "delete_employee",
+    audit_record: {
+      updated_by: {
+        ...sign_user,
+      },
+      ...admin,
+      message: "Admin deleted successfully",
+    },
+  };
+
+  await auditService(
+    audit_data,
+    sign_user.organization_id,
+  );
+
+  return admin;
+};
+
 const getAllOrgAdminService = async ({
   page = 1,
   limit = 10,
@@ -959,6 +991,7 @@ export{
   addOrgAdminService,
   getAllOrgAdminService,
   getAllOrganizationsService,
-  getOrganizationsService
+  getOrganizationsService,
+  deleteOrgAdminService
 
 }

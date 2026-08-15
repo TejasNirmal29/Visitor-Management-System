@@ -15,6 +15,8 @@ export const api = createApi({
         'Plans',
         'Organizations',
         'PlatformAdmins',
+        'OrgAdmins'
+
     ],
     endpoints: () => ({})
 })

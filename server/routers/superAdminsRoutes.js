@@ -13,7 +13,8 @@ import { addOrganization,
     getAllOrgAdmin,
     getAllOrganizations,
     getOrganization,
-    getAllSuperAdmins
+    getAllSuperAdmins,
+    deleteOrgAdmin
  } from "../contollers/superAdminController.js";
 import { addOrganizationValidator,
     addOrgAdminValidator,
@@ -33,6 +34,7 @@ router.post("/add-org",validate, addOrganizationValidator,addOrganization)
 
 router.post("/add-orgadmin", protect, authorize("super_admin", "admin"),validate, addOrgAdminValidator, addOrgAdmin)
 router.put("/update-admin/:id", protect, authorize("super_admin", "admin"), updateOrgAdminValidator, validate, updateOrgAdmin)
+router.delete("/delete-admin/:id", protect, authorize("super_admin", "admin"), deleteOrgAdmin)
 
 router.get("/get-plan/:id", validate, getPlanValidator, getPlan)
 router.get("/all-plans", protect, authorize("super_admin"),getAllPlans)
