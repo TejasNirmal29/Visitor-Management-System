@@ -130,6 +130,18 @@ const addOrganizationService = async (data) => {
       RETURNING *;
     `;
 
+
+    await sql`
+      INSERT INTO "Departments" (
+        name,
+        organization_id
+      )
+      VALUES
+        ('Administrations', ${organization.id}),
+        ('Security', ${organization.id}),
+        ('IT', ${organization.id});
+    `;
+
     // Update organization_id in admin user
     const [updatedAdmin] = await tx`
       UPDATE "Users"
@@ -269,6 +281,7 @@ const addOrgAdminService = async (data) => {
       role,
       organization_id;
   `;
+  
 
   await sendEmail({
       to: email,
@@ -521,6 +534,80 @@ const updateOrganizationService = async (data, id) => {
     WHERE id = ${id}
     RETURNING *;
   `;
+
+  if(is_active === false){
+    await sql.begin(async (tx) => {
+
+      // 1. Remove organization admin reference
+      // Organizations.org_admin_id -> Users.id
+      await tx`
+        UPDATE "Organizations"
+        SET org_admin_id = NULL
+        WHERE id = ${id};
+      `;
+
+      // 2. Delete appointments that reference employees/users/visitors
+      await tx`
+        DELETE FROM "Appointments"
+        WHERE organization_id = ${id};
+      `;
+
+      // 3. Delete visitors belonging to users of this organization
+      await tx`
+        DELETE FROM "Visitors" v
+        USING "Users" u
+        WHERE v.user_id = u.id
+          AND u.organization_id = ${id};
+      `;
+
+      // 4. Delete receptionist records
+      await tx`
+        DELETE FROM "Receptionist" r
+        USING "Users" u
+        WHERE r.user_id = u.id
+          AND u.organization_id = ${id};
+      `;
+
+      // 5. Delete employee records
+      await tx`
+        DELETE FROM "Employee" e
+        USING "Users" u
+        WHERE e.user_id = u.id
+          AND u.organization_id = ${id};
+      `;
+
+      // 6. Delete notifications
+      await tx`
+        DELETE FROM "Notifications"
+        WHERE organization_id = ${id};
+      `;
+
+      // 7. Delete audit records
+      await tx`
+        DELETE FROM "Audits"
+        WHERE organization_id = ${id};
+      `;
+
+      // 8. Delete OTP records
+      await tx`
+        DELETE FROM "EmailOtp"
+        WHERE organization_id = ${id};
+      `;
+
+      // 9. Delete all users belonging to organization
+      await tx`
+        DELETE FROM "Users"
+        WHERE organization_id = ${id};
+      `;
+
+      // 10. Delete departments
+      await tx`
+        DELETE FROM "Departments"
+        WHERE organization_id = ${id};
+      `;
+    });
+  }
+
 
   if (!organization) {
     throw new Error("Organization not found");
