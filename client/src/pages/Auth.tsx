@@ -194,7 +194,7 @@ import { useEffect, useState } from "react";
 
 import { useForm } from "react-hook-form";
 
-import { useNavigate } from "react-router-dom";
+import { Link,useNavigate } from "react-router-dom";
 
 import z from "zod";
 
@@ -532,7 +532,13 @@ export default function Auth() {
               </Button>
             </form>
 
-            
+            <div>
+              <Link to="/forget-password">
+                <p >Forget Password</p>
+              </Link>
+            </div>
+
+
 
             {/* DIVIDER */}
             {/* <div

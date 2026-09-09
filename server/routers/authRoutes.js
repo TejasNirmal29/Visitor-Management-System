@@ -17,12 +17,15 @@ import {
     setupAuthenticator,
     verifySetup,
     verifyAuthenticator,
-    disableMFA
+    disableMFA,
+    askAuthenticationWays,
+    resetPassword
 } from "../contollers/authController.js";
 
 import {
     registerValidation,
     loginValidation,
+    resetPassValidation,
 
 } from "../validations/authValidations.js";
 
@@ -61,5 +64,9 @@ router.post(
     verifyAuthenticator
 )
 
+router.post("/ask-auth-ways", askAuthenticationWays)
+
 router.post("/mfa/disable", protect, authorize("super_admin", "admin", "user"),disableMFA)
+router.put("/reset-password", resetPassValidation, validate, resetPassword)
+
 export default router;

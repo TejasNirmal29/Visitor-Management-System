@@ -474,6 +474,94 @@ const disableMFAService = async (userId, password, otp) => {
     return true;
 };
 
+const askAuthenticationWaysService = async (data) => {
+  const [user] = await sql`
+    SELECT
+      id,
+      email,
+      is_otp_authentication_email,
+      is_2fa_enabled
+    FROM "Users"
+    WHERE email = ${data.email}
+    LIMIT 1;
+  `;
+
+  if (!user) {
+    throw new ApiError(404, "User not found");
+  }
+
+  return user
+  
+};
+
+const resetPasswordService = async (data) => {
+  const {
+    email,
+    otp,
+    newPassword,
+    confirmPassword,
+  } = data;
+
+  // Validate input
+  if (!email || !otp || !newPassword || !confirmPassword) {
+    throw new ApiError(
+      400,
+      "Email, OTP, new password and confirm password are required"
+    );
+  }
+
+  // Check password confirmation
+  if (newPassword !== confirmPassword) {
+    throw new ApiError(400, "Passwords do not match");
+  }
+
+  // Find user
+  const [user] = await sql`
+    SELECT id, email, organization_id
+    FROM "Users"
+    WHERE email = ${email}
+    LIMIT 1;
+  `;
+
+  if (!user) {
+    throw new ApiError(404, "User not found");
+  }
+
+  // Find valid OTP
+  const [otpRecord] = await sql`
+    SELECT id, email, otp, expires_at, organization_id
+    FROM "EmailOtp"
+    WHERE email = ${email}
+      AND otp = ${Number(otp)}
+      AND expires_at > NOW()
+    LIMIT 1;
+  `;
+
+  if (!otpRecord) {
+    throw new ApiError(400, "Invalid or expired OTP");
+  }
+
+  // Hash new password
+  const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+  // Update password
+  await sql`
+    UPDATE "Users"
+    SET password = ${hashedPassword}
+    WHERE id = ${user.id};
+  `;
+
+  // Delete OTP after successful password reset
+  await sql`
+    DELETE FROM "EmailOtp"
+    WHERE id = ${otpRecord.id};
+  `;
+
+  return {
+    user,
+    message: "Password reset successfully",
+  };
+};
 export {
   registerUserService,
   userExistbyemailService,
@@ -481,6 +569,7 @@ export {
   getMeService,
   changePasswordService,
   updateMeService,
-  disableMFAService
-  
+  disableMFAService,
+  askAuthenticationWaysService,
+  resetPasswordService
 };

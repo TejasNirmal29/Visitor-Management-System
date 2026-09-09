@@ -19,7 +19,9 @@ import { userExistbyemailService,
     updateMeService,
     verifySetupService,
     setupAuthenticatorService,
-    disableMFAService
+    disableMFAService,
+    askAuthenticationWaysService,
+    resetPasswordService
  } from "../services/auth.service.js";
 import { sendEmail } from "../utils/mailer.js";
 import { error } from "console";
@@ -644,6 +646,16 @@ const disableMFA = asyncHandler(async (req, res) => {
 
 });
 
+const askAuthenticationWays = asyncHandler(async (req, res) => {
+    const auth_ways = await askAuthenticationWaysService(req.body)
+    sendResponse(res, 201, auth_ways, "Authetication Ways")
+})
+
+const resetPassword = asyncHandler(async (req, res) => {
+    const reset = await resetPasswordService(req.body)
+    sendResponse(res, 200, reset, "Password reset successfully")
+})
+
 
 
 export{
@@ -654,6 +666,8 @@ export{
     changePassword,
     updateMe,
     sendOtp,verifyOtp,
-    disableMFA
+    disableMFA,
+    askAuthenticationWays,
+    resetPassword
     
 }

@@ -15,6 +15,7 @@ const ManageAppointment = lazy(
 const VisitorCheckIn = lazy(
   () => import("@/components/visitor/VisitorCheckIn"),
 );
+const ForgetPassword = lazy(()=> import("@/pages/ForgetPassword"))
 const PreSchedule = lazy(() => import("@/pages/employee/PreSchedule"));
 const ManageTeam = lazy(() => import("@/components/team/ManageTeam"));
 const ChangePassword = lazy(() => import("@/pages/settings/ChangePassword"));
@@ -71,6 +72,9 @@ const router = createBrowserRouter([
             index: true,
             element: <Auth />,
           },
+          { path: "forget-password",
+            element: <ForgetPassword/>
+          }
         ],
       },
     ],
