@@ -1,7 +1,29 @@
 import { api } from "../api";
 import { clearUser } from "./authSlice";
 
+export interface AuthWaysPayload {
+  email: string;
+}
 
+export interface AuthWaysResponse {
+  statusCode: number;
+  data: {
+    
+    id: string;
+    email: string;
+    is_otp_authentication_email: boolean;
+    is_2fa_enabled: boolean;
+  };
+  message: string;
+  success: boolean;
+}
+
+ export interface ResetPasswordPayload{
+    otp?: string,
+    newPassword?: string
+    confirmPassword? : string
+    email: string
+ }
 export interface ChangePasswordPayload {
     old_pass: string;
     new_pass: string;
@@ -39,16 +61,19 @@ export interface ProfileResponse {
 export interface VerifyOtpPayload {
     email: string;
     otp: string;
+     type?: string;
 }
 
 export interface SendOtpPayload {
     email: string;
+     type?: string;
 }
 
 export interface SendOtpResponse {
     statusCode: number;
     success: boolean;
     message: string;
+   
     data: [];
 }
 
@@ -138,6 +163,19 @@ export const authApi = api.injectEndpoints({
             invalidatesTags: ['Auth']
         }),
 
+        OtpVerify: builder.mutation<
+            any,
+            VerifyOtpPayload
+        >({
+            query: (body) => ({
+                url: "/api/v1/auth/otp-verify",
+                method: "POST",
+                body,
+            }),
+
+            invalidatesTags: ['Auth']
+        }),
+
         // CHANGE PASSWORD
         changePassword: builder.mutation<
             ProfileResponse,
@@ -212,6 +250,25 @@ export const authApi = api.injectEndpoints({
             invalidatesTags: ["Auth"],
         }),
 
+        ForgotPassword: builder.mutation<AuthWaysResponse, AuthWaysPayload>({
+            query: (body) => ({
+                url: "/api/v1/auth/ask-auth-ways",
+                method: "POST",
+                body,
+            }),
+            invalidatesTags: ["Auth"]
+        }),
+
+        ResetPassword: builder.mutation<any,ResetPasswordPayload>({
+            query: (body) =>({
+                url:"/api/v1/auth/reset-password",
+                method: "PUT",
+                body,
+            }),
+            invalidatesTags: ["Auth"]
+
+        })
+
         // connectGoogleCalendar: builder.mutation<
         //     { url: string },
         //     string
@@ -234,11 +291,14 @@ export const {
     useChangePasswordMutation,
     useUpdateMeMutation,
     useVerifyOtpMutation,
+    useOtpVerifyMutation,
     useSendOtpMutation,
     useSetupAuthenticatorMutation,
     useEnableAuthenticatorMutation,
     useDisableMFAMutation,
     useVerifyAuthenticatorMutation,
     useLazyGetMeQuery,
+    useForgotPasswordMutation,
+    useResetPasswordMutation
     // useConnectGoogleCalendarMutation
 } = authApi

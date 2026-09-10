@@ -31,36 +31,29 @@ const addOrganizationService = async (data) => {
     admin_pincode,
   } = data;
 
-  return await sql.begin(async (tx) => {
-    // Check existing email
-    const existingEmail = await tx`
-      SELECT id
-      FROM "Users"
-      WHERE email = ${admin_email}
-      LIMIT 1
-    `;
+  const result = await sql.begin(async (tx) => {
 
-    if (existingEmail.length > 0) {
-      throw new ApiError(409, "Email already exists");
+    const existingEmail = await tx `
+      SELECT id FROM "Users"
+       WHERE email = ${admin_email} LIMIT 1 
+       
+    `
+    if (existingEmail.length > 0) { 
+      throw new ApiError(409, "Email already exists"); 
+    } 
+    const existingPhone = await tx` 
+      SELECT id 
+      FROM "Users" 
+      WHERE phone = ${admin_phone} 
+      LIMIT 1 
+    ` 
+    if (existingPhone.length > 0) { 
+      throw new ApiError(409, "Phone number already exists"); 
     }
 
-    // Check existing phone
-    const existingPhone = await tx`
-      SELECT id
-      FROM "Users"
-      WHERE phone = ${admin_phone}
-      LIMIT 1
-    `;
-
-    if (existingPhone.length > 0) {
-      throw new ApiError(409, "Phone number already exists");
-    }
-
-    const password = admin_password ?? "Password@123";
-    // const password = "Password@123";
+    const password = admin_password ?? "Password@123"; // 
+    // const password = "Password@123"; 
     const hashedPassword = await bcrypt.hash(password, 10);
-
-    // Create Organization Admin
     const [org_admin] = await tx`
       INSERT INTO "Users" (
         first_name,
@@ -130,7 +123,19 @@ const addOrganizationService = async (data) => {
       RETURNING *;
     `;
 
-    // Update organization_id in admin user
+    // IMPORTANT: use tx, not sql
+    await tx`
+      INSERT INTO "Departments" (
+        name,
+        organization_id
+      )
+      VALUES
+        ('Administrations', ${organization.id}),
+        ('Security', ${organization.id}),
+        ('IT', ${organization.id});
+    `;
+
+    // Update admin with organization_id
     const [updatedAdmin] = await tx`
       UPDATE "Users"
       SET organization_id = ${organization.id}
@@ -145,29 +150,39 @@ const addOrganizationService = async (data) => {
         organization_id
     `;
 
-    await sendEmail({
-      to: admin_email,
-      subject: "Welcome to VisitMI | Account Creation",
-      html: `
-          <h2>Welcome ${admin_first_name}</h2>
-          <p>Thank you for registering with VMS. Your account has been created successfully.
-          Below are the details you submitted during signup — please keep them safe and do not share your credentials
-          with anyone.</p>
-          <p>Your Signup Details</p>
-          <p>Name: ${admin_first_name} ${admin_last_name}</p>
-          <p>Email: ${admin_email}</p>
-          <p>Password: ${password}</p>
-          <div >
-              <a href="${getPublicAppUrl()}">Signin to Your Account →</a>
-          </div>
-      `
-    })
-
     return {
       organization,
       org_admin: updatedAdmin,
+      password,
     };
   });
+
+// Transaction has now committed successfully
+
+  await sendEmail({
+    to: admin_email,
+    subject: "Welcome to VisitMI | Account Creation",
+    html: `
+      <h2>Welcome ${admin_first_name}</h2>
+      <p>
+        Thank you for registering with VMS as an OrganizationAdmin
+        of ${result.organization.name}.
+      </p>
+
+      <p>Your Signup Details</p>
+      <p>Name: ${admin_first_name} ${admin_last_name}</p>
+      <p>Email: ${admin_email}</p>
+      <p>Password: ${result.password}</p>
+
+      <div>
+        <a href="${getPublicAppUrl()}">
+          Signin to Your Account →
+        </a>
+      </div>
+    `,
+  });
+
+  return result;
 };
 
 const addOrgAdminService = async (data) => {
@@ -269,6 +284,7 @@ const addOrgAdminService = async (data) => {
       role,
       organization_id;
   `;
+  
 
   await sendEmail({
       to: email,
@@ -521,6 +537,80 @@ const updateOrganizationService = async (data, id) => {
     WHERE id = ${id}
     RETURNING *;
   `;
+
+  if(is_active === false){
+    await sql.begin(async (tx) => {
+
+      // 1. Remove organization admin reference
+      // Organizations.org_admin_id -> Users.id
+      await tx`
+        UPDATE "Organizations"
+        SET org_admin_id = NULL
+        WHERE id = ${id};
+      `;
+
+      // 2. Delete appointments that reference employees/users/visitors
+      await tx`
+        DELETE FROM "Appointments"
+        WHERE organization_id = ${id};
+      `;
+
+      // 3. Delete visitors belonging to users of this organization
+      await tx`
+        DELETE FROM "Visitors" v
+        USING "Users" u
+        WHERE v.user_id = u.id
+          AND u.organization_id = ${id};
+      `;
+
+      // 4. Delete receptionist records
+      await tx`
+        DELETE FROM "Receptionist" r
+        USING "Users" u
+        WHERE r.user_id = u.id
+          AND u.organization_id = ${id};
+      `;
+
+      // 5. Delete employee records
+      await tx`
+        DELETE FROM "Employee" e
+        USING "Users" u
+        WHERE e.user_id = u.id
+          AND u.organization_id = ${id};
+      `;
+
+      // 6. Delete notifications
+      await tx`
+        DELETE FROM "Notifications"
+        WHERE organization_id = ${id};
+      `;
+
+      // 7. Delete audit records
+      await tx`
+        DELETE FROM "Audits"
+        WHERE organization_id = ${id};
+      `;
+
+      // 8. Delete OTP records
+      await tx`
+        DELETE FROM "EmailOtp"
+        WHERE organization_id = ${id};
+      `;
+
+      // 9. Delete all users belonging to organization
+      await tx`
+        DELETE FROM "Users"
+        WHERE organization_id = ${id};
+      `;
+
+      // 10. Delete departments
+      await tx`
+        DELETE FROM "Departments"
+        WHERE organization_id = ${id};
+      `;
+    });
+  }
+
 
   if (!organization) {
     throw new Error("Organization not found");

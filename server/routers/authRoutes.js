@@ -17,12 +17,17 @@ import {
     setupAuthenticator,
     verifySetup,
     verifyAuthenticator,
-    disableMFA
+    disableMFA,
+    askAuthenticationWays,
+    resetPassword,
+    verifyOTP,
+    setAuthenticationWays
 } from "../contollers/authController.js";
 
 import {
     registerValidation,
     loginValidation,
+    resetPassValidation,
 
 } from "../validations/authValidations.js";
 
@@ -43,6 +48,7 @@ router.post("/change-password", protect, changePassword)
 router.put("/update-me", protect, authorize("super_admin", "admin", "users"),updateMe)
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp)
+router.post("/otp-verify", verifyOTP)
 
 router.post(
     "/2fa/setup",
@@ -61,5 +67,10 @@ router.post(
     verifyAuthenticator
 )
 
+router.post("/ask-auth-ways", askAuthenticationWays)
+
 router.post("/mfa/disable", protect, authorize("super_admin", "admin", "user"),disableMFA)
+router.put("/reset-password", resetPassValidation, validate, resetPassword)
+router.put("/set-authentication-ways", setAuthenticationWays)
+
 export default router;
