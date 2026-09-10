@@ -194,7 +194,7 @@ import { useEffect, useState } from "react";
 
 import { useForm } from "react-hook-form";
 
-import { Link,useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import z from "zod";
 
@@ -227,7 +227,6 @@ import { toast } from "sonner";
 
 type SignFormValues = z.infer<typeof signInSchema>;
 
-
 // type UseMeCred = {
 //   role: string;
 //   badge: string;
@@ -244,9 +243,7 @@ export default function Auth() {
   const [showPw, setShowPw] = useState(false);
 
   // MFA STATES
-  const [step, setStep] = useState<"login" | "otp" | "authenticator">(
-    "login",
-  );
+  const [step, setStep] = useState<"login" | "otp" | "authenticator">("login");
 
   const [email, setEmail] = useState("");
 
@@ -275,7 +272,6 @@ export default function Auth() {
     },
   });
 
-
   // const handleUse = (cred: UseMeCred) => {
   //   setValue("email", cred.email);
 
@@ -297,11 +293,15 @@ export default function Auth() {
         return;
       }
 
-      if (response?.data?.requires2FA && response.data.loginToken) {
+      else if (response?.data?.requires2FA && response.data.loginToken) {
         setEmail(data.email);
         setLoginToken(response.data.loginToken);
         setOtp(["", "", "", "", "", ""]);
         setStep("authenticator");
+      }
+      else{
+        dispatch(setUser(response.data));
+        navigate(homePathForRole(response.data.role), { replace: true });
       }
     } catch (err) {
       console.error("Failed to login:", err);
@@ -496,6 +496,12 @@ export default function Auth() {
                 }
               />
 
+              <div className="text-end text-maroon">
+              <Link to="/forget-password">
+                <p>Forget Password</p>
+              </Link>
+            </div>
+
               {/* SUBMIT */}
               <Button
                 type="submit"
@@ -532,13 +538,7 @@ export default function Auth() {
               </Button>
             </form>
 
-            <div>
-              <Link to="/forget-password">
-                <p >Forget Password</p>
-              </Link>
-            </div>
-
-
+            
 
             {/* DIVIDER */}
             {/* <div

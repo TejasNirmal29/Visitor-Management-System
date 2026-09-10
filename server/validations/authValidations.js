@@ -65,14 +65,36 @@ const resetPassValidation =[
         .isEmail()
         .withMessage("Invalid email format"),
 
-    body("password")
-        .trim()
-        .notEmpty()
-        .withMessage("Password is required")
-        .isLength({ min: 6 })
-        .withMessage("Password must be at least 6 characters")
-        .matches(/^(?=.*[A-Z])(?=.*[!@#$%^&*])/)
-        .withMessage("Password must contain at least one uppercase letter and one special character"),
+body("newPassword")
+  .trim()
+  .notEmpty()
+  .withMessage("Password is required")
+  .isLength({ min: 6 })
+  .withMessage("Password must be at least 6 characters")
+  .matches(/^(?=.*[A-Z])(?=.*[!@#$%^&*])/)
+  .withMessage(
+    "Password must contain at least one uppercase letter and one special character"
+  ),
+
+body("confirmPassword")
+  .trim()
+  .notEmpty()
+  .withMessage("Confirm password is required")
+  .isLength({ min: 6 })
+  .withMessage("Confirm password must be at least 6 characters")
+  .matches(/^(?=.*[A-Z])(?=.*[!@#$%^&*])/)
+  .withMessage(
+    "Confirm password must contain at least one uppercase letter and one special character"
+  )
+  .custom((value, { req }) => {
+    if (value !== req.body.newPassword) {
+      throw new Error("Passwords do not match");
+    }
+
+    return true;
+  }),
+
+
 
 ]
 

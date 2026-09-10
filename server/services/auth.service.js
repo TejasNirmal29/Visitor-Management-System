@@ -562,6 +562,7 @@ const resetPasswordService = async (data) => {
     message: "Password reset successfully",
   };
 };
+
 export {
   registerUserService,
   userExistbyemailService,

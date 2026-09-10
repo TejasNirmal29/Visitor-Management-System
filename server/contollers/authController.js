@@ -158,120 +158,149 @@ const loginUser = asyncHandler(async (req, res) => {
         );
     }
 
+    setAuthCookie(res, user);
 
-    if (!user.is_2fa_enabled) {
-        // GENERATE OTP
-        const otp = generateOTP();
+    const profile = await getMeService(user.id);
 
-        // SAVE OTP
-        await sql`
-
-            INSERT INTO "EmailOtp"
-            (
-                email,
-                otp,
-                expires_at
-            )
-
-            VALUES
-            (
-                ${email},
-                ${otp},
-                NOW() + INTERVAL '5 minutes'
-            )
-
-            ON CONFLICT (email)
-
-            DO UPDATE SET
-                otp = EXCLUDED.otp,
-                expires_at = EXCLUDED.expires_at
-
-        `;
-
-        // SEND EMAIL
-        await sendEmail({
-            to: email,
-            subject: "Login Verification OTP",
-            html: `
-                <div style="
-                    font-family: Arial;
-                    max-width:500px;
-                    margin:auto;
-                    padding:30px;
-                    text-align:center;
-                    border:1px solid #ddd;
-                    border-radius:10px;
-                ">
-
-                    <h2>Login Verification</h2>
-
-                    <p>Your OTP is:</p>
-
-                    <h1 style="
-                        letter-spacing:5px;
-                        color:#2563eb;
-                    ">
-                        ${otp}
-                    </h1>
-
-                    <p>
-                        Valid for 5 minutes
-                    </p>
-
-                </div>
-            `
-        });
-
-        const audit_data = {
-            "ip": req.ip,
-            "action" : 'signin',
-            "audit_record" :{
-                "updated_by" : {
-                    "email" :user.email,
-                    "name" : `${user.first_name } ${user.last_name }`,
-                    "phone" : user.phone,
-                    "last_login": user.last_login
-                },
-                ...user,
-                
-                
+    const audit_data = {
+        "ip": req.ip,
+        "action" : 'signin',
+        "audit_record" :{
+            "updated_by" : {
+                "email" :user.email,
+                "name" : `${user.first_name } ${user.last_name }`,
+                "phone" : user.phone,
+                "last_login": user.last_login
             },
-        }
-
-        await auditService(audit_data, user.organization_id)
-
-        // RETURN OTP REQUIRED
-        sendResponse(
-            res,
-            200,
-            {
-                otpRequired: true,
-                email
-            },
-            "OTP sent successfully"
-        );
-    }else{
-        const loginToken = jwt.sign(
-            {
-                userId: user.id,
-                purpose: "2fa"
-            },
-            process.env.JWT_SECRET,
-            {
-                expiresIn: "5m"
-            }
-        );
-
-        sendResponse(
-            res,
-            200,
-            {
-                requires2FA: true,
-                loginToken
-            },
-            "Enter authenticator code"
-        );
+            ...user,
+            
+            
+        },
     }
+
+    await auditService(audit_data, user.organization_id)
+
+    sendResponse(
+        res,
+        200,
+        profile[0],
+        `Welcome back, ${profile[0].first_name}`
+    );    
+
+
+    // if (!user.is_2fa_enabled) {
+    //     // GENERATE OTP
+    //     const otp = generateOTP();
+
+    //     // SAVE OTP
+    //     await sql`
+
+    //         INSERT INTO "EmailOtp"
+    //         (
+    //             email,
+    //             otp,
+    //             expires_at
+    //         )
+
+    //         VALUES
+    //         (
+    //             ${email},
+    //             ${otp},
+    //             NOW() + INTERVAL '5 minutes'
+    //         )
+
+    //         ON CONFLICT (email)
+
+    //         DO UPDATE SET
+    //             otp = EXCLUDED.otp,
+    //             expires_at = EXCLUDED.expires_at
+
+    //     `;
+
+    //     // SEND EMAIL
+    //     await sendEmail({
+    //         to: email,
+    //         subject: "Login Verification OTP",
+    //         html: `
+    //             <div style="
+    //                 font-family: Arial;
+    //                 max-width:500px;
+    //                 margin:auto;
+    //                 padding:30px;
+    //                 text-align:center;
+    //                 border:1px solid #ddd;
+    //                 border-radius:10px;
+    //             ">
+
+    //                 <h2>Login Verification</h2>
+
+    //                 <p>Your OTP is:</p>
+
+    //                 <h1 style="
+    //                     letter-spacing:5px;
+    //                     color:#2563eb;
+    //                 ">
+    //                     ${otp}
+    //                 </h1>
+
+    //                 <p>
+    //                     Valid for 5 minutes
+    //                 </p>
+
+    //             </div>
+    //         `
+    //     });
+
+    //     const audit_data = {
+    //         "ip": req.ip,
+    //         "action" : 'signin',
+    //         "audit_record" :{
+    //             "updated_by" : {
+    //                 "email" :user.email,
+    //                 "name" : `${user.first_name } ${user.last_name }`,
+    //                 "phone" : user.phone,
+    //                 "last_login": user.last_login
+    //             },
+    //             ...user,
+                
+                
+    //         },
+    //     }
+
+    //     await auditService(audit_data, user.organization_id)
+
+    //     // RETURN OTP REQUIRED
+    //     sendResponse(
+    //         res,
+    //         200,
+    //         {
+    //             otpRequired: true,
+    //             email
+    //         },
+    //         "OTP sent successfully"
+    //     );
+    // }else{
+    //     const loginToken = jwt.sign(
+    //         {
+    //             userId: user.id,
+    //             purpose: "2fa"
+    //         },
+    //         process.env.JWT_SECRET,
+    //         {
+    //             expiresIn: "5m"
+    //         }
+    //     );
+
+    //     sendResponse(
+    //         res,
+    //         200,
+    //         {
+    //             requires2FA: true,
+    //             loginToken
+    //         },
+    //         "Enter authenticator code"
+    //     );
+    // }
 });
 
 const logoutUser = asyncHandler(async (req, res) => {
@@ -648,12 +677,64 @@ const disableMFA = asyncHandler(async (req, res) => {
 
 const askAuthenticationWays = asyncHandler(async (req, res) => {
     const auth_ways = await askAuthenticationWaysService(req.body)
-    sendResponse(res, 201, auth_ways, "Authetication Ways")
+    sendResponse(res, 201, auth_ways, "Please select an option to proceed")
 })
 
 const resetPassword = asyncHandler(async (req, res) => {
     const reset = await resetPasswordService(req.body)
     sendResponse(res, 200, reset, "Password reset successfully")
+})
+
+const verifyOTP = asyncHandler(async (req, res) => {
+    const { otp, email } = req.body;
+
+    // VERIFY OTP
+
+    const [user] = await userExistbyemailService(email);
+
+    if (!user) {
+        throw new ApiError(
+            404,
+            "User not found"
+        );
+    }
+    const result = await sql`
+
+        SELECT *
+
+        FROM "EmailOtp"
+
+        WHERE email = ${email}
+
+        AND otp = ${otp}
+
+        AND expires_at > NOW()
+
+        LIMIT 1
+
+    `;
+
+    if (result.length === 0) {
+
+        throw new ApiError(
+            401,
+            "OTP is invalid or expired"
+        );
+    }
+    // await sql`
+    //     DELETE FROM "EmailOtp"
+    //     WHERE email = ${email}
+    // `;
+    sendResponse(
+        res,
+        200,
+        result,
+        `OTP verified successfully`
+    );
+})
+
+const setAuthenticationWays = asyncHandler(async (req, res) => {
+     
 })
 
 
@@ -668,6 +749,8 @@ export{
     sendOtp,verifyOtp,
     disableMFA,
     askAuthenticationWays,
-    resetPassword
+    resetPassword,
+    verifyOTP,
+    setAuthenticationWays
     
 }

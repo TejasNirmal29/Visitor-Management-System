@@ -21,6 +21,7 @@ export interface AuthWaysResponse {
  export interface ResetPasswordPayload{
     otp?: string,
     newPassword?: string
+    confirmPassword? : string
     email: string
  }
 export interface ChangePasswordPayload {
@@ -162,6 +163,19 @@ export const authApi = api.injectEndpoints({
             invalidatesTags: ['Auth']
         }),
 
+        OtpVerify: builder.mutation<
+            any,
+            VerifyOtpPayload
+        >({
+            query: (body) => ({
+                url: "/api/v1/auth/otp-verify",
+                method: "POST",
+                body,
+            }),
+
+            invalidatesTags: ['Auth']
+        }),
+
         // CHANGE PASSWORD
         changePassword: builder.mutation<
             ProfileResponse,
@@ -248,7 +262,7 @@ export const authApi = api.injectEndpoints({
         ResetPassword: builder.mutation<any,ResetPasswordPayload>({
             query: (body) =>({
                 url:"/api/v1/auth/reset-password",
-                method: "POST",
+                method: "PUT",
                 body,
             }),
             invalidatesTags: ["Auth"]
@@ -277,6 +291,7 @@ export const {
     useChangePasswordMutation,
     useUpdateMeMutation,
     useVerifyOtpMutation,
+    useOtpVerifyMutation,
     useSendOtpMutation,
     useSetupAuthenticatorMutation,
     useEnableAuthenticatorMutation,

@@ -44,7 +44,7 @@ export default function Settings() {
       return [
         { key: "profile", label: "Profile", icon: User },
         { key: "password", label: "Password", icon: Lock },
-        { key: "security", label: "Authenticator MFA", icon: ShieldCheck },
+        { key: "security", label: "Authentication", icon: ShieldCheck },
       ];
     }
 
@@ -54,7 +54,7 @@ export default function Settings() {
         { key: "organization", label: "Organization", icon: Building2 },
         { key: "profile", label: "Profile", icon: User },
         { key: "password", label: "Password", icon: Lock },
-        { key: "security", label: "Authenticator MFA", icon: ShieldCheck },
+        { key: "security", label: "Authentication", icon: ShieldCheck },
         { key: "calendar", label: "Google Calendar", icon: CalendarDays },
       ];
     }
@@ -63,7 +63,7 @@ export default function Settings() {
     return [
       { key: "profile", label: "Profile", icon: User },
       { key: "password", label: "Password", icon: Lock },
-      { key: "security", label: "Authenticator MFA", icon: ShieldCheck },
+      { key: "security", label: "Authentication", icon: ShieldCheck },
       { key: "calendar", label: "Google Calendar", icon: CalendarDays },
     ];
   }, [isOrgAdmin, isSuperAdmin]);
@@ -110,15 +110,15 @@ export default function Settings() {
                   key={key}
                   onClick={() => setActive(key)}
                   className={`
-                                        flex items-center justify-center lg:justify-start gap-2 lg:gap-3
-                                        px-4 py-2.5 rounded-lg text-sm text-left whitespace-nowrap
-                                        lg:w-full transition-all
-                                        ${
-                                          isActive
-                                            ? "bg-maroon text-white font-medium shadow-sm"
-                                            : "text-gray-600 hover:bg-gray-100"
-                                        }
-                                    `}
+                      flex items-center justify-center lg:justify-start gap-2 lg:gap-3
+                      px-4 py-2.5 rounded-lg text-sm text-left whitespace-nowrap
+                      lg:w-full transition-all
+                      ${
+                        isActive
+                          ? "bg-maroon text-white font-medium shadow-sm"
+                          : "text-gray-600 hover:bg-gray-100"
+                      }
+                  `}
                 >
                   <Icon size={14} className="shrink-0" />
                   {label}
