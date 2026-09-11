@@ -735,16 +735,17 @@ const verifyOTP = asyncHandler(async (req, res) => {
 })
 
 const setAuthenticationWays = asyncHandler(async (req, res) => {
+    const {user_id} = req.params
     const updatedUser = await setAuthenticationWaysService(
       req.body,
-      id
+      user_id
     );
 
     // Empty request: no response and no database update
     if (!updatedUser) {
       return;
     }
-    sendResponse(res, 201, auth_ways, "Authentication settings updated successfully")
+    sendResponse(res, 201, updatedUser, "Authentication settings updated successfully")
 })
 
 

@@ -72,6 +72,6 @@ router.post("/ask-auth-ways", askAuthenticationWays)
 
 router.post("/mfa/disable", protect, authorize("super_admin", "admin", "user"),disableMFA)
 router.put("/reset-password", resetPassValidation, validate, resetPassword)
-router.put("/set-authentication-ways", setAuthWaysValidation, validate, setAuthenticationWays)
+router.patch("/set-authentication-ways/:user_id", setAuthWaysValidation, validate, setAuthenticationWays)
 
 export default router;

@@ -102,6 +102,12 @@ export interface SignUpPayload {
     role?: "super_admin";
 }
 
+interface AuthenticationWaysData {
+  user_id: string;
+  is_2fa_enabled?: boolean;
+  is_otp_authentication_email?: boolean;
+}
+
 export const authApi = api.injectEndpoints({
     endpoints: (builder) => ({
         signIn: builder.mutation({
@@ -131,6 +137,7 @@ export const authApi = api.injectEndpoints({
             },
             providesTags: ['Auth']
         }),
+
         signOut: builder.mutation<any, void>({
             query: () => ({
                 url: "/api/v1/auth/signout",
@@ -267,7 +274,15 @@ export const authApi = api.injectEndpoints({
             }),
             invalidatesTags: ["Auth"]
 
-        })
+        }),
+
+        setAuthWays: builder.mutation<any, AuthenticationWaysData>({
+            query: ({ user_id, ...data }) => ({
+                url: `/api/v1/auth/set-authentication-ways/${user_id}`,
+                method: "PATCH",
+                body: data,
+            }),
+        }),
 
         // connectGoogleCalendar: builder.mutation<
         //     { url: string },
@@ -299,6 +314,7 @@ export const {
     useVerifyAuthenticatorMutation,
     useLazyGetMeQuery,
     useForgotPasswordMutation,
-    useResetPasswordMutation
+    useResetPasswordMutation,
+    useSetAuthWaysMutation
     // useConnectGoogleCalendarMutation
 } = authApi

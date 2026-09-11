@@ -454,6 +454,9 @@ const disableMFAService = async (userId, password, otp) => {
         throw new ApiError(401, "Invalid password");
     }
 
+    console.log(otp, user.totp_secret);
+    
+
     const validOTP = authenticator.verify({
         token: otp,
         secret: user.totp_secret
@@ -480,7 +483,11 @@ const askAuthenticationWaysService = async (data) => {
       id,
       email,
       is_otp_authentication_email,
-      is_2fa_enabled
+      is_2fa_enabled,
+      (
+        is_2fa_enabled
+        AND totp_secret IS NOT NULL
+      ) AS is_2fa_active
     FROM "Users"
     WHERE email = ${data.email}
     LIMIT 1;
@@ -565,39 +572,69 @@ const resetPasswordService = async (data) => {
 
 
 
-const setAuthenticationWaysService = async (
-  data,
-  user_id
-) => {
-  const updates = {};
+const setAuthenticationWaysService = async (data, user_id) => {
+  const {
+    is_2fa_enabled,
+    is_otp_authentication_email,
+  } = data;
 
-  if (data.is_2fa_enabled !== undefined) {
-    updates.is_2fa_enabled = data.is_2fa_enabled;
-  }
-
-  if (data.is_otp_authentication_email !== undefined) {
-    updates.is_otp_authentication_email =
-      data.is_otp_authentication_email;
-  }
-
-  // Empty request: do not update and do not return any response data
-  if (Object.keys(updates).length === 0) {
+  // Empty request: do not update anything
+  if (
+    is_2fa_enabled === undefined &&
+    is_otp_authentication_email === undefined
+  ) {
     return null;
   }
 
-  const setParts = Object.entries(updates).map(
-    ([column, value]) => sql`${sql(column)} = ${value}`
-  );
+  let updatedUser;
 
-  const [updatedUser] = await sql`
-    UPDATE "Users"
-    SET ${sql.join(setParts, sql`, `)}
-    WHERE id = ${user_id}
-    RETURNING
-      id,
-      is_2fa_enabled,
-      is_otp_authentication_email
-  `;
+  // Both fields provided
+  if (
+    is_2fa_enabled !== undefined &&
+    is_otp_authentication_email !== undefined
+  ) {
+    [updatedUser] = await sql`
+      UPDATE "Users"
+      SET
+        is_2fa_enabled = ${is_2fa_enabled},
+        is_otp_authentication_email = ${is_otp_authentication_email}
+      WHERE id = ${user_id}
+      RETURNING
+        id,
+        is_2fa_enabled,
+        is_otp_authentication_email
+    `;
+  }
+
+  // Only 2FA provided
+  else if (is_2fa_enabled !== undefined) {
+    [updatedUser] = await sql`
+      UPDATE "Users"
+      SET is_2fa_enabled = ${is_2fa_enabled}
+      WHERE id = ${user_id}
+      RETURNING
+        id,
+        is_2fa_enabled,
+        is_otp_authentication_email
+    `;
+  }
+
+  // Only email OTP provided
+  else if (is_otp_authentication_email !== undefined) {
+    [updatedUser] = await sql`
+      UPDATE "Users"
+      SET is_otp_authentication_email = ${is_otp_authentication_email}
+      WHERE id = ${user_id}
+      RETURNING
+        id,
+        is_2fa_enabled,
+        is_otp_authentication_email
+    `;
+  }
+
+  if (!updatedUser) {
+    throw new ApiError(404, "User not found");
+  }
 
   return updatedUser;
 };
