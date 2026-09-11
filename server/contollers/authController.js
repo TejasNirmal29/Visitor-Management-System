@@ -21,7 +21,8 @@ import { userExistbyemailService,
     setupAuthenticatorService,
     disableMFAService,
     askAuthenticationWaysService,
-    resetPasswordService
+    resetPasswordService,
+    setAuthenticationWaysService
  } from "../services/auth.service.js";
 import { sendEmail } from "../utils/mailer.js";
 import { error } from "console";
@@ -734,7 +735,16 @@ const verifyOTP = asyncHandler(async (req, res) => {
 })
 
 const setAuthenticationWays = asyncHandler(async (req, res) => {
-     
+    const updatedUser = await setAuthenticationWaysService(
+      req.body,
+      id
+    );
+
+    // Empty request: no response and no database update
+    if (!updatedUser) {
+      return;
+    }
+    sendResponse(res, 201, auth_ways, "Authentication settings updated successfully")
 })
 
 

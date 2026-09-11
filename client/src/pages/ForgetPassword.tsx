@@ -232,7 +232,7 @@ export default function ForgetPassword() {
       // toast.success("OTP sent successfully to your email");
     } catch (err) {
       console.error("Failed to send OTP:", err);
-      // toast.error("Failed to send OTP. Please try again.");
+      // /toast.error("Failed to send OTP. Please try again.");
     }
   };
 
@@ -371,7 +371,7 @@ export default function ForgetPassword() {
   // ==================== TIMER ====================
   useEffect(() => {
     let interval: NodeJS.Timeout;
-    if ((step === "otp" || step === "authenticator") && resendTimer > 0) {
+    if ((step === "otp" || step === "authenticator" || step === "reset") && resendTimer > 0) {
       interval = setInterval(() => {
         setResendTimer((prev) => prev - 1);
       }, 1000);

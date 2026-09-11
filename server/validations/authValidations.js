@@ -99,10 +99,26 @@ body("confirmPassword")
 ]
 
 
+const setAuthWaysValidation = [
+    body("is_2fa_enabled")
+    .optional()
+    .isBoolean()
+    .withMessage("is_2fa_enabled must be a boolean")
+    .toBoolean(),
+
+    body("is_otp_authentication_email")
+    .optional()
+    .isBoolean()
+    .withMessage("is_otp_authentication_email must be a boolean")
+    .toBoolean(),
+]
+
+
 
 
 export{
     registerValidation,
     loginValidation,
-    resetPassValidation
+    resetPassValidation,
+    setAuthWaysValidation
 }

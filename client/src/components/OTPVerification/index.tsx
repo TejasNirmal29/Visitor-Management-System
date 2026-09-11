@@ -1,185 +1,188 @@
-// components/OTPVerification/index.tsx
-import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
-import type { Dispatch, SetStateAction } from "react";
-// import { div } from "@tensorflow/tfjs";
+import { Input } from "@/components/ui/input";
+import { Loader2 } from "lucide-react";
+import { useLocation } from "react-router-dom";
 
-export interface OTPVerificationProps {
-  otp: string[];
-  setOtp: Dispatch<SetStateAction<string[]>>;
-  handleVerifyOtp: () => void | Promise<void>;
-  handleResendOtp?: () => void | Promise<void>;
-  verifyButtonText?: string;
-  verifyOtpLoading?: boolean;
-  resendLoading?: boolean;
-  resendTimer?: number;
-  showResend?: boolean;
-  className?: string;
-}
+type OTPVerificationProps = {
+    otp: string[];
+    setOtp: React.Dispatch<React.SetStateAction<string[]>>;
+
+    // title?: string;
+    // description?: string;
+
+    verifyButtonText?: string;
+    verifyOtpLoading?: boolean;
+
+    resendLoading?: boolean;
+    resendTimer?: number;
+    showResend?: boolean;
+
+    handleVerifyOtp: () => void;
+    handleResendOtp?: () => void;
+
+    className?: string;
+};
 
 export default function OTPVerification({
-  otp,
-  setOtp,
-  handleVerifyOtp,
-  handleResendOtp,
-  verifyButtonText = "Verify",
-  verifyOtpLoading = false,
-  resendLoading = false,
-  resendTimer = 0,
-  showResend = true,
-  className = "",
+    otp,
+    setOtp,
+
+    // title = "Verify OTP",
+    // description = "Enter the 6 digit OTP",
+
+    verifyButtonText = "Verify",
+    verifyOtpLoading = false,
+
+    resendLoading = false,
+    resendTimer = 0,
+    showResend = true,
+
+    handleVerifyOtp,
+    handleResendOtp,
+
+    className = "",
 }: OTPVerificationProps) {
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
-
-  // Auto-focus first empty input on mount
-  useEffect(() => {
-    const firstEmptyIndex = otp.findIndex((digit) => !digit);
-    const focusIndex = firstEmptyIndex === -1 ? 0 : firstEmptyIndex;
-    inputRefs.current[focusIndex]?.focus();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const handleChange = (index: number, value: string) => {
-    const digit = value.replace(/\D/g, "").slice(-1);
-
-    const newOtp = [...otp];
-    newOtp[index] = digit;
-    setOtp(newOtp);
-
-    if (digit && index < otp.length - 1) {
-      inputRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleKeyDown = (
-    index: number,
-    e: React.KeyboardEvent<HTMLInputElement>,
-  ) => {
-    if (e.key === "Backspace") {
-      e.preventDefault();
-      const newOtp = [...otp];
-
-      if (otp[index]) {
-        newOtp[index] = "";
-        setOtp(newOtp);
-      } else if (index > 0) {
-        newOtp[index - 1] = "";
-        setOtp(newOtp);
-        inputRefs.current[index - 1]?.focus();
-      }
-      return;
-    }
-
-    if (e.key === "ArrowLeft" && index > 0) {
-      e.preventDefault();
-      inputRefs.current[index - 1]?.focus();
-    }
-    if (e.key === "ArrowRight" && index < otp.length - 1) {
-      e.preventDefault();
-      inputRefs.current[index + 1]?.focus();
-    }
-
-    if (e.key === "Delete") {
-      e.preventDefault();
-      const newOtp = [...otp];
-      newOtp[index] = "";
-      setOtp(newOtp);
-    }
-  };
-
-  const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    const pastedData = e.clipboardData
-      .getData("text")
-      .replace(/\D/g, "")
-      .slice(0, otp.length);
-
-    if (pastedData) {
-      const newOtp = [...otp];
-      for (let i = 0; i < pastedData.length; i++) {
-        if (i < otp.length) {
-          newOtp[i] = pastedData[i];
-        }
-      }
-      setOtp(newOtp);
-
-      const nextEmptyIndex = newOtp.findIndex((digit) => !digit);
-      const focusIndex =
-        nextEmptyIndex === -1 ? otp.length - 1 : nextEmptyIndex;
-      inputRefs.current[focusIndex]?.focus();
-    }
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (otp.every((digit) => digit)) {
-      handleVerifyOtp();
-    }
-  };
-
-  return (
-    <div className="flex flex-row justify-center">
-        <form onSubmit={handleSubmit} className={`space-y-5 ${className}`}>
-            <div className="flex flex-3 justify-center gap-2 my-4">
-                {otp.map((digit, index) => (
-                <input
+    const { pathname } = useLocation();
+    console.log("pathname", pathname);
+    return (
+<>
+    <div className={`flex flex-col gap-4  sm:items-center justify-center`}>
+        
+        {/* OTP Inputs */}
+        <div className="flex justify-center gap-2 my-4">
+            {otp.map((digit, index) => (
+                <Input
                     key={index}
-                    ref={(el) => {
-                    inputRefs.current[index] = el;
-                    }}
-                    type="text"
+                    id={`otp-${index}`}
+                    value={digit}
+                    maxLength={1}
                     inputMode="numeric"
                     autoComplete="one-time-code"
-                    maxLength={1}
-                    value={digit}
-                    onChange={(e) => handleChange(index, e.target.value)}
-                    onKeyDown={(e) => handleKeyDown(index, e)}
-                    onPaste={handlePaste}
-                    onFocus={(e) => e.target.select()}
-                    className="w-9 h-11 text-center text-lg font-semibold border-2 border-[#e8e8f0] rounded-lg focus:border-maroon focus:outline-none transition-colors"
+                    className="
+                        h-9 w-9
+                        sm:h-10 sm:w-10
+                        text-center
+                        border-[#c5c5ce]
+                        font-semibold
+                        rounded-md
+                        text-sm
+                        text-[#1a1a2e]
+                        bg-[#fafafa]
+                        transition-all
+                        duration-200
+                        focus:ring-2
+                        focus:ring-maroon
+                    "
+                    onChange={(e) => {
+                        const value =
+                            e.target.value.replace(/\D/g, "");
+
+                        const newOtp = [...otp];
+
+                        newOtp[index] = value;
+
+                        setOtp(newOtp);
+
+                        // move forward
+                        if (value && index < 5) {
+                            const next =
+                                document.getElementById(
+                                    `otp-${index + 1}`
+                                );
+
+                            (next as HTMLInputElement)?.focus();
+                        }
+                    }}
+                    onKeyDown={(e) => {
+                        if (e.key === "Backspace") {
+
+                            // clear current
+                            if (otp[index]) {
+                                const newOtp = [...otp];
+
+                                newOtp[index] = "";
+
+                                setOtp(newOtp);
+
+                                return;
+                            }
+
+                            // move previous
+                            if (index > 0) {
+                                const prev =
+                                    document.getElementById(
+                                        `otp-${index - 1}`
+                                    ) as HTMLInputElement;
+
+                                prev?.focus();
+
+                                const newOtp = [...otp];
+
+                                newOtp[index - 1] = "";
+
+                                setOtp(newOtp);
+                            }
+                        }
+                    }}
                 />
-                ))}
-            </div>
+            ))}
+        </div>
 
-            <Button
-                type="submit"
-                disabled={otp.some((digit) => !digit) || verifyOtpLoading}
-                className="w-full py-3.5 text-white text-sm font-semibold rounded-[10px] tracking-wide cursor-pointer border-none transition-all duration-150"
-                style={{
-                background: "linear-gradient(135deg, #8b1a30, #6b1223)",
-                boxShadow: "0 4px 18px rgba(139,26,48,0.32)",
-                }}
-            >
-                {verifyOtpLoading ? (
-                <div className="flex items-center justify-center gap-2">
-                    <Spinner className="text-white" />
-                    Verifying...
-                </div>
-                ) : (
-                verifyButtonText
-                )}
-            </Button>
-
-            {showResend && (
-                <div className="text-center">
-                {resendTimer > 0 ? (
-                    <span className="text-sm text-[#7a7a8a]">
-                    Resend OTP in {resendTimer}s
-                    </span>
-                ) : (
-                    <button
-                    type="button"
-                    onClick={handleResendOtp}
-                    disabled={resendLoading}
-                    className="text-sm text-maroon font-medium hover:underline disabled:opacity-50"
-                    >
-                    {resendLoading ? "Sending..." : "Resend OTP"}
-                    </button>
-                )}
-                </div>
-            )}
-        </form>
+        {/* Verify Button */}
+        <Button
+            type="button"
+            onClick={handleVerifyOtp}
+            disabled={
+                otp.join("").length !== 6 ||
+                verifyOtpLoading
+            }
+            className="
+                w-full
+                sm:w-auto
+                bg-maroon
+                hover:bg-maroon-dark
+            "
+        >
+            {verifyOtpLoading
+                ? <Loader2 className="w-5 h-5 animate-spin" />
+                : verifyButtonText}
+        </Button>
     </div>
-  );
+
+    {/* Resend Section */}
+    {showResend && <div
+        className={`
+            flex flex-col items-center gap-1
+            text-center
+            sm:flex-row sm:items-center sm:gap-3 sm:text-left
+            ${className}
+        `}
+    >
+        <p className="text-sm text-muted-foreground">
+            Didn&apos;t receive OTP?
+        </p>
+
+        <Button
+            type="button"
+            variant="link"
+        onClick={handleResendOtp}
+            disabled={
+                resendTimer > 0 ||
+                resendLoading
+            }
+            className="
+                h-auto
+                p-0
+                text-[#8b1a30]
+            "
+        >
+            {resendLoading
+                ? "Resending..."
+                : resendTimer > 0
+                    ? `Resend in ${resendTimer}s`
+                    : "Resend OTP"}
+        </Button>
+    </div>}
+</>
+    );
 }

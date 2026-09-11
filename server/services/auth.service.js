@@ -563,6 +563,45 @@ const resetPasswordService = async (data) => {
   };
 };
 
+
+
+const setAuthenticationWaysService = async (
+  data,
+  user_id
+) => {
+  const updates = {};
+
+  if (data.is_2fa_enabled !== undefined) {
+    updates.is_2fa_enabled = data.is_2fa_enabled;
+  }
+
+  if (data.is_otp_authentication_email !== undefined) {
+    updates.is_otp_authentication_email =
+      data.is_otp_authentication_email;
+  }
+
+  // Empty request: do not update and do not return any response data
+  if (Object.keys(updates).length === 0) {
+    return null;
+  }
+
+  const setParts = Object.entries(updates).map(
+    ([column, value]) => sql`${sql(column)} = ${value}`
+  );
+
+  const [updatedUser] = await sql`
+    UPDATE "Users"
+    SET ${sql.join(setParts, sql`, `)}
+    WHERE id = ${user_id}
+    RETURNING
+      id,
+      is_2fa_enabled,
+      is_otp_authentication_email
+  `;
+
+  return updatedUser;
+};
+
 export {
   registerUserService,
   userExistbyemailService,
@@ -572,5 +611,6 @@ export {
   updateMeService,
   disableMFAService,
   askAuthenticationWaysService,
-  resetPasswordService
+  resetPasswordService,
+  setAuthenticationWaysService
 };

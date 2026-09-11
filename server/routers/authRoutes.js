@@ -28,6 +28,7 @@ import {
     registerValidation,
     loginValidation,
     resetPassValidation,
+    setAuthWaysValidation,
 
 } from "../validations/authValidations.js";
 
@@ -71,6 +72,6 @@ router.post("/ask-auth-ways", askAuthenticationWays)
 
 router.post("/mfa/disable", protect, authorize("super_admin", "admin", "user"),disableMFA)
 router.put("/reset-password", resetPassValidation, validate, resetPassword)
-router.put("/set-authentication-ways", setAuthenticationWays)
+router.put("/set-authentication-ways", setAuthWaysValidation, validate, setAuthenticationWays)
 
 export default router;
