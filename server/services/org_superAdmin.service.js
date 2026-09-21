@@ -484,6 +484,7 @@ const getEmpbySearchService = async (search, org_plan) => {
     AND  (
         u.role = 'employee'
         OR u.role = 'user'
+        OR u.role = 'admin'
       )
       AND (
         CONCAT(u.first_name, ' ', u.last_name)
