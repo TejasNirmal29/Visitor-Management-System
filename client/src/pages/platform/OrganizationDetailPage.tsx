@@ -91,6 +91,11 @@ export default function OrganizationDetailPage() {
     .filter(Boolean)
     .join(", ");
 
+  const admin = org.primary_admin;
+  const adminName =
+    [admin?.first_name, admin?.last_name].filter(Boolean).join(" ") || "—";
+
+
   return (
     <section>
       <AdminSubHeader
@@ -137,11 +142,20 @@ export default function OrganizationDetailPage() {
         </div>
 
         <div className="bg-white border rounded-2xl p-4 lg:p-5 grid sm:grid-cols-2 gap-3 text-sm">
-          <Info label="Phone" value={org.phone || "—"} />
-          <Info label="Email" value={org.email || "—"} />
+          <Info label="Company Phone" value={org.phone || "—"} />
+          <Info label="Company Email" value={org.email || "—"} />
           <Info label="GSTIN" value={org.gstin || "—"} />
           <Info label="Address" value={org.address || "—"} />
           <Info label="Location" value={location || "—"} />
+        </div>
+
+        <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-3">
+          <h3 className="font-semibold text-gray-800">Primary Admin</h3>
+          <div className="grid sm:grid-cols-2 gap-3 text-sm">
+            <Info label="Name" value={adminName} />
+            <Info label="Email" value={admin?.email || "—"} />
+            <Info label="Phone" value={admin?.phone || "—"} />
+          </div>
         </div>
 
         <OrgPublicLinks links={org.links ?? []} />

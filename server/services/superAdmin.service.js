@@ -931,6 +931,21 @@ const getOrganizationsService = async (id) => {
 
   if (!organization) return null;
 
+  let primary_admin = null;
+  if (organization.org_admin_id) {
+    const [admin] = await sql`
+      SELECT
+        id,
+        first_name,
+        last_name,
+        email,
+        phone::text AS phone,
+      FROM "Users"
+      WHERE id = ${organization.org_admin_id}
+    `;
+    primary_admin = admin ?? null;
+  }
+
   const usersPercentage =
     organization.no_of_users > 0
       ? Math.min(
@@ -979,6 +994,7 @@ const getOrganizationsService = async (id) => {
   }
   return {
     ...organization,
+    primary_admin,
     links,
     usage: {
       users: {
