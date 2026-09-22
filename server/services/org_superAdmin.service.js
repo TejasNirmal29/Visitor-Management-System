@@ -473,7 +473,7 @@ const getEmpbySearchService = async (search, org_plan) => {
       d.name AS department_name
     FROM "Users" u
 
-    INNER JOIN "Employee" e
+    LEFT JOIN "Employee" e
       ON e.user_id = u.id
     
     LEFT JOIN "Departments" d
@@ -481,11 +481,7 @@ const getEmpbySearchService = async (search, org_plan) => {
 
     WHERE
       u.organization_id = ${org_plan.organization_id}
-    AND  (
-        u.role = 'employee'
-        OR u.role = 'user'
-        OR u.role = 'admin'
-      )
+    AND  u.role IN ('employee', 'user', 'admin')
       AND (
         CONCAT(u.first_name, ' ', u.last_name)
           ILIKE ${`%${search}%`}

@@ -148,6 +148,13 @@ export type ApiOrganization = {
   total_admins?: number | null;
   total_visitors?: number | null;
   links?: string[];
+  primary_admin?: {
+    id: string;
+    first_name?: string | null;
+    last_name?: string | null;
+    email?: string | null;
+    phone?: string | null;
+  } | null;
   usage?: {
     users: ApiOrganizationUsageBucket;
     admins: ApiOrganizationUsageBucket;
