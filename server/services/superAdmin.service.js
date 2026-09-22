@@ -939,7 +939,7 @@ const getOrganizationsService = async (id) => {
         first_name,
         last_name,
         email,
-        phone::text AS phone,
+        phone::text AS phone
       FROM "Users"
       WHERE id = ${organization.org_admin_id}
     `;
