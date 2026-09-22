@@ -933,6 +933,7 @@ const getOrganizationsService = async (id) => {
 
   let primary_admin = null;
   if (organization.org_admin_id) {
+    //
     const [admin] = await sql`
       SELECT
         id,
