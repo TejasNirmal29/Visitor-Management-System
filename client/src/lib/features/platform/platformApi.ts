@@ -154,6 +154,7 @@ export type ApiOrganization = {
     last_name?: string | null;
     email?: string | null;
     phone?: string | null;
+    //
   } | null;
   usage?: {
     users: ApiOrganizationUsageBucket;
