@@ -24,3 +24,5 @@ client_secret.json
 /uploads/*
 uploads/*
 
+server/uploads
+
