@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+// import bcrypt from "bcryptjs";
 import path from "path";
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
@@ -7,6 +7,7 @@ import { userExistbyemailService } from "./auth.service.js";
 import { getBackendUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "./audit.service.js";
+
 
 const updateStorageUsedSize = async (file_size, organizationId) => {
   // if (organization.storage_used + fileSizeMB > org_plan.storage_mb) {
@@ -46,6 +47,9 @@ const checkInService = async (
   is_laptop = is_laptop === "true";
   is_vehicle = is_vehicle === "true";
 
+  console.log(employee_id);
+  
+
   let photo_url = null;
 
 
@@ -57,8 +61,8 @@ const checkInService = async (
   const [visitorexist] = await userExistbyemailService(email);
   const date_time = new Date();
   const backendUrl = getBackendUrl();
-
-  const [employee] = await sql`
+  let employee
+  [employee] = await sql`
     SELECT
       e.id AS employee_id,
       e.user_id,
@@ -75,29 +79,59 @@ const checkInService = async (
   `;
 
   if (!employee) {
-    await auditService({
-      ip,
-      action: "checkin",
-      audit_record: {
-        updated_by: checkin_by,
+
+    const [user] = await sql`
+      SELECT
+        id AS user_id,
         first_name,
         last_name,
         email,
-        phone,
+        phone
+      FROM "Users"
+      
+      WHERE id = ${employee_id}
+    `;
+    
+    [employee] = await sql`
+      INSERT INTO "Employee"
+        ("company", "position", "user_id")
+      VALUES
+        (
+          ${org_plan.organization_name},
+          ${"Admin"},
+          ${user.user_id}
+        )
+      RETURNING
+        id AS employee_id,
         position,
-        is_laptop,
         company,
-        make,
-        model,
-        serial_no,
-        is_vehicle,
-        vehicle_no,
-        employee_id,
-        purpose,
-        message: "Employee not found",
-      },
-    }, org_plan.organization_id);
-    throw new ApiError(404, "Employee not found");
+        department;
+    `;
+    if(!employee){
+      await auditService({
+        ip,
+        action: "checkin",
+        audit_record: {
+          updated_by: checkin_by,
+          first_name,
+          last_name,
+          email,
+          phone,
+          position,
+          is_laptop,
+          company,
+          make,
+          model,
+          serial_no,
+          is_vehicle,
+          vehicle_no,
+          employee_id,
+          purpose,
+          message: "Employee not found",
+        },
+      }, org_plan.organization_id);
+      throw new ApiError(404, "Employee not found");
+    }
   }
 
   const approvalEmailHtml = (appointmentId) => `
@@ -123,6 +157,8 @@ const checkInService = async (
   let appointment, visitor;
 
   if (visitorexist) {
+    
+    
     visitor = await sql`
       UPDATE "Visitors"
       SET
@@ -146,7 +182,7 @@ const checkInService = async (
         "is_vehicle", "vehicle_no", "visitor_company", "visitor_position",
         "visitor_img", "purpose", "schedule_by", "organization_id"
       ) VALUES (
-        ${employee_id}, ${visitor[0].id}, ${date_time}, ${date_time},
+        ${employee.employee_id}, ${visitor[0].id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
         ${is_vehicle}, ${vehicle_no}, ${company}, ${position},
         ${photo_url}, ${purpose}, ${loggedInUserId}, ${org_plan.organization_id}

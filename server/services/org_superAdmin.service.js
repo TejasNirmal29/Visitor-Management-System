@@ -468,7 +468,7 @@ const getEmpbySearchService = async (search, org_plan) => {
       u.email,
       u.phone,
       e.position,
-      e.id AS employee_id,
+      COALESCE(e.id, u.id) AS employee_id,
       e.department AS department_id,
       d.name AS department_name
     FROM "Users" u

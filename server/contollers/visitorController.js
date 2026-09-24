@@ -132,6 +132,7 @@ const checkIn = asyncHandler(async (req, res) => {
   if(org_plan.no_of_visitors <= total_visitors.total_visitors){
     throw new ApiError(403, "Visitor limit reach, renew plan")
   }
+  console.log(req.body);
   
   let loggedin_user = null;
   if (req.body.loggedin_user) {
