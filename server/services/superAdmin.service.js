@@ -130,9 +130,15 @@ const addOrganizationService = async (data) => {
         organization_id
       )
       VALUES
-        ('Administrations', ${organization.id}),
-        ('Security', ${organization.id}),
-        ('IT', ${organization.id});
+        ('HR', ${organization.id}),
+        ('Admin', ${organization.id}),
+        ('Sales', ${organization.id}),
+        ('Marketing', ${organization.id}),
+        ('IT', ${organization.id}),
+        ('Purchase / Procurement', ${organization.id}),
+        ('Services', ${organization.id}),
+        ('Logistics', ${organization.id}),
+        ('Accounts', ${organization.id});
     `;
 
     // Update admin with organization_id

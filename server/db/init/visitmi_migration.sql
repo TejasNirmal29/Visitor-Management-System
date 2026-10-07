@@ -222,6 +222,7 @@ CREATE TABLE IF NOT EXISTS public."Users" (
     pincode character varying(20),
     totp_secret text,
     is_2fa_enabled boolean DEFAULT false,
+    is_otp_authentication_email boolean DEFAULT false NOT NULL,
     profile_image text,
     is_active boolean DEFAULT true NOT NULL,
     is_verified boolean DEFAULT false NOT NULL
@@ -234,6 +235,7 @@ ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS country character varying(10
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS pincode character varying(20);
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS totp_secret text;
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS is_2fa_enabled boolean DEFAULT false;
+ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS is_otp_authentication_email boolean DEFAULT false NOT NULL;
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS profile_image text;
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS is_active boolean DEFAULT true NOT NULL;
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS is_verified boolean DEFAULT false NOT NULL;
@@ -304,11 +306,19 @@ CREATE TABLE IF NOT EXISTS public."Appointments" (
     is_rejected boolean DEFAULT false,
     visitor_img text,
     purpose character varying(255),
+    other_person_name character varying(255),
+    other_department character varying(255),
+    other_person_phone character varying(50),
+    other_person_email character varying(255),
     schedule_by uuid,
     approved_by uuid,
     checkout_by uuid
 );
 ALTER TABLE public."Appointments" ADD COLUMN IF NOT EXISTS organization_id uuid;
+ALTER TABLE public."Appointments" ADD COLUMN IF NOT EXISTS other_person_name character varying(255);
+ALTER TABLE public."Appointments" ADD COLUMN IF NOT EXISTS other_department character varying(255);
+ALTER TABLE public."Appointments" ADD COLUMN IF NOT EXISTS other_person_phone character varying(50);
+ALTER TABLE public."Appointments" ADD COLUMN IF NOT EXISTS other_person_email character varying(255);
 
 CREATE TABLE IF NOT EXISTS public."Notifications" (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -425,6 +435,121 @@ INSERT INTO public."Plans" (
     'Full-featured plan for large organizations.', '8/5 Dedicated Support', 9999.00, now(), true
 )
 ON CONFLICT (id) DO NOTHING;
+
+-- ── Replace legacy departments with the organization default set ────────────
+-- Preserve IDs for departments that already match a default. Rename the legacy
+-- Administrations entry to Admin when no Admin row exists for that organization.
+UPDATE public."Departments" legacy
+SET name = 'Admin'
+WHERE LOWER(legacy.name) = 'administrations'
+  AND NOT EXISTS (
+      SELECT 1
+      FROM public."Departments" current
+      WHERE current.organization_id = legacy.organization_id
+        AND LOWER(current.name) = 'admin'
+  );
+
+-- If an Admin row already exists, preserve employee records and point employees
+-- at that row before removing the duplicate legacy department.
+UPDATE public."Employee" employee
+SET department = current.id
+FROM public."Departments" legacy
+JOIN public."Departments" current
+  ON current.organization_id = legacy.organization_id
+ AND LOWER(current.name) = 'admin'
+WHERE LOWER(legacy.name) = 'administrations'
+  AND employee.department = legacy.id;
+
+DELETE FROM public."Departments" legacy
+WHERE LOWER(legacy.name) = 'administrations'
+  AND EXISTS (
+      SELECT 1
+      FROM public."Departments" current
+      WHERE current.organization_id = legacy.organization_id
+        AND LOWER(current.name) = 'admin'
+  );
+
+-- Normalize case/spelling and merge any duplicate default departments, keeping
+-- the oldest row's UUID and updating employee references to that UUID.
+UPDATE public."Departments" department
+SET name = defaults.name
+FROM (VALUES
+    ('HR'), ('Admin'), ('Sales'), ('Marketing'), ('IT'),
+    ('Purchase / Procurement'), ('Services'), ('Logistics'), ('Accounts')
+) AS defaults(name)
+WHERE LOWER(department.name) = LOWER(defaults.name);
+
+WITH ranked_departments AS (
+    SELECT id,
+           FIRST_VALUE(id) OVER (
+               PARTITION BY organization_id, LOWER(name)
+               ORDER BY created_at, id
+           ) AS keep_id,
+           ROW_NUMBER() OVER (
+               PARTITION BY organization_id, LOWER(name)
+               ORDER BY created_at, id
+           ) AS row_number
+    FROM public."Departments"
+)
+UPDATE public."Employee" employee
+SET department = ranked.keep_id
+FROM ranked_departments ranked
+WHERE ranked.row_number > 1
+  AND employee.department = ranked.id;
+
+WITH ranked_departments AS (
+    SELECT id,
+           ROW_NUMBER() OVER (
+               PARTITION BY organization_id, LOWER(name)
+               ORDER BY created_at, id
+           ) AS row_number
+    FROM public."Departments"
+)
+DELETE FROM public."Departments" department
+USING ranked_departments ranked
+WHERE ranked.row_number > 1
+  AND department.id = ranked.id;
+
+-- Obsolete departments are no longer part of the default set. Keep employees,
+-- but clear their obsolete department assignment before deleting the rows.
+UPDATE public."Employee" employee
+SET department = NULL
+WHERE employee.department IN (
+    SELECT department.id
+    FROM public."Departments" department
+    WHERE LOWER(department.name) NOT IN (
+        'hr', 'admin', 'sales', 'marketing', 'it',
+        'purchase / procurement', 'services', 'logistics', 'accounts'
+    )
+);
+
+DELETE FROM public."Departments" department
+WHERE LOWER(department.name) NOT IN (
+    'hr', 'admin', 'sales', 'marketing', 'it',
+    'purchase / procurement', 'services', 'logistics', 'accounts'
+);
+
+-- Seed every existing organization, generating UUIDs for newly added rows.
+INSERT INTO public."Departments" (name, organization_id)
+SELECT defaults.name, organization.id
+FROM public."Organizations" organization
+CROSS JOIN (VALUES
+    ('HR'),
+    ('Admin'),
+    ('Sales'),
+    ('Marketing'),
+    ('IT'),
+    ('Purchase / Procurement'),
+    ('Services'),
+    ('Logistics'),
+    ('Accounts')
+) AS defaults(name)
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM public."Departments" existing
+    WHERE existing.organization_id = organization.id
+      AND LOWER(existing.name) = LOWER(defaults.name)
+);
 
 -- ── Cleanup helpers ──────────────────────────────────────────────────────────
 

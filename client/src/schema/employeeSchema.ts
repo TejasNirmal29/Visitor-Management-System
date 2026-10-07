@@ -13,26 +13,13 @@ export const employeeSchema = z.object({
     .string()
     .email("Enter a valid email"),
 
-  birth_date: z
-    .date("Date of birth is required")
-    .max(new Date(), {
-      message:
-        "Birthday cannot be in the future",
-    }),
+  birth_date: z.date().optional(),
 
-  phone: z
-    .string()
-    .max(10, "Phone number must be 10 digits"),
+  phone: z.string().min(1, "Phone number is required"),
 
-  department: z
-    .string()
-    .min(1, "Department is required"),
+  department: z.string().optional(),
 
-  position: z
-    .string()
-    .min(2, "Position is required"),
+  position: z.string().optional(),
 
-  role: z
-    .string()
-    .min(1, "Role is required"),
+  role: z.string().optional(),
 });

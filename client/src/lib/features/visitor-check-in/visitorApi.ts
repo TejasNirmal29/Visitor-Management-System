@@ -35,6 +35,10 @@ export interface CheckInPayload {
   vehicle_no?: string;
 
   employee_id: string;
+  other_person_name?: string;
+  other_department?: string;
+  other_person_phone?: string;
+  other_person_email?: string;
 }
 
 export interface PreScheduleVisitor {
@@ -143,6 +147,18 @@ export const visitorApi = api.injectEndpoints({
       providesTags: ["Department"],
     }),
 
+    getOrganizationDepartments: builder.query<Department[], void>({
+      query: () => ({
+        url: "/api/v1/visitors/admin/departments",
+        method: "GET",
+      }),
+      extraOptions: {
+        skipToast: true,
+      },
+      transformResponse: (response: ApiResponse<Department[]>) => response.data,
+      providesTags: ["Department"],
+    }),
+
     // GET EMPLOYEES BY DEPARTMENT
     getEmployees: builder.query<Employee[], string>({
       query: (dept_id) => ({
@@ -236,6 +252,7 @@ export const visitorApi = api.injectEndpoints({
 export const {
   useCheckSlugQuery,
   useGetDepartmentsQuery,
+  useGetOrganizationDepartmentsQuery,
   useGetEmployeesQuery,
   useVisitorCheckInMutation,
   usePreScheduleVisitorMutation,

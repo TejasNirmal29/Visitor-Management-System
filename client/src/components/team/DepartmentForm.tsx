@@ -1,4 +1,4 @@
-import { useGetDepartmentsQuery, type Department } from "@/lib/features/visitor-check-in/visitorApi";
+import { useGetOrganizationDepartmentsQuery, type Department } from "@/lib/features/visitor-check-in/visitorApi";
 import {
     Sheet,
     SheetContent,
@@ -67,7 +67,7 @@ export default function DepartmentForm({
 
     const selectedDepartment = watch("department_id");
 
-    const { data: departments = [], isLoading: deptLoading } = useGetDepartmentsQuery();
+    const { data: departments = [], isLoading: deptLoading } = useGetOrganizationDepartmentsQuery();
     const departmentOptions = departments.map((d) => ({ label: d.name, value: String(d.id) }));
 
     const [addDepartment, { isLoading: isAdding }] = useAddDepartmentMutation();

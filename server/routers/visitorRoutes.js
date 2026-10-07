@@ -4,6 +4,7 @@ import { authorize } from "../middlewares/authoriseRoleMiddleware.js";
 import validate from "../middlewares/validate.js";
 import { checkIn, 
     getAllDepartments, 
+    getOrganizationDepartments,
     getEmployees,
     visitorInfo,
     verifyOtp,
@@ -30,6 +31,7 @@ router.post(
         checkIn
     )
 router.get("/departments", getAllDepartments)
+router.get("/admin/departments", protect, getOrganizationDepartments)
 router.get("/employees/:dept_id", getEmployees)
 router.get("/visitor/:appointment_id",protect, authorize('admin', "user"), visitorInfo)
 router.post("/send-otp", sendOtp)

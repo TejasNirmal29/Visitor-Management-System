@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import TeamTable from "./TeamTable";
 import { useGetAllEmployeesQuery, type Employee } from "@/lib/features/employee/employeeApi";
-import { useGetDepartmentsQuery } from "@/lib/features/visitor-check-in/visitorApi";
+import { useGetOrganizationDepartmentsQuery } from "@/lib/features/visitor-check-in/visitorApi";
 import TeamFilters from "./TeamFilter";
 import EmployeeForm from "./EmployeeForm";
 import { type Department } from "@/lib/features/visitor-check-in/visitorApi";
@@ -70,7 +70,7 @@ export default function ManageTeam() {
     role: roleFilter,
   });
 
-  const { data: departments } = useGetDepartmentsQuery();
+  const { data: departments } = useGetOrganizationDepartmentsQuery();
 
   const employees = useMemo(() => data?.data?.data || [], [data]);
   const totalPages = useMemo(

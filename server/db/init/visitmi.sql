@@ -119,6 +119,7 @@ CREATE TABLE public."Users" (
     pincode character varying(20),
     totp_secret text,
     is_2fa_enabled boolean DEFAULT false,
+    is_otp_authentication_email boolean DEFAULT false NOT NULL,
     profile_image text,
     is_active boolean DEFAULT true NOT NULL,
     is_verified boolean DEFAULT false NOT NULL
@@ -209,6 +210,10 @@ CREATE TABLE public."Appointments" (
     is_rejected boolean DEFAULT false,
     visitor_img text,
     purpose character varying(255),
+    other_person_name character varying(255),
+    other_department character varying(255),
+    other_person_phone character varying(50),
+    other_person_email character varying(255),
     schedule_by uuid,
     approved_by uuid,
     checkout_by uuid
@@ -469,8 +474,8 @@ INSERT INTO public."Users" (
     id, created_at, first_name, last_name, email, phone, role, password,
     last_login, birth_date, fcm_token, google_access_token, google_refresh_token,
     google_token_expiry, google_calendar_connected, organization_id, address, city,
-    state, country, pincode, totp_secret, is_2fa_enabled, profile_image,
-    is_active, is_verified
+    state, country, pincode, totp_secret, is_2fa_enabled, is_otp_authentication_email,
+    profile_image, is_active, is_verified
 ) VALUES
 (
     '97f7807a-af19-4b1a-9315-c570fe53fef3',
@@ -480,7 +485,7 @@ INSERT INTO public."Users" (
     NULL, NULL, NULL, NULL, NULL, NULL, false,
     'a2890f2f-db49-48a5-8f42-0ba08d0cabab',
     'Flat No. 302, Green Residency', 'Pune', 'Maharashtra', 'India', '411045',
-    NULL, false, NULL, true, true
+    NULL, false, true, NULL, true, true
 ),
 (
     'a39bf0a3-0ed5-4963-bce0-520af0fe5643',
@@ -489,7 +494,7 @@ INSERT INTO public."Users" (
     '$2b$10$1oJpUSsz7R08JEFbNb.ovOSy7aOxfCiqbP9/v0l63rPBmOh.W6aXG',
     '2026-07-16 12:08:00.783937+05:30',
     NULL, NULL, NULL, NULL, NULL, false, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, false, NULL, true, true
+    NULL, NULL, NULL, NULL, NULL, NULL, false, true, NULL, true, true
 ),
 (
     'e799a457-8263-451b-a709-f9a701a03a11',
@@ -498,7 +503,7 @@ INSERT INTO public."Users" (
     '$2b$10$NpB/0gK6of./7D12KGFLmemtsPxgBQmJ8RInFSdxnDUClGMlId5vC',
     '2026-07-16 12:22:33.613672+05:30',
     NULL, NULL, NULL, NULL, NULL, false, NULL,
-    NULL, NULL, NULL, NULL, NULL, NULL, false, NULL, true, true
+    NULL, NULL, NULL, NULL, NULL, NULL, false, true, NULL, true, true
 )
 ON CONFLICT (id) DO NOTHING;
 

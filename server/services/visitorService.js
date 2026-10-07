@@ -36,6 +36,10 @@ const checkInService = async (
     is_vehicle,
     vehicle_no,
     employee_id,
+    other_person_name,
+    other_department,
+    other_person_phone,
+    other_person_email,
     purpose,
     loggedin_user,
   },
@@ -51,6 +55,7 @@ const checkInService = async (
   
 
   let photo_url = null;
+  const fileSizeMB = file ? file.size / (1024 * 1024) : 0;
 
 
   if (file) {
@@ -61,7 +66,26 @@ const checkInService = async (
   const [visitorexist] = await userExistbyemailService(email);
   const date_time = new Date();
   const backendUrl = getBackendUrl();
+  const isOtherPerson = employee_id === "other";
   let employee
+  if (isOtherPerson) {
+    if (!other_person_name?.trim() || !other_department?.trim() || !other_person_phone?.trim() || !other_person_email?.trim()) {
+      throw new ApiError(400, "Name, department, phone, and email are required for Other");
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(other_person_email.trim())) {
+      throw new ApiError(400, "Enter a valid email address for the person you are meeting");
+    }
+    if (!org_plan.organization_admin_email) {
+      throw new ApiError(400, "Organization admin email is not configured");
+    }
+    employee = {
+      employee_id: null,
+      first_name: other_person_name.trim(),
+      last_name: "",
+      email: other_person_email.trim(),
+      phone: other_person_phone.trim(),
+    };
+  } else {
   [employee] = await sql`
     SELECT
       e.id AS employee_id,
@@ -133,10 +157,16 @@ const checkInService = async (
       throw new ApiError(404, "Employee not found");
     }
   }
+  }
+
+  const approvalRecipient = isOtherPerson
+    ? org_plan.organization_admin_email
+    : employee.email;
 
   const approvalEmailHtml = (appointmentId) => `
-    <p>Hi ${escapeHtml(employee.first_name)} ${escapeHtml(employee.last_name)}</p>
-    <p>${escapeHtml(first_name)} ${escapeHtml(last_name)} (${escapeHtml(company)}) wants to meet you.</p>
+    <p>Hi ${escapeHtml(isOtherPerson ? org_plan.organization_admin_first_name || "Admin" : employee.first_name)}${isOtherPerson ? "" : ` ${escapeHtml(employee.last_name)}`}</p>
+    <p>${escapeHtml(first_name)} ${escapeHtml(last_name)} (${escapeHtml(company)}) wants to meet ${isOtherPerson ? "a person not listed as an employee" : "you"}.</p>
+    ${isOtherPerson ? `<p><strong>Person to meet:</strong> ${escapeHtml(other_person_name.trim())}<br><strong>Department:</strong> ${escapeHtml(other_department.trim())}<br><strong>Email:</strong> ${escapeHtml(other_person_email.trim())}<br><strong>Phone:</strong> ${escapeHtml(other_person_phone.trim())}</p>` : ""}
     <p><strong>Name:</strong> ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p>
     <p><strong>Company:</strong> ${escapeHtml(company)}</p>
     <p><strong>Email:</strong> ${escapeHtml(email)}</p>
@@ -180,20 +210,23 @@ const checkInService = async (
         "employee_id", "visitor_id", "check_in", "date_time",
         "is_laptop", "make", "model", "serial_no",
         "is_vehicle", "vehicle_no", "visitor_company", "visitor_position",
-        "visitor_img", "purpose", "schedule_by", "organization_id"
+        "visitor_img", "purpose", "schedule_by", "organization_id",
+        "other_person_name", "other_department", "other_person_phone", "other_person_email"
       ) VALUES (
         ${employee.employee_id}, ${visitor[0].id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
         ${is_vehicle}, ${vehicle_no}, ${company}, ${position},
-        ${photo_url}, ${purpose}, ${loggedInUserId}, ${org_plan.organization_id}
+        ${photo_url}, ${purpose}, ${loggedInUserId}, ${org_plan.organization_id},
+        ${isOtherPerson ? other_person_name.trim() : null}, ${isOtherPerson ? other_department.trim() : null},
+        ${isOtherPerson ? other_person_phone.trim() : null}, ${isOtherPerson ? other_person_email.trim() : null}
       )
       RETURNING *
     `;
-    await updateStorageUsedSize(file.size/ (1024 * 1024),org_plan.organization_id)
+    if (fileSizeMB) await updateStorageUsedSize(fileSizeMB,org_plan.organization_id)
     
 
     await sendEmail({
-      to: employee.email,
+      to: approvalRecipient,
       subject: "Appointment Check-In",
       html: approvalEmailHtml(appointment[0].id),
     });
@@ -223,19 +256,22 @@ const checkInService = async (
         "employee_id", "visitor_id", "check_in", "date_time",
         "is_laptop", "make", "model", "serial_no",
         "is_vehicle", "vehicle_no", "visitor_company", "visitor_position",
-        "visitor_img", "schedule_by", "organization_id"
+        "visitor_img", "schedule_by", "organization_id", "purpose",
+        "other_person_name", "other_department", "other_person_phone", "other_person_email"
       ) VALUES (
         ${employee.employee_id}, ${visitor[0].id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
         ${is_vehicle}, ${vehicle_no}, ${company}, ${position},
-        ${photo_url}, ${loggedInUserId}, ${org_plan.organization_id}
+        ${photo_url}, ${loggedInUserId}, ${org_plan.organization_id}, ${purpose},
+        ${isOtherPerson ? other_person_name.trim() : null}, ${isOtherPerson ? other_department.trim() : null},
+        ${isOtherPerson ? other_person_phone.trim() : null}, ${isOtherPerson ? other_person_email.trim() : null}
       )
       RETURNING *
     `;
-    await updateStorageUsedSize(file.size/ (1024 * 1024),org_plan.organization_id)
+    if (fileSizeMB) await updateStorageUsedSize(fileSizeMB,org_plan.organization_id)
 
     await sendEmail({
-      to: employee.email,
+      to: approvalRecipient,
       subject: "Appointment Check-In",
       html: approvalEmailHtml(appointment[0].id),
     });
@@ -246,6 +282,43 @@ const checkInService = async (
 
 const getAllDepartmentsService = async () => {
   return await sql`SELECT * FROM "Departments"`;
+};
+
+const getOrganizationDepartmentsService = async (organizationId) => {
+  if (!organizationId) {
+    throw new Error("Organization is required to load departments");
+  }
+
+  const defaults = [
+    "HR",
+    "Admin",
+    "Sales",
+    "Marketing",
+    "IT",
+    "Purchase / Procurement",
+    "Services",
+    "Logistics",
+    "Accounts",
+  ];
+
+  await sql`
+    INSERT INTO "Departments" (name, organization_id)
+    SELECT department.name, ${organizationId}
+    FROM unnest(${sql.array(defaults)}::text[]) AS department(name)
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM "Departments" existing
+      WHERE existing.organization_id = ${organizationId}
+        AND LOWER(existing.name) = LOWER(department.name)
+    )
+  `;
+
+  return await sql`
+    SELECT *
+    FROM "Departments"
+    WHERE organization_id = ${organizationId}
+    ORDER BY array_position(${sql.array(defaults)}::text[], name), name
+  `;
 };
 
 const getEmployeesService = async (dept_id) => {
@@ -285,6 +358,7 @@ const visitorInfoService = async (appointment_id, login_user) => {
 export {
   checkInService,
   getAllDepartmentsService,
+  getOrganizationDepartmentsService,
   getEmployeesService,
   visitorInfoService,
 };
