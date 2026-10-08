@@ -5,6 +5,7 @@ import validate from "../middlewares/validate.js";
 
 import { chekIsApprove, submitApproval,
     preSchedule,
+    preScheduleFromPortal,
     sendOtp,
     verifyOtp,
     getGoogleCalendarStatus
@@ -16,6 +17,7 @@ const router = express.Router();
 
 router.get("/is-approve/:appointment_id", chekIsApprove)
 router.post("/is-approve/:appointment_id", submitApproval)
+router.post("/preschedule/portal/:slug", protect, authorize("admin", "user"), preScheduleFromPortal)
 router.post("/preschedule/:slug", preSchedule)
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp);

@@ -152,6 +152,18 @@ const generateOTP = () => {
   return Math.floor(100000 + Math.random() * 900000).toString();
 };
 
+const consumeEmailOtp = async (email, otp) => {
+  if (!email || !otp) throw new ApiError(400, "Email verification is required");
+  const [verified] = await sql`
+    DELETE FROM "EmailOtp"
+    WHERE email = ${email}
+      AND otp = ${otp}
+      AND expires_at > NOW()
+    RETURNING id
+  `;
+  if (!verified) throw new ApiError(401, "Email verification code is invalid or expired");
+};
+
 const approvalPage = (title, message, form = "") => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font:16px Arial,sans-serif;background:#f5f7f8;display:grid;place-items:center;min-height:100vh;margin:0}.card{background:white;padding:32px;border-radius:16px;max-width:440px;box-shadow:0 8px 30px #0001;text-align:center}button{border:0;border-radius:8px;padding:12px 22px;color:white;background:#167c58;font-size:16px;cursor:pointer}</style></head><body><main class="card"><h1>${title}</h1><p>${message}</p>${form}</main></body></html>`;
 
 // Email security scanners issue GET requests automatically. Keep this route
@@ -320,6 +332,10 @@ const preSchedule = asyncHandler(async (req, res) => {
   console.log("slug", slug);
   
   const plan = await getPlanDetailsBySlugService(slug)
+  if (!plan) throw new ApiError(404, "Organization not found");
+  if (req.body.other_host) {
+    throw new ApiError(403, "Other host scheduling is only available in the authenticated organization portal");
+  }
   // removed debug log for employee_email
 
   const [total_visitors] = await sql`
@@ -332,7 +348,12 @@ const preSchedule = asyncHandler(async (req, res) => {
     throw new ApiError(403, "Visitor limit reach")
     return;
   }
+  if (String(req.body.otp_email || "").trim().toLowerCase() !== String(employee_email || "").trim().toLowerCase()) {
+    throw new ApiError(400, "Verify the selected employee email before scheduling");
+  }
+  await consumeEmailOtp(req.body.otp_email, req.body.otp);
   const preschedule_by = login_user ? login_user : employee_email;
+  const { otp, otp_email, visitor_otp, ...auditScheduleData } = req.body;
   
   const appoinment = await preScheduleService(req.body, req.ip, plan);
   if (appoinment) {
@@ -343,7 +364,7 @@ const preSchedule = asyncHandler(async (req, res) => {
         updated_by: {
           email: preschedule_by,
         },
-        ...req.body,
+        ...auditScheduleData,
         message: "Appointment schedule successfully",
       },
     };
@@ -364,7 +385,7 @@ const preSchedule = asyncHandler(async (req, res) => {
         updated_by: {
           email: preschedule_by,
         },
-        ...req.body,
+        ...auditScheduleData,
         message: "Failed to schedule",
       },
     };
@@ -372,6 +393,81 @@ const preSchedule = asyncHandler(async (req, res) => {
     await auditService(audit_data, plan.organization_id);
     throw new ApiError(400, "Failed to schedule");
   }
+});
+
+const preScheduleFromPortal = asyncHandler(async (req, res) => {
+  const { slug } = req.params;
+  const plan = await getPlanDetailsBySlugService(slug);
+  if (!plan) throw new ApiError(404, "Organization not found");
+  if (req.user.organization_id !== plan.organization_id) {
+    throw new ApiError(403, "You cannot schedule visits for this organization");
+  }
+
+  const scheduleData = { ...req.body };
+  if (scheduleData.other_host) {
+    const { name, department, phone, email } = scheduleData.other_host;
+    if (![name, department, phone, email].every((value) => typeof value === "string" && value.trim())) {
+      throw new ApiError(400, "Other host name, department, phone, and email are required");
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      throw new ApiError(400, "Enter a valid other host email address");
+    }
+    const [departmentExists] = await sql`
+      SELECT id FROM "Departments"
+      WHERE organization_id = ${plan.organization_id}
+        AND name = ${department.trim()}
+      LIMIT 1
+    `;
+    if (!departmentExists) throw new ApiError(400, "Select a valid department");
+    scheduleData.other_host = {
+      name: name.trim(),
+      department: department.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+    };
+  } else if (typeof scheduleData.employee_email !== "string" || !scheduleData.employee_email.trim()) {
+    throw new ApiError(400, "Select an employee to meet");
+  }
+
+  const [total_visitors] = await sql`
+    SELECT COUNT(*)::int AS total_visitors
+    FROM "Users"
+    WHERE organization_id = ${plan.organization_id}
+      AND role = 'visitor'
+  `;
+  if (plan.no_of_visitors <= total_visitors.total_visitors) {
+    throw new ApiError(403, "Visitor limit reached");
+  }
+
+  const otpTarget = scheduleData.other_host?.email || scheduleData.employee_email;
+  if (String(scheduleData.otp_email || "").trim().toLowerCase() !== String(otpTarget || "").trim().toLowerCase()) {
+    throw new ApiError(400, "Verify the selected host email before scheduling");
+  }
+  await consumeEmailOtp(scheduleData.otp_email, scheduleData.otp);
+
+  const authenticatedScheduleData = {
+    ...scheduleData,
+    login_user: req.user,
+  };
+  const { otp, otp_email, visitor_otp, ...auditScheduleData } = authenticatedScheduleData;
+  const appointment = await preScheduleService(authenticatedScheduleData, req.ip, plan);
+  if (!appointment) throw new ApiError(400, "Failed to schedule");
+
+  await auditService({
+    ip: req.ip,
+    action: "preschedule",
+    audit_record: {
+      updated_by: { email: req.user.email },
+      ...auditScheduleData,
+      message: "Appointment schedule successfully",
+    },
+  }, plan.organization_id);
+
+  getIO().emit("appointment_updated", {
+    type: "preschedule_created",
+    data: appointment,
+  });
+  return sendResponse(res, 200, appointment, "Appointment schedule successfully");
 });
 
 export const getGoogleCalendarStatus = async (req, res) => {
@@ -411,4 +507,4 @@ export const getGoogleCalendarStatus = async (req, res) => {
   }
 };
 
-export { chekIsApprove, submitApproval, preSchedule, sendOtp, verifyOtp };
+export { chekIsApprove, submitApproval, preSchedule, preScheduleFromPortal, sendOtp, verifyOtp };

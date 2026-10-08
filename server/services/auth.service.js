@@ -336,7 +336,7 @@ const updateMeService = async (data, user, ip) => {
         WHERE id = ${user.id}
     `;
     
-  if (user.role === "user" ) {
+  if (user.role === "user" || user.role === "employee") {
     await sql`
         UPDATE "Employee"
         SET
@@ -353,12 +353,13 @@ const updateMeService = async (data, user, ip) => {
             CONCAT(u.first_name, ' ', u.last_name) AS name,
             u.email,
             u.phone,
-            DATE(u.birth_date AT TIME ZONE 'Asia/Kolkata'),
+            DATE(u.birth_date AT TIME ZONE 'Asia/Kolkata') AS birth_date,
             u.role,
 
             e.position,
             e.company,
 
+            d.id AS department_id,
             d.name AS department
 
         FROM "Users" u

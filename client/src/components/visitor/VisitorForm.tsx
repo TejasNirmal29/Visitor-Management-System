@@ -154,6 +154,7 @@ export default function VisitorForm({
 
   const hasLaptop = watch("is_laptop");
   const hasVehicle = watch("is_vehicle");
+  const visitorEmail = watch("email");
   // const watchedDepartment = watch("department_id");
 
   const { data, isLoading } = useSearchEmployeesQuery({
@@ -172,6 +173,13 @@ export default function VisitorForm({
     useVisitorSendOtpMutation();
   const [verifyVisitorOtp, { isLoading: verifyVisitorOtpLoading }] =
     useVisitorVerifyOtpMutation();
+
+  useEffect(() => {
+    setVisitorOtp(["", "", "", "", "", ""]);
+    setVisitorOtpSent(false);
+    setVisitorEmailVerified(false);
+    setVisitorResendTimer(30);
+  }, [visitorEmail]);
 
   useEffect(() => {
     if (selectedEmployee || isOtherHost) return;
@@ -233,6 +241,7 @@ export default function VisitorForm({
       formData.append("last_name", data.last_name);
       formData.append("email", data.email);
       formData.append("phone", data.phone);
+      formData.append("visitor_otp", visitorOtp.join(""));
       formData.append("company", data.company || "");
       formData.append("position", data.position || "");
       formData.append("purpose", data.purpose || "");

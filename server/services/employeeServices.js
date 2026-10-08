@@ -115,13 +115,14 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, 
 };
 
 const preScheduleService = async (
-  { visitors, date_time, employee_email, login_user },
+  { visitors, date_time, employee_email, login_user, other_host },
   ip, plan
 ) => {
   let amp = [];
   let vs = [];
 
-  const [employee] = await sql`
+  let employee = null;
+  if (!other_host) [employee] = await sql`
         SELECT
             e.id AS employee_id,
             e.user_id,
@@ -137,10 +138,11 @@ const preScheduleService = async (
         JOIN "Users" u
             ON u.id = e.user_id
         WHERE u.email = ${employee_email}
+          AND u.organization_id = ${plan.organization_id}
     `;
 
-  const preschedule_by = login_user ? login_user : employee_email;
-  if (!employee) {
+  const preschedule_by = login_user?.email || employee_email;
+  if (!other_host && !employee) {
     const audit_data = {
       ip: ip,
       action: "preschedule_failed",
@@ -187,16 +189,20 @@ const preScheduleService = async (
 
       let [ampp] = await sql`
                 INSERT INTO "Appointments"
-                ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position", "organization_id")
+                ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email")
                 VALUES (
-                  ${employee.employee_id},
+                  ${employee?.employee_id ?? null},
                   ${existingVisitor.id},
                   ${true},
                   ${date_time},
                   ${true},
                   ${v.company},
                   ${v.position},
-                  ${plan.organization_id}
+                  ${plan.organization_id},
+                  ${other_host?.name ?? null},
+                  ${other_host?.department ?? null},
+                  ${other_host?.phone ?? null},
+                  ${other_host?.email ?? null}
                 )
                 RETURNING *
             `;
@@ -241,16 +247,20 @@ const preScheduleService = async (
       // Create appointment
       let [ampp] = await sql`
                 INSERT INTO "Appointments"
-                ("employee_id", "visitor_id", "is_preschedule", "date_time","is_approve", "visitor_company", "visitor_position", "organization_id")
+                ("employee_id", "visitor_id", "is_preschedule", "date_time","is_approve", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email")
                 VALUES (
-                  ${employee.employee_id},
+                  ${employee?.employee_id ?? null},
                   ${visitor.id},
                   ${true},
                   ${date_time},
                   ${true},
                   ${v.company},
                   ${v.position},
-                  ${plan.organization_id}
+                  ${plan.organization_id},
+                  ${other_host?.name ?? null},
+                  ${other_host?.department ?? null},
+                  ${other_host?.phone ?? null},
+                  ${other_host?.email ?? null}
                 )
                 RETURNING *
             `;
@@ -279,6 +289,8 @@ const preScheduleService = async (
       .join("\n")}
 `;
 
+  const hostEmail = other_host?.email || employee_email;
+  const hostName = other_host?.name || (employee ? `${employee.first_name} ${employee.last_name}` : "the selected host");
   const event = {
     summary: `${plan.organization_name} Visitor Meeting`,
 
@@ -292,7 +304,7 @@ const preScheduleService = async (
 
     attendees: [
       // Employee
-      employee_email,
+      hostEmail,
 
       // Visitors
       ...visitors.map((visitor) => visitor.email),
@@ -300,9 +312,10 @@ const preScheduleService = async (
   };
   // The meeting belongs on the selected employee's calendar. `login_user` is
   // the admin who created it and may not have a connected calendar.
-  const invitationRecipients = [...new Set([employee_email, ...visitors.map((visitor) => visitor.email)])];
+  const invitationRecipients = [...new Set([hostEmail, ...visitors.map((visitor) => visitor.email)])];
   let invitation_delivery;
   try {
+    if (other_host) throw new Error("Other hosts do not have a connected calendar account");
     await scheduleEvent(event, employee.user_id);
     invitation_delivery = {
       channel: "google_calendar",
@@ -317,8 +330,8 @@ const preScheduleService = async (
         sendEmail({
           to,
           subject: `${plan.organization_name} visitor meeting invitation`,
-          text: `${plan.organization_name} has scheduled a visitor meeting for ${new Date(date_time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}.\n\n${visitors.map((visitor) => `${visitor.first_name} ${visitor.last_name} (${visitor.email})`).join("\n")}`,
-          html: `<p>${escapeHtml(plan.organization_name)} has scheduled a visitor meeting for <strong>${new Date(date_time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</strong>.</p><ul>${visitors.map((visitor) => `<li>${escapeHtml(visitor.first_name)} ${escapeHtml(visitor.last_name)} (${escapeHtml(visitor.email)})</li>`).join("")}</ul>`,
+          text: `${plan.organization_name} has scheduled a visitor meeting with ${hostName}${other_host ? ` (${other_host.department})` : ""} for ${new Date(date_time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}.\n\n${visitors.map((visitor) => `${visitor.first_name} ${visitor.last_name} (${visitor.email})`).join("\n")}`,
+          html: `<p>${escapeHtml(plan.organization_name)} has scheduled a visitor meeting with ${escapeHtml(hostName)} for <strong>${new Date(date_time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</strong>.</p>${other_host ? `<p>Department: ${escapeHtml(other_host.department)}<br>Email: ${escapeHtml(other_host.email)}<br>Phone: ${escapeHtml(other_host.phone)}</p>` : ""}<ul>${visitors.map((visitor) => `<li>${escapeHtml(visitor.first_name)} ${escapeHtml(visitor.last_name)} (${escapeHtml(visitor.email)})</li>`).join("")}</ul>`,
         }),
       ),
     );

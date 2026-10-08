@@ -55,6 +55,14 @@ export interface PreSchedulePayload {
   employee_email: string | "";
   date_time: string;
   visitors: PreScheduleVisitor[];
+  other_host?: {
+    name: string;
+    department: string;
+    phone: string;
+    email: string;
+  };
+  otp_email: string;
+  otp: string;
   /** Logged-in admin user object, or empty for public employee self-serve */
   login_user:
     | string
@@ -67,6 +75,8 @@ export interface PreSchedulePayload {
         organization_id?: string | null;
       };
 }
+
+export type PortalPreSchedulePayload = Omit<PreSchedulePayload, "login_user">;
 
 export type VisitorCheckInArgs = {
   slug: string | null;
@@ -194,6 +204,16 @@ export const visitorApi = api.injectEndpoints({
       extraOptions: { skipToast: true },
     }),
 
+    portalPreScheduleVisitor: builder.mutation<ApiResponse<PreScheduleResult>, PortalPreSchedulePayload>({
+      query: ({ slug, ...body }) => ({
+        url: `/api/v1/employee/preschedule/portal/${slug}`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Appointments", "Visitor"],
+      extraOptions: { skipToast: true },
+    }),
+
     // VISITOR CHECK-IN
     // visitorCheckIn: builder.mutation<
     //   ApiResponse,
@@ -266,6 +286,7 @@ export const {
   useGetEmployeesQuery,
   useVisitorCheckInMutation,
   usePreScheduleVisitorMutation,
+  usePortalPreScheduleVisitorMutation,
   useEmpoyeeSendOtpMutation,
   useEmpoyeeVerifyOtpMutation,
   useVisitorSendOtpMutation,

@@ -165,6 +165,8 @@ export default function PreSchedule() {
         employee_email: empEmail,
         visitors: data.visitors,
         login_user: "",
+        otp_email: empEmail,
+        otp: otp.join(""),
       }).unwrap();
 
       reset();

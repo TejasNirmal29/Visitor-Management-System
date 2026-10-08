@@ -1,10 +1,12 @@
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
-    useEmpoyeeSendOtpMutation,
-    useEmpoyeeVerifyOtpMutation,
-    usePreScheduleVisitorMutation,
+    usePortalPreScheduleVisitorMutation,
+    useGetOrganizationDepartmentsQuery,
+    useVisitorSendOtpMutation,
+    useVisitorVerifyOtpMutation,
 } from "@/lib/features/visitor-check-in/visitorApi";
 import z from "zod";
 import { useEffect, useState } from "react";
@@ -29,13 +31,13 @@ import {
 } from "@/components/ui/select";
 import { FormLabel } from "@/components/form/FormFields";
 import { visitorSchema } from "@/schema/visitorSchema";
-import OTPVerification from "@/components/OTPVerification";
 import EmployeeSearchSelect from "@/components/EmployeeSearchSelect";
 import { useSearchEmployeesQuery, type SearchEmployee } from "@/lib/features/employee/employeeApi";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import VisitorCard from "@/pages/employee/VisitorCard";
 import { toast } from "sonner";
+import OTPVerification from "@/components/OTPVerification";
 
 const singleVisitorSchema = visitorSchema.pick({
     first_name: true,
@@ -65,11 +67,8 @@ export default function PreScheduleForm() {
     const [date, setDate] = useState<Date>();
     const [time, setTime] = useState("");
     const [selectedEmployee, setSelectedEmployee] = useState<SearchEmployee | null>(null);
-
-    // Google Calendar connection (Step 2)
-    // const [googleConnected, setGoogleConnected] = useState(isGoogleCalendarConnected);
-
-    // OTP fields (Step 4)
+    const [isOtherHost, setIsOtherHost] = useState(false);
+    const [otherHost, setOtherHost] = useState({ name: "", department: "", phone: "", email: "" });
     const [otp, setOtp] = useState(["", "", "", "", "", ""]);
     const [otpSent, setOtpSent] = useState(false);
     const [otpVerified, setOtpVerified] = useState(false);
@@ -84,9 +83,9 @@ export default function PreScheduleForm() {
     // const queryParams = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
     // const status = queryParams.get("status");
 
-    const [sendOtp, { isLoading: sendOtpLoading }] = useEmpoyeeSendOtpMutation();
-    const [verifyOtp, { isLoading: verifyOtpLoading }] = useEmpoyeeVerifyOtpMutation();
-    const [preScheduleVisitor, { isLoading: isSubmitting }] = usePreScheduleVisitorMutation();
+    const [preScheduleVisitor, { isLoading: isSubmitting }] = usePortalPreScheduleVisitorMutation();
+    const [sendOtp, { isLoading: sendOtpLoading }] = useVisitorSendOtpMutation();
+    const [verifyOtp, { isLoading: verifyOtpLoading }] = useVisitorVerifyOtpMutation();
 
     const {
         control,
@@ -133,10 +132,67 @@ export default function PreScheduleForm() {
     });
 
     const employees = employeeData?.data || [];
+    const { data: departments = [] } = useGetOrganizationDepartmentsQuery();
+    const otpEmail = isOtherHost ? otherHost.email.trim() : selectedEmployee?.email.trim() ?? "";
+
+    useEffect(() => {
+        setOtp(["", "", "", "", "", ""]);
+        setOtpSent(false);
+        setOtpVerified(false);
+        setResendTimer(30);
+    }, [otpEmail]);
+
+    useEffect(() => {
+        if (!otpSent || resendTimer <= 0) return;
+        const timer = setTimeout(() => setResendTimer((remaining) => remaining - 1), 1000);
+        return () => clearTimeout(timer);
+    }, [otpSent, resendTimer]);
+
+    const handleSendOtp = async () => {
+        if (!otpEmail) return;
+        try {
+            await sendOtp({ email: otpEmail }).unwrap();
+            setOtpSent(true);
+            setOtpVerified(false);
+            setResendTimer(30);
+        } catch (error) {
+            console.error(error);
+            toast.error("Could not send the verification code.");
+        }
+    };
+
+    const handleResendOtp = async () => {
+        if (!otpEmail) return;
+        try {
+            setResendLoading(true);
+            await sendOtp({ email: otpEmail }).unwrap();
+            setOtp(["", "", "", "", "", ""]);
+            setResendTimer(30);
+        } catch (error) {
+            console.error(error);
+            toast.error("Could not resend the verification code.");
+        } finally {
+            setResendLoading(false);
+        }
+    };
+
+    const handleVerifyOtp = async () => {
+        try {
+            await verifyOtp({ email: otpEmail, otp: otp.join("") }).unwrap();
+            setOtpVerified(true);
+        } catch (error) {
+            console.error(error);
+            toast.error("The verification code is invalid or expired.");
+        }
+    };
 
     // Form submission
     const onSubmit = async (data: FormValues) => {
-        if (!date || !time || !selectedEmployee?.email) return;
+        if (!date || !time || (!isOtherHost && !selectedEmployee?.email)) return;
+        if (isOtherHost && (!otherHost.name.trim() || !otherHost.department || !otherHost.phone.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otherHost.email.trim()))) {
+            toast.error("Enter the other host’s name, department, phone, and a valid email.");
+            return;
+        }
         // if (!slug) {
         //     console.error("Organization slug is required for pre-schedule");
         //     return;
@@ -150,18 +206,18 @@ export default function PreScheduleForm() {
             const result = await preScheduleVisitor({
                 slug: user?.slug ?? null,
                 date_time,
-                employee_email: selectedEmployee.email,
+                employee_email: isOtherHost ? "" : selectedEmployee?.email ?? "",
                 visitors: data.visitors,
-                login_user: user
-                    ? {
-                        id: user.id,
-                        first_name: user.first_name ?? "",
-                        last_name: user.last_name ?? "",
-                        email: user.email ?? "",
-                        phone: user.phone ?? "",
-                        organization_id: user.organization_id ?? null,
-                      }
-                    : "",
+                ...(isOtherHost ? {
+                    other_host: {
+                        name: otherHost.name.trim(),
+                        department: otherHost.department,
+                        phone: otherHost.phone.trim(),
+                        email: otherHost.email.trim(),
+                    },
+                } : {}),
+                otp_email: otpEmail,
+                otp: otp.join(""),
             }).unwrap();
 
             const delivery = result.data?.invitation_delivery;
@@ -177,6 +233,8 @@ export default function PreScheduleForm() {
             setDate(undefined);
             setTime("");
             setSelectedEmployee(null);
+            setIsOtherHost(false);
+            setOtherHost({ name: "", department: "", phone: "", email: "" });
             setOtp(["", "", "", "", "", ""]);
             setOtpSent(false);
             setOtpVerified(false);
@@ -187,111 +245,27 @@ export default function PreScheduleForm() {
         }
     };
 
-    const handleSendOtp = async () => {
-        if (!selectedEmployee?.email) return;
-        try {
-            await sendOtp({
-                employee_email: selectedEmployee.email,
-            }).unwrap();
-            setOtpSent(true);
-            setResendTimer(30);
-        } catch (error) {
-            console.log(error);
-        }
-    };
-
-    const handleResendOtp = async () => {
-        if (!selectedEmployee?.email) return;
-        try {
-            setResendLoading(true);
-            await sendOtp({
-                employee_email: selectedEmployee.email,
-            }).unwrap();
-            setOtp(["", "", "", "", "", ""]);
-            setResendTimer(30);
-            const firstInput = document.getElementById("otp-0") as HTMLInputElement;
-            firstInput?.focus();
-        } catch (error) {
-            console.log(error);
-        } finally {
-            setResendLoading(false);
-        }
-    };
-
-    const handleVerifyOtp = async () => {
-        if (!selectedEmployee?.email) return;
-        try {
-            const enteredOtp = otp.join("");
-            await verifyOtp({
-                email: selectedEmployee.email,
-                otp: enteredOtp,
-            }).unwrap();
-            setOtpVerified(true);
-        } catch (error) {
-            console.log(error);
-        }
-    };
-
-    // Resend timer
-    useEffect(() => {
-        let interval: NodeJS.Timeout;
-        if (otpSent && resendTimer > 0) {
-            interval = setInterval(() => {
-                setResendTimer((prev) => prev - 1);
-            }, 1000);
-        }
-        return () => clearInterval(interval);
-    }, [otpSent, resendTimer]);
-
-    // Step checks
-    // const isStep1Complete = date && time && selectedEmployee;
-    // const isStep2Complete = googleConnected;
-    // const isStep3Complete = isValid;
-    // const canSendOtp = isStep1Complete && isStep2Complete && isStep3Complete && !otpSent;
-
-
     const isStep1Complete = !!date && !!time;
 
-    const isEmployeeSelected = !!selectedEmployee;
+    const isEmployeeSelected = isOtherHost || !!selectedEmployee;
 
     const isStep2Complete =
-        isEmployeeSelected && isGoogleCalendarConnected;
+        isEmployeeSelected && (isOtherHost || isGoogleCalendarConnected);
 
     const isStep3Complete = isValid;
+    const isOtherHostValid =
+        !isOtherHost ||
+        (!!otherHost.name.trim() &&
+            !!otherHost.department &&
+            !!otherHost.phone.trim() &&
+            /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otherHost.email.trim()));
 
-    const canSendOtp =
+    const canScheduleBase =
         isStep1Complete &&
         isEmployeeSelected &&
         isStep2Complete &&
-        isStep3Complete &&
-        !otpSent;
-
-if (!isGoogleCalendarConnected) {
-    return (
-        <div className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-4 max-w-xl">
-            <p className="text-sm font-medium text-yellow-800">
-                Your Google Calendar is not connected.
-            </p>
-
-            <p className="text-sm text-yellow-700 mt-1">
-                Please connect your Google Calendar first from
-                Settings to enable appointment scheduling.
-            </p>
-
-            <Button
-                type="button"
-                variant="outline"
-                className="mt-4"
-                onClick={() => {
-                    window.location.href = "/admin/settings";
-                }}
-            >
-                Go to Settings
-            </Button>
-        </div>
-    );
-}
-        
+        isOtherHostValid &&
+        isStep3Complete;
     return (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 max-w-xl">
             {/* STEP 1: Schedule Details */}
@@ -372,9 +346,9 @@ if (!isGoogleCalendarConnected) {
             {isStep1Complete && (
                 <div className="rounded-2xl border bg-white p-4 space-y-4">
                     <div>
-                        <h2 className="text-lg font-semibold">Select Employee</h2>
+                        <h2 className="text-lg font-semibold">Select Who to Meet</h2>
                         <p className="text-sm text-muted-foreground">
-                            Who will you be meeting?
+                            Search for an employee or choose Other to enter host details.
                         </p>
                     </div>
 
@@ -388,37 +362,51 @@ if (!isGoogleCalendarConnected) {
                         setSelectedEmployee={setSelectedEmployee}
                         debounced={debounced}
                         setDebounced={setDebounced}
+                        onSelectOther={setIsOtherHost}
                     />
+                    {!isOtherHost && selectedEmployee && !isGoogleCalendarConnected && (
+                        <div className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-3">
+                            <p className="text-sm font-medium text-yellow-800">Your Google Calendar is not connected.</p>
+                            <p className="mt-1 text-sm text-yellow-700">Connect it in Settings to schedule a meeting with this employee.</p>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="mt-3"
+                                onClick={() => { window.location.href = "/org/settings"; }}
+                            >
+                                Go to Settings
+                            </Button>
+                        </div>
+                    )}
+                    {isOtherHost && (
+                        <div className="grid grid-cols-1 gap-4 rounded-xl border bg-white p-4 sm:grid-cols-2">
+                            <label className="space-y-2 text-sm font-medium">
+                                <span>Person to meet</span>
+                                <Input value={otherHost.name} onChange={(event) => setOtherHost({ ...otherHost, name: event.target.value })} placeholder="Enter the person's name" required />
+                            </label>
+                            <label className="space-y-2 text-sm font-medium">
+                                <span>Department</span>
+                                <Select value={otherHost.department} onValueChange={(department) => setOtherHost({ ...otherHost, department })}>
+                                    <SelectTrigger className="h-11 w-full rounded-md"><SelectValue placeholder="Select department" /></SelectTrigger>
+                                    <SelectContent className="max-h-72">
+                                        {departments.map((department) => <SelectItem key={department.id} value={department.name}>{department.name}</SelectItem>)}
+                                    </SelectContent>
+                                </Select>
+                            </label>
+                            <label className="space-y-2 text-sm font-medium">
+                                <span>Phone</span>
+                                <Input type="tel" value={otherHost.phone} onChange={(event) => setOtherHost({ ...otherHost, phone: event.target.value })} placeholder="Enter their phone number" required />
+                            </label>
+                            <label className="space-y-2 text-sm font-medium">
+                                <span>Email</span>
+                                <Input type="email" value={otherHost.email} onChange={(event) => setOtherHost({ ...otherHost, email: event.target.value })} placeholder="Enter their email address" required />
+                            </label>
+                        </div>
+                    )}
                 </div>
             )}
 
-            {/* STEP 2: Connect Google Calendar (shown after employee selected) */}
-            {/* {isStep1Complete && !googleConnected && ( */}
-            {/* {isEmployeeSelected && !isGoogleCalendarConnected && (
-                <div className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-3 max-w-xl">
-                    <p className="text-sm font-medium text-yellow-800">
-                        Your Google Calendar is not connected.
-                    </p>
-
-                    <p className="text-sm text-yellow-700 mt-1">
-                        Please connect your Google Calendar first from
-                        Settings to enable appointment scheduling.
-                    </p>
-
-                    <Button
-                        type="button"
-                        variant="outline"
-                        className="mt-3"
-                        onClick={() => {
-                            window.location.href = "/admin/settings";
-                        }}
-                    >
-                        Go to Settings
-                    </Button>
-                </div>
-            )} */}
-
-            {/* STEP 3: Add Visitor Details (shown after Google connected) */}
+            {/* Add visitor details after choosing a host */}
             {isStep2Complete && (
                 <div className="space-y-5">
                     {/* <div className="rounded-2xl border bg-white p-4">
@@ -462,16 +450,9 @@ if (!isGoogleCalendarConnected) {
                 </div>
             )}
 
-            {/* STEP 4: OTP Verification (shown after visitors added) */}
-            {otpSent && !otpVerified && (
-                <div className="rounded-2xl border bg-white p-5 space-y-5">
-                    <div>
-                        {/* <h3 className="font-semibold text-lg">Step 4: Verify OTP</h3> */}
-                        <p className="text-sm text-muted-foreground leading-5">
-                            Enter the 6 digit OTP sent to {selectedEmployee?.email}
-                        </p>
-                    </div>
-
+            {canScheduleBase && otpSent && !otpVerified && (
+                <div className="rounded-2xl border bg-white p-5 space-y-4">
+                    <p className="text-sm text-muted-foreground">Enter the verification code sent to {otpEmail}.</p>
                     <OTPVerification
                         otp={otp}
                         setOtp={setOtp}
@@ -486,28 +467,23 @@ if (!isGoogleCalendarConnected) {
 
             {/* Footer */}
             <div className="border-t p-4 flex justify-end">
-                {!canSendOtp && !otpSent ? (
+                {!canScheduleBase ? (
                     <Button type="button" disabled className="bg-maroon hover:bg-maroon-dark">
                         {!isStep1Complete
                             ? "Fill Schedule & Select Employee First"
-                            : !isGoogleCalendarConnected
+                            : !isOtherHost && selectedEmployee && !isGoogleCalendarConnected
                                 ? "Connect Google Calendar First"
-                                : !isStep3Complete
-                                    ? "Add Visitor Details First"
+                            : !isOtherHostValid
+                                ? "Enter Other Host Details"
+                            : !isStep3Complete
+                                ? "Add Visitor Details First"
+                                : !otpVerified
+                                    ? "Verify Host Email First"
                                     : "Complete Form"}
                     </Button>
-                ) : !otpSent ? (
-                    <Button
-                        type="button"
-                        onClick={handleSendOtp}
-                        disabled={sendOtpLoading}
-                        className="bg-maroon hover:bg-maroon-dark"
-                    >
-                        {sendOtpLoading ? "Sending OTP..." : "Send OTP"}
-                    </Button>
                 ) : !otpVerified ? (
-                    <Button type="button" disabled className="bg-maroon hover:bg-maroon-dark">
-                        Verify OTP First
+                    <Button type="button" onClick={otpSent ? undefined : handleSendOtp} disabled={sendOtpLoading || otpSent} className="bg-maroon hover:bg-maroon-dark">
+                        {otpSent ? "Enter Verification Code" : sendOtpLoading ? "Sending OTP..." : "Send OTP"}
                     </Button>
                 ) : (
                     <Button

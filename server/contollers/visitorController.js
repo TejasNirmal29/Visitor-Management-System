@@ -133,6 +133,15 @@ const checkIn = asyncHandler(async (req, res) => {
   if(org_plan.no_of_visitors <= total_visitors.total_visitors){
     throw new ApiError(403, "Visitor limit reach, renew plan")
   }
+
+  const [verifiedOtp] = await sql`
+    DELETE FROM "EmailOtp"
+    WHERE email = ${req.body.email}
+      AND otp = ${req.body.visitor_otp}
+      AND expires_at > NOW()
+    RETURNING id
+  `;
+  if (!verifiedOtp) throw new ApiError(401, "Email verification code is invalid or expired");
   
   let loggedin_user = null;
   if (req.body.loggedin_user) {
@@ -154,7 +163,8 @@ const checkIn = asyncHandler(async (req, res) => {
     org_plan
   );
 
-  const updated_by = loggedin_user ?? req.body;
+  const { visitor_otp, otp, otp_email, ...auditRequestData } = req.body;
+  const updated_by = loggedin_user ?? auditRequestData;
 
   if (appointment) {
     
@@ -178,7 +188,7 @@ const checkIn = asyncHandler(async (req, res) => {
     await auditService({
       ip: req.ip,
       action: "checkin",
-      audit_record: { updated_by, ...req.body, message: "check-in failed" },
+      audit_record: { updated_by, ...auditRequestData, message: "check-in failed" },
     },org_plan.organization_id);
     throw new ApiError(400, null, "check-in failed");
   }

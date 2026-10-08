@@ -28,6 +28,20 @@ export const visitorSchema = z.object({
 
 export const walkinSchema = visitorSchema.extend({
     purpose: z.string().min(1, "Purpose is required"),
+}).superRefine((values, context) => {
+    if (values.employee_id !== "other") return;
+    if (!values.other_person_name?.trim()) {
+        context.addIssue({ code: "custom", path: ["other_person_name"], message: "Person to meet is required" });
+    }
+    if (!values.other_department?.trim()) {
+        context.addIssue({ code: "custom", path: ["other_department"], message: "Department is required" });
+    }
+    if (!values.other_person_phone?.trim()) {
+        context.addIssue({ code: "custom", path: ["other_person_phone"], message: "Phone is required" });
+    }
+    if (!values.other_person_email?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.other_person_email.trim())) {
+        context.addIssue({ code: "custom", path: ["other_person_email"], message: "Enter a valid email" });
+    }
 });
 
 export type VisitorFormValues =

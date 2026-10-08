@@ -885,6 +885,10 @@ export default function CheckIn() {
             is_vehicle: false,
             vehicle_no: "",
             employee_id: "",
+            other_person_name: "",
+            other_department: "",
+            other_person_phone: "",
+            other_person_email: "",
         },
         mode: "onChange"
     });
@@ -893,13 +897,11 @@ export default function CheckIn() {
     const hasVehicle = watch("is_vehicle") ?? false;
     const visitorEmail = watch("email");
 
-    // Reset email verification when email changes
     useEffect(() => {
         setVisitorEmailVerified(false);
         setVisitorOtpSent(false);
         setVisitorOtp(["", "", "", "", "", ""]);
     }, [visitorEmail]);
-
     const resetForm = () => {
         reset({
             first_name: "",
@@ -916,6 +918,10 @@ export default function CheckIn() {
             is_vehicle: false,
             vehicle_no: "",
             employee_id: "",
+            other_person_name: "",
+            other_department: "",
+            other_person_phone: "",
+            other_person_email: "",
         });
 
         setCapturedImage(null);
@@ -963,6 +969,13 @@ export default function CheckIn() {
             formData.append("company", data.company || "");
             formData.append("position", data.position || "");
             formData.append("employee_id", data.employee_id);
+            formData.append("visitor_otp", visitorOtp.join(""));
+            if (data.employee_id === "other") {
+                formData.append("other_person_name", data.other_person_name?.trim() || "");
+                formData.append("other_department", data.other_department?.trim() || "");
+                formData.append("other_person_phone", data.other_person_phone?.trim() || "");
+                formData.append("other_person_email", data.other_person_email?.trim() || "");
+            }
             formData.append(
         "loggedin_user",
         typeof loggedin_user === "string" ? "" : JSON.stringify(loggedin_user),
@@ -997,14 +1010,13 @@ export default function CheckIn() {
         }
     };
 
-    // Walk-in email verification handlers
     const handleSendVisitorOtp = async () => {
         try {
             const email = watch("email");
             if (!email) return;
-
             await sendVisitorOtp({ email }).unwrap();
             setVisitorOtpSent(true);
+            setVisitorResendTimer(30);
         } catch (err) {
             console.error(err);
         }
@@ -1012,11 +1024,7 @@ export default function CheckIn() {
 
     const handleVerifyVisitorOtp = async () => {
         try {
-            const enteredOtp = visitorOtp.join("");
-            await verifyVisitorOtp({
-                email: watch("email"),
-                otp: enteredOtp,
-            }).unwrap();
+            await verifyVisitorOtp({ email: watch("email"), otp: visitorOtp.join("") }).unwrap();
             setVisitorEmailVerified(true);
         } catch (err) {
             console.error(err);
@@ -1036,15 +1044,10 @@ export default function CheckIn() {
         }
     };
 
-    // Email OTP timer
     useEffect(() => {
-        let interval: NodeJS.Timeout;
-        if (visitorOtpSent && visitorResendTimer > 0) {
-            interval = setInterval(() => {
-                setVisitorResendTimer((prev) => prev - 1);
-            }, 1000);
-        }
-        return () => clearInterval(interval);
+        if (!visitorOtpSent || visitorResendTimer <= 0) return;
+        const timer = setTimeout(() => setVisitorResendTimer((remaining) => remaining - 1), 1000);
+        return () => clearTimeout(timer);
     }, [visitorOtpSent, visitorResendTimer]);
 
     useEffect(() => {

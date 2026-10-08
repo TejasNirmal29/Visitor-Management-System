@@ -78,6 +78,7 @@ import {
 import {
     selectUser,
 } from "@/lib/features/auth/authSlice";
+import { toast } from "sonner";
 
 // ─────────────────────────────────────
 // SCHEMA
@@ -97,9 +98,7 @@ const profileSchema = z
       .string()
       .min(10, "Phone number is required"),
 
-    birth_date: z
-      .string()
-      .min(1, "Birth date is required"),
+    birth_date: z.string().optional(),
 
     position: z.string().optional(),
 
@@ -227,20 +226,24 @@ export default function Profile() {
 
         try {
 
-            await updateMe(
-                values
-            ).unwrap();
+            await updateMe({
+                ...values,
+                birth_date: values.birth_date || undefined,
+            }).unwrap();
+            toast.success("Profile updated successfully.");
 
         } catch (err) {
 
-            console.log(err);
+            console.error(err);
+            toast.error("Could not update your profile. Please check the form and try again.");
         }
     };
 
 
     const onError = (err: any) => {
-        console.log(err);
-        
+        console.error(err);
+        const firstError = Object.values(err)[0] as { message?: string } | undefined;
+        toast.error(firstError?.message || "Please complete the required profile fields.");
     }
 
     const initials = `${user?.first_name?.charAt(0) || ""}${user?.last_name?.charAt(0) || ""}`;

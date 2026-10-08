@@ -12,10 +12,9 @@ import type {
 import { FieldGroup, FieldSet } from "@/components/ui/field";
 
 import { Laptop, Car } from "lucide-react";
-
 import { Button } from "@/components/ui/button";
 
-import { CustomInputField } from "../form/FormFields";
+import { CustomInputField, SelectField } from "../form/FormFields";
 // FormLabel and visitorSchema are unused here; WalkinFormValues is used instead
 import {
   useSearchEmployeesQuery,
@@ -23,6 +22,7 @@ import {
 } from "@/lib/features/employee/employeeApi";
 import EmployeeSearchSelect from "../EmployeeSearchSelect";
 import OTPVerification from "../OTPVerification";
+import { useGetOrganizationDepartmentsQuery } from "@/lib/features/visitor-check-in/visitorApi";
 import type { WalkinFormValues } from "@/schema/visitorSchema";
 
 // type AppointmentFormValues = z.infer<
@@ -88,6 +88,7 @@ export default function CheckInForm({
 }: CheckInFormProps) {
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [debounced, setDebounced] = useState("");
+  const [isOtherHost, setIsOtherHost] = useState(false);
 
   useEffect(() => {
     if (selectedEmployee) return;
@@ -107,6 +108,7 @@ export default function CheckInForm({
   );
 
   const employees = data?.data || [];
+  const { data: departments = [] } = useGetOrganizationDepartmentsQuery();
 
   return (
     <FieldGroup className="max-w-xl">
@@ -128,7 +130,43 @@ export default function CheckInForm({
                 debounced={debounced}
                 setDebounced={setDebounced}
                 errorMsg={errorMsg}
+                onSelectOther={setIsOtherHost}
               />
+              {isOtherHost && (
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <CustomInputField<WalkinFormValues>
+                    name="other_person_name"
+                    label="Person to meet"
+                    placeholder="Enter the person's name"
+                    control={control}
+                    rules={{ required: "Enter the name of the person you are meeting." }}
+                  />
+                  <SelectField<WalkinFormValues>
+                    name="other_department"
+                    label="Department"
+                    control={control}
+                    placeholder="Select department"
+                    options={departments.map((department) => ({ label: department.name, value: department.name }))}
+                    rules={{ required: "Select the person's department." }}
+                  />
+                  <CustomInputField<WalkinFormValues>
+                    name="other_person_phone"
+                    label="Phone"
+                    placeholder="Enter their phone number"
+                    type="tel"
+                    control={control}
+                    rules={{ required: "Enter the person's phone number." }}
+                  />
+                  <CustomInputField<WalkinFormValues>
+                    name="other_person_email"
+                    label="Email"
+                    placeholder="Enter their email address"
+                    type="email"
+                    control={control}
+                    rules={{ required: "Enter the person's email address." }}
+                  />
+                </div>
+              )}
             </div>
           )}
 
@@ -182,54 +220,32 @@ export default function CheckInForm({
                 control={control}
               />
 
-              {/* Email verification - WALK-IN ONLY */}
               {isWalkIn && showVisitorEmailVerification && (
                 <div className="mt-3">
                   {!visitorEmailVerified && !visitorOtpSent ? (
                     <Button
                       type="button"
                       onClick={handleSendVisitorOtp}
-                      disabled={
-                        !watch("email") ||
-                        !!errors.email ||
-                        sendVisitorOtpLoading
-                      }
+                      disabled={!watch("email") || !!errors.email || sendVisitorOtpLoading}
                       className="bg-maroon hover:bg-maroon-dark"
                     >
-                      {sendVisitorOtpLoading
-                        ? "Sending OTP..."
-                        : "Verify Email"}
+                      {sendVisitorOtpLoading ? "Sending OTP..." : "Verify Email"}
                     </Button>
                   ) : visitorEmailVerified ? (
-                    <div className="text-sm font-medium text-green-600">
-                      ✓ Email verified
-                    </div>
+                    <div className="text-sm font-medium text-green-600">✓ Email verified</div>
                   ) : null}
                 </div>
               )}
+
             </div>
           </div>
 
-          {/* OTP Verification - WALK-IN ONLY */}
           {isWalkIn && visitorOtpSent && !visitorEmailVerified && (
             <div className="rounded-2xl border bg-white p-5 space-y-5">
               <div>
                 <h3 className="font-semibold text-lg">Verify Email OTP</h3>
-                <p className="text-sm text-muted-foreground">
-                  Enter the OTP sent to your email
-                </p>
+                <p className="text-sm text-muted-foreground">Enter the OTP sent to your email</p>
               </div>
-
-              {/* <OTPVerification
-                                otp={visitorOtp}
-                                setOtp={setVisitorOtp}
-                                verifyOtpLoading={verifyVisitorOtpLoading}
-                                resendLoading={visitorResendLoading}
-                                resendTimer={visitorResendTimer}
-                                handleVerifyOtp={handleVerifyVisitorOtp}
-                                handleResendOtp={handleResendVisitorOtp}
-                            /> */}
-
               <OTPVerification
                 otp={visitorOtp!}
                 setOtp={setVisitorOtp!}
