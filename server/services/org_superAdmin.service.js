@@ -258,8 +258,8 @@ const addEmployeeService = async (
   const [emp] = await sql`
         INSERT INTO "Employee"
         ("company", "department", "position", "user_id")
-        VALUES
-        (${company}, ${department}, ${position}, ${user_.id})
+    VALUES
+        (${company}, ${department || null}, ${position || null}, ${user_.id})
         RETURNING *
     `;
   const publicAppUrl = getPublicAppUrl();

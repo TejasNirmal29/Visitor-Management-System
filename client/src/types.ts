@@ -108,7 +108,7 @@ export interface AppointmentRow {
   is_rejected: boolean;
   pass_id: string | null;
   // ── Employee ───────────────────────────────
-  employee_id: string;
+  employee_id: string | null;
   employee_position: string | null;
   department: string | null;
   // ── Employee User ──────────────────────────
@@ -116,6 +116,10 @@ export interface AppointmentRow {
   employee_last_name: string;
   employee_email: string;
   employee_phone: string;
+  other_person_name?: string | null;
+  other_department?: string | null;
+  other_person_phone?: string | null;
+  other_person_email?: string | null;
   // ── Visitor ────────────────────────────────
   visitor_id: string;
   visitor_position: string | null;

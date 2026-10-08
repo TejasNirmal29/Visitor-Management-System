@@ -9,6 +9,7 @@ import crypto from "crypto";
 import {
   checkInService,
   getAllDepartmentsService,
+  getOrganizationDepartmentsService,
   getEmployeesService,
   visitorInfoService,
 } from "../services/visitorService.js";
@@ -116,7 +117,7 @@ const checkIn = asyncHandler(async (req, res) => {
   const org_plan = await getPlanDetailsBySlugService(slug)
 
   const planStorageMB = org_plan.storage_gb * 1024;
-  const fileSizeMB = req.file.size / (1024 * 1024);
+  const fileSizeMB = req.file ? req.file.size / (1024 * 1024) : 0;
 
   if (org_plan.storage_used + fileSizeMB > planStorageMB) {
       throw new ApiError(400, "Storage limit exceeded");
@@ -132,7 +133,6 @@ const checkIn = asyncHandler(async (req, res) => {
   if(org_plan.no_of_visitors <= total_visitors.total_visitors){
     throw new ApiError(403, "Visitor limit reach, renew plan")
   }
-  console.log(req.body);
   
   let loggedin_user = null;
   if (req.body.loggedin_user) {
@@ -149,7 +149,7 @@ const checkIn = asyncHandler(async (req, res) => {
 
   const appointment = await checkInService(
     { ...req.body, loggedin_user },
-    req.file,
+    req.file ?? null,
     req.ip,
     org_plan
   );
@@ -189,6 +189,11 @@ const getAllDepartments = asyncHandler(async (req, res) => {
   sendResponse(res, 201, departments, "All Departments");
 });
 
+const getOrganizationDepartments = asyncHandler(async (req, res) => {
+  const departments = await getOrganizationDepartmentsService(req.user.organization_id);
+  sendResponse(res, 201, departments, "Organization departments");
+});
+
 const getEmployees = asyncHandler(async (req, res) => {
   const { dept_id } = req.params;
   const employees = await getEmployeesService(dept_id);
@@ -204,6 +209,7 @@ const visitorInfo = asyncHandler(async (req, res) => {
 export {
   checkIn,
   getAllDepartments,
+  getOrganizationDepartments,
   getEmployees,
   verifyOtp,
   sendOtp,

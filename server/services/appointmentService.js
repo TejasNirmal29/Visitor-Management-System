@@ -207,6 +207,10 @@ export const getAppointmentsService = async ({
         eu.email ILIKE ${`%${search}%`}
         OR eu.first_name ILIKE ${`%${search}%`}
         OR eu.last_name ILIKE ${`%${search}%`}
+        OR a.other_person_name ILIKE ${`%${search}%`}
+        OR a.other_department ILIKE ${`%${search}%`}
+        OR a.other_person_phone ILIKE ${`%${search}%`}
+        OR a.other_person_email ILIKE ${`%${search}%`}
         OR vu.email ILIKE ${`%${search}%`}
         OR vu.first_name ILIKE ${`%${search}%`}
         OR vu.last_name ILIKE ${`%${search}%`}
@@ -262,10 +266,14 @@ export const getAppointmentsService = async ({
       e.department,
 
       -- Employee User
-      eu.first_name AS employee_first_name,
-      eu.last_name AS employee_last_name,
+      COALESCE(a.other_person_name, eu.first_name) AS employee_first_name,
+      CASE WHEN a.other_person_name IS NOT NULL THEN '' ELSE eu.last_name END AS employee_last_name,
       eu.email AS employee_email,
       eu.phone AS employee_phone,
+      a.other_person_name,
+      a.other_department,
+      a.other_person_phone,
+      a.other_person_email,
 
       -- Visitor
       v.id AS visitor_id,
@@ -284,9 +292,9 @@ export const getAppointmentsService = async ({
       vu.email AS visitor_email,
       vu.phone AS visitor_phone
     FROM "Appointments" a
-    JOIN "Employee" e ON e.id = a.employee_id
+    LEFT JOIN "Employee" e ON e.id = a.employee_id
     JOIN "Visitors" v ON v.id = a.visitor_id
-    JOIN "Users" eu ON eu.id = e.user_id
+    LEFT JOIN "Users" eu ON eu.id = e.user_id
     JOIN "Users" vu ON vu.id = v.user_id
     WHERE a.organization_id = ${login_user.organization_id} AND ${whereClause}
     ORDER BY ${orderClause}
@@ -297,9 +305,9 @@ export const getAppointmentsService = async ({
   const [countResult] = await sql`
     SELECT COUNT(*) AS total
     FROM "Appointments" a
-    JOIN "Employee" e ON e.id = a.employee_id
+    LEFT JOIN "Employee" e ON e.id = a.employee_id
     JOIN "Visitors" v ON v.id = a.visitor_id
-    JOIN "Users" eu ON eu.id = e.user_id
+    LEFT JOIN "Users" eu ON eu.id = e.user_id
     JOIN "Users" vu ON vu.id = v.user_id
     WHERE a.organization_id = ${login_user.organization_id} AND ${whereClause}
   `;

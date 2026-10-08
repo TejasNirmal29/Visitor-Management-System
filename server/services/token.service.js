@@ -49,6 +49,8 @@ export const getPlanDetailsBySlugService = async (org_slug) => {
       o.name AS organization_name,
       o.slug,
       o.storage_used,
+      admin.email AS organization_admin_email,
+      admin.first_name AS organization_admin_first_name,
       
 
       p.id AS plan_id,
@@ -61,6 +63,8 @@ export const getPlanDetailsBySlugService = async (org_slug) => {
     FROM "Organizations" o
     JOIN "Plans" p
       ON p.id = o.plan_id
+    LEFT JOIN "Users" admin
+      ON admin.id = o.org_admin_id
     WHERE o.slug = ${org_slug}
   `;
 

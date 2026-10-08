@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 // import { format } from "date-fns"
 import { Button } from "../ui/button";
-import { CustomInputField } from "../form/FormFields";
+import { CustomInputField, SelectField } from "../form/FormFields";
 // import { Calendar } from "@/components/ui/calendar"
 import {
   useVisitorCheckInMutation,
@@ -83,6 +83,18 @@ const steps = [
   { title: "Additional", subtitle: "Laptop & vehicle info" },
 ];
 
+const otherHostDepartments = [
+  "HR",
+  "Admin",
+  "Sales",
+  "Marketing",
+  "IT",
+  "Purchase / Procurement",
+  "Services",
+  "Logistics",
+  "Accounts",
+].map((department) => ({ label: department, value: department }));
+
 // ─── Main form ─────────────────────────────────────────────────────────────────
 export default function VisitorForm({
   slug,
@@ -94,6 +106,7 @@ export default function VisitorForm({
   const [step, setStep] = useState(0);
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [selectedEmployee, setSelectedEmployee] = useState<any>(null);
+  const [isOtherHost, setIsOtherHost] = useState(false);
   const [debounced, setDebounced] = useState("");
   // Visitor Email OTP
   const [visitorOtp, setVisitorOtp] = useState(["", "", "", "", "", ""]);
@@ -128,6 +141,10 @@ export default function VisitorForm({
       is_vehicle: false,
       vehicle_no: "",
       employee_id: "",
+      other_person_name: "",
+      other_department: "",
+      other_person_phone: "",
+      other_person_email: "",
       // department_id: "",
     },
     mode: "onChange",
@@ -157,18 +174,20 @@ export default function VisitorForm({
     useVisitorVerifyOtpMutation();
 
   useEffect(() => {
-    if (selectedEmployee) return;
+    if (selectedEmployee || isOtherHost) return;
 
     const timer = setTimeout(() => {
       setDebounced(employeeSearch);
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [employeeSearch, selectedEmployee]);
+  }, [employeeSearch, selectedEmployee, isOtherHost]);
   // ── Navigation ────────────────────────────────────────────────────────────
   const nextStep = async () => {
     const fieldMap: Record<number, (keyof VisitorFormValues)[]> = {
-      0: ["employee_id", "purpose"],
+      0: isOtherHost
+        ? ["employee_id", "purpose", "other_person_name", "other_department", "other_person_phone", "other_person_email"]
+        : ["employee_id", "purpose"],
       1: ["first_name", "last_name", "phone", "email"],
       2: ["company"],
     };
@@ -225,6 +244,12 @@ export default function VisitorForm({
 
       // Employee
       formData.append("employee_id", data.employee_id);
+      if (isOtherHost) {
+        formData.append("other_person_name", data.other_person_name?.trim() || "");
+        formData.append("other_department", data.other_department?.trim() || "");
+        formData.append("other_person_phone", data.other_person_phone?.trim() || "");
+        formData.append("other_person_email", data.other_person_email?.trim() || "");
+      }
 
       // Photo file
       if (capturedFile) {
@@ -384,7 +409,47 @@ export default function VisitorForm({
                   debounced={debounced}
                   setDebounced={setDebounced}
                   errorMsg={errors?.employee_id?.message ?? null}
+                  onSelectOther={setIsOtherHost}
                 />
+
+                {isOtherHost && (
+                  <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <CustomInputField<VisitorFormValues>
+                      name="other_person_name"
+                      label="Person to meet"
+                      placeholder="Enter the person's name"
+                      control={control}
+                      rules={{ required: "Enter the name of the person you are meeting." }}
+                    />
+                    <SelectField<VisitorFormValues>
+                      name="other_department"
+                      label="Department"
+                      control={control}
+                      placeholder="Select department"
+                      options={otherHostDepartments}
+                      rules={{ required: "Enter the person's department." }}
+                    />
+                    <CustomInputField<VisitorFormValues>
+                      name="other_person_phone"
+                      label="Phone"
+                      placeholder="Enter their phone number"
+                      type="tel"
+                      control={control}
+                      rules={{ required: "Enter the person's phone number." }}
+                    />
+                    <CustomInputField<VisitorFormValues>
+                      name="other_person_email"
+                      label="Email"
+                      placeholder="Enter their email address"
+                      type="email"
+                      control={control}
+                      rules={{
+                        required: "Enter the person's email address.",
+                        pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email address." },
+                      }}
+                    />
+                  </div>
+                )}
 
                 <div className="mt-4">
                   <CustomInputField<VisitorFormValues>

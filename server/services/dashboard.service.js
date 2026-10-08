@@ -144,10 +144,14 @@ const pastAppointmentsService = async ({
             e.department,
 
             -- Employee User
-            eu.first_name AS employee_first_name,
-            eu.last_name AS employee_last_name,
+            COALESCE(a.other_person_name, eu.first_name) AS employee_first_name,
+            CASE WHEN a.other_person_name IS NOT NULL THEN '' ELSE eu.last_name END AS employee_last_name,
             eu.email AS employee_email,
             eu.phone AS employee_phone,
+            a.other_person_name,
+            a.other_department,
+            a.other_person_email,
+            a.other_person_phone,
 
             -- Visitor
             v.id AS visitor_id,
@@ -162,13 +166,13 @@ const pastAppointmentsService = async ({
 
         FROM "Appointments" a
 
-        JOIN "Employee" e
+        LEFT JOIN "Employee" e
             ON e.id = a.employee_id
 
         JOIN "Visitors" v
             ON v.id = a.visitor_id
 
-        JOIN "Users" eu
+        LEFT JOIN "Users" eu
             ON eu.id = e.user_id
 
         JOIN "Users" vu
@@ -188,6 +192,10 @@ const pastAppointmentsService = async ({
                 OR eu.email ILIKE ${'%' + (search || '') + '%'}
                 OR eu.first_name ILIKE ${'%' + (search || '') + '%'}
                 OR eu.last_name ILIKE ${'%' + (search || '') + '%'}
+                OR a.other_person_name ILIKE ${'%' + (search || '') + '%'}
+                OR a.other_department ILIKE ${'%' + (search || '') + '%'}
+                OR a.other_person_email ILIKE ${'%' + (search || '') + '%'}
+                OR a.other_person_phone ILIKE ${'%' + (search || '') + '%'}
 
                 OR vu.email ILIKE ${'%' + (search || '') + '%'}
                 OR vu.first_name ILIKE ${'%' + (search || '') + '%'}
@@ -227,13 +235,13 @@ const pastAppointmentsService = async ({
 
         FROM "Appointments" a
 
-        JOIN "Employee" e
+        LEFT JOIN "Employee" e
             ON e.id = a.employee_id
 
         JOIN "Visitors" v
             ON v.id = a.visitor_id
 
-        JOIN "Users" eu
+        LEFT JOIN "Users" eu
             ON eu.id = e.user_id
 
         JOIN "Users" vu
@@ -249,6 +257,10 @@ const pastAppointmentsService = async ({
                 OR eu.email ILIKE ${'%' + search + '%'}
                 OR eu.first_name ILIKE ${'%' + search + '%'}
                 OR eu.last_name ILIKE ${'%' + search + '%'}
+                OR a.other_person_name ILIKE ${'%' + search + '%'}
+                OR a.other_department ILIKE ${'%' + search + '%'}
+                OR a.other_person_email ILIKE ${'%' + search + '%'}
+                OR a.other_person_phone ILIKE ${'%' + search + '%'}
 
                 OR vu.email ILIKE ${'%' + search + '%'}
                 OR vu.first_name ILIKE ${'%' + search + '%'}
@@ -1703,11 +1715,16 @@ const downloadAppointmentsService = async ({
             v.photo    AS visitor_img,
 
             e.position AS employee_position,
+            employee_department.name AS employee_department_name,
 
-            eu.first_name AS employee_first_name,
-            eu.last_name  AS employee_last_name,
+            COALESCE(a.other_person_name, eu.first_name) AS employee_first_name,
+            CASE WHEN a.other_person_name IS NOT NULL THEN '' ELSE eu.last_name END AS employee_last_name,
             eu.email      AS employee_email,
             eu.phone      AS employee_phone,
+            a.other_person_name,
+            a.other_department,
+            a.other_person_email,
+            a.other_person_phone,
 
             vu.first_name AS visitor_first_name,
             vu.last_name  AS visitor_last_name,
@@ -1715,9 +1732,10 @@ const downloadAppointmentsService = async ({
             vu.phone      AS visitor_phone
 
         FROM "Appointments" a
-        JOIN "Employee" e ON e.id = a.employee_id
+        LEFT JOIN "Employee" e ON e.id = a.employee_id
+        LEFT JOIN "Departments" employee_department ON employee_department.id = e.department
         JOIN "Visitors" v ON v.id = a.visitor_id
-        JOIN "Users" eu ON eu.id = e.user_id
+        LEFT JOIN "Users" eu ON eu.id = e.user_id
         JOIN "Users" vu ON vu.id = v.user_id
 
         WHERE a.organization_id = ${login_user.organization_id || null} 
@@ -1744,6 +1762,9 @@ const downloadAppointmentsService = async ({
         EmployeeEmail: item.employee_email || "-",
         EmployeePhone: item.employee_phone || "-",
         EmployeePosition: item.employee_position || "-",
+        HostDepartment: item.other_department || item.employee_department_name || "-",
+        HostEmail: item.other_person_email || item.employee_email || "-",
+        HostPhone: item.other_person_phone || item.employee_phone || "-",
 
         PreScheduled: item.is_preschedule ? "Yes" : "No",
         Approved: item.is_approve ? "Yes" : "No",

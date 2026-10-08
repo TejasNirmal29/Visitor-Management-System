@@ -19,6 +19,10 @@ export const visitorSchema = z.object({
   vehicle_no: z.string().optional(),
   // department_id: z.string().min(1, "Department is required"),
   employee_id: z.string().min(1, "Employee is required"),
+  other_person_name: z.string().optional(),
+  other_department: z.string().optional(),
+  other_person_phone: z.string().optional(),
+  other_person_email: z.string().optional(),
 });
 
 

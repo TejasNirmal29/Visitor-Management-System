@@ -420,9 +420,9 @@ jobs:
 
             docker compose -f compose.yaml --env-file .env.production config --quiet
 
-            docker compose -f compose.yaml --env-file .env.production up -d --force-recreate --no-build --remove-orphans
-
-            docker compose -f compose.yaml --env-file .env.production ps
+            # Keep the current app serving against the old schema until the
+            # additive/backward-compatible migration has completed.
+            docker compose -f compose.yaml --env-file .env.production up -d database
 
             DB_USER="$(grep '^DB_USER=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
             DB_NAME="$(grep '^DB_NAME=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
@@ -444,6 +444,10 @@ jobs:
 
             echo "Running visitmi_migration.sql..."
             cat server/db/init/visitmi_migration.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_USER}" -d "${DB_NAME}"
+
+            docker compose -f compose.yaml --env-file .env.production up -d --force-recreate --no-build --remove-orphans
+
+            docker compose -f compose.yaml --env-file .env.production ps
 
             wait_for_url() {
               local url="$1"

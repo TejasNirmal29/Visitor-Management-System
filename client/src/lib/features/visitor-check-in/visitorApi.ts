@@ -35,6 +35,10 @@ export interface CheckInPayload {
   vehicle_no?: string;
 
   employee_id: string;
+  other_person_name?: string;
+  other_department?: string;
+  other_person_phone?: string;
+  other_person_email?: string;
 }
 
 export interface PreScheduleVisitor {
@@ -93,6 +97,15 @@ export interface ApiResponse<T = unknown> {
   data: T;
 }
 
+export interface PreScheduleResult {
+  invitation_delivery?: {
+    channel: "google_calendar" | "email";
+    total: number;
+    sent: number;
+    failed: number;
+  };
+}
+
 export type CheckSlugOrganization = {
   id: string;
   name: string;
@@ -143,6 +156,18 @@ export const visitorApi = api.injectEndpoints({
       providesTags: ["Department"],
     }),
 
+    getOrganizationDepartments: builder.query<Department[], void>({
+      query: () => ({
+        url: "/api/v1/visitors/admin/departments",
+        method: "GET",
+      }),
+      extraOptions: {
+        skipToast: true,
+      },
+      transformResponse: (response: ApiResponse<Department[]>) => response.data,
+      providesTags: ["Department"],
+    }),
+
     // GET EMPLOYEES BY DEPARTMENT
     getEmployees: builder.query<Employee[], string>({
       query: (dept_id) => ({
@@ -158,7 +183,7 @@ export const visitorApi = api.injectEndpoints({
       providesTags: ["Employees"],
     }),
 
-    preScheduleVisitor: builder.mutation<ApiResponse, PreSchedulePayload>({
+    preScheduleVisitor: builder.mutation<ApiResponse<PreScheduleResult>, PreSchedulePayload>({
       query: ({ slug, ...body }) => ({
         url: `/api/v1/employee/preschedule/${slug}`,
         method: "POST",
@@ -166,6 +191,7 @@ export const visitorApi = api.injectEndpoints({
       }),
 
       invalidatesTags: ["Appointments", "Visitor"],
+      extraOptions: { skipToast: true },
     }),
 
     // VISITOR CHECK-IN
@@ -236,6 +262,7 @@ export const visitorApi = api.injectEndpoints({
 export const {
   useCheckSlugQuery,
   useGetDepartmentsQuery,
+  useGetOrganizationDepartmentsQuery,
   useGetEmployeesQuery,
   useVisitorCheckInMutation,
   usePreScheduleVisitorMutation,

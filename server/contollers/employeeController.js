@@ -152,367 +152,49 @@ const generateOTP = () => {
   return Math.floor(100000 + Math.random() * 900000).toString();
 };
 
+const approvalPage = (title, message, form = "") => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font:16px Arial,sans-serif;background:#f5f7f8;display:grid;place-items:center;min-height:100vh;margin:0}.card{background:white;padding:32px;border-radius:16px;max-width:440px;box-shadow:0 8px 30px #0001;text-align:center}button{border:0;border-radius:8px;padding:12px 22px;color:white;background:#167c58;font-size:16px;cursor:pointer}</style></head><body><main class="card"><h1>${title}</h1><p>${message}</p>${form}</main></body></html>`;
+
+// Email security scanners issue GET requests automatically. Keep this route
+// read-only and require an explicit POST from the recipient to record a choice.
 const chekIsApprove = asyncHandler(async (req, res) => {
-  const is_approve = req.query.is_approve === "true";
-  const org_slug = req.query.org_slug
+  if (req.query.is_approve !== "true" && req.query.is_approve !== "false") {
+    throw new ApiError(400, "is_approve must be true or false");
+  }
+  const decision = req.query.is_approve === "true" ? "approve" : "reject";
+  const orgSlug = String(req.query.org_slug || "").replace(/[&<>"']/g, "");
+  const appointmentId = String(req.params.appointment_id || "").replace(/[&<>"']/g, "");
+  const form = `<form method="post" action="/api/v1/employee/is-approve/${appointmentId}"><input type="hidden" name="is_approve" value="${decision === "approve"}"><input type="hidden" name="org_slug" value="${orgSlug}"><button type="submit">Confirm ${decision}</button></form>`;
+  res.type("html").send(approvalPage(`Confirm ${decision}`, `Please confirm that you want to ${decision} this appointment.`, form));
+});
+
+const submitApproval = asyncHandler(async (req, res) => {
+  const rawDecision = req.body?.is_approve;
+  if (![true, false, "true", "false"].includes(rawDecision)) {
+    throw new ApiError(400, "is_approve must be true or false");
+  }
+  const is_approve = rawDecision === true || rawDecision === "true";
+  const org_slug = req.body.org_slug;
   const { appointment_id } = req.params;
-  const { amp, visitor, org } = await chekIsApproveService(
-    is_approve,
-    appointment_id,
-    req.ip, req.user, org_slug
+  const { amp, visitor, org, already_decided } = await chekIsApproveService(
+    is_approve, appointment_id, req.ip, null, org_slug
   );
-  // console.log(req.user.email);
+  if (already_decided) {
+    return res.type("html").send(approvalPage("Appointment already processed", "This appointment has already been approved or rejected."));
+  }
 
-  const user = req.body?.user || {};
-
-  const audit_data = {
+  await auditService({
     ip: req.ip,
     action: "checkin_approval",
-    audit_record: {
-      updated_by: {
-        email: user.email || amp.employee_email,
-        name: `${user.first_name || amp.employee_first_name} ${
-          user.last_name || amp.employee_last_name
-        }`,
-        phone: user.phone || amp.employee_phone,
-        
-      },
-      ...amp,
-      visitor,
-      message: "Data is updated successfully",
-    },
-  };
-  const org_id = org.id
-  await auditService(audit_data, org_id);
-  res.send(`'
-        <!DOCTYPE html>
-            <html lang="en">
-            <head>
-            <meta charset="UTF-8" />
-            <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-            <title>VisitMi Appointment Status</title>
-
-            <link rel="preconnect" href="https://fonts.googleapis.com" />
-            <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-
-            <link
-                href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Inter:wght@300;400;500;600&display=swap"
-                rel="stylesheet"
-            />
-
-            <style>
-                * {
-                margin: 0;
-                padding: 0;
-                box-sizing: border-box;
-                }
-
-                body {
-                
-                min-height: 100vh;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                background: linear-gradient(135deg, #f7f5f1, #f1ece5);
-                font-family:'Times New Roman';
-                padding: 24px;
-                color: #1f2937;
-                }
-
-                .card {
-                width: 100%;
-                max-width: 460px;
-                background: #ffffff;
-                border-radius: 32px;
-                padding: 42px 34px;
-                position: relative;
-                overflow: hidden;
-                border: 1px solid #ebe7df;
-                box-shadow: 0 20px 60px rgba(15, 23, 42, 0.08);
-                }
-
-                .brand {
-                text-align: center;
-                margin-bottom: 30px;
-                }
-
-                .brand h2 {
-                ;
-                font-size: 34px;
-                font-weight: 400;
-                color: #2f3b2f;
-                letter-spacing: 0.5px;
-                }
-
-                .brand span {
-                display: inline-block;
-                margin-top: 4px;
-                font-size: 13px;
-                color: #9ca3af;
-                letter-spacing: 0.12em;
-                text-transform: uppercase;
-                }
-
-                .top-line {
-                position: absolute;
-                top: 0;
-                left: 24px;
-                right: 24px;
-                height: 5px;
-                border-radius: 0 0 14px 14px;
-                background: ${is_approve ? "#16a34a" : "#dc2626"};
-                }
-
-                .icon-wrap {
-                width: 92px;
-                height: 92px;
-                margin: auto;
-                border-radius: 50%;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                margin-bottom: 28px;
-
-                background: ${is_approve ? "#ecfdf3" : "#fef2f2"};
-                box-shadow: 0 0 0 12px ${
-                  is_approve ? "#dcfce766" : "#fee2e255"
-                };
-                }
-
-                h1 {
-                
-                font-size: 38px;
-                line-height: 1.15;
-                text-align: center;
-                margin-bottom: 16px;
-                color: #111827;
-                }
-
-                .subtitle {
-                text-align: center;
-                color: #6b7280;
-                font-size: 15px;
-                line-height: 1.7;
-                margin-bottom: 30px;
-                }
-
-                .visitor-card {
-                background: #f9fafb;
-                border: 1px solid #ece7df;
-                border-radius: 22px;
-                padding: 22px;
-                margin-bottom: 28px;
-                }
-
-                .visitor-title {
-                font-size: 12px;
-                font-weight: 600;
-                letter-spacing: 0.14em;
-                text-transform: uppercase;
-                color: #9ca3af;
-                margin-bottom: 18px;
-                }
-
-                .info-row {
-                display: flex;
-                justify-content: space-between;
-                gap: 16px;
-                padding: 10px 0;
-                border-bottom: 1px dashed #e5e7eb;
-                }
-
-                .info-row:last-child {
-                border-bottom: none;
-                padding-bottom: 0;
-                }
-
-                .label {
-                color: #6b7280;
-                font-size: 14px;
-                }
-
-                .value {
-                color: #111827;
-                font-size: 14px;
-                font-weight: 500;
-                text-align: right;
-                }
-
-                .badge {
-                width: fit-content;
-                margin: auto;
-                display: flex;
-                align-items: center;
-                gap: 10px;
-                padding: 12px 22px;
-                border-radius: 999px;
-                font-size: 13px;
-                font-weight: 700;
-                letter-spacing: 0.08em;
-
-                background: ${is_approve ? "#dcfce7" : "#fee2e2"};
-                color: ${is_approve ? "#15803d" : "#b91c1c"};
-                }
-
-                .dot {
-                width: 9px;
-                height: 9px;
-                border-radius: 50%;
-                background: ${is_approve ? "#15803d" : "#b91c1c"};
-                }
-
-                .footer {
-                margin-top: 36px;
-                padding-top: 22px;
-                border-top: 1px solid #ece7df;
-                text-align: center;
-                }
-
-                .footer .company {
-                
-                font-size: 22px;
-                color: #2f3b2f;
-                margin-bottom: 4px;
-                }
-
-                .footer p {
-                color: #9ca3af;
-                font-size: 12px;
-                letter-spacing: 0.05em;
-                }
-
-                @media (max-width: 520px) {
-                .card {
-                    padding: 36px 24px;
-                }
-
-                h1 {
-                    font-size: 32px;
-                }
-
-                .info-row {
-                    flex-direction: column;
-                    gap: 6px;
-                }
-
-                .value {
-                    text-align: left;
-                }
-                }
-            </style>
-            </head>
-
-            <body>
-
-            <div class="card">
-
-                <div class="top-line"></div>
-
-                <div class="brand">
-                <h2>${org.name} VisitMi</h2>
-        
-                </div>
-
-                <div class="icon-wrap">
-
-                ${
-                  is_approve
-                    ? `
-                    <svg width="44" height="44" fill="none" stroke="#16a34a"
-                    stroke-width="2.5" stroke-linecap="round"
-                    stroke-linejoin="round" viewBox="0 0 24 24">
-
-                    <circle cx="12" cy="12" r="10"/>
-                    <polyline points="8 12 11 15 16 9"/>
-
-                    </svg>
-                `
-                    : `
-                    <svg width="44" height="44" fill="none" stroke="#dc2626"
-                    stroke-width="2.5" stroke-linecap="round"
-                    stroke-linejoin="round" viewBox="0 0 24 24">
-
-                    <circle cx="12" cy="12" r="10"/>
-                    <line x1="15" y1="9" x2="9" y2="15"/>
-                    <line x1="9" y1="9" x2="15" y2="15"/>
-
-                    </svg>
-                `
-                }
-
-                </div>
-
-                <h1>
-                Appointment <br />
-                ${is_approve ? "Approved" : "Denied"}
-                </h1>
-
-                <p class="subtitle">
-                Your response has been recorded successfully.
-                ${
-                  is_approve
-                    ? "The visitor has been notified about the approval."
-                    : "The visitor has been notified about the denial."
-                }
-                </p>
-
-                <div class="visitor-card">
-
-                <div class="visitor-title">
-                    Visitor Information
-                </div>
-
-                <div class="info-row">
-                    <div class="label">Full Name</div>
-                    <div class="value">${escapeHtml(visitor.full_name)}</div>
-                </div>
-
-                <div class="info-row">
-                    <div class="label">Email</div>
-                    <div class="value">${escapeHtml(visitor.email)}</div>
-                </div>
-
-                <div class="info-row">
-                    <div class="label">Phone</div>
-                    <div class="value">${escapeHtml(visitor.phone)}</div>
-                </div>
-
-                <div class="info-row">
-                    <div class="label">Company</div>
-                    <div class="value">${escapeHtml(visitor.company)}</div>
-                </div>
-
-                <div class="info-row">
-                    <div class="label">Position</div>
-                    <div class="value">${escapeHtml(visitor.position)}</div>
-                </div>
-
-                </div>
-
-                <div class="badge">
-                <span class="dot"></span>
-                ${is_approve ? "APPROVED" : "DENIED"}
-                </div>
-
-                <div class="footer">
-                <div class="company">VisitMi</div>
-                <p>Powered by Iravya</p>
-                </div>
-
-            </div>
-
-            </body>
-            </html>
-        
-    `);
-
-  const io = getIO();
-
-  io.emit("appointment_updated", {
+    audit_record: { updated_by: { email: amp.employee_email }, ...amp, visitor, message: "Data is updated successfully" },
+  }, org.id);
+  getIO().emit("appointment_updated", {
     type: is_approve ? "approved" : "denied",
-    data: {amp, visitor},
+    data: { amp, visitor },
   });
-  // sendResponse(res, 200, appoinment, is_approve?"Approved Meet":"Deny Meet")
+  return res.type("html").send(approvalPage(
+    is_approve ? "Appointment approved" : "Appointment rejected",
+    `The appointment for ${escapeHtml(visitor.full_name)} has been ${is_approve ? "approved" : "rejected"}.`,
+  ));
 });
 
 const sendOtp = asyncHandler(async (req, res) => {
@@ -729,4 +411,4 @@ export const getGoogleCalendarStatus = async (req, res) => {
   }
 };
 
-export { chekIsApprove, preSchedule, sendOtp, verifyOtp };
+export { chekIsApprove, submitApproval, preSchedule, sendOtp, verifyOtp };

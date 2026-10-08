@@ -35,6 +35,7 @@ import { useSearchEmployeesQuery, type SearchEmployee } from "@/lib/features/emp
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import VisitorCard from "@/pages/employee/VisitorCard";
+import { toast } from "sonner";
 
 const singleVisitorSchema = visitorSchema.pick({
     first_name: true,
@@ -58,7 +59,6 @@ export type FormValues = z.infer<typeof formSchema>;
 export default function PreScheduleForm() {
 // export default function PreScheduleForm({ slug }: PreScheduleFormProps) {
     const user = useSelector(selectUser)
-    const isGoogleCalendarConnected = user?.google_calendar_connected === true;
 
     // Schedule fields (Step 1)
     const [date, setDate] = useState<Date>();
@@ -146,7 +146,7 @@ export default function PreScheduleForm() {
         ).toISOString();
 
         try {
-            await preScheduleVisitor({
+            const result = await preScheduleVisitor({
                 slug: user?.slug ?? null,
                 date_time,
                 employee_email: selectedEmployee.email,
@@ -163,6 +163,15 @@ export default function PreScheduleForm() {
                     : "",
             }).unwrap();
 
+            const delivery = result.data?.invitation_delivery;
+            if (delivery?.failed) {
+                toast.error(
+                    `${delivery.failed} of ${delivery.total} meeting invitations could not be sent. The appointment was saved; please check email settings and resend the invitations.`,
+                );
+            } else {
+                toast.success("Appointment scheduled and invitations sent.");
+            }
+
             // Reset everything
             setDate(undefined);
             setTime("");
@@ -173,6 +182,7 @@ export default function PreScheduleForm() {
             reset();
         } catch (err) {
             console.log(err);
+            toast.error("Could not schedule the appointment. Please try again.");
         }
     };
 
@@ -243,8 +253,7 @@ export default function PreScheduleForm() {
 
     const isEmployeeSelected = !!selectedEmployee;
 
-    const isStep2Complete =
-        isEmployeeSelected && isGoogleCalendarConnected;
+    const isStep2Complete = isEmployeeSelected;
 
     const isStep3Complete = isValid;
 
@@ -256,32 +265,6 @@ export default function PreScheduleForm() {
         !otpSent;
 
     
-    if (!isGoogleCalendarConnected) {
-    return (
-        <div className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-4 max-w-xl">
-            <p className="text-sm font-medium text-yellow-800">
-                Your Google Calendar is not connected.
-            </p>
-
-            <p className="text-sm text-yellow-700 mt-1">
-                Please connect your Google Calendar first from
-                Settings to enable appointment scheduling.
-            </p>
-
-            <Button
-                type="button"
-                variant="outline"
-                className="mt-4"
-                onClick={() => {
-                    window.location.href = "/admin/settings";
-                }}
-            >
-                Go to Settings
-            </Button>
-        </div>
-    );
-}
-
     return (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 max-w-xl">
             {/* STEP 1: Schedule Details */}
@@ -478,13 +461,11 @@ export default function PreScheduleForm() {
             <div className="border-t p-4 flex justify-end">
                 {!canSendOtp && !otpSent ? (
                     <Button type="button" disabled className="bg-maroon hover:bg-maroon-dark">
-                        {!isStep1Complete
+                        {!isStep1Complete || !isEmployeeSelected
                             ? "Fill Schedule & Select Employee First"
-                            : !isGoogleCalendarConnected
-                                ? "Connect Google Calendar First"
-                                : !isStep3Complete
-                                    ? "Add Visitor Details First"
-                                    : "Complete Form"}
+                            : !isStep3Complete
+                                ? "Add Visitor Details First"
+                                : "Complete Form"}
                     </Button>
                 ) : !otpSent ? (
                     <Button
