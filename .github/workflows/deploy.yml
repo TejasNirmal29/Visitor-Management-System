@@ -287,15 +287,21 @@ jobs:
 
           DB_NAME="$(resolve_value "$DB_NAME_VAR" "$DB_NAME_SECRET" "$POSTGRES_DB_VAR")"
           DB_NAME="${DB_NAME:-$(resolve_value "" "$POSTGRES_DB_SECRET" "visitmi")}"
-          POSTGRES_USER="$(resolve_value "$POSTGRES_USER_VAR" "$POSTGRES_USER_SECRET" "")"
-          POSTGRES_PASSWORD="$(resolve_value "$POSTGRES_PASSWORD_VAR" "$POSTGRES_PASSWORD_SECRET" "")"
-          DB_USER="$(resolve_value "$DB_USER_VAR" "$DB_USER_SECRET" "$POSTGRES_USER")"
-          DB_USER="${DB_USER:-visitmi}"
-          DB_PASSWORD="$(resolve_value "$DB_PASSWORD_VAR" "$DB_PASSWORD_SECRET" "")"
-          DB_PASSWORD="${DB_PASSWORD:-$POSTGRES_PASSWORD}"
-          # Reuse the existing PostgreSQL credentials for migrations. They must
-          # identify the separately provisioned, least-privilege migration role;
-          # the checks below reject runtime or superuser accounts.
+          # Existing installations store the protected database administrator
+          # username in DB_USER and its password in POSTGRES_PASSWORD. Keep that
+          # connection only for controlled setup/migrations; never give it to
+          # the application container.
+          POSTGRES_USER="$(resolve_value "$POSTGRES_USER_VAR" "$POSTGRES_USER_SECRET" "$DB_USER_VAR")"
+          POSTGRES_USER="${POSTGRES_USER:-$(resolve_value "" "$DB_USER_SECRET" "visitmi")}"
+          POSTGRES_PASSWORD="$(resolve_value "$POSTGRES_PASSWORD_VAR" "$POSTGRES_PASSWORD_SECRET" "$DB_PASSWORD_VAR")"
+          POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(resolve_value "" "$DB_PASSWORD_SECRET" "")}"
+          if [[ -z "$POSTGRES_USER" || -z "$POSTGRES_PASSWORD" ]]; then
+            echo "❌ Existing DB_USER and POSTGRES_PASSWORD credentials are required for controlled database setup"
+            exit 1
+          fi
+          DB_USER="visitmi_runtime"
+          DB_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::${DB_PASSWORD}"
           DB_MIGRATION_USER="$POSTGRES_USER"
           DB_MIGRATION_PASSWORD="$POSTGRES_PASSWORD"
           JWT_SECRET="$(resolve_value "$JWT_SECRET_VAR" "$JWT_SECRET_SECRET" "change_me")"
@@ -333,8 +339,8 @@ jobs:
           APP_ENCRYPTION_KEY="$(resolve_value "$APP_ENCRYPTION_KEY_VAR" "$APP_ENCRYPTION_KEY_SECRET" "")"
           OTP_SECRET="$(resolve_value "$OTP_SECRET_VAR" "$OTP_SECRET_SECRET" "")"
 
-          if [[ -z "$DB_PASSWORD" ]]; then
-            echo "❌ DB_PASSWORD (or legacy POSTGRES_PASSWORD) is required for the runtime app role"
+          if [[ -z "$DB_PASSWORD" || ${#DB_PASSWORD} -lt 32 ]]; then
+            echo "❌ Failed to generate a strong runtime database password"
             exit 1
           fi
           if [[ -z "$DB_MIGRATION_USER" || -z "$DB_MIGRATION_PASSWORD" ]]; then
@@ -363,6 +369,8 @@ jobs:
           DB_PASSWORD_ESC="$(escape_dollars "$DB_PASSWORD")"
           DB_MIGRATION_USER_ESC="$(escape_dollars "$DB_MIGRATION_USER")"
           DB_MIGRATION_PASSWORD_ESC="$(escape_dollars "$DB_MIGRATION_PASSWORD")"
+          POSTGRES_USER_ESC="$(escape_dollars "$POSTGRES_USER")"
+          POSTGRES_PASSWORD_ESC="$(escape_dollars "$POSTGRES_PASSWORD")"
           JWT_SECRET_ESC="$(escape_dollars "$JWT_SECRET")"
           DATA_ROOT_ESC="$(escape_dollars "$DATA_ROOT")"
           APP_ENCRYPTION_KEY_ESC="$(escape_dollars "$APP_ENCRYPTION_KEY")"
@@ -405,8 +413,8 @@ jobs:
             printf 'DB_MIGRATION_USER=%s\n'        "${DB_MIGRATION_USER_ESC}"
             printf 'DB_MIGRATION_PASSWORD=%s\n'    "${DB_MIGRATION_PASSWORD_ESC}"
             printf 'POSTGRES_DB=%s\n'              "${DB_NAME_ESC}"
-            printf 'POSTGRES_USER=%s\n'            "${DB_USER_ESC}"
-            printf 'POSTGRES_PASSWORD=%s\n'        "${DB_PASSWORD_ESC}"
+            printf 'POSTGRES_USER=%s\n'            "${POSTGRES_USER_ESC}"
+            printf 'POSTGRES_PASSWORD=%s\n'        "${POSTGRES_PASSWORD_ESC}"
             printf 'DATA_ROOT=%s\n'                "${DATA_ROOT_ESC}"
             printf 'APP_URL=%s\n'                  "${APP_URL_ESC}"
             printf 'BACKEND_URL=%s\n'              "${BACKEND_URL_ESC}"
@@ -440,9 +448,11 @@ jobs:
             printf 'OTP_SECRET=%s\n'               "${OTP_SECRET_ESC}"
           } > .deploy/.env.production
 
-          # Runtime services get the application credentials only. Keep the
-          # privileged migration identity out of backend/backup containers.
-          grep -v '^DB_MIGRATION_' .deploy/.env.production > .deploy/.env.production.backend
+          # Backend env receives app credentials only. Keep administrator,
+          # migration, and backup-encryption credentials out of the backend.
+          # Compose injects admin/backup credentials into the trusted backup
+          # service separately.
+          grep -Ev '^(DB_MIGRATION_|POSTGRES_USER=|POSTGRES_PASSWORD=|BACKUP_ENCRYPTION_KEY=)' .deploy/.env.production > .deploy/.env.production.backend
 
           # scp-action runs in Docker; mode 600 blocks the copy step. Server sets 600 after deploy.
           chmod 644 .deploy/.env.production
@@ -532,6 +542,18 @@ jobs:
           target: "/opt/visitor-management-system"
           strip_components: 1
 
+      - name: Secure production environment files
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          port: 22
+          script: |
+            set -euo pipefail
+            chmod 600 /opt/visitor-management-system/.env.production
+            chmod 600 /opt/visitor-management-system/.env.production.backend
+
       - name: Cleanup deploy artifacts
         if: always()
         run: rm -rf .deploy
@@ -602,12 +624,14 @@ jobs:
 
             DB_USER="$(grep '^DB_USER=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
             DB_MIGRATION_USER="$(grep '^DB_MIGRATION_USER=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
+            POSTGRES_USER="$(grep '^POSTGRES_USER=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
             DB_NAME="$(grep '^DB_NAME=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
-            DB_USER="${DB_USER:-visitmi}"
-            DB_MIGRATION_USER="${DB_MIGRATION_USER:?DB_MIGRATION_USER is required}"
+            DB_USER="${DB_USER:-visitmi_runtime}"
+            DB_MIGRATION_USER="${DB_MIGRATION_USER:?Database administrator identity is required}"
+            POSTGRES_USER="${POSTGRES_USER:?Database administrator identity is required}"
             DB_NAME="${DB_NAME:-visitmi}"
-            if [ "${DB_USER}" = "${DB_MIGRATION_USER}" ]; then
-              echo "Refusing deployment: DB_USER must be a separate, non-privileged runtime login." >&2
+            if [ "${DB_USER}" = "${DB_MIGRATION_USER}" ] || [ "${DB_USER}" = "${POSTGRES_USER}" ]; then
+              echo "Refusing deployment: backend runtime login must be separate from the database administrator." >&2
               exit 1
             fi
 
@@ -624,26 +648,38 @@ jobs:
               sleep 2
             done
 
-            MIGRATION_ROLE_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" -c "SELECT (rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls) FROM pg_roles WHERE rolname = current_user")"
-            if [ "${MIGRATION_ROLE_READY}" != "t" ]; then
-              echo "Refusing migration: POSTGRES_USER must be the provisioned non-superuser migration login without CREATEDB, CREATEROLE, or BYPASSRLS." >&2
+            ADMIN_ROLE_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -U "${POSTGRES_USER}" -d "${DB_NAME}" -c "SELECT (rolcanlogin AND rolsuper) FROM pg_roles WHERE rolname = current_user")"
+            if [ "${ADMIN_ROLE_READY}" != "t" ] || [ "${DB_MIGRATION_USER}" != "${POSTGRES_USER}" ]; then
+              echo "Refusing role bootstrap: configured POSTGRES_USER must be the protected database administrator used by this deployment." >&2
               exit 1
             fi
-            APP_ROLE_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -v app_login="${DB_USER}" -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" <<'SQL'
-            SELECT (rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND pg_has_role(rolname, 'visitmi_app', 'MEMBER')) FROM pg_roles WHERE rolname = :'app_login';
+
+            echo "Preparing capability roles and restricted runtime login..."
+            docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER}" -d "${DB_NAME}" <<'SQL'
+            DO $$
+            BEGIN
+              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'visitmi_app') THEN CREATE ROLE visitmi_app NOLOGIN; END IF;
+              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'visitmi_audit_owner') THEN CREATE ROLE visitmi_audit_owner NOLOGIN; END IF;
+              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'visitmi_audit_maintenance') THEN CREATE ROLE visitmi_audit_maintenance NOLOGIN; END IF;
+            END $$;
+            ALTER ROLE visitmi_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+            ALTER ROLE visitmi_audit_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+            ALTER ROLE visitmi_audit_maintenance NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+            GRANT USAGE, CREATE ON SCHEMA public TO visitmi_audit_owner;
             SQL
-            )"
-            if [ "${APP_ROLE_READY}" != "t" ]; then
-              echo "Refusing deployment: DB_USER must already exist as a non-superuser LOGIN role." >&2
+
+            RUNTIME_ROLE_OWNERSHIP_SAFE="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -U "${POSTGRES_USER}" -d "${DB_NAME}" -c "SELECT NOT EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname = 'visitmi_runtime' AND (EXISTS (SELECT 1 FROM pg_class WHERE relowner = r.oid) OR EXISTS (SELECT 1 FROM pg_proc WHERE proowner = r.oid) OR EXISTS (SELECT 1 FROM pg_type WHERE typowner = r.oid) OR EXISTS (SELECT 1 FROM pg_database WHERE datdba = r.oid)))")"
+            if [ "${RUNTIME_ROLE_OWNERSHIP_SAFE}" != "t" ]; then
+              echo "Refusing runtime role transition: visitmi_runtime owns database objects that require an explicit ownership review." >&2
               exit 1
             fi
 
             CAPABILITY_ROLES_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" -c "SELECT count(*) = 3 FROM pg_roles WHERE rolname = ANY(ARRAY['visitmi_app', 'visitmi_audit_owner', 'visitmi_audit_maintenance']) AND NOT rolcanlogin")"
             if [ "${CAPABILITY_ROLES_READY}" != "t" ]; then
-              echo "Refusing migration: provision visitmi_app, visitmi_audit_owner, and visitmi_audit_maintenance as NOLOGIN roles first." >&2
+              echo "Refusing migration: required capability roles could not be provisioned." >&2
               exit 1
             fi
-            MIGRATION_OWNERSHIP_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" -c "SELECT pg_has_role(current_user, 'visitmi_audit_owner', 'MEMBER') AND has_schema_privilege(current_user, 'public', 'CREATE') AND has_schema_privilege('visitmi_audit_owner', 'public', 'CREATE') AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'S', 'v', 'm', 'f') AND NOT pg_has_role(current_user, c.relowner, 'MEMBER'))")"
+            MIGRATION_OWNERSHIP_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" -c "SELECT rolsuper OR (pg_has_role(current_user, 'visitmi_audit_owner', 'MEMBER') AND has_schema_privilege(current_user, 'public', 'CREATE') AND has_schema_privilege('visitmi_audit_owner', 'public', 'CREATE') AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'S', 'v', 'm', 'f') AND NOT pg_has_role(current_user, c.relowner, 'MEMBER'))) FROM pg_roles WHERE rolname = current_user")"
             if [ "${MIGRATION_OWNERSHIP_READY}" != "t" ]; then
               echo "Refusing migration: grant CREATE on public to the migration and audit-owner roles, membership in visitmi_audit_owner, and ownership of existing public relations." >&2
               exit 1
@@ -697,6 +733,39 @@ jobs:
             cat server/db/migrations/003_employee_vehicles.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/004_employee_tenant_backfill.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/002_concurrent_indexes.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+
+            echo "Activating restricted runtime database login..."
+            docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -v app_password="$(grep '^DB_PASSWORD=' .env.production | cut -d= -f2-)" -U "${POSTGRES_USER}" -d "${DB_NAME}" <<'SQL'
+            DO $$
+            BEGIN
+              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'visitmi_runtime') THEN
+                CREATE ROLE visitmi_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+              END IF;
+            END $$;
+            ALTER ROLE visitmi_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'app_password';
+            DO $$
+            DECLARE inherited_role record;
+            BEGIN
+              FOR inherited_role IN
+                SELECT parent.rolname
+                FROM pg_auth_members membership
+                JOIN pg_roles parent ON parent.oid = membership.roleid
+                WHERE membership.member = 'visitmi_runtime'::regrole
+                  AND parent.rolname <> 'visitmi_app'
+              LOOP
+                EXECUTE format('REVOKE %I FROM visitmi_runtime', inherited_role.rolname);
+              END LOOP;
+            END $$;
+            GRANT visitmi_app TO visitmi_runtime;
+            SQL
+            APP_ROLE_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -v app_login="${DB_USER}" -U "${POSTGRES_USER}" -d "${DB_NAME}" <<'SQL'
+            SELECT (rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND pg_has_role(rolname, 'visitmi_app', 'MEMBER')) FROM pg_roles WHERE rolname = :'app_login';
+            SQL
+            )"
+            if [ "${APP_ROLE_READY}" != "t" ]; then
+              echo "Refusing application startup: restricted runtime role validation failed." >&2
+              exit 1
+            fi
 
             echo "Encrypting legacy TOTP and OAuth credentials before application rollout..."
             IMAGE_TAG="${GITHUB_SHA}" docker compose -f compose.yaml --env-file .env.production run --rm --no-deps backend node scripts/backfillEncryptedSecrets.js

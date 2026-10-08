@@ -11,8 +11,8 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: ${DB_NAME:?Set DB_NAME in the deployment environment}
-      POSTGRES_USER: ${DB_MIGRATION_USER:?Set DB_MIGRATION_USER in the deployment environment}
-      POSTGRES_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD in the deployment environment}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the deployment environment}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the deployment environment}
     volumes:
       - ${DATA_ROOT:-/mnt/racca-data/visitmi}/database:/var/lib/postgresql/data
       - ./server/db/init/visitmi.sql:/docker-entrypoint-initdb.d/01-visitmi.sql:ro
@@ -128,10 +128,10 @@ services:
     env_file:
       - .env.production.backend
     environment:
-      PGPASSWORD: "${DB_PASSWORD}"
-      DB_PASSWORD: "${DB_PASSWORD}"
+      PGPASSWORD: "${POSTGRES_PASSWORD}"
+      DB_PASSWORD: "${POSTGRES_PASSWORD}"
       DB_HOST: database
-      DB_USER: "${DB_USER}"
+      DB_USER: "${POSTGRES_USER}"
       DB_NAME: "${DB_NAME}"
       BACKUP_DIR: /backups
       UPLOADS_DIR: /uploads

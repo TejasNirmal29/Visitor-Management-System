@@ -119,19 +119,24 @@ CREATE TABLE IF NOT EXISTS public."FileAssets" (
 
 -- 8. Audit immutability. The application role receives only SELECT/INSERT.
 -- Retention is a narrowly scoped SECURITY DEFINER operation on a dedicated
--- NOLOGIN capability role. No caller-controlled session setting is consulted.
+-- NOLOGIN capability role. The production workflow runs this SQL through its
+-- protected DBA connection; local/non-superuser migration logins must be
+-- members of visitmi_audit_owner. No caller-controlled session setting is used.
 DO $$
 DECLARE
     v_is_privileged boolean;
+    v_is_superuser boolean;
 BEGIN
-    SELECT rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls
-    INTO v_is_privileged
+    SELECT rolsuper,
+           rolcreatedb OR rolcreaterole OR rolbypassrls
+    INTO v_is_superuser, v_is_privileged
     FROM pg_roles
     WHERE rolname = session_user;
-    IF COALESCE(v_is_privileged, true) THEN
-        RAISE EXCEPTION 'Run this migration as the provisioned non-superuser migration role';
+    IF COALESCE(v_is_privileged, true) AND NOT COALESCE(v_is_superuser, false) THEN
+        RAISE EXCEPTION 'Migration login has unsupported elevated database privileges';
     END IF;
-    IF NOT pg_has_role(session_user, 'visitmi_audit_owner', 'MEMBER') THEN
+    IF NOT COALESCE(v_is_superuser, false)
+       AND NOT pg_has_role(session_user, 'visitmi_audit_owner', 'MEMBER') THEN
         RAISE EXCEPTION 'Migration role must be a member of visitmi_audit_owner';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'visitmi_audit_owner' AND NOT rolcanlogin) THEN

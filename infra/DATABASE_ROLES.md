@@ -1,11 +1,11 @@
 # VisitMI PostgreSQL role provisioning
 
-The application login and migration login are separate. Migration 001 can run without a superuser when the following roles, schema permissions, and object ownership are pre-provisioned by a DBA. `db:init` and the production workflow validate these prerequisites and fail closed; they do not create global roles or change login passwords.
+The production workflow uses the existing protected PostgreSQL administrator connection for the ordered migrations and role bootstrap. It creates/updates a dedicated restricted runtime login (`visitmi_runtime`) with a fresh generated password on each release. The administrator credentials are not placed in the backend environment. Local migration runs can use a separate non-superuser migration login with the permissions below.
 
 ## Identities
 
 - Runtime login (`DB_USER`): `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`; member of `visitmi_app` only.
-- Migration login: `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`; owns the application schema objects, has `CREATE` on `public`, and is a member of `visitmi_audit_owner`. The deployment workflow reads this login from the existing `POSTGRES_USER` and `POSTGRES_PASSWORD` production credentials; those credentials must identify this migration role, not the runtime application login or a superuser.
+- Optional non-superuser migration login for local/controlled manual migrations: `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`; owns the application schema objects, has `CREATE` on `public`, and is a member of `visitmi_audit_owner`.
 - `visitmi_app`: `NOLOGIN` capability role. Deployment grants application table DML and sequence access through this role; audit rows are restricted to `SELECT` and `INSERT` by migration 001.
 - `visitmi_audit_owner`: `NOLOGIN` owner of `Audits` and its guard/retention functions. It needs `CREATE` on schema `public` for PostgreSQL's ownership-transfer rule.
 - `visitmi_audit_maintenance`: `NOLOGIN`; receives `EXECUTE` only on the fixed audit-retention function.
@@ -13,11 +13,11 @@ The application login and migration login are separate. Migration 001 can run wi
 
 ## Provisioning and transition
 
-Use a DBA-controlled session to create the three capability roles and two distinct logins. Set login passwords through the approved secret manager rather than embedding them in SQL history. Grant the runtime login membership in `visitmi_app`; grant the migration login membership in `visitmi_audit_owner`; grant `USAGE, CREATE` on `public` to the migration login and `visitmi_audit_owner`. Assign the migration login ownership of all existing application relations and the database, or grant membership in a dedicated `NOLOGIN` schema-owner role that owns them. Confirm the migration login can access each owner role before configuring the GitHub Environment secrets.
+The production release workflow idempotently creates the three NOLOGIN capability roles and the restricted runtime login using its protected administrative connection. Its runtime password is generated for the release, stored only in the protected server environment file, and injected into the backend at runtime. The administrator login and password remain server/deployment-only and are filtered out of the backend environment file.
 
-For an existing installation, do not revoke or alter the currently running `DB_USER` role first. Provision the new runtime login and grant it `visitmi_app`; verify app queries in a disposable database; then update the runtime secret during a separately approved release. Keep the existing login available for a rollback window. Provision the migration identity independently and verify its ownership/membership preflight locally. Configure the migration identity credentials as the existing `POSTGRES_USER` and `POSTGRES_PASSWORD` GitHub `production` Environment secrets. No production role transition is performed by this repository workflow.
+For an existing installation, the workflow leaves the existing administrator login intact, creates `visitmi_runtime`, grants it `visitmi_app`, and updates the backend environment before restarting the backend. The prior backend is not restarted after forward-only migrations begin.
 
-The production workflow's migration login is not a superuser and cannot create/alter roles. It requires pre-provisioned roles and ownership. A DBA with sufficient privileges is needed for the one-time bootstrap and role transition, but not for ordinary schema migration execution after setup.
+The production migration step runs as the protected database administrator, so deployment credential security and required human approval remain critical. Runtime application connections use the restricted login, which cannot create/alter roles or modify/delete audit history.
 
 ## Privilege scope and limitations
 
