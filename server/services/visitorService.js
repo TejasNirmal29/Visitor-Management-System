@@ -64,6 +64,9 @@ const checkInService = async (
 
 
   const [visitorexist] = await userExistbyemailService(email);
+  if (visitorexist && visitorexist.organization_id !== org_plan.organization_id) {
+    throw new ApiError(409, "This email is already registered with another organization. Use a different visitor email.");
+  }
   const date_time = new Date();
   const backendUrl = getBackendUrl();
   const isOtherPerson = employee_id === "other";
@@ -187,23 +190,41 @@ const checkInService = async (
   let appointment, visitor;
 
   if (visitorexist) {
-    
-    
-    visitor = await sql`
-      UPDATE "Visitors"
-      SET
-        "is_laptop"        = ${is_laptop},
-        "laptop_make"      = ${make},
-        "laptop_model"     = ${model},
-        "laptop_serial_no" = ${serial_no},
-        "is_vehicle"       = ${is_vehicle},
-        "vehicle_no"       = ${vehicle_no},
-        "position"         = ${position},
-        "company"          = ${company},
-        "photo"            = ${photo_url}
+    const [existingVisitor] = await sql`
+      SELECT id
+      FROM "Visitors"
       WHERE "user_id" = ${visitorexist.id}
-      RETURNING *
+      LIMIT 1
     `;
+
+    if (existingVisitor) {
+      visitor = await sql`
+        UPDATE "Visitors"
+        SET
+          "is_laptop"        = ${is_laptop},
+          "laptop_make"      = ${make},
+          "laptop_model"     = ${model},
+          "laptop_serial_no" = ${serial_no},
+          "is_vehicle"       = ${is_vehicle},
+          "vehicle_no"       = ${vehicle_no},
+          "position"         = ${position},
+          "company"          = ${company},
+          "photo"            = ${photo_url}
+        WHERE "user_id" = ${visitorexist.id}
+        RETURNING *
+      `;
+    } else {
+      visitor = await sql`
+        INSERT INTO "Visitors" (
+          "is_laptop", "laptop_make", "laptop_model", "laptop_serial_no",
+          "is_vehicle", "vehicle_no", "position", "company", "user_id", "photo"
+        ) VALUES (
+          ${is_laptop}, ${make}, ${model}, ${serial_no},
+          ${is_vehicle}, ${vehicle_no}, ${position}, ${company}, ${visitorexist.id}, ${photo_url}
+        )
+        RETURNING *
+      `;
+    }
 
     appointment = await sql`
       INSERT INTO "Appointments" (
