@@ -4,6 +4,11 @@ import ApiError from "../utils/ApiError.js";
 import { auditService } from "./audit.service.js";
 import { authenticator } from "@otplib/preset-default";
 import QRCode from "qrcode";
+import escapeHtml from "../utils/escapeHtml.js";
+import { sendEmail } from "../utils/mailer.js";
+import { getPublicAppUrl } from "../config/runtimeUrls.js";
+import { encryptSecret, decryptSecret } from "../utils/cryptoSecrets.js";
+import { consumeEmailOtp, verifyAuthenticatorOtp } from "./emailOtp.service.js";
 
 const getMeService = async (id) => {
   const me = await sql`
@@ -20,6 +25,7 @@ const getMeService = async (id) => {
             u.role,
             u.organization_id,
             u.is_2fa_enabled,
+            u.is_otp_authentication_email,
             p.features,
             o.slug,
             e.position,
@@ -34,7 +40,7 @@ const getMeService = async (id) => {
             ON u.id = e.user_id
 
         LEFT JOIN "Departments" d
-            ON d.id = e.department
+            ON d.id = e.department AND d.organization_id = u.organization_id
 
         LEFT JOIN "Organizations" o
         ON o.id = u.organization_id
@@ -49,48 +55,58 @@ const getMeService = async (id) => {
 };
 
 const registerUserService = async (userData) => {
-  const { first_name, last_name, email, password, role, phone, birth_date } =
+  const { first_name, last_name, password, role, phone, birth_date } =
     userData;
+  const email = String(userData.email ?? "").trim().toLowerCase();
 
   const salt = await bcrypt.genSalt(10);
   const hashedPassword = await bcrypt.hash(password, salt);
 
   // Insert user
-  const newUser = await sql`
+  const [newUser] = await sql`
         INSERT INTO "Users" ("email", "first_name", "last_name", "password", "role", "phone", "birth_date")
     VALUES (${email}, ${first_name}, ${last_name}, ${hashedPassword}, ${role}, ${phone}, ${birth_date})
+    ON CONFLICT DO NOTHING
     RETURNING "id", "first_name", "last_name", "email", "role", "phone"
     `;
-  await sendEmail({
+  if (!newUser) throw new ApiError(409, "This email is already registered");
+  try {
+    await sendEmail({
       to: email,
       subject: "Welcome to VisitMI | Account Creation",
       html: `
-          <h2>Welcome ${first_name}</h2>
+          <h2>Welcome ${escapeHtml(first_name)}</h2>
           <p>Thank you for registering with VMS. Your account has been created successfully.
-          Below are the details you submitted during signup — please keep them safe and do not share your credentials
-          with anyone.</p>
-          <p>Your Signup Details</p>
-          <p>Name: ${first_name} ${last_name}</p>
-          <p>Email: ${email}</p>
-          <p>Password: ${password}</p>
+          Sign in with the credentials provided by your organization administrator.</p>
+          <p>Name: ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p>
+          <p>Email: ${escapeHtml(email)}</p>
           <div >
               <a href="${getPublicAppUrl()}">Signin to Your Account →</a>
           </div>
       `
-  })
-  return newUser[0];
+    });
+  } catch (error) {
+    console.error("Account created but welcome email failed:", error?.message || error);
+  }
+  return newUser;
 };
 
 const loginUserService = async (email, password, ip) => {
   const users = await sql`
         SELECT 
             u.*,
-            o.slug
+            o.slug,
+            o.is_active AS organization_is_active,
+            p.is_active AS plan_is_active
         FROM "Users" u
         LEFT JOIN "Organizations" o
         ON o.id = u.organization_id
-        WHERE u.email = ${email}
+        LEFT JOIN "Plans" p ON p.id = o.plan_id
+        WHERE LOWER(u.email) = LOWER(${String(email ?? "").trim()})
     `;
+  if (users.length > 1) {
+    throw new ApiError(409, "This email is linked to multiple accounts. Contact support to resolve it.");
+  }
   // const users = await sql`
   //   SELECT
   //     u.*,
@@ -137,6 +153,10 @@ const loginUserService = async (email, password, ip) => {
 
   const user = users[0];
 
+  if (!user.is_active || (user.organization_id && (!user.organization_is_active || !user.plan_is_active))) {
+    throw new ApiError(403, "Account or organization access is unavailable");
+  }
+
   const isMatch = await bcrypt.compare(password, user.password);
 
   if (!isMatch) {
@@ -172,6 +192,7 @@ const loginUserService = async (email, password, ip) => {
         u.created_at,
         u.organization_id,
         u.is_2fa_enabled,
+        u.is_otp_authentication_email,
         p.features,
 
         e.position,
@@ -186,7 +207,7 @@ const loginUserService = async (email, password, ip) => {
         ON u.id = e.user_id
 
     LEFT JOIN "Departments" d
-        ON d.id = e.department
+        ON d.id = e.department AND d.organization_id = u.organization_id
     
     LEFT JOIN "Organizations" o
         ON o.id = u.organization_id
@@ -201,8 +222,11 @@ const loginUserService = async (email, password, ip) => {
 
 const userExistbyemailService = async (email) => {
   const userExists = await sql`
-        SELECT * FROM "Users" WHERE "email" = ${email}
+        SELECT * FROM "Users" WHERE LOWER(BTRIM("email")) = LOWER(BTRIM(${String(email ?? "").trim()}))
     `;
+  if (userExists.length > 1) {
+    throw new ApiError(409, "This email is linked to multiple accounts. Contact support to resolve it.");
+  }
   return userExists;
 };
 
@@ -223,9 +247,6 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
           name: `${user.first_name} ${user.last_name}`,
           phone: user.phone,
         },
-        old_pass: old_pass,
-        new_pass: new_pass,
-
         message: "User not found",
       },
     };
@@ -245,9 +266,6 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
           name: `${user.first_name} ${user.last_name}`,
           phone: user.phone,
         },
-        old_pass: old_pass,
-        new_pass: new_pass,
-
         message: "Old password is incorrect",
       },
     };
@@ -265,9 +283,6 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
           name: `${user.first_name} ${user.last_name}`,
           phone: user.phone,
         },
-        old_pass: old_pass,
-        new_pass: new_pass,
-
         message: "Old and new password should not be the same",
       },
     };
@@ -296,15 +311,14 @@ const updateMeService = async (data, user, ip) => {
     company = null,
     department = null,
   } = data;
+  const hasDepartmentUpdate = Object.prototype.hasOwnProperty.call(data, "department");
+  const normalizedDepartment = department || null;
 
   const user_ = await sql`
         SELECT id, role
         FROM "Users"
         WHERE id = ${user.id}
     `;
-
-  console.log("user_", user_);
-  
 
   if (!user_.length) {
     const audit_data = {
@@ -326,6 +340,15 @@ const updateMeService = async (data, user, ip) => {
     throw new ApiError(404, "User not found");
   }
 
+  if ((user.role === "user" || user.role === "employee") && hasDepartmentUpdate && normalizedDepartment) {
+    const [departmentExists] = await sql`
+      SELECT id FROM "Departments"
+      WHERE id = ${normalizedDepartment}
+        AND organization_id = ${user.organization_id}
+    `;
+    if (!departmentExists) throw new ApiError(400, "Select a department in this organization");
+  }
+
  await sql`
         UPDATE "Users"
         SET
@@ -337,14 +360,32 @@ const updateMeService = async (data, user, ip) => {
     `;
     
   if (user.role === "user" || user.role === "employee") {
-    await sql`
+    if (hasDepartmentUpdate) {
+      await sql`
         UPDATE "Employee"
-        SET
-            position = COALESCE(${position}, position),
+        SET position = COALESCE(${position}, position),
             company = COALESCE(${company}, company),
-            department = COALESCE(${department}, department)
+            department = ${normalizedDepartment}
         WHERE user_id = ${user.id}
-    `;
+          AND EXISTS (
+            SELECT 1 FROM "Users" u
+            WHERE u.id = "Employee".user_id
+              AND u.organization_id = ${user.organization_id}
+          )
+      `;
+    } else {
+      await sql`
+        UPDATE "Employee"
+        SET position = COALESCE(${position}, position),
+            company = COALESCE(${company}, company)
+        WHERE user_id = ${user.id}
+          AND EXISTS (
+            SELECT 1 FROM "Users" u
+            WHERE u.id = "Employee".user_id
+              AND u.organization_id = ${user.organization_id}
+          )
+      `;
+    }
   }
 
   const profile = await sql`
@@ -368,7 +409,7 @@ const updateMeService = async (data, user, ip) => {
             ON u.id = e.user_id
 
         LEFT JOIN "Departments" d
-            ON d.id = e.department
+            ON d.id = e.department AND d.organization_id = u.organization_id
 
         WHERE u.id = ${user.id}
     `;
@@ -379,14 +420,18 @@ const updateMeService = async (data, user, ip) => {
 export const setupAuthenticatorService = async (userId, email) => {
 
     const secret = authenticator.generateSecret();
+    const secretEnc = encryptSecret(secret, userId);
 
-    await sql`
+    const [user] = await sql`
         UPDATE "Users"
         SET
-            totp_secret = ${secret},
-            is_2fa_enabled = false
+          totp_secret = NULL,
+          totp_secret_enc = ${secretEnc}
         WHERE id = ${userId}
+          AND is_2fa_enabled = false
+        RETURNING id
     `;
+    if (!user) throw new ApiError(409, "Disable authenticator MFA before setting up a new authenticator");
 
     const otpauth = authenticator.keyuri(
         email,
@@ -403,28 +448,15 @@ export const setupAuthenticatorService = async (userId, email) => {
 };
 
 export const verifySetupService = async (userId, otp) => {
-
-    const [user] = await sql`
-        SELECT totp_secret
-        FROM "Users"
-        WHERE id=${userId}
-    `;
-
-    const valid = authenticator.verify({
-        token: otp,
-        secret: user.totp_secret
-    });
-
-    if (!valid) {
-        throw new ApiError(401, "Invalid Code");
-    }
-
-    await sql`
+    await verifyAuthenticatorOtp(userId, otp, "totp_setup", async (tx, user) => {
+      const [enabled] = await tx`
         UPDATE "Users"
-        SET is_2fa_enabled=true
-        WHERE id=${userId}
-    `;
-
+        SET is_2fa_enabled = true
+        WHERE id = ${user.id} AND is_2fa_enabled = false
+        RETURNING id
+      `;
+      if (!enabled) throw new ApiError(409, "Authenticator setup is no longer available");
+    });
     return true;
 };
 
@@ -437,7 +469,7 @@ export const verifySetupService = async (userId, otp) => {
 const disableMFAService = async (userId, password, otp) => {
 
     const [user] = await sql`
-        SELECT *
+        SELECT id, password
         FROM "Users"
         WHERE id=${userId}
     `;
@@ -455,31 +487,24 @@ const disableMFAService = async (userId, password, otp) => {
         throw new ApiError(401, "Invalid password");
     }
 
-    console.log(otp, user.totp_secret);
-    
-
-    const validOTP = authenticator.verify({
-        token: otp,
-        secret: user.totp_secret
-    });
-
-    if (!validOTP) {
-        throw new ApiError(401, "Invalid authenticator code");
-    }
-
-    await sql`
+    await verifyAuthenticatorOtp(userId, otp, "totp_disable", async (tx, currentUser) => {
+      const [disabled] = await tx`
         UPDATE "Users"
         SET
             is_2fa_enabled = false,
-            totp_secret = NULL
-        WHERE id=${userId}
-    `;
+            totp_secret = NULL,
+            totp_secret_enc = NULL
+        WHERE id = ${currentUser.id} AND is_2fa_enabled = true
+        RETURNING id
+      `;
+      if (!disabled) throw new ApiError(409, "Authenticator is already disabled");
+    });
 
     return true;
 };
 
 const askAuthenticationWaysService = async (data) => {
-  const [user] = await sql`
+  const users = await sql`
     SELECT
       id,
       email,
@@ -487,12 +512,15 @@ const askAuthenticationWaysService = async (data) => {
       is_2fa_enabled,
       (
         is_2fa_enabled
-        AND totp_secret IS NOT NULL
+        AND (totp_secret IS NOT NULL OR totp_secret_enc IS NOT NULL)
       ) AS is_2fa_active
     FROM "Users"
-    WHERE email = ${data.email}
-    LIMIT 1;
+    WHERE LOWER(BTRIM(email)) = LOWER(BTRIM(${String(data.email ?? "").trim()}))
   `;
+  if (users.length > 1) {
+    throw new ApiError(409, "This email is linked to multiple accounts. Contact support to resolve it.");
+  }
+  const [user] = users;
 
   if (!user) {
     throw new ApiError(404, "User not found");
@@ -524,46 +552,37 @@ const resetPasswordService = async (data) => {
   }
 
   // Find user
-  const [user] = await sql`
+  const matchingUsers = await sql`
     SELECT id, email, organization_id
     FROM "Users"
-    WHERE email = ${email}
-    LIMIT 1;
+    WHERE LOWER(BTRIM(email)) = LOWER(BTRIM(${String(email).trim()}))
   `;
+  if (matchingUsers.length > 1) {
+    throw new ApiError(409, "This email is linked to multiple accounts. Contact support to resolve it.");
+  }
+  const [user] = matchingUsers;
 
   if (!user) {
     throw new ApiError(404, "User not found");
   }
 
-  // Find valid OTP
-  const [otpRecord] = await sql`
-    SELECT id, email, otp, expires_at, organization_id
-    FROM "EmailOtp"
-    WHERE email = ${email}
-      AND otp = ${Number(otp)}
-      AND expires_at > NOW()
-    LIMIT 1;
-  `;
-
-  if (!otpRecord) {
-    throw new ApiError(400, "Invalid or expired OTP");
-  }
-
-  // Hash new password
   const hashedPassword = await bcrypt.hash(newPassword, 10);
-
-  // Update password
-  await sql`
-    UPDATE "Users"
-    SET password = ${hashedPassword}
-    WHERE id = ${user.id};
-  `;
-
-  // Delete OTP after successful password reset
-  await sql`
-    DELETE FROM "EmailOtp"
-    WHERE id = ${otpRecord.id};
-  `;
+  const verified = await consumeEmailOtp(
+    email,
+    otp,
+    user.organization_id ?? null,
+    "password_reset",
+    async (tx) => {
+      const [updatedUser] = await tx`
+      UPDATE "Users"
+      SET password = ${hashedPassword}
+      WHERE id = ${user.id}
+      RETURNING id
+    `;
+      if (!updatedUser) throw new ApiError(404, "User not found");
+    },
+  );
+  if (!verified) throw new ApiError(400, "Invalid or expired OTP");
 
   return {
     user,

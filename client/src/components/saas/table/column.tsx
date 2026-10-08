@@ -15,7 +15,7 @@ import {
   getEffectiveLimits,
   type Organization,
   type Plan,
-} from "@/data/demoSaaS";
+} from "@/data/saasModels";
 import { getNameInitials } from "@/lib/utils/helperFunctions";
 import DeactivateOrgModal from "@/components/saas/DeactivateOrgModal";
 

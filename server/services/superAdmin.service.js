@@ -1,9 +1,11 @@
 import bcrypt from "bcryptjs";
+import crypto from "node:crypto";
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
 import { sendEmail } from "../utils/mailer.js";
 import { auditService } from "./audit.service.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
+import escapeHtml from "../utils/escapeHtml.js";
 
 
 const addOrganizationService = async (data) => {
@@ -31,28 +33,34 @@ const addOrganizationService = async (data) => {
     admin_pincode,
   } = data;
 
+  const normalizedSlug = String(slug ?? "").trim().toLowerCase();
+  const normalizedAdminEmail = String(admin_email ?? "").trim().toLowerCase();
   const result = await sql.begin(async (tx) => {
+
+    const [activePlan] = await tx`
+      SELECT id, no_of_admins FROM "Plans" WHERE id = ${planId} AND is_active = true
+    `;
+    if (!activePlan) throw new ApiError(400, "Select an active subscription plan");
+    if (activePlan.no_of_admins != null && activePlan.no_of_admins < 1) {
+      throw new ApiError(400, "The selected plan must allow at least one organization admin");
+    }
+
+    const [existingOrganization] = await tx`
+      SELECT id FROM "Organizations"
+      WHERE LOWER(BTRIM(slug)) = ${normalizedSlug}
+      LIMIT 1
+    `;
+    if (existingOrganization) throw new ApiError(409, "This organization URL is already in use");
 
     const existingEmail = await tx `
       SELECT id FROM "Users"
-       WHERE email = ${admin_email} LIMIT 1 
+       WHERE LOWER(email) = ${normalizedAdminEmail} LIMIT 1
        
     `
     if (existingEmail.length > 0) { 
       throw new ApiError(409, "Email already exists"); 
     } 
-    const existingPhone = await tx` 
-      SELECT id 
-      FROM "Users" 
-      WHERE phone = ${admin_phone} 
-      LIMIT 1 
-    ` 
-    if (existingPhone.length > 0) { 
-      throw new ApiError(409, "Phone number already exists"); 
-    }
-
-    const password = admin_password ?? "Password@123"; // 
-    // const password = "Password@123"; 
+    const password = admin_password || crypto.randomBytes(32).toString("hex");
     const hashedPassword = await bcrypt.hash(password, 10);
     const [org_admin] = await tx`
       INSERT INTO "Users" (
@@ -71,7 +79,7 @@ const addOrganizationService = async (data) => {
       VALUES (
         ${admin_first_name},
         ${admin_last_name},
-        ${admin_email},
+        ${normalizedAdminEmail},
         ${admin_phone},
         ${hashedPassword},
         'admin',
@@ -81,6 +89,7 @@ const addOrganizationService = async (data) => {
         ${admin_country ?? null},
         ${admin_pincode ?? null}
       )
+      ON CONFLICT DO NOTHING
       RETURNING
         id,
         first_name,
@@ -89,6 +98,7 @@ const addOrganizationService = async (data) => {
         phone,
         role
     `;
+    if (!org_admin) throw new ApiError(409, "This email is already registered");
 
     // Create Organization
     const [organization] = await tx`
@@ -118,7 +128,7 @@ const addOrganizationService = async (data) => {
         ${pincode ?? null},
         ${planId},
         ${org_admin.id},
-        ${slug}
+        ${normalizedSlug}
       )
       RETURNING *;
     `;
@@ -159,26 +169,23 @@ const addOrganizationService = async (data) => {
     return {
       organization,
       org_admin: updatedAdmin,
-      password,
     };
   });
 
 // Transaction has now committed successfully
 
   await sendEmail({
-    to: admin_email,
+    to: normalizedAdminEmail,
     subject: "Welcome to VisitMI | Account Creation",
     html: `
-      <h2>Welcome ${admin_first_name}</h2>
+      <h2>Welcome ${escapeHtml(admin_first_name)}</h2>
       <p>
-        Thank you for registering with VMS as an OrganizationAdmin
-        of ${result.organization.name}.
+        Your organization admin account for ${escapeHtml(result.organization.name)} has been created.
       </p>
 
-      <p>Your Signup Details</p>
-      <p>Name: ${admin_first_name} ${admin_last_name}</p>
-      <p>Email: ${admin_email}</p>
-      <p>Password: ${result.password}</p>
+      <p>Name: ${escapeHtml(admin_first_name)} ${escapeHtml(admin_last_name)}</p>
+      <p>Email: ${escapeHtml(normalizedAdminEmail)}</p>
+      <p>Use the password reset option on the sign-in page to set a secure password.</p>
 
       <div>
         <a href="${getPublicAppUrl()}">
@@ -186,129 +193,73 @@ const addOrganizationService = async (data) => {
         </a>
       </div>
     `,
+  }).catch((error) => {
+    console.error("Organization created but welcome email failed:", error?.message || error);
   });
 
   return result;
 };
 
 const addOrgAdminService = async (data) => {
-  const {
-    first_name,
-    last_name,
-    email,
-    phone,
-    password,
-    organization_id,
-  } = data;
+  const { first_name, last_name, phone, organization_id } = data;
+  const email = String(data.email ?? "").trim().toLowerCase();
+  const temporaryHash = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 10);
 
-  // Check organization and its plan admin seats
-  const [organization] = await sql`
-    SELECT
-      o.id,
-      p.no_of_admins
-    FROM "Organizations" o
-    INNER JOIN "Plans" p
-      ON p.id = o.plan_id
-    WHERE o.id = ${organization_id};
-  `;
+  const admin = await sql.begin(async (tx) => {
+    const [lockedOrganization] = await tx`
+      SELECT id FROM "Organizations"
+      WHERE id = ${organization_id} AND is_active = true
+      FOR UPDATE
+    `;
+    if (!lockedOrganization) throw new ApiError(404, "Organization not found");
 
-  if (!organization) {
-    throw new ApiError(404, "Organization not found");
-  }
+    const [organization] = await tx`
+      SELECT p.no_of_admins, p.is_active AS plan_is_active
+      FROM "Organizations" o JOIN "Plans" p ON p.id = o.plan_id
+      WHERE o.id = ${organization_id}
+    `;
+    if (!organization || !organization.plan_is_active) throw new ApiError(403, "Organization plan is unavailable");
 
-  // Count existing org admins
-  const [{ count }] = await sql`
-    SELECT COUNT(*)::int AS count
-    FROM "Users"
-    WHERE organization_id = ${organization_id}
-      AND role = 'admin';
-  `;
+    const [quota] = await tx`
+      SELECT COUNT(*)::int AS used
+      FROM "Users"
+      WHERE organization_id = ${organization_id} AND role = 'admin' AND is_active = true
+    `;
+    if (organization.no_of_admins != null && quota.used >= organization.no_of_admins) {
+      throw new ApiError(403, `Admin limit reached. This plan allows ${organization.no_of_admins} organization admins.`);
+    }
 
-  // Check plan admin limit (null = unlimited)
-  if (
-    organization.no_of_admins != null &&
-    count >= organization.no_of_admins
-  ) {
-    throw new ApiError(
-      400,
-      `Admin limit exceeded. Your plan allows only ${organization.no_of_admins} organization admins.`
-    );
-  }
+    const [createdAdmin] = await tx`
+      INSERT INTO "Users" (first_name, last_name, email, phone, password, role, organization_id)
+      VALUES (${first_name}, ${last_name}, ${email}, ${phone}, ${temporaryHash}, 'admin', ${organization_id})
+      ON CONFLICT DO NOTHING
+      RETURNING id, first_name, last_name, email, phone, role, organization_id
+    `;
+    if (!createdAdmin) throw new ApiError(409, "This email is already registered");
+    await tx`
+      UPDATE "Organizations"
+      SET org_admin_id = ${createdAdmin.id}
+      WHERE id = ${organization_id}
+        AND (org_admin_id IS NULL OR NOT EXISTS (
+          SELECT 1 FROM "Users" current_admin
+          WHERE current_admin.id = "Organizations".org_admin_id
+            AND current_admin.organization_id = "Organizations".id
+            AND current_admin.role = 'admin'
+            AND current_admin.is_active = true
+        ))
+    `;
+    return createdAdmin;
+  });
 
-  // Check email
-  const existingEmail = await sql`
-    SELECT id
-    FROM "Users"
-    WHERE email = ${email}
-    LIMIT 1;
-  `;
-
-  if (existingEmail.length > 0) {
-    throw new ApiError(409, "Email already exists");
-  }
-
-  // Check phone
-  const existingPhone = await sql`
-    SELECT id
-    FROM "Users"
-    WHERE phone = ${phone}
-    LIMIT 1;
-  `;
-
-  if (existingPhone.length > 0) {
-    throw new ApiError(409, "Phone number already exists");
-  }
-
-  const temporaryPassword = password || "Password@123";
-  const hashedPassword = await bcrypt.hash(temporaryPassword, 10);
-
-  const [admin] = await sql`
-    INSERT INTO "Users" (
-      first_name,
-      last_name,
-      email,
-      phone,
-      password,
-      role,
-      organization_id
-    )
-    VALUES (
-      ${first_name},
-      ${last_name},
-      ${email},
-      ${phone},
-      ${hashedPassword},
-      'admin',
-      ${organization_id}
-    )
-    RETURNING
-      id,
-      first_name,
-      last_name,
-      email,
-      phone,
-      role,
-      organization_id;
-  `;
-  
-
-  await sendEmail({
+  try {
+    await sendEmail({
       to: email,
-      subject: "Welcome to VisitMI | Account Creation",
-      html: `
-          <h2>Welcome ${first_name}</h2>
-          <p>Thank you for registering with VMS. Your account has been created successfully.
-          Below are the details you submitted during signup — please keep them safe and do not share your credentials
-          with anyone.</p>
-          <p>Your Signup Details</p>
-          <p>Name: ${first_name} ${last_name}</p>
-          <p>Email: ${email}</p>
-          <p>Password: ${temporaryPassword}</p>
-          <div >
-              <a href="${getPublicAppUrl()}">Signin to Your Account →</a>
-          </div>
-      `
-  })
+      subject: "Welcome to VisitMi | Account Creation",
+      html: `<h2>Welcome ${escapeHtml(first_name)}</h2><p>Your organization admin account has been created.</p><p>Name: ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p><p>Email: ${escapeHtml(email)}</p><p>Use the password reset option on the sign-in page to set a secure password.</p><a href="${escapeHtml(getPublicAppUrl())}">Open VisitMi →</a>`,
+    });
+  } catch (error) {
+    console.error("Admin account created but welcome email failed:", error?.message || error);
+  }
 
   return admin;
 };
@@ -327,10 +278,9 @@ const addPlanService = async (data) => {
     features,
   } = data;
 
-  await sql.unsafe(`
-    ALTER TYPE public.plan_type
-    ADD VALUE IF NOT EXISTS '${type}';
-  `);
+  if (!['basic', 'business', 'enterprise'].includes(type)) {
+    throw new ApiError(400, "Plan type must be basic, business, or enterprise");
+  }
 
   const [plan] = await sql`
     INSERT INTO "Plans" (
@@ -537,89 +487,26 @@ const updateOrganizationService = async (data, id) => {
   if (planId !== undefined) updateData.plan_id = planId;
   if (is_active !== undefined) updateData.is_active = is_active;
 
+  if (Object.keys(updateData).length === 0) {
+    throw new ApiError(400, "No organization fields were provided");
+  }
+
+  if (planId !== undefined) {
+    const [activePlan] = await sql`
+      SELECT id FROM "Plans" WHERE id = ${planId} AND is_active = true
+    `;
+    if (!activePlan) throw new ApiError(400, "Select an active subscription plan");
+  }
+
   const [organization] = await sql`
     UPDATE "Organizations"
-    SET ${sql(updateData)}
+    SET ${sql(updateData)}, updated_at = NOW()
     WHERE id = ${id}
     RETURNING *;
   `;
 
-  if(is_active === false){
-    await sql.begin(async (tx) => {
-
-      // 1. Remove organization admin reference
-      // Organizations.org_admin_id -> Users.id
-      await tx`
-        UPDATE "Organizations"
-        SET org_admin_id = NULL
-        WHERE id = ${id};
-      `;
-
-      // 2. Delete appointments that reference employees/users/visitors
-      await tx`
-        DELETE FROM "Appointments"
-        WHERE organization_id = ${id};
-      `;
-
-      // 3. Delete visitors belonging to users of this organization
-      await tx`
-        DELETE FROM "Visitors" v
-        USING "Users" u
-        WHERE v.user_id = u.id
-          AND u.organization_id = ${id};
-      `;
-
-      // 4. Delete receptionist records
-      await tx`
-        DELETE FROM "Receptionist" r
-        USING "Users" u
-        WHERE r.user_id = u.id
-          AND u.organization_id = ${id};
-      `;
-
-      // 5. Delete employee records
-      await tx`
-        DELETE FROM "Employee" e
-        USING "Users" u
-        WHERE e.user_id = u.id
-          AND u.organization_id = ${id};
-      `;
-
-      // 6. Delete notifications
-      await tx`
-        DELETE FROM "Notifications"
-        WHERE organization_id = ${id};
-      `;
-
-      // 7. Delete audit records
-      await tx`
-        DELETE FROM "Audits"
-        WHERE organization_id = ${id};
-      `;
-
-      // 8. Delete OTP records
-      await tx`
-        DELETE FROM "EmailOtp"
-        WHERE organization_id = ${id};
-      `;
-
-      // 9. Delete all users belonging to organization
-      await tx`
-        DELETE FROM "Users"
-        WHERE organization_id = ${id};
-      `;
-
-      // 10. Delete departments
-      await tx`
-        DELETE FROM "Departments"
-        WHERE organization_id = ${id};
-      `;
-    });
-  }
-
-
   if (!organization) {
-    throw new Error("Organization not found");
+    throw new ApiError(404, "Organization not found");
   }
 
   return organization;
@@ -635,38 +522,13 @@ const updateOrgAdminService = async (data, id) => {
     birth_date,
     is_active,
   } = data;
-
-  if (email) {
-    const existing = await sql`
-      SELECT id
-      FROM "Users"
-      WHERE email = ${email}
-        AND id <> ${id};
-    `;
-
-    if (existing.length) {
-      throw new ApiError(409, "Email already exists");
-    }
-  }
-
-  if (phone) {
-    const existing = await sql`
-      SELECT id
-      FROM "Users"
-      WHERE phone = ${phone}
-        AND id <> ${id};
-    `;
-
-    if (existing.length) {
-      throw new ApiError(409, "Phone number already exists");
-    }
-  }
+  const normalizedEmail = email == null ? email : String(email).trim().toLowerCase();
 
   const updateData = {};
 
   if (first_name !== undefined) updateData.first_name = first_name;
   if (last_name !== undefined) updateData.last_name = last_name;
-  if (email !== undefined) updateData.email = email;
+  if (email !== undefined) updateData.email = normalizedEmail;
   if (phone !== undefined) updateData.phone = phone;
   if (organization_id !== undefined)
     updateData.organization_id = organization_id;
@@ -677,38 +539,137 @@ const updateOrgAdminService = async (data, id) => {
     throw new ApiError(400, "No valid fields provided to update");
   }
 
-  const [admin] = await sql`
-    UPDATE "Users"
-    SET ${sql(updateData)}
-    WHERE id = ${id}
-      AND role IN ('admin', 'super_admin')
-    RETURNING
-      id,
-      first_name,
-      last_name,
-      email,
-      phone,
-      role,
-      organization_id,
-      birth_date,
-      is_active,
-      created_at,
-      last_login;
-  `;
+  return sql.begin(async (tx) => {
+    const [currentAdmin] = await tx`
+      SELECT id, organization_id, is_active
+      FROM "Users"
+      WHERE id = ${id} AND role = 'admin'
+      FOR UPDATE
+    `;
+    if (!currentAdmin) throw new ApiError(404, "Admin not found");
 
-  if (!admin) {
-    throw new ApiError(404, "Admin not found");
-  }
+    if (email) {
+      const [existing] = await tx`
+        SELECT id FROM "Users"
+        WHERE LOWER(email) = ${normalizedEmail} AND id <> ${id}
+        LIMIT 1
+      `;
+      if (existing) throw new ApiError(409, "Email already exists");
+    }
 
-  return admin;
+    const destinationOrganizationId = organization_id ?? currentAdmin.organization_id;
+    const becomesActive = is_active ?? currentAdmin.is_active;
+    const movesOrganization = destinationOrganizationId !== currentAdmin.organization_id;
+    const needsDestinationSeat = Boolean(destinationOrganizationId && becomesActive &&
+      (movesOrganization || !currentAdmin.is_active));
+    const organizationIdsToLock = [...new Set(
+      [currentAdmin.organization_id, destinationOrganizationId].filter(Boolean),
+    )].sort();
+    for (const organizationId of organizationIdsToLock) {
+      await tx`
+        SELECT id FROM "Organizations"
+        WHERE id = ${organizationId}
+        FOR UPDATE
+      `;
+    }
+
+    if (needsDestinationSeat) {
+      const [destination] = await tx`
+        SELECT p.no_of_admins, p.is_active AS plan_is_active, o.is_active AS organization_is_active
+        FROM "Organizations" o JOIN "Plans" p ON p.id = o.plan_id
+        WHERE o.id = ${destinationOrganizationId}
+      `;
+      if (!destination || !destination.organization_is_active || !destination.plan_is_active) {
+        throw new ApiError(403, "Destination organization or plan is unavailable");
+      }
+      const [quota] = await tx`
+        SELECT COUNT(*)::int AS used FROM "Users"
+        WHERE organization_id = ${destinationOrganizationId}
+          AND role = 'admin' AND is_active = true AND id <> ${id}
+      `;
+      if (destination.no_of_admins != null && quota.used >= destination.no_of_admins) {
+        throw new ApiError(403, "Destination organization has reached its admin limit");
+      }
+    }
+
+    const [admin] = await tx`
+      UPDATE "Users"
+      SET ${sql(updateData)}
+      WHERE id = ${id} AND role = 'admin'
+      RETURNING id, first_name, last_name, email, phone, role, organization_id,
+                birth_date, is_active, created_at, last_login
+    `;
+    if (!admin) throw new ApiError(404, "Admin not found");
+
+    if (currentAdmin.organization_id &&
+        (movesOrganization || !becomesActive)) {
+      await tx`
+        UPDATE "Organizations" o
+        SET org_admin_id = (
+          SELECT u.id FROM "Users" u
+          WHERE u.organization_id = o.id AND u.role = 'admin'
+            AND u.is_active = true AND u.id <> ${id}
+          ORDER BY u.created_at, u.id
+          LIMIT 1
+        )
+        WHERE o.id = ${currentAdmin.organization_id} AND o.org_admin_id = ${id}
+      `;
+    }
+
+    if (destinationOrganizationId && becomesActive) {
+      await tx`
+        UPDATE "Organizations" o
+        SET org_admin_id = ${id}
+        WHERE o.id = ${destinationOrganizationId}
+          AND (o.org_admin_id IS NULL OR NOT EXISTS (
+            SELECT 1 FROM "Users" u
+            WHERE u.id = o.org_admin_id AND u.organization_id = o.id
+              AND u.role = 'admin' AND u.is_active = true
+          ))
+      `;
+    }
+    return admin;
+  });
 };
 
 const deleteOrgAdminService = async (id, sign_user, ip) => {
-  const [admin] = await sql`
-    DELETE FROM "Users"
-    WHERE id = ${id}
-    RETURNING *
-  `;
+  const admin = await sql.begin(async (tx) => {
+    const [currentAdmin] = await tx`
+      SELECT id, organization_id FROM "Users"
+      WHERE id = ${id} AND role = 'admin'
+      FOR UPDATE
+    `;
+    if (!currentAdmin) return null;
+
+    if (currentAdmin.organization_id) {
+      await tx`
+        SELECT id FROM "Organizations"
+        WHERE id = ${currentAdmin.organization_id}
+        FOR UPDATE
+      `;
+    }
+    const [deactivatedAdmin] = await tx`
+      UPDATE "Users"
+      SET is_active = false
+      WHERE id = ${id} AND role = 'admin'
+      RETURNING id, first_name, last_name, email, phone, role, organization_id,
+                is_active, created_at, last_login
+    `;
+    if (currentAdmin.organization_id) {
+      await tx`
+        UPDATE "Organizations" o
+        SET org_admin_id = (
+          SELECT u.id FROM "Users" u
+          WHERE u.organization_id = o.id AND u.role = 'admin'
+            AND u.is_active = true AND u.id <> ${id}
+          ORDER BY u.created_at, u.id
+          LIMIT 1
+        )
+        WHERE o.id = ${currentAdmin.organization_id} AND o.org_admin_id = ${id}
+      `;
+    }
+    return deactivatedAdmin ?? null;
+  });
 
   if (!admin) {
     return null;
@@ -765,6 +726,7 @@ const getAllOrgAdminService = async ({
 
     WHERE
       u.role = 'admin'
+      AND u.is_active = true
       AND (
         ${search} = ''
         OR u.first_name ILIKE ${searchTerm}
@@ -786,6 +748,7 @@ const getAllOrgAdminService = async ({
       ON u.organization_id = o.id
     WHERE
       u.role = 'admin'
+      AND u.is_active = true
       AND (
         ${search} = ''
         OR u.first_name ILIKE ${searchTerm}
@@ -840,10 +803,10 @@ const getAllOrganizationsService = async ({
       p.features,
       p.type,
 
-      COUNT(u.id) FILTER (WHERE u.role = 'visitor')::INT AS total_visitors,
-      COUNT(u.id) FILTER (WHERE u.role = 'admin')::INT AS total_admins,
-      COUNT(u.id) FILTER (
-        WHERE u.role IN ('user')
+      COUNT(DISTINCT v.id) FILTER (WHERE v.email IS NOT NULL OR v.user_id IS NOT NULL)::INT AS total_visitors,
+      COUNT(DISTINCT u.id) FILTER (WHERE u.role = 'admin' AND u.is_active = true)::INT AS total_admins,
+      COUNT(DISTINCT u.id) FILTER (
+        WHERE u.role IN ('user', 'employee') AND u.is_active = true
       )::INT AS total_users
 
     FROM "Organizations" o
@@ -853,6 +816,9 @@ const getAllOrganizationsService = async ({
 
     LEFT JOIN "Users" u
       ON u.organization_id = o.id
+
+    LEFT JOIN "Visitors" v
+      ON v.organization_id = o.id
 
     WHERE
       (
@@ -914,11 +880,11 @@ const getOrganizationsService = async (id) => {
       p.features,
       p.support,
 
-      COUNT(u.id) FILTER (WHERE u.role = 'admin')::INT AS total_admins,
-      COUNT(u.id) FILTER (
-        WHERE u.role  IN ('user')
+      COUNT(DISTINCT u.id) FILTER (WHERE u.role = 'admin' AND u.is_active = true)::INT AS total_admins,
+      COUNT(DISTINCT u.id) FILTER (
+        WHERE u.role IN ('user', 'employee') AND u.is_active = true
       )::INT AS total_users,
-      COUNT(u.id) FILTER (WHERE u.role = 'visitor')::INT AS total_visitors
+      COUNT(DISTINCT v.id) FILTER (WHERE v.email IS NOT NULL OR v.user_id IS NOT NULL)::INT AS total_visitors
 
     FROM "Organizations" o
 
@@ -927,6 +893,9 @@ const getOrganizationsService = async (id) => {
 
     LEFT JOIN "Users" u
       ON u.organization_id = o.id
+
+    LEFT JOIN "Visitors" v
+      ON v.organization_id = o.id
 
     WHERE o.id = ${id}
 
@@ -1089,6 +1058,46 @@ export const getAllSuperAdminsService = async ({
       total_pages: Math.max(1, Math.ceil(total / limit) || 1),
     },
   };
+};
+
+export const getPlatformOverviewService = async () => {
+  const [summary] = await sql`
+    SELECT
+      (SELECT COUNT(*)::int FROM "Organizations") AS total_organizations,
+      (SELECT COUNT(*)::int FROM "Organizations" WHERE is_active = true) AS active_organizations,
+      (SELECT COUNT(*)::int FROM "Organizations" WHERE is_active = false) AS suspended_organizations,
+      (SELECT COUNT(DISTINCT o.plan_id)::int
+       FROM "Organizations" o
+       JOIN "Plans" p ON p.id = o.plan_id
+       WHERE o.is_active = true AND p.is_active = true) AS plans_in_use
+  `;
+
+  const nearLimitOrganizations = await sql`
+    SELECT
+      o.id,
+      o.name,
+      COUNT(DISTINCT u.id) FILTER (
+        WHERE u.is_active = true AND u.role IN ('user', 'employee')
+      )::int AS users_used,
+      p.no_of_users AS user_limit,
+      ROUND(
+        100.0 * COUNT(DISTINCT u.id) FILTER (
+          WHERE u.is_active = true AND u.role IN ('user', 'employee')
+        ) / NULLIF(p.no_of_users, 0)
+      )::int AS usage_percentage
+    FROM "Organizations" o
+    JOIN "Plans" p ON p.id = o.plan_id
+    LEFT JOIN "Users" u ON u.organization_id = o.id
+    WHERE o.is_active = true AND p.is_active = true AND p.no_of_users > 0
+    GROUP BY o.id, p.no_of_users
+    HAVING 100.0 * COUNT(DISTINCT u.id) FILTER (
+      WHERE u.is_active = true AND u.role IN ('user', 'employee')
+    ) >= p.no_of_users * 80
+    ORDER BY usage_percentage DESC, o.name ASC
+    LIMIT 10
+  `;
+
+  return { ...summary, near_limit_organizations: nearLimitOrganizations };
 };
 
 

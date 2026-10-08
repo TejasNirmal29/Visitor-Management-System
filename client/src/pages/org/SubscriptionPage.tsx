@@ -3,9 +3,9 @@ import { useSelector } from "react-redux";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import UsageMeter from "@/components/saas/UsageMeter";
 import { Badge } from "@/components/ui/badge";
-import { formatLimit, PLAN_FEATURE_OPTIONS } from "@/data/demoSaaS";
+import { formatLimit, PLAN_FEATURE_OPTIONS } from "@/data/saasModels";
 import { selectUser } from "@/lib/features/auth/authSlice";
-import { useGetOrganizationByIdQuery } from "@/lib/features/platform/platformApi";
+import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
 import { CircleCheck } from "lucide-react";
 
 function enabledFeatureKeys(
@@ -32,7 +32,7 @@ export default function SubscriptionPage() {
     data: org,
     isLoading,
     isError,
-  } = useGetOrganizationByIdQuery(organizationId, {
+  } = useGetMyOrganizationQuery(undefined, {
     skip: !organizationId,
   });
 

@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken"
 import sql from "../db/database.js";
+import ApiError from "../utils/ApiError.js";
 
 const generateToken = (id, email, role) =>{
     return jwt.sign(
@@ -17,11 +18,12 @@ export {
 }
 
 
-const getPlanDetailsService = async (org_id) => {
+export const getPlanDetailsService = async (org_id) => {
   const org_plan = await sql`
     SELECT
       o.id AS organization_id,
       o.name AS organization_name,
+      o.is_active AS organization_is_active,
       o.slug,
       o.plan_id,
 
@@ -48,6 +50,7 @@ export const getPlanDetailsBySlugService = async (org_slug) => {
       o.id AS organization_id,
       o.name AS organization_name,
       o.slug,
+      o.is_active AS organization_is_active,
       o.storage_used,
       admin.email AS organization_admin_email,
       admin.first_name AS organization_admin_first_name,
@@ -65,8 +68,14 @@ export const getPlanDetailsBySlugService = async (org_slug) => {
       ON p.id = o.plan_id
     LEFT JOIN "Users" admin
       ON admin.id = o.org_admin_id
-    WHERE o.slug = ${org_slug}
+    WHERE LOWER(BTRIM(o.slug)) = LOWER(BTRIM(${String(org_slug ?? "")}))
   `;
 
   return org_plan[0];
+};
+
+export const requirePlanFeature = (plan, feature) => {
+  if (plan?.features?.[feature] !== true) {
+    throw new ApiError(403, "This feature is not included in the organization plan");
+  }
 };

@@ -1,44 +1,22 @@
 import sql from "../db/database.js";
 
+const notifyBirthday = async (socket) => {
+  const [notification] = await sql`
+    SELECT message
+    FROM "Notifications"
+    WHERE user_id = ${socket.data.user.id}
+      AND created_at >= CURRENT_DATE
+      AND created_at < CURRENT_DATE + INTERVAL '1 day'
+    ORDER BY created_at DESC
+    LIMIT 1
+  `;
 
-
-
-const notifyBirthday = async (socket,io) => {
-
-    const users = await sql`
-        SELECT 
-            n.message,
-            u.*,
-            e.*,
-            d.name AS department
-
-        FROM "Notifications" n
-        JOIN "Users" u
-            ON u.id = n.user_id
-        JOIN "Employee" e
-            ON e.user_id = u.id
-        LEFT JOIN "Departments" d
-            ON d.id = e.department
-        WHERE DATE(n.created_at) = CURRENT_DATE
-        AND u.role = 'user'
-    `
-
-    for (const user of users) {
-
-        const message = `
-            🎉Wish Happy Birthday ${user.first_name} ${user.last_name}! 🎉 \n
-            (${user.position} - ${user.department})
-        `;
-
-        io.emit("birthdayNotification", {
-            title: "🎉 Happy Birthday!",
-            message,
-        });
-
-        
-    }
+  if (notification) {
+    socket.emit("birthdayNotification", {
+      title: "🎉 Happy Birthday!",
+      message: notification.message,
+    });
+  }
 };
 
-export{
-    notifyBirthday
-}
+export { notifyBirthday };

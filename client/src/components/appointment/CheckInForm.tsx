@@ -14,7 +14,7 @@ import { FieldGroup, FieldSet } from "@/components/ui/field";
 import { Laptop, Car } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-import { CustomInputField, SelectField } from "../form/FormFields";
+import { CustomInputField } from "../form/FormFields";
 // FormLabel and visitorSchema are unused here; WalkinFormValues is used instead
 import {
   useSearchEmployeesQuery,
@@ -22,7 +22,6 @@ import {
 } from "@/lib/features/employee/employeeApi";
 import EmployeeSearchSelect from "../EmployeeSearchSelect";
 import OTPVerification from "../OTPVerification";
-import { useGetOrganizationDepartmentsQuery } from "@/lib/features/visitor-check-in/visitorApi";
 import type { WalkinFormValues } from "@/schema/visitorSchema";
 
 // type AppointmentFormValues = z.infer<
@@ -47,6 +46,7 @@ type CheckInFormProps = {
   showVisitorEmailVerification?: boolean;
   visitorOtpSent?: boolean;
   visitorEmailVerified?: boolean;
+  returningVisitorFound?: boolean;
   handleSendVisitorOtp?: () => void;
   sendVisitorOtpLoading?: boolean;
   visitorOtp?: string[];
@@ -74,6 +74,7 @@ export default function CheckInForm({
   showVisitorEmailVerification,
   visitorOtpSent,
   visitorEmailVerified,
+  returningVisitorFound,
   handleSendVisitorOtp,
   sendVisitorOtpLoading,
   visitorOtp,
@@ -108,7 +109,6 @@ export default function CheckInForm({
   );
 
   const employees = data?.data || [];
-  const { data: departments = [] } = useGetOrganizationDepartmentsQuery();
 
   return (
     <FieldGroup className="max-w-xl">
@@ -141,14 +141,6 @@ export default function CheckInForm({
                     control={control}
                     rules={{ required: "Enter the name of the person you are meeting." }}
                   />
-                  <SelectField<WalkinFormValues>
-                    name="other_department"
-                    label="Department"
-                    control={control}
-                    placeholder="Select department"
-                    options={departments.map((department) => ({ label: department.name, value: department.name }))}
-                    rules={{ required: "Select the person's department." }}
-                  />
                   <CustomInputField<WalkinFormValues>
                     name="other_person_phone"
                     label="Phone"
@@ -163,7 +155,7 @@ export default function CheckInForm({
                     placeholder="Enter their email address"
                     type="email"
                     control={control}
-                    rules={{ required: "Enter the person's email address." }}
+                    rules={{ pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email address." } }}
                   />
                 </div>
               )}
@@ -232,7 +224,7 @@ export default function CheckInForm({
                       {sendVisitorOtpLoading ? "Sending OTP..." : "Verify Email"}
                     </Button>
                   ) : visitorEmailVerified ? (
-                    <div className="text-sm font-medium text-green-600">✓ Email verified</div>
+                    <div className="text-sm font-medium text-green-600">✓ Email verified{returningVisitorFound ? " · Saved details filled in" : ""}</div>
                   ) : null}
                 </div>
               )}

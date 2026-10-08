@@ -3,7 +3,7 @@ import sql from "../db/database.js"
 import ApiError from "../utils/ApiError.js"
 import { sendEmail } from "../utils/mailer.js"
 import XLSX from "xlsx";
-import fs from "fs";
+import fs from "node:fs";
 import path from "path";
 import { Parser } from "json2csv";
 import PDFDocument from "pdfkit";
@@ -159,24 +159,25 @@ const pastAppointmentsService = async ({
             
 
             -- Visitor User
-            vu.first_name AS visitor_first_name,
-            vu.last_name AS visitor_last_name,
-            vu.email AS visitor_email,
-            vu.phone AS visitor_phone
+            COALESCE(v.first_name, vu.first_name) AS visitor_first_name,
+            COALESCE(v.last_name, vu.last_name) AS visitor_last_name,
+            COALESCE(v.email, vu.email) AS visitor_email,
+            COALESCE(v.phone, vu.phone::text) AS visitor_phone
 
         FROM "Appointments" a
 
         LEFT JOIN "Employee" e
             ON e.id = a.employee_id
+            AND EXISTS (SELECT 1 FROM "Users" employee_user WHERE employee_user.id = e.user_id AND employee_user.organization_id = a.organization_id)
 
         JOIN "Visitors" v
-            ON v.id = a.visitor_id
+            ON v.id = a.visitor_id AND v.organization_id = a.organization_id
 
         LEFT JOIN "Users" eu
-            ON eu.id = e.user_id
+            ON eu.id = e.user_id AND eu.organization_id = a.organization_id
 
-        JOIN "Users" vu
-            ON vu.id = v.user_id
+        LEFT JOIN "Users" vu
+            ON vu.id = v.user_id AND vu.organization_id = a.organization_id
 
         WHERE 1=1
 
@@ -197,11 +198,11 @@ const pastAppointmentsService = async ({
                 OR a.other_person_email ILIKE ${'%' + (search || '') + '%'}
                 OR a.other_person_phone ILIKE ${'%' + (search || '') + '%'}
 
-                OR vu.email ILIKE ${'%' + (search || '') + '%'}
-                OR vu.first_name ILIKE ${'%' + (search || '') + '%'}
-                OR vu.last_name ILIKE ${'%' + (search || '') + '%'}
+                OR COALESCE(v.email, vu.email) ILIKE ${'%' + (search || '') + '%'}
+                OR COALESCE(v.first_name, vu.first_name) ILIKE ${'%' + (search || '') + '%'}
+                OR COALESCE(v.last_name, vu.last_name) ILIKE ${'%' + (search || '') + '%'}
 
-                OR v.company ILIKE ${'%' + (search || '') + '%'}
+                OR COALESCE(a.visitor_company, v.company) ILIKE ${'%' + (search || '') + '%'}
             )
 
             -- is_approve filter
@@ -237,15 +238,16 @@ const pastAppointmentsService = async ({
 
         LEFT JOIN "Employee" e
             ON e.id = a.employee_id
+            AND EXISTS (SELECT 1 FROM "Users" employee_user WHERE employee_user.id = e.user_id AND employee_user.organization_id = a.organization_id)
 
         JOIN "Visitors" v
-            ON v.id = a.visitor_id
+            ON v.id = a.visitor_id AND v.organization_id = a.organization_id
 
         LEFT JOIN "Users" eu
-            ON eu.id = e.user_id
+            ON eu.id = e.user_id AND eu.organization_id = a.organization_id
 
-        JOIN "Users" vu
-            ON vu.id = v.user_id
+        LEFT JOIN "Users" vu
+            ON vu.id = v.user_id AND vu.organization_id = a.organization_id
 
         WHERE
             a.organization_id = ${login_user.organization_id}
@@ -262,11 +264,11 @@ const pastAppointmentsService = async ({
                 OR a.other_person_email ILIKE ${'%' + search + '%'}
                 OR a.other_person_phone ILIKE ${'%' + search + '%'}
 
-                OR vu.email ILIKE ${'%' + search + '%'}
-                OR vu.first_name ILIKE ${'%' + search + '%'}
-                OR vu.last_name ILIKE ${'%' + search + '%'}
+                OR COALESCE(v.email, vu.email) ILIKE ${'%' + search + '%'}
+                OR COALESCE(v.first_name, vu.first_name) ILIKE ${'%' + search + '%'}
+                OR COALESCE(v.last_name, vu.last_name) ILIKE ${'%' + search + '%'}
 
-                OR v.company ILIKE ${'%' + search + '%'}
+                OR COALESCE(a.visitor_company, v.company) ILIKE ${'%' + search + '%'}
             )
 
             AND (
@@ -1668,9 +1670,6 @@ const downloadAppointmentsService = async ({
     format = "xlsx"
 }, login_user) => {
 
-    console.log(login_user);
-    
-
     const fileName = `appointments-${from_date}-to-${to_date}.${format}`;
 
     const whereClause = sql`
@@ -1710,8 +1709,8 @@ const downloadAppointmentsService = async ({
             a.vehicle_no,
             a.pass_id,
 
-            v.position AS visitor_position,
-            v.company  AS visitor_company,
+            COALESCE(a.visitor_position, v.position) AS visitor_position,
+            COALESCE(a.visitor_company, v.company) AS visitor_company,
             v.photo    AS visitor_img,
 
             e.position AS employee_position,
@@ -1726,17 +1725,18 @@ const downloadAppointmentsService = async ({
             a.other_person_email,
             a.other_person_phone,
 
-            vu.first_name AS visitor_first_name,
-            vu.last_name  AS visitor_last_name,
-            vu.email      AS visitor_email,
-            vu.phone      AS visitor_phone
+            COALESCE(v.first_name, vu.first_name) AS visitor_first_name,
+            COALESCE(v.last_name, vu.last_name) AS visitor_last_name,
+            COALESCE(v.email, vu.email) AS visitor_email,
+            COALESCE(v.phone, vu.phone::text) AS visitor_phone
 
         FROM "Appointments" a
         LEFT JOIN "Employee" e ON e.id = a.employee_id
-        LEFT JOIN "Departments" employee_department ON employee_department.id = e.department
-        JOIN "Visitors" v ON v.id = a.visitor_id
-        LEFT JOIN "Users" eu ON eu.id = e.user_id
-        JOIN "Users" vu ON vu.id = v.user_id
+          AND EXISTS (SELECT 1 FROM "Users" employee_user WHERE employee_user.id = e.user_id AND employee_user.organization_id = a.organization_id)
+        LEFT JOIN "Departments" employee_department ON employee_department.id = e.department AND employee_department.organization_id = a.organization_id
+        JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+        LEFT JOIN "Users" eu ON eu.id = e.user_id AND eu.organization_id = a.organization_id
+        LEFT JOIN "Users" vu ON vu.id = v.user_id AND vu.organization_id = a.organization_id
 
         WHERE a.organization_id = ${login_user.organization_id || null} 
         AND ${whereClause}

@@ -41,20 +41,24 @@ const analyticsHederDataService = async (login_user) => {
                   AND pass_id <> ''
             ) AS total_passes_issued
 
-        FROM "Appointments" 
-        ;
+        FROM "Appointments"
+        WHERE organization_id = ${login_user.organization_id};
     `;
 
     return data[0];
 };
 
 const analyticsGraphnService = async ({year, month, last_15_days}, login_user) => {
-    let line_chart;
-    let department_traffic;
-    let whereClause =  sql``;
+    let line_chart = [];
+    let department_traffic = [];
+    let whereClause = sql`WHERE TRUE`;
 
-    // ── Last 15 Days Trend ─────────────────────────────
-    if (last_15_days) {
+    const isLast15 = last_15_days === true || last_15_days === "true" || (!year && !month);
+    const parsedYear = year ? Number(year) : null;
+    const parsedMonth = month ? Number(month) : null;
+
+    // ── Last 15 Days Trend (Default if nothing specified) ──────────
+    if (isLast15) {
         line_chart = await sql`
             WITH dates AS (
                 SELECT
@@ -103,9 +107,15 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
 
             LEFT JOIN "Employee" e
                 ON e.department = d.id
+               AND EXISTS (
+                    SELECT 1 FROM "Users" employee_user
+                    WHERE employee_user.id = e.user_id
+                      AND employee_user.organization_id = ${login_user.organization_id}
+               )
 
             LEFT JOIN "Appointments" a
                 ON a.employee_id = e.id
+            AND a.organization_id = ${login_user.organization_id}
             AND DATE(a.date_time) >= CURRENT_DATE - INTERVAL '14 days'
 
             WHERE d.organization_id = ${login_user.organization_id}
@@ -116,7 +126,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
     }
 
     // ── Monthly Trend For Selected Year ─────────────────
-    else if (year && !month) {
+    else if (parsedYear && !parsedMonth) {
         line_chart = await sql`
             WITH months AS (
                 SELECT
@@ -147,7 +157,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
 
             LEFT JOIN "Appointments" a
                 ON EXTRACT(MONTH FROM a.date_time) = months.month_no
-               AND EXTRACT(YEAR FROM a.date_time) = ${year}
+               AND EXTRACT(YEAR FROM a.date_time) = ${parsedYear}
                AND a.organization_id = ${login_user.organization_id}
 
             GROUP BY months.month_no
@@ -165,10 +175,16 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
 
             LEFT JOIN "Employee" e
                 ON e.department = d.id
+               AND EXISTS (
+                    SELECT 1 FROM "Users" employee_user
+                    WHERE employee_user.id = e.user_id
+                      AND employee_user.organization_id = ${login_user.organization_id}
+               )
 
             LEFT JOIN "Appointments" a
                 ON a.employee_id = e.id
-            AND EXTRACT(YEAR FROM a.date_time) = ${year}
+            AND EXTRACT(YEAR FROM a.date_time) = ${parsedYear}
+            AND a.organization_id = ${login_user.organization_id}
 
             WHERE d.organization_id = ${login_user.organization_id}
 
@@ -176,24 +192,22 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
 
             ORDER BY count DESC, d.name ASC;
         `;
-
-        
     }
 
     // ── Daily Trend For Selected Month & Year ───────────
-    else if (year && month) {
+    else if (parsedYear && parsedMonth) {
         line_chart = await sql`
             WITH days AS (
                 SELECT
                     generate_series(
                         DATE_TRUNC(
                             'month',
-                            MAKE_DATE(${year}, ${month}, 1)
+                            MAKE_DATE(${parsedYear}, ${parsedMonth}, 1)
                         ),
                         (
                             DATE_TRUNC(
                                 'month',
-                                MAKE_DATE(${year}, ${month}, 1)
+                                MAKE_DATE(${parsedYear}, ${parsedMonth}, 1)
                             )
                             + INTERVAL '1 month'
                             - INTERVAL '1 day'
@@ -239,37 +253,43 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
 
             LEFT JOIN "Employee" e
                 ON e.department = d.id
+               AND EXISTS (
+                    SELECT 1 FROM "Users" employee_user
+                    WHERE employee_user.id = e.user_id
+                      AND employee_user.organization_id = ${login_user.organization_id}
+               )
 
             LEFT JOIN "Appointments" a
                 ON a.employee_id = e.id
-            AND EXTRACT(YEAR FROM a.date_time) = ${year}
-            AND EXTRACT(MONTH FROM a.date_time) = ${month}
+            AND EXTRACT(YEAR FROM a.date_time) = ${parsedYear}
+            AND EXTRACT(MONTH FROM a.date_time) = ${parsedMonth}
             AND a.organization_id = ${login_user.organization_id}
 
+            WHERE d.organization_id = ${login_user.organization_id}
             GROUP BY d.id, d.name
 
             ORDER BY count DESC, d.name ASC;
         `;
     }
 
-    if (last_15_days) {
+    if (isLast15) {
         whereClause = sql`
             WHERE DATE(date_time) >= CURRENT_DATE - INTERVAL '14 days'
         `;
     }
 
     // ── Year Filter ─────────────────────────────────────
-    else if (year && !month) {
+    else if (parsedYear && !parsedMonth) {
         whereClause = sql`
-            WHERE EXTRACT(YEAR FROM date_time) = ${year}
+            WHERE EXTRACT(YEAR FROM date_time) = ${parsedYear}
         `;
     }
 
     // ── Year + Month Filter ─────────────────────────────
-    else if (year && month) {
+    else if (parsedYear && parsedMonth) {
         whereClause = sql`
-            WHERE EXTRACT(YEAR FROM date_time) = ${year}
-              AND EXTRACT(MONTH FROM date_time) = ${month}
+            WHERE EXTRACT(YEAR FROM date_time) = ${parsedYear}
+              AND EXTRACT(MONTH FROM date_time) = ${parsedMonth}
         `;
     }
 

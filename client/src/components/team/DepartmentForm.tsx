@@ -82,8 +82,8 @@ export default function DepartmentForm({
             await addDepartment(data).unwrap();
             reset();
             onClose(false)
-        } catch (err) {
-            console.error("error while adding a department.");
+        } catch {
+            console.error("Error while adding a department.");
 
         }
 

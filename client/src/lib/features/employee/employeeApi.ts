@@ -8,6 +8,21 @@ import type { Department } from "../visitor-check-in/visitorApi";
 export interface AddDepartmentPayload {
   name: string;
 }
+export interface VehiclePayload {
+  vehicle_type: string;
+  vehicle_number: string;
+  make?: string;
+  model?: string;
+  color?: string;
+  notes?: string;
+}
+export interface VehicleListResponse<T> {
+  data: {
+    data: T[];
+    pagination: { page: number; limit: number; total: number; totalPages: number };
+  };
+}
+export interface VehicleSearchParams { search?: string; page?: number; limit?: number }
 export interface SearchEmployeePayload {
   search: string;
   slug: string | null;
@@ -146,7 +161,10 @@ export const employeeApi = api.injectEndpoints({
       providesTags: ["Employees"],
     }),
 
-    addEmployee: builder.mutation({
+    addEmployee: builder.mutation<
+      { data: { user_: { id: string }; emp: unknown } },
+      Record<string, unknown>
+    >({
       query: (body) => ({
         url: "/api/v1/admin/add",
         method: "POST",
@@ -156,7 +174,10 @@ export const employeeApi = api.injectEndpoints({
       invalidatesTags: ["Employees"],
     }),
 
-    updateEmployee: builder.mutation({
+    updateEmployee: builder.mutation<
+      { data: unknown },
+      Record<string, unknown> & { employee_id: string }
+    >({
       query: ({ employee_id, ...body }) => ({
         url: `/api/v1/admin/update-employee/${employee_id}`,
         method: "PUT",
@@ -227,16 +248,71 @@ export const employeeApi = api.injectEndpoints({
 
 
     getGoogleCalendarStatus: builder.query({
-      query: (email) => ({
-        url: `/api/v1/employee/google-calendar-status?email=${email}`,
+      query: ({ email, slug }) => ({
+        url: `/api/v1/employee/google-calendar-status?email=${encodeURIComponent(email)}&slug=${encodeURIComponent(slug)}`,
         method: "GET",
       }),
       extraOptions: {
         skipToast: true,
       },
     }),
+    getEmployeeVehicles: builder.query<VehicleListResponse<EmployeeVehicle>, VehicleSearchParams>({
+      query: ({ search = "", page = 1, limit = 50 }) => ({ url: "/api/v1/admin/vehicles/employees", params: { search, page, limit } }),
+      providesTags: ["Employees"],
+      extraOptions: { skipToast: true },
+    }),
+    getEmployeeVehiclesForUser: builder.query<{ data: EmployeeVehicle[] }, string>({
+      query: (userId) => `/api/v1/admin/vehicles/employees/${userId}`,
+      providesTags: ["Employees"],
+      extraOptions: { skipToast: true },
+    }),
+    getVisitorVehicles: builder.query<VehicleListResponse<VisitorVehicle>, VehicleSearchParams>({
+      query: ({ search = "", page = 1, limit = 50 }) => ({ url: "/api/v1/admin/vehicles/visitors", params: { search, page, limit } }),
+      providesTags: ["Appointments"],
+      extraOptions: { skipToast: true },
+    }),
+    addEmployeeVehicle: builder.mutation<{ data: EmployeeVehicle }, { userId: string; vehicle: VehiclePayload }>({
+      query: ({ userId, vehicle }) => ({ url: `/api/v1/admin/vehicles/employees/${userId}`, method: "POST", body: vehicle }),
+      invalidatesTags: ["Employees"],
+    }),
+    archiveEmployeeVehicle: builder.mutation<unknown, string>({
+      query: (id) => ({ url: `/api/v1/admin/vehicles/employees/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Employees"],
+    }),
   }),
 });
+
+export interface EmployeeVehicle {
+  id: string;
+  vehicle_type: string;
+  vehicle_number: string;
+  make: string | null;
+  model: string | null;
+  color: string | null;
+  notes: string | null;
+  created_at: string;
+  employee_user_id: string;
+  employee_name: string;
+  employee_email: string;
+  phone: string;
+  department_name: string | null;
+}
+
+export interface VisitorVehicle {
+  appointment_id: string;
+  vehicle_number: string;
+  date_time: string | null;
+  check_in: string | null;
+  check_out: string | null;
+  is_preschedule: boolean;
+  is_approve: boolean;
+  is_rejected: boolean;
+  company: string | null;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string;
+}
 
 export const {
   useGetAllEmployeesQuery,
@@ -247,5 +323,10 @@ export const {
   useDeleteEmployeeMutation,
   useImportEmployeesMutation,
   useSearchEmployeesQuery,
-  useGetGoogleCalendarStatusQuery
+  useGetGoogleCalendarStatusQuery,
+  useGetEmployeeVehiclesQuery,
+  useGetEmployeeVehiclesForUserQuery,
+  useGetVisitorVehiclesQuery,
+  useAddEmployeeVehicleMutation,
+  useArchiveEmployeeVehicleMutation
 } = employeeApi;

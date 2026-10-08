@@ -11,7 +11,9 @@ dotenv.config({
     "..",
     process.env.NODE_ENV === "production" ? ".env.production" : ".env",
   ),
-  override: true,
+  // Integration tests target a generated disposable database by setting
+  // POSTGRES_DB before module loading; do not overwrite those test variables.
+  override: process.env.NODE_ENV !== "test",
 });
 
 // Safety: decode URL-encoded passwords (e.g., %21 → !)

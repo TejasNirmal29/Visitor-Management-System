@@ -31,26 +31,26 @@ export const addEmployeeValidator = [
         .withMessage("Invalid Indian phone number"),
 
     body("company")
+        .optional({ nullable: true, checkFalsy: true })
         .trim()
-        .notEmpty()
-        .withMessage("Company name is required"),
+        .isLength({ max: 255 })
+        .withMessage("Company name is too long"),
 
     body("department")
-        .notEmpty()
-        .withMessage("Department is required")
+        .optional({ nullable: true, checkFalsy: true })
         .isUUID()
         .withMessage("Department must be a valid UUID"),
 
     body("position")
+        .optional({ nullable: true, checkFalsy: true })
         .trim()
-        .notEmpty()
-        .withMessage("Position is required"),
+        .isLength({ max: 255 })
+        .withMessage("Position is too long"),
 
     body("role")
+        .optional({ checkFalsy: true })
         .trim()
-        .notEmpty()
-        .withMessage("Role is required")
-        .isIn(["employee", "visitor", "user", "super_admin"])
+        .isIn(["employee", "user"])
         .withMessage("Invalid role")
 ];
 
@@ -76,6 +76,15 @@ export const addOrganizationValidator = [
     .isEmail()
     .withMessage("Invalid email address")
     .normalizeEmail(),
+
+  body("slug")
+    .trim()
+    .toLowerCase()
+    .notEmpty()
+    .withMessage("Organization URL is required")
+    .isLength({ min: 2, max: 200 })
+    .matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
+    .withMessage("Organization URL must contain lowercase letters, numbers, and hyphens only"),
 
   body("gstin")
     .optional({ nullable: true, checkFalsy: true })
@@ -111,14 +120,14 @@ export const addOrganizationValidator = [
     .isUUID()
     .withMessage("Invalid Plan ID"),
   
-  body("first_name")
+  body("admin_first_name")
     .trim()
     .notEmpty()
     .withMessage("First name is required")
     .isLength({ min: 2, max: 100 })
     .withMessage("First name must be between 2 and 100 characters"),
 
-  body("last_name")
+  body("admin_last_name")
     .trim()
     .notEmpty()
     .withMessage("Last name is required")
@@ -228,7 +237,9 @@ const isValidFeaturesObject = (features) => {
   if (!features || typeof features !== "object" || Array.isArray(features)) {
     return false;
   }
-  return Object.keys(features).every((key) => PLAN_FEATURE_KEYS.includes(key));
+  return Object.entries(features).every(
+    ([key, enabled]) => PLAN_FEATURE_KEYS.includes(key) && typeof enabled === "boolean",
+  );
 };
 
 export const addPlanValidator = [
@@ -243,8 +254,8 @@ export const addPlanValidator = [
     .trim()
     .notEmpty()
     .withMessage("Plan type is required")
-    .isLength({ min: 1, max: 100 })
-    .withMessage("Plan type must be between 1 and 100 characters"),
+    .isIn(["basic", "business", "enterprise"])
+    .withMessage("Plan type must be basic, business, or enterprise"),
 
   body("no_users")
     .notEmpty()
@@ -384,8 +395,8 @@ export const editPlanValidator = [
   body("type")
     .optional()
     .trim()
-    .isLength({ min: 1, max: 100 })
-    .withMessage("Plan type must be between 1 and 100 characters"),
+    .isIn(["basic", "business", "enterprise"])
+    .withMessage("Plan type must be basic, business, or enterprise"),
 
   body("no_users")
     .optional()

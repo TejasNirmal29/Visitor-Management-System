@@ -1,6 +1,7 @@
 import multer from "multer";
-import fs from "fs";
+import fs from "node:fs";
 import path from "path";
+import { hasValidImageSignature } from "../utils/imageSignature.js";
 
 const UPLOAD_BASE_DIR = process.env.UPLOAD_BASE_DIR || path.join(process.cwd(), "uploads");
 
@@ -23,11 +24,48 @@ const diskStorage = multer.diskStorage({
   },
   filename: (req, file, cb) => {
     const uniqueName = Date.now() + "-" + Math.round(Math.random() * 1e9);
-    cb(null, uniqueName + path.extname(file.originalname));
+    const extension = {
+      "image/jpeg": ".jpg",
+      "image/png": ".png",
+      "image/webp": ".webp",
+    }[file.mimetype];
+    cb(null, uniqueName + extension);
   },
 });
 
 export const diskUpload = multer({
   storage: diskStorage,
-  limits: { fileSize: 50 * 1024 * 1024 },
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = new Set(["image/jpeg", "image/png", "image/webp"]);
+    if (!allowed.has(file.mimetype)) {
+      const error = new Error("Visitor photos must be JPEG, PNG, or WebP images");
+      error.statusCode = 400;
+      cb(error);
+      return;
+    }
+    cb(null, true);
+  },
 });
+
+export const validateVisitorPhotoSignature = async (req, res, next) => {
+  if (!req.file?.path) return next();
+  let handle;
+  try {
+    handle = await fs.promises.open(req.file.path, "r");
+    const signature = Buffer.alloc(12);
+    const { bytesRead } = await handle.read(signature, 0, signature.length, 0);
+    if (!hasValidImageSignature(signature.subarray(0, bytesRead), req.file.mimetype)) {
+      await fs.promises.unlink(req.file.path).catch(() => {});
+      const error = new Error("Uploaded visitor photo content is not a supported image");
+      error.statusCode = 400;
+      return next(error);
+    }
+    return next();
+  } catch (error) {
+    if (req.file?.path) await fs.promises.unlink(req.file.path).catch(() => {});
+    return next(error);
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+};

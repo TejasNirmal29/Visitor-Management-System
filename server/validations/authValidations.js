@@ -57,6 +57,18 @@ const loginValidation = [
         .withMessage("Password is required")
 ]
 
+const changePassValidation = [
+    body("old_pass")
+        .notEmpty()
+        .withMessage("Current password is required"),
+    body("new_pass")
+        .notEmpty()
+        .isLength({ min: 8, max: 128 })
+        .withMessage("New password must be between 8 and 128 characters")
+        .matches(/^(?=.*[A-Z])(?=.*[!@#$%^&*])/)
+        .withMessage("New password must contain an uppercase letter and a special character"),
+]
+
 const resetPassValidation =[
      body("email")
         .trim()
@@ -119,6 +131,7 @@ const setAuthWaysValidation = [
 export{
     registerValidation,
     loginValidation,
+    changePassValidation,
     resetPassValidation,
     setAuthWaysValidation
 }

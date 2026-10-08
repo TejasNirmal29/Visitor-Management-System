@@ -2,7 +2,6 @@ import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
 import { sendEmail } from "../utils/mailer.js";
-import { userExistbyemailService } from "./auth.service.js";
 import { scheduleEvent } from "../config/googleCalender.js";
 import { auditService } from "./audit.service.js";
 import escapeHtml from "../utils/escapeHtml.js";
@@ -10,14 +9,9 @@ import escapeHtml from "../utils/escapeHtml.js";
 const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, org_slug) => {
   const [org] = await sql`
     SELECT * FROM "Organizations"
-    WHERE slug = ${org_slug}
+    WHERE LOWER(BTRIM(slug)) = LOWER(BTRIM(${String(org_slug ?? "")}))
   `
   if (!org) throw new ApiError(404, "Organization not found");
-  console.log(is_approve, appointment_id);
-  
-  console.log("org", org);
-  
-  
   const [amp] = await sql`
     WITH updated AS (
       UPDATE "Appointments"
@@ -46,7 +40,7 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, 
         ON e."id" = updated."employee_id"
 
       LEFT JOIN "Users" u 
-        ON u."id" = e."user_id"
+        ON u."id" = e."user_id" AND u.organization_id = ${org.id}
 
   `;
 
@@ -79,16 +73,16 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, 
   }
 
   const [visitor] = await sql`
-        SELECT 
-            CONCAT(u.first_name, ' ', u.last_name) AS full_name,
-            u.email,
-            u.phone,
+        SELECT
+            CONCAT(COALESCE(v.first_name, u.first_name), ' ', COALESCE(v.last_name, u.last_name)) AS full_name,
+            COALESCE(v.email, u.email) AS email,
+            COALESCE(v.phone, u.phone::text) AS phone,
             v.company,
             v.position
-        FROM "Users" u
-        JOIN "Visitors" v
-            ON v.user_id = u.id
-        WHERE  v.id = ${amp.visitor_id} AND  u.organization_id = ${org.id}
+        FROM "Visitors" v
+        LEFT JOIN "Users" u ON v.user_id = u.id AND u.organization_id = ${org.id}
+        WHERE v.id = ${amp.visitor_id}
+          AND v.organization_id = ${org.id}
     `;
 
   if (!visitor) {
@@ -118,9 +112,6 @@ const preScheduleService = async (
   { visitors, date_time, employee_email, login_user, other_host },
   ip, plan
 ) => {
-  let amp = [];
-  let vs = [];
-
   let employee = null;
   if (!other_host) [employee] = await sql`
         SELECT
@@ -137,7 +128,7 @@ const preScheduleService = async (
         FROM "Employee" e
         JOIN "Users" u
             ON u.id = e.user_id
-        WHERE u.email = ${employee_email}
+        WHERE LOWER(BTRIM(u.email)) = LOWER(BTRIM(${String(employee_email ?? "")}))
           AND u.organization_id = ${plan.organization_id}
     `;
 
@@ -161,116 +152,79 @@ const preScheduleService = async (
     throw new ApiError(404, "Employee not found");
   }
 
-  for (let v of visitors) {
-    const visitorexist = await userExistbyemailService(v.email);
+  const { amp, vs } = await sql.begin(async (tx) => {
+    const amp = [];
+    const vs = [];
 
-    // visitorexist logging removed
-
-    // Existing visitor
-    if (visitorexist.length) {
-      let [existingVisitor] = await sql`
-                SELECT * FROM "Visitors"
-                WHERE "user_id" = ${visitorexist[0].id}
-            `;
-
+    for (const visitorInput of visitors) {
+      const normalizedEmail = String(visitorInput.email).trim().toLowerCase();
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${plan.organization_id}::text), hashtext(${normalizedEmail}))`;
+      const [existingVisitor] = await tx`
+        SELECT id FROM "Visitors"
+        WHERE organization_id = ${plan.organization_id}
+          AND LOWER(email) = ${normalizedEmail}
+        ORDER BY created_at, id
+        LIMIT 1
+      `;
       if (!existingVisitor) {
-        const [createdVisitor] = await sql`
-                    INSERT INTO "Visitors"
-                    ("position", "company", "user_id")
-                    VALUES (
-                        ${v.position},
-                        ${v.company},
-                        ${visitorexist[0].id}
-                    )
-                    RETURNING *
-                `;
-        existingVisitor = createdVisitor;
+        await tx`
+          SELECT id FROM "Organizations"
+          WHERE id = ${plan.organization_id} AND is_active = true
+          FOR UPDATE
+        `;
+        const [quota] = await tx`
+          SELECT p.no_of_visitors,
+                 (SELECT COUNT(*)::int FROM "Visitors" v WHERE v.organization_id = o.id) AS used
+          FROM "Organizations" o
+          JOIN "Plans" p ON p.id = o.plan_id
+          WHERE o.id = ${plan.organization_id}
+        `;
+        if (!quota || quota.used >= quota.no_of_visitors) {
+          throw new ApiError(403, "Visitor limit reached");
+        }
+      }
+      let visitor = existingVisitor;
+      if (!visitor) {
+        [visitor] = await tx`
+        INSERT INTO "Visitors"
+          (first_name, last_name, email, phone, organization_id, "position", company)
+        VALUES (
+          ${visitorInput.first_name}, ${visitorInput.last_name}, ${normalizedEmail},
+          ${String(visitorInput.phone ?? "")}, ${plan.organization_id},
+          ${visitorInput.position}, ${visitorInput.company}
+        )
+        RETURNING *
+        `;
       }
 
-      let [ampp] = await sql`
-                INSERT INTO "Appointments"
-                ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email")
-                VALUES (
-                  ${employee?.employee_id ?? null},
-                  ${existingVisitor.id},
-                  ${true},
-                  ${date_time},
-                  ${true},
-                  ${v.company},
-                  ${v.position},
-                  ${plan.organization_id},
-                  ${other_host?.name ?? null},
-                  ${other_host?.department ?? null},
-                  ${other_host?.phone ?? null},
-                  ${other_host?.email ?? null}
-                )
-                RETURNING *
-            `;
+      if (existingVisitor) {
+        await tx`
+          UPDATE "Visitors"
+          SET first_name = ${visitorInput.first_name}, last_name = ${visitorInput.last_name},
+              phone = ${String(visitorInput.phone ?? "")}, "position" = ${visitorInput.position},
+              company = ${visitorInput.company}
+          WHERE id = ${visitor.id} AND organization_id = ${plan.organization_id}
+        `;
+      }
 
-      amp.push(ampp);
+      const [appointment] = await tx`
+        INSERT INTO "Appointments"
+          ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email")
+        VALUES (
+          ${employee?.employee_id ?? null}, ${visitor.id}, ${true}, ${date_time}, ${true},
+          ${visitorInput.company}, ${visitorInput.position}, ${plan.organization_id},
+          ${other_host?.name ?? null}, ${null},
+          ${other_host?.phone ?? null}, ${other_host?.email ?? null}
+        )
+        RETURNING *
+      `;
 
-      vs.push(existingVisitor);
-    } else {
-      // Create user
-      const [user] = await sql`
-                INSERT INTO "Users"
-                ("email", "first_name", "last_name", "role", "phone", "organization_id")
-                VALUES (
-                    ${v.email},
-                    ${v.first_name},
-                    ${v.last_name},
-                    ${"visitor"},
-                    ${v.phone},
-                    ${plan.organization_id}
-                )
-                RETURNING
-                    "id",
-                    "first_name",
-                    "last_name",
-                    "email",
-                    "role",
-                    "phone"
-            `;
-
-      // Create visitor
-      const [visitor] = await sql`
-                INSERT INTO "Visitors"
-                ("position", "company", "user_id")
-                VALUES (
-                    ${v.position},
-                    ${v.company},
-                    ${user.id}
-                )
-                RETURNING *
-            `;
-
-      // Create appointment
-      let [ampp] = await sql`
-                INSERT INTO "Appointments"
-                ("employee_id", "visitor_id", "is_preschedule", "date_time","is_approve", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email")
-                VALUES (
-                  ${employee?.employee_id ?? null},
-                  ${visitor.id},
-                  ${true},
-                  ${date_time},
-                  ${true},
-                  ${v.company},
-                  ${v.position},
-                  ${plan.organization_id},
-                  ${other_host?.name ?? null},
-                  ${other_host?.department ?? null},
-                  ${other_host?.phone ?? null},
-                  ${other_host?.email ?? null}
-                )
-                RETURNING *
-            `;
-
-      amp.push(ampp);
-
-      // FIXED HERE
+      amp.push(appointment);
       vs.push(visitor);
     }
-  }
+
+    return { amp, vs };
+  });
 
   const descriptions = `
     Visitor Details:
@@ -289,7 +243,7 @@ const preScheduleService = async (
       .join("\n")}
 `;
 
-  const hostEmail = other_host?.email || employee_email;
+  const hostEmail = other_host ? (other_host.email || null) : employee_email;
   const hostName = other_host?.name || (employee ? `${employee.first_name} ${employee.last_name}` : "the selected host");
   const event = {
     summary: `${plan.organization_name} Visitor Meeting`,
@@ -304,7 +258,7 @@ const preScheduleService = async (
 
     attendees: [
       // Employee
-      hostEmail,
+      ...(hostEmail ? [hostEmail] : []),
 
       // Visitors
       ...visitors.map((visitor) => visitor.email),
@@ -312,7 +266,7 @@ const preScheduleService = async (
   };
   // The meeting belongs on the selected employee's calendar. `login_user` is
   // the admin who created it and may not have a connected calendar.
-  const invitationRecipients = [...new Set([hostEmail, ...visitors.map((visitor) => visitor.email)])];
+  const invitationRecipients = [...new Set([...(hostEmail ? [hostEmail] : []), ...visitors.map((visitor) => visitor.email)])];
   let invitation_delivery;
   try {
     if (other_host) throw new Error("Other hosts do not have a connected calendar account");
@@ -330,8 +284,8 @@ const preScheduleService = async (
         sendEmail({
           to,
           subject: `${plan.organization_name} visitor meeting invitation`,
-          text: `${plan.organization_name} has scheduled a visitor meeting with ${hostName}${other_host ? ` (${other_host.department})` : ""} for ${new Date(date_time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}.\n\n${visitors.map((visitor) => `${visitor.first_name} ${visitor.last_name} (${visitor.email})`).join("\n")}`,
-          html: `<p>${escapeHtml(plan.organization_name)} has scheduled a visitor meeting with ${escapeHtml(hostName)} for <strong>${new Date(date_time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</strong>.</p>${other_host ? `<p>Department: ${escapeHtml(other_host.department)}<br>Email: ${escapeHtml(other_host.email)}<br>Phone: ${escapeHtml(other_host.phone)}</p>` : ""}<ul>${visitors.map((visitor) => `<li>${escapeHtml(visitor.first_name)} ${escapeHtml(visitor.last_name)} (${escapeHtml(visitor.email)})</li>`).join("")}</ul>`,
+          text: `${plan.organization_name} has scheduled a visitor meeting with ${hostName} for ${new Date(date_time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}.\n\n${visitors.map((visitor) => `${visitor.first_name} ${visitor.last_name} (${visitor.email})`).join("\n")}`,
+          html: `<p>${escapeHtml(plan.organization_name)} has scheduled a visitor meeting with ${escapeHtml(hostName)} for <strong>${new Date(date_time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</strong>.</p>${other_host ? `<p>${other_host.email ? `Email: ${escapeHtml(other_host.email)}<br>` : ""}Phone: ${escapeHtml(other_host.phone)}</p>` : ""}<ul>${visitors.map((visitor) => `<li>${escapeHtml(visitor.first_name)} ${escapeHtml(visitor.last_name)} (${escapeHtml(visitor.email)})</li>`).join("")}</ul>`,
         }),
       ),
     );
@@ -352,14 +306,24 @@ const preScheduleService = async (
     employee,
     vs,
     invitation_delivery,
+    host_invitation: other_host && !hostEmail ? "missing_email" : "included",
   };
 };
 
 const employeeEsistService = async (email) => {
   const [emp] = await sql`
-        SELECT 
-            u.*,
-            e.*
+        SELECT
+            u.id AS user_id,
+            u.first_name,
+            u.last_name,
+            u.email,
+            u.phone,
+            u.role,
+            u.organization_id,
+            e.id AS employee_id,
+            e.position,
+            e.department,
+            e.company
         
         FROM "Users" u
         JOIN "Employee" e
@@ -369,15 +333,20 @@ const employeeEsistService = async (email) => {
   return emp;
 };
 
-const allSuperAdminService = async (login_user) => {
-  const super_admin = await sql`
-        SELECT * FROM "Users"
-        WHERE role = 'super_admin' AND organization_id = ${login_user.organization_id}
+const allSuperAdminService = async (organizationId) => {
+  if (!organizationId) return [];
+  const organizationAdmins = await sql`
+        SELECT id, first_name, last_name, email
+        FROM "Users"
+        WHERE role = 'admin'
+          AND organization_id = ${organizationId}
+          AND is_active = true
     `;
-  return super_admin;
+  return organizationAdmins;
 };
 
-export const getGoogleCalendarStatusService = async (email) => {
+export const getGoogleCalendarStatusService = async (email, organizationId) => {
+  if (!organizationId) return null;
   const [emp] = await sql`
         SELECT
             u.id,
@@ -386,7 +355,8 @@ export const getGoogleCalendarStatusService = async (email) => {
             u.role
         FROM "Users" u
         WHERE 
-          u.email = ${email}
+          lower(u.email) = lower(${email})
+          AND u.organization_id = ${organizationId}
           AND u.role = 'employee'
     `;
   // console.log(emp);

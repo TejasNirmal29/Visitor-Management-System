@@ -14,6 +14,7 @@ import { addOrganization,
     getAllOrganizations,
     getOrganization,
     getAllSuperAdmins,
+    getPlatformOverview,
     deleteOrgAdmin
  } from "../contollers/superAdminController.js";
 import { addOrganizationValidator,
@@ -27,19 +28,20 @@ import { addOrganizationValidator,
  } from "../validations/superAdminValidations.js";
 const router = express.Router()
 
-router.get("/get-org/:id",getOrganization)
+router.get("/get-org/:id", protect, authorize("super_admin"), getOrganization)
+router.get("/overview", protect, authorize("super_admin"), getPlatformOverview)
 router.get("/all-orgs", protect, authorize("super_admin"), getAllOrganizations)
-router.put("/update-org/:id", protect, authorize("super_admin", "admin"),validate, updateOrganizationValidator,updateOrganization)
-router.post("/add-org",validate, addOrganizationValidator,addOrganization)
+router.put("/update-org/:id", protect, authorize("super_admin"), updateOrganizationValidator, validate, updateOrganization)
+router.post("/add-org", protect, authorize("super_admin"), addOrganizationValidator, validate, addOrganization)
 
-router.post("/add-orgadmin", protect, authorize("super_admin", "admin"),validate, addOrgAdminValidator, addOrgAdmin)
-router.put("/update-admin/:id", protect, authorize("super_admin", "admin"), updateOrgAdminValidator, validate, updateOrgAdmin)
-router.delete("/delete-admin/:id", protect, authorize("super_admin", "admin"), deleteOrgAdmin)
+router.post("/add-orgadmin", protect, authorize("super_admin"), addOrgAdminValidator, validate, addOrgAdmin)
+router.put("/update-admin/:id", protect, authorize("super_admin"), updateOrgAdminValidator, validate, updateOrgAdmin)
+router.delete("/delete-admin/:id", protect, authorize("super_admin"), deleteOrgAdmin)
 
-router.get("/get-plan/:id", validate, getPlanValidator, getPlan)
+router.get("/get-plan/:id", protect, authorize("super_admin"), getPlanValidator, validate, getPlan)
 router.get("/all-plans", protect, authorize("super_admin"),getAllPlans)
-router.post("/add-plan", protect, authorize("super_admin", "admin"),validate, addPlanValidator , addPlan)
-router.put("/update-plan/:id", protect, authorize("super_admin", "admin"),validate, editPlanValidator,editPlan)
+router.post("/add-plan", protect, authorize("super_admin"), addPlanValidator, validate, addPlan)
+router.put("/update-plan/:id", protect, authorize("super_admin"), editPlanValidator, validate, editPlan)
 
 router.get("/all-super-admins", protect, authorize('super_admin'),getAllSuperAdmins)
 

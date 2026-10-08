@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useSelector } from "react-redux";
@@ -46,12 +46,13 @@ export default function AddOrgAdminModal({
     defaultValues: emptyValues,
   });
 
-  useEffect(() => {
-    if (open) {
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
       reset(emptyValues);
       setShowPassword(false);
     }
-  }, [open, reset]);
+    onOpenChange(nextOpen);
+  };
 
   const onSubmit = async (data: AddOrgAdminFormValues) => {
     const organizationId = user?.organization_id;
@@ -73,7 +74,7 @@ export default function AddOrgAdminModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">

@@ -35,3 +35,17 @@ npm-debug.log
 **/dist
 LICENSE
 README.md
+
+# Runtime configuration and credentials are injected through the deployment env file.
+.env*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Database and encrypted backup artifacts must never enter the image context.
+*.dump
+*.backup
+*.sql.gz
+*.sql.gz.enc
+*.hmac

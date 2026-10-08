@@ -1,23 +1,17 @@
-import fs from "fs";
+import fs from "node:fs";
 import path from "path";
 import dotenv from "dotenv";
 import { Pool } from "pg";
+import { applyConcurrentIndexes } from "./migrations/applyConcurrentIndexes.js";
 
 dotenv.config({
   path: process.env.NODE_ENV === "production" ? "./.env.production" : "./.env",
-  override: true,
+  override: process.env.NODE_ENV !== "test",
 });
 
-const getConnectionString = () => {
-  if (process.env.POSTGRES_URL) return process.env.POSTGRES_URL;
-  // Do not use DATABASE_URL; prefer explicit POSTGRES_* env vars for security
-
+const getConnectionString = (user, password, database) => {
   const host = process.env.POSTGRES_HOST || process.env.DB_HOST || "localhost";
   const port = process.env.POSTGRES_PORT || process.env.DB_PORT || "5432";
-  const database = process.env.POSTGRES_DB || process.env.DB_NAME;
-  const user = process.env.POSTGRES_USER || process.env.DB_USER;
-  const password = process.env.POSTGRES_PASSWORD || process.env.DB_PASSWORD;
-
   if (!host || !port || !database || !user || !password) {
     throw new Error(
       "Database connection environment variables are not fully defined.",
@@ -27,58 +21,82 @@ const getConnectionString = () => {
   return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${database}`;
 };
 
-const getAdminConnectionString = () => {
-  // If POSTGRES_URL is available, extract credentials from it
-  if (process.env.POSTGRES_URL) {
-    return process.env.POSTGRES_URL.replace(/\/[^/?]+(\?|$)/, "/postgres$1");
-  }
-
-  const host = process.env.POSTGRES_HOST || process.env.DB_HOST || "localhost";
-  const port = process.env.POSTGRES_PORT || process.env.DB_PORT || "5432";
-  const user = process.env.POSTGRES_USER || process.env.DB_USER;
-  const password = process.env.POSTGRES_PASSWORD || process.env.DB_PASSWORD;
-
-  return `postgresql://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/postgres`;
-};
-
-const connectionString = getConnectionString();
-const adminConnectionString = getAdminConnectionString();
+const migrationUser = process.env.DB_MIGRATION_USER;
+const migrationPassword = process.env.DB_MIGRATION_PASSWORD;
+const appUser = process.env.DB_USER;
+const databaseName = process.env.POSTGRES_DB || process.env.DB_NAME;
+if (!migrationUser || !migrationPassword || !appUser || !databaseName) {
+  throw new Error("DB_MIGRATION_USER, DB_MIGRATION_PASSWORD, DB_USER, and DB_NAME are required for database initialization.");
+}
+if (migrationUser === appUser) {
+  throw new Error("Database initialization requires a dedicated runtime application role separate from DB_MIGRATION_USER.");
+}
+const connectionString = getConnectionString(migrationUser, migrationPassword, databaseName);
 const pool = new Pool({ connectionString });
 
-const initFilePath = path.resolve("db/init/init.sql");
-const sql = fs.readFileSync(initFilePath, "utf8");
+const schemaFilePath = path.resolve("db/init/visitmi.sql");
+const migrationFilePath = path.resolve("db/init/visitmi_migration.sql");
+const securityMigrationFilePath = path.resolve("db/migrations/001_security_and_constraints.sql");
+const employeeVehiclesMigrationFilePath = path.resolve("db/migrations/003_employee_vehicles.sql");
+const employeeTenantMigrationFilePath = path.resolve("db/migrations/004_employee_tenant_backfill.sql");
+const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
+const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
+const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
+const employeeVehiclesMigrationSql = fs.readFileSync(employeeVehiclesMigrationFilePath, "utf8");
+const employeeTenantMigrationSql = fs.readFileSync(employeeTenantMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
   try {
-    const dbName = process.env.POSTGRES_DB || process.env.DB_NAME || "visitmi";
-
-    // Step 1: Connect to postgres database to create the database if it doesn't exist
-    const adminPool = new Pool({ connectionString: adminConnectionString });
-    const adminClient = await adminPool.connect();
-
-    try {
-      await adminClient.query(`CREATE DATABASE "${dbName}";`);
-      console.log(`✅ Database "${dbName}" created.`);
-    } catch (dbErr) {
-      if (dbErr.code === "42P04") {
-        // Database already exists
-        console.log(`✅ Database "${dbName}" already exists.`);
-      } else {
-        throw dbErr;
-      }
-    } finally {
-      adminClient.release();
-      await adminPool.end();
+    client = await pool.connect();
+    const [identity] = (await client.query(`
+      SELECT
+        NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolbypassrls
+          AND has_schema_privilege(current_user, 'public', 'CREATE')
+          AND (SELECT count(*) = 3 FROM pg_roles
+               WHERE rolname = ANY(ARRAY['visitmi_app', 'visitmi_audit_owner', 'visitmi_audit_maintenance'])
+                 AND NOT rolcanlogin)
+          AND CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'visitmi_audit_owner' AND NOT rolcanlogin)
+                   THEN pg_has_role(current_user, 'visitmi_audit_owner', 'MEMBER')
+                        AND has_schema_privilege('visitmi_audit_owner', 'public', 'CREATE') ELSE false END
+          AND NOT EXISTS (
+            SELECT 1
+            FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'S', 'v', 'm', 'f')
+              AND NOT pg_has_role(current_user, c.relowner, 'MEMBER')
+          ) AS migration_ready,
+        EXISTS (
+          SELECT 1 FROM pg_roles app
+          WHERE app.rolname = $1 AND app.rolcanlogin
+            AND NOT app.rolsuper AND NOT app.rolcreatedb
+            AND NOT app.rolcreaterole AND NOT app.rolbypassrls
+            AND CASE WHEN EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'visitmi_app' AND NOT rolcanlogin)
+                     THEN pg_has_role(app.rolname, 'visitmi_app', 'MEMBER') ELSE false END
+        ) AS app_ready
+      FROM pg_roles r
+      WHERE r.rolname = current_user
+    `, [appUser])).rows;
+    if (!identity?.migration_ready) {
+      throw new Error("Migration login must be unprivileged, own existing public relations, have CREATE on public, and be a member of visitmi_audit_owner; capability roles must be pre-provisioned.");
+    }
+    if (!identity.app_ready) {
+      throw new Error("Runtime DB_USER must be a non-superuser LOGIN member of visitmi_app; provision that membership separately.");
     }
 
-    // Step 2: Connect to the actual database and run schema
-    console.log(
-      "Using database connection string:",
-      connectionString.replace(/:\/\/.*@/, "://***@"),
-    );
-    client = await pool.connect();
-    await client.query(sql);
+    const schemaState = await client.query(`SELECT to_regclass('public."Plans"') AS plans_table`);
+    if (!schemaState.rows[0].plans_table) {
+      await client.query(schemaSql);
+    }
+    await client.query(migrationSql);
+    await client.query(`GRANT USAGE ON SCHEMA public TO visitmi_app`);
+    await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
+    await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
+    await client.query(`ALTER DEFAULT PRIVILEGES FOR ROLE ${quoteIdentifier(migrationUser)} IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO visitmi_app`);
+    await client.query(`ALTER DEFAULT PRIVILEGES FOR ROLE ${quoteIdentifier(migrationUser)} IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO visitmi_app`);
+    await client.query(securityMigrationSql);
+    await client.query(employeeVehiclesMigrationSql);
+    await client.query(employeeTenantMigrationSql);
+    await applyConcurrentIndexes(client);
     console.log("✅ Database initialization completed.");
   } catch (err) {
     console.error("❌ Database initialization failed:", err);
@@ -86,8 +104,11 @@ const run = async () => {
   } finally {
     if (client) client.release();
     await pool.end();
-    process.exit(0);
   }
 };
 
 run();
+
+function quoteIdentifier(identifier) {
+  return `"${String(identifier).replaceAll('"', '""')}"`;
+}

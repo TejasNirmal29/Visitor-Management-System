@@ -20,6 +20,8 @@ tmp/
 
 gooleApis.json
 server/tokens.json
+# Local database backup; do not commit database contents.
+/server/db/backup_pre_phase3.dump
 client_secret.json
 /uploads/*
 uploads/*

@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
-import crypto from "crypto";
+import crypto from "node:crypto";
 import XLSX from "xlsx";
 import {
     getALLEmployeesservice,
@@ -19,7 +19,7 @@ import {
     getEmpbySearchService
 } from "../services/org_superAdmin.service.js";
 import { request } from "http";
-import fs from "fs";
+import fs from "node:fs";
 import csv from "csv-parser";
 import { Readable } from "stream";
 import { sendEmail } from "../utils/mailer.js";
@@ -27,6 +27,7 @@ import escapeHtml from "../utils/escapeHtml.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import { getAllAuditService } from "../services/org_superAdmin.service.js";
 import { auditService } from "../services/audit.service.js";
+import { getOrganizationsService } from "../services/superAdmin.service.js";
 
 const parseExcel = (buffer) => {
     const workbook = XLSX.read(buffer, {
@@ -175,6 +176,7 @@ const addEmployees = asyncHandler(async (req, res) => {
                 department,
                 position,
             } = row;
+            const normalizedEmail = String(email ?? "").trim().toLowerCase();
 
             if (!first_name || !last_name || !email || !department) {
                 failed.push({
@@ -185,6 +187,12 @@ const addEmployees = asyncHandler(async (req, res) => {
                         "Required fields are missing: first_name, last_name, email, and department are mandatory",
                 });
 
+                continue;
+            }
+
+            const staffRole = role || "employee";
+            if (!["employee", "user"].includes(staffRole)) {
+                failed.push({ rowNumber: index + 2, row, email, reason: "Only employee or user access can be assigned to staff." });
                 continue;
             }
 
@@ -209,8 +217,7 @@ const addEmployees = asyncHandler(async (req, res) => {
             const existingUser = await sql`
           SELECT id
           FROM "Users"
-          WHERE LOWER(email) = LOWER(${email})
-          AND (organization_id = ${login_user.organization_id})
+          WHERE LOWER(email) = ${normalizedEmail}
       `;
 
             if (existingUser.length > 0) {
@@ -228,12 +235,32 @@ const addEmployees = asyncHandler(async (req, res) => {
                 ? new Date(birth_date).toISOString().split("T")[0]
                 : null;
 
-            const password = Math.random().toString(36).slice(-8);
+            const password = crypto.randomBytes(32).toString("hex");
 
             const hashedPassword = await bcrypt.hash(password, 10);
 
-            await sql.begin(async (sql) => {
-                const [user] = await sql`
+            const created = await sql.begin(async (tx) => {
+                const [lockedOrganization] = await tx`
+                    SELECT id FROM "Organizations"
+                    WHERE id = ${login_user.organization_id} AND is_active = true
+                    FOR UPDATE
+                `;
+                if (!lockedOrganization) throw new ApiError(403, "Organization is unavailable");
+                const [quota] = await tx`
+                    SELECT p.no_of_users,
+                           (SELECT COUNT(*)::int FROM "Users" u
+                            WHERE u.organization_id = o.id AND u.role IN ('employee', 'user') AND u.is_active = true) AS used
+                    FROM "Organizations" o
+                    JOIN "Plans" p ON p.id = o.plan_id
+                    WHERE o.id = ${login_user.organization_id}
+                      AND o.is_active = true AND p.is_active = true
+                `;
+                if (!quota) throw new ApiError(403, "Organization plan is unavailable");
+                if (quota.no_of_users != null && quota.used >= quota.no_of_users) {
+                    throw new ApiError(403, "Staff seat limit reached. Upgrade your plan to add more staff.");
+                }
+
+                const [user] = await tx`
                     INSERT INTO "Users"
                     (
                         "first_name",
@@ -249,13 +276,14 @@ const addEmployees = asyncHandler(async (req, res) => {
                     (
                         ${first_name},
                         ${last_name},
-                        ${email},
+                        ${normalizedEmail},
                         ${phone || null},
-                        ${role || 'employee'},
+                        ${staffRole},
                         ${hashedPassword},
-                        ${birth_date || null},
+                        ${formattedBirthDate},
                         ${login_user.organization_id}
                     )
+                    ON CONFLICT DO NOTHING
                     RETURNING
                     "id",
                     "first_name",
@@ -265,74 +293,47 @@ const addEmployees = asyncHandler(async (req, res) => {
                     "role",
                     "birth_date"
                 `;
+                if (!user) throw new ApiError(409, "This email is already registered. Use another email address.");
 
-                const [emp] = await sql`
+                const [emp] = await tx`
                     INSERT INTO "Employee"
                     (
                         
                         "department",
                         "position",
-                        "user_id"
+                        "user_id",
+                        "organization_id"
                     )
                     VALUES
                     (
                         
                         ${departmentData.id},
                         ${position || null},
-                        ${user.id}
+                        ${user.id},
+                        ${login_user.organization_id}
                     )
                     RETURNING *
                 `;
 
-                if ((role || "user") === "user") {
-                    await sendEmail({
-                        to: email,
-                        subject: "Welcome to VisitMi | Account Creation",
-                        html: `
-                    <h2>Welcome ${escapeHtml(first_name)}</h2>
-
-                    <p>
-                      Thank you for registering with VMS.
-                      Your account has been created successfully.
-                    </p>
-
-                    <p>
-                      <b>Name:</b>
-                      ${escapeHtml(first_name)} ${escapeHtml(last_name)}
-                    </p>
-
-                    <p>
-                      <b>Email:</b>
-                      ${escapeHtml(email)}
-                    </p>
-
-                    <p>
-                      <b>Password:</b>
-                      ${escapeHtml(password)}
-                    </p>
-
-                    <div>
-                      <a href="${escapeHtml(publicAppUrl)}">
-                        Signin to Your Account →
-                      </a>
-                    </div>
-                  `,
-                    });
-                }
-
-                imported.push({
-                    user,
-                    employee: emp,
-                });
+                return { user, employee: emp };
             });
+            imported.push(created);
+
+            try {
+                await sendEmail({
+                        to: normalizedEmail,
+                    subject: "Welcome to VisitMi | Account Creation",
+                    html: `<h2>Welcome ${escapeHtml(first_name)}</h2><p>Your staff account has been created. Use the password reset option on the sign-in page to set a password.</p><p>Name: ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p><p>Email: ${escapeHtml(normalizedEmail)}</p><a href="${escapeHtml(publicAppUrl)}">Open VisitMi →</a>`,
+                });
+            } catch (emailError) {
+                console.error("Staff account created but welcome email failed:", emailError?.message || emailError);
+            }
         } catch (error) {
-            console.log(error);
-            
             failed.push({
                 rowNumber: index + 2,
                 row,
                 email: row.email || null,
-                reason: error.message || "Unexpected import error",
+                reason: error instanceof ApiError ? error.message : "Unable to import this row. Check the values and try again.",
             });
         }
     }
@@ -416,12 +417,20 @@ const getALLEmployees = asyncHandler(async (req, res) => {
     sendResponse(res, 201, employees, "All employess");
 });
 
+const getMyOrganization = asyncHandler(async (req, res) => {
+    const organizationId = req.user?.organization_id;
+    if (!organizationId) throw new ApiError(404, "No organization is linked to this account");
+    const organization = await getOrganizationsService(organizationId);
+    if (!organization) throw new ApiError(404, "Organization not found");
+    sendResponse(res, 200, organization, "Organization loaded");
+});
+
 const getAllUsers = asyncHandler(async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const { search = "", role } = req.query;
     const users = await getAllUserService({ page, limit, search, role }, req.user);
-    sendResponse(res, 201, users, "All Users");
+    sendResponse(res, 200, users, "All Visitors");
 });
 
 const addDepartment = asyncHandler(async (req, res) => {
@@ -496,6 +505,9 @@ const getEmpbySearch = asyncHandler(async (req, res) => {
     const { search = null, slug } = req.query;
 
     const org_plan = await getPlanDetailsBySlugService(slug)
+    if (!org_plan || !org_plan.organization_is_active || !org_plan.plan_is_active) {
+        throw new ApiError(404, "Organization is unavailable");
+    }
     if (!search) {
         throw new ApiError(400, 'Please provide Employee name, email or number to search')
     }
@@ -526,6 +538,7 @@ const getAllAudits = asyncHandler(async (req, res) => {
 export {
     addEmployee,
     getALLEmployees,
+    getMyOrganization,
     getAllUsers,
     addDepartment,
     updateEmployee,

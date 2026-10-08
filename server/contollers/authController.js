@@ -1,4 +1,4 @@
-import { generateToken } from "../services/token.service.js"
+import { generateToken, getPlanDetailsService, requirePlanFeature } from "../services/token.service.js"
 import sendResponse from "../utils/sendResponse.js";
 import ApiResponse from "../utils/ApiResponse.js";
 import bcrypt from "bcryptjs";
@@ -6,9 +6,7 @@ import sql from '../db/database.js'
 import asyncHandler from "../utils/asyncHandler.js"
 import ApiError from "../utils/ApiError.js";
 import jwt from 'jsonwebtoken';
-import crypto from 'crypto';
 // import redisClient from '../config/redis.js'
-import { authenticator } from "@otplib/preset-default";
 import { auditService } from "../services/audit.service.js";
 
 import { userExistbyemailService,
@@ -26,6 +24,7 @@ import { userExistbyemailService,
  } from "../services/auth.service.js";
 import { sendEmail } from "../utils/mailer.js";
 import { error } from "console";
+import { issueEmailOtp, consumeEmailOtp, verifyEmailOtp, verifyAuthenticatorOtp, generateEmailOtp } from "../services/emailOtp.service.js";
 
 const authCookieOptions = {
     httpOnly: true,
@@ -107,10 +106,6 @@ const registerUser = asyncHandler(async (req, res) => {
     sendResponse(res, 201, user, "Platform admin registered successfully");
 })
 
-const generateOTP = () => {
-    return Math.floor(100000 + Math.random() * 900000).toString();
-};
-
 const loginUser = asyncHandler(async (req, res) => {
 
     const { email, password } = req.body;
@@ -159,149 +154,41 @@ const loginUser = asyncHandler(async (req, res) => {
         );
     }
 
-    setAuthCookie(res, user);
-
-    const profile = await getMeService(user.id);
-
-    const audit_data = {
-        "ip": req.ip,
-        "action" : 'signin',
-        "audit_record" :{
-            "updated_by" : {
-                "email" :user.email,
-                "name" : `${user.first_name } ${user.last_name }`,
-                "phone" : user.phone,
-                "last_login": user.last_login
-            },
-            ...user,
-            
-            
-        },
+    if (user.is_2fa_enabled) {
+      const loginToken = jwt.sign(
+        { userId: user.id, purpose: "2fa" },
+        process.env.JWT_SECRET,
+        { expiresIn: "5m" },
+      );
+      return sendResponse(res, 200, { requires2FA: true, loginToken }, "Enter your authenticator code");
     }
 
-    await auditService(audit_data, user.organization_id)
+    if (user.is_otp_authentication_email) {
+      const otp = generateEmailOtp();
+      await issueEmailOtp(user.email, otp, user.organization_id, "email_login");
+      const emailResult = await sendEmail({
+        to: user.email,
+        subject: "Your VisitMI sign-in code",
+        html: `<p>Use this code to finish signing in:</p><p style="font-size:24px;font-weight:bold;letter-spacing:6px">${otp}</p><p>This code expires in 5 minutes.</p>`,
+      });
+      if (!emailResult.success) throw new ApiError(503, "Could not send a sign-in code. Please try again.");
+      return sendResponse(res, 200, { otpRequired: true, email: user.email }, "Verification code sent");
+    }
 
-    sendResponse(
-        res,
-        200,
-        profile[0],
-        `Welcome back, ${profile[0].first_name}`
-    );    
+    setAuthCookie(res, user);
+    const profile = await getMeService(user.id);
+    await auditService({
+      ip: req.ip,
+      action: "signin",
+      audit_record: {
+        email: user.email,
+        name: `${user.first_name} ${user.last_name}`,
+        message: "Sign-in successful",
+      },
+    }, user.organization_id);
+    sendResponse(res, 200, profile[0], `Welcome back, ${profile[0].first_name}`);
 
 
-    // if (!user.is_2fa_enabled) {
-    //     // GENERATE OTP
-    //     const otp = generateOTP();
-
-    //     // SAVE OTP
-    //     await sql`
-
-    //         INSERT INTO "EmailOtp"
-    //         (
-    //             email,
-    //             otp,
-    //             expires_at
-    //         )
-
-    //         VALUES
-    //         (
-    //             ${email},
-    //             ${otp},
-    //             NOW() + INTERVAL '5 minutes'
-    //         )
-
-    //         ON CONFLICT (email)
-
-    //         DO UPDATE SET
-    //             otp = EXCLUDED.otp,
-    //             expires_at = EXCLUDED.expires_at
-
-    //     `;
-
-    //     // SEND EMAIL
-    //     await sendEmail({
-    //         to: email,
-    //         subject: "Login Verification OTP",
-    //         html: `
-    //             <div style="
-    //                 font-family: Arial;
-    //                 max-width:500px;
-    //                 margin:auto;
-    //                 padding:30px;
-    //                 text-align:center;
-    //                 border:1px solid #ddd;
-    //                 border-radius:10px;
-    //             ">
-
-    //                 <h2>Login Verification</h2>
-
-    //                 <p>Your OTP is:</p>
-
-    //                 <h1 style="
-    //                     letter-spacing:5px;
-    //                     color:#2563eb;
-    //                 ">
-    //                     ${otp}
-    //                 </h1>
-
-    //                 <p>
-    //                     Valid for 5 minutes
-    //                 </p>
-
-    //             </div>
-    //         `
-    //     });
-
-    //     const audit_data = {
-    //         "ip": req.ip,
-    //         "action" : 'signin',
-    //         "audit_record" :{
-    //             "updated_by" : {
-    //                 "email" :user.email,
-    //                 "name" : `${user.first_name } ${user.last_name }`,
-    //                 "phone" : user.phone,
-    //                 "last_login": user.last_login
-    //             },
-    //             ...user,
-                
-                
-    //         },
-    //     }
-
-    //     await auditService(audit_data, user.organization_id)
-
-    //     // RETURN OTP REQUIRED
-    //     sendResponse(
-    //         res,
-    //         200,
-    //         {
-    //             otpRequired: true,
-    //             email
-    //         },
-    //         "OTP sent successfully"
-    //     );
-    // }else{
-    //     const loginToken = jwt.sign(
-    //         {
-    //             userId: user.id,
-    //             purpose: "2fa"
-    //         },
-    //         process.env.JWT_SECRET,
-    //         {
-    //             expiresIn: "5m"
-    //         }
-    //     );
-
-    //     sendResponse(
-    //         res,
-    //         200,
-    //         {
-    //             requires2FA: true,
-    //             loginToken
-    //         },
-    //         "Enter authenticator code"
-    //     );
-    // }
 });
 
 const logoutUser = asyncHandler(async (req, res) => {
@@ -385,37 +272,20 @@ const sendOtp = asyncHandler(async (req, res) => {
         );
     }
 
+    if (req.body.type !== "reset" && !userExist.is_otp_authentication_email) {
+        throw new ApiError(403, "Email sign-in codes are not enabled for this account");
+    }
+
     // GENERATE OTP
     const otp =
-        generateOTP();
+        generateEmailOtp();
 
     // SAVE OTP
-    await sql`
-
-        INSERT INTO "EmailOtp"
-        (
-            email,
-            otp,
-            expires_at
-        )
-
-        VALUES
-        (
-            ${email},
-            ${otp},
-            NOW() + INTERVAL '5 minutes'
-        )
-
-        ON CONFLICT (email)
-
-        DO UPDATE SET
-            otp = EXCLUDED.otp,
-            expires_at = EXCLUDED.expires_at
-
-    `;
+    const purpose = req.body.type === "reset" ? "password_reset" : "email_login";
+    await issueEmailOtp(email, otp, userExist.organization_id, purpose);
 
     // SEND EMAIL
-    await sendEmail({
+    const emailResult = await sendEmail({
 
         to: email,
 
@@ -454,6 +324,9 @@ const sendOtp = asyncHandler(async (req, res) => {
             </div>
         `
     });
+    if (!emailResult.success) {
+        throw new ApiError(503, "Could not send a verification code. Please try again.");
+    }
 
     sendResponse(
         res,
@@ -519,7 +392,7 @@ export const verifyAuthenticator = asyncHandler(async (req, res) => {
 
     }
 
-    if (payload.purpose !== "2fa") {
+    if (payload.purpose !== "2fa" || !payload.userId) {
         throw new ApiError(
             401,
             "Invalid login token"
@@ -527,29 +400,19 @@ export const verifyAuthenticator = asyncHandler(async (req, res) => {
     }
 
     const [user] = await sql`
-        SELECT *
-        FROM "Users"
-        WHERE id=${payload.userId}
+        SELECT u.*,
+               o.is_active AS organization_is_active,
+               p.is_active AS plan_is_active
+        FROM "Users" u
+        LEFT JOIN "Organizations" o ON o.id = u.organization_id
+        LEFT JOIN "Plans" p ON p.id = o.plan_id
+        WHERE u.id = ${payload.userId} AND u.is_active = true
     `;
 
-    if (!user || !user.is_2fa_enabled || !user.totp_secret) {
-        throw new ApiError(
-            401,
-            "Authenticator is not enabled for this account"
-        );
+    if (!user || (user.organization_id && (!user.organization_is_active || !user.plan_is_active))) {
+        throw new ApiError(403, "Account or organization access is unavailable");
     }
-
-    const valid = authenticator.verify({
-        token: otp,
-        secret: user.totp_secret
-    });
-
-    if (!valid) {
-        throw new ApiError(
-            401,
-            "Invalid authenticator code"
-        );
-    }
+    await verifyAuthenticatorOtp(user.id, otp, "totp_login");
 
     setAuthCookie(res, user);
     const profile = await getMeService(user.id);
@@ -566,57 +429,39 @@ export const verifyAuthenticator = asyncHandler(async (req, res) => {
 });
 
 
-// const verifyOtp = asyncHandler(async (req, res) => {
-//     const {otp, email} = req.body
-
-//     const result = await sql`
-
-//         SELECT *
-
-//         FROM email_otp
-
-//         WHERE email = ${email}
-
-//         AND otp = ${otp}
-
-//         AND expires_at > NOW()
-
-//         LIMIT 1
-//     `;
-
-//     if(result.length === 0){
-        
-        
-//         throw new ApiError( 401, "OTP is invalid or Expired")
-        
-//     }
-//     else{
-//         sendResponse(res,200, result,"OTP is verified" )
-//     }
-// })
-
 const verifyOtp = asyncHandler(async (req, res) => {
 
     const { otp, email } = req.body;
 
-    // VERIFY OTP
-    const result = await sql`
-
-        SELECT *
-
-        FROM "EmailOtp"
-
-        WHERE email = ${email}
-
-        AND otp = ${otp}
-
-        AND expires_at > NOW()
-
-        LIMIT 1
-
+    const matchingUsers = await sql`
+      SELECT u.*,
+             o.is_active AS organization_is_active,
+             p.is_active AS plan_is_active
+      FROM "Users" u
+      LEFT JOIN "Organizations" o ON o.id = u.organization_id
+      LEFT JOIN "Plans" p ON p.id = o.plan_id
+      WHERE LOWER(BTRIM(u.email)) = LOWER(BTRIM(${String(email ?? "").trim()}))
+        AND u.is_active = true
     `;
+    if (matchingUsers.length > 1) {
+        throw new ApiError(409, "This email is linked to multiple accounts. Contact support to resolve it.");
+    }
+    const [user] = matchingUsers;
 
-    if (result.length === 0) {
+    if (!user) {
+        throw new ApiError(404, "User not found");
+    }
+
+    if (!user.is_otp_authentication_email) {
+        throw new ApiError(403, "Email sign-in codes are not enabled for this account");
+    }
+    if (user.organization_id && (!user.organization_is_active || !user.plan_is_active)) {
+        throw new ApiError(403, "Account or organization access is unavailable");
+    }
+
+    // VERIFY OTP
+    const verifiedOtp = await consumeEmailOtp(email, otp, user.organization_id ?? null, "email_login");
+    if (!verifiedOtp) {
 
         throw new ApiError(
             401,
@@ -624,25 +469,15 @@ const verifyOtp = asyncHandler(async (req, res) => {
         );
     }
 
-    // GET USER
-    const [user] = await userExistbyemailService(email);
-
-    if (!user) {
-        throw new ApiError(
-            404,
-            "User not found"
-        );
-    }
-
     setAuthCookie(res, user);
 
-    // DELETE OTP AFTER SUCCESS
-    await sql`
-        DELETE FROM "EmailOtp"
-        WHERE email = ${email}
-    `;
-
     const profile = await getMeService(user.id);
+
+    await auditService({
+        ip: req.ip,
+        action: "signin",
+        audit_record: { email: user.email, message: "Email OTP sign-in successful" },
+    }, user.organization_id);
 
     sendResponse(
         res,
@@ -699,23 +534,9 @@ const verifyOTP = asyncHandler(async (req, res) => {
             "User not found"
         );
     }
-    const result = await sql`
+    const result = await verifyEmailOtp(email, otp, user.organization_id ?? null, "password_reset");
 
-        SELECT *
-
-        FROM "EmailOtp"
-
-        WHERE email = ${email}
-
-        AND otp = ${otp}
-
-        AND expires_at > NOW()
-
-        LIMIT 1
-
-    `;
-
-    if (result.length === 0) {
+    if (!result) {
 
         throw new ApiError(
             401,
@@ -729,13 +550,21 @@ const verifyOTP = asyncHandler(async (req, res) => {
     sendResponse(
         res,
         200,
-        result,
+        { verified: true },
         `OTP verified successfully`
     );
 })
 
 const setAuthenticationWays = asyncHandler(async (req, res) => {
     const {user_id} = req.params
+    if (user_id !== req.user.id) throw new ApiError(403, "You can only update your own authentication settings");
+    if (req.body.is_2fa_enabled !== undefined) {
+      throw new ApiError(400, "Use authenticator setup or disable to change authenticator MFA");
+    }
+    if (req.body.is_otp_authentication_email === true && req.user.organization_id) {
+      const plan = await getPlanDetailsService(req.user.organization_id);
+      requirePlanFeature(plan, "mfa_security");
+    }
     const updatedUser = await setAuthenticationWaysService(
       req.body,
       user_id

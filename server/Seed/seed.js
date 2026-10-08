@@ -36,23 +36,35 @@ async function seed() {
   try {
     await client.query("BEGIN");
 
-    const defaultPassword = process.env.SEED_DEFAULT_PASSWORD || "Password123";
+    const requiredCredentials = [
+      "SEED_ADMIN1_EMAIL",
+      "SEED_ADMIN1_PASSWORD",
+      "SEED_ADMIN2_EMAIL",
+      "SEED_ADMIN2_PASSWORD",
+    ];
+    const missingCredentials = requiredCredentials.filter((key) => !process.env[key]?.trim());
+    if (missingCredentials.length) {
+      throw new Error(`Set explicit seed credentials before running db:seed: ${missingCredentials.join(", ")}`);
+    }
+
     const seedUsers = [
       {
+        key: "superAdmin",
         first_name: process.env.SEED_ADMIN1_FIRST_NAME || "Super",
         last_name: process.env.SEED_ADMIN1_LAST_NAME || "Admin",
-        email: process.env.SEED_ADMIN1_EMAIL|| "manjusha.racca@gmail.com",
+        email: process.env.SEED_ADMIN1_EMAIL.trim().toLowerCase(),
         phone: process.env.SEED_ADMIN1_PHONE || 9999999991,
-        role: process.env.SEED_ADMIN1_ROLE || "super_admin",
-        password: process.env.SEED_ADMIN1_PASSWORD || "Admin@123",
+        role: "super_admin",
+        password: process.env.SEED_ADMIN1_PASSWORD,
       },
       {
-        first_name: process.env.SEED_ADMIN2_FIRST_NAME || "System",
+        key: "orgAdmin",
+        first_name: process.env.SEED_ADMIN2_FIRST_NAME || "Organization",
         last_name: process.env.SEED_ADMIN2_LAST_NAME || "Admin",
-        email: process.env.SEED_ADMIN2_EMAIL|| "mgkmovies.m@gmail.com",
+        email: process.env.SEED_ADMIN2_EMAIL.trim().toLowerCase(),
         phone: process.env.SEED_ADMIN2_PHONE || 9999999992,
-        role: process.env.SEED_ADMIN2_ROLE || "user",
-        password: process.env.SEED_ADMIN2_PASSWORD || "Admin@123",
+        role: "admin",
+        password: process.env.SEED_ADMIN2_PASSWORD,
       },
     ];
 
@@ -197,6 +209,7 @@ async function seed() {
       ["nimbus"],
     );
     let organizationId = orgResult.rows[0]?.id;
+    let organizationCreated = false;
 
     if (!organizationId) {
       const insertedOrg = await client.query(
@@ -227,6 +240,7 @@ async function seed() {
         ],
       );
       organizationId = insertedOrg.rows[0].id;
+      organizationCreated = true;
     } else {
       await client.query(
         `
@@ -238,6 +252,20 @@ async function seed() {
       );
     }
 
+    if (organizationCreated) {
+      await client.query(
+        `
+          INSERT INTO public."Departments" (name, organization_id)
+          SELECT department.name, $1
+          FROM unnest($2::text[]) AS department(name)
+          ON CONFLICT (organization_id, (LOWER(name)))
+            WHERE organization_id IS NOT NULL AND name IS NOT NULL
+          DO NOTHING
+        `,
+        [organizationId, ["HR", "Admin", "Sales", "Marketing", "IT", "Purchase / Procurement", "Services", "Logistics", "Accounts"]],
+      );
+    }
+
     const seeded = {};
 
     for (const seedUser of seedUsers) {
@@ -246,7 +274,7 @@ async function seed() {
         seedUser.role === "super_admin" ? null : organizationId;
       const result = await client.query(
         `
-          INSERT INTO public."Users"
+          INSERT INTO public."Users" AS existing_user
             (
               first_name, last_name, email, phone, role, password,
               birth_date, organization_id, is_active, is_verified
@@ -262,6 +290,8 @@ async function seed() {
               organization_id = EXCLUDED.organization_id,
               is_active = EXCLUDED.is_active,
               is_verified = EXCLUDED.is_verified
+          WHERE existing_user.role = EXCLUDED.role
+            AND existing_user.organization_id IS NOT DISTINCT FROM EXCLUDED.organization_id
           RETURNING id, email, role
         `,
         [
@@ -275,6 +305,9 @@ async function seed() {
           organization,
         ],
       );
+      if (!result.rows[0]) {
+        throw new Error(`Refusing to change the existing account scope or role for ${seedUser.email}.`);
+      }
       seeded[seedUser.key] = result.rows[0];
     }
 
@@ -287,22 +320,10 @@ async function seed() {
       [seeded.orgAdmin.id, organizationId],
     );
 
-    await client.query(
-      `
-        INSERT INTO public."Receptionist" (user_id)
-        SELECT $1
-        WHERE NOT EXISTS (
-          SELECT 1 FROM public."Receptionist" WHERE user_id = $1
-        )
-      `,
-      [seeded.user.id],
-    );
-
     await client.query("COMMIT");
-    console.log("✅ Authentication demo data seeded successfully");
-    console.log(`   Super admin: ${seeded.superAdmin.email} / ${seedUsers[0].password}`);
-    console.log(`   Org admin:   ${seeded.orgAdmin.email} / ${seedUsers[1].password}`);
-    console.log(`   User:        ${seeded.user.email} / ${seedUsers[2].password}`);
+    console.log("✅ Bootstrap accounts seeded successfully (passwords omitted).");
+    console.log(`   Super admin: ${seeded.superAdmin.email}`);
+    console.log(`   Organization admin: ${seeded.orgAdmin.email}`);
     console.log("   MFA starts disabled; each user enrolls from Settings.");
   } catch (err) {
     await client.query("ROLLBACK");

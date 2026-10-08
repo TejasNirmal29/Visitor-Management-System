@@ -1,14 +1,15 @@
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
-import asyncHandler from "../utils/asyncHandler.js";
 import { auditService } from "./audit.service.js";
 
-const setPassIdService = async (appointment_id, data) => {
+const setPassIdService = async (appointment_id, data, user) => {
   const { pass_id } = data;
+  if (!user?.organization_id) throw new ApiError(403, "Organization access required");
   const [amp] = await sql`
         UPDATE "Appointments" 
         SET "pass_id" = ${pass_id}
         WHERE id = ${appointment_id}
+          AND organization_id = ${user.organization_id}
         RETURNING *
     `;
 
@@ -19,13 +20,16 @@ const setPassIdService = async (appointment_id, data) => {
   return amp;
 };
 
-const checkOutService = asyncHandler(async (appointment_id, user, ip) => {
+const checkOutService = async (appointment_id, user, ip) => {
+  if (!user?.organization_id) throw new ApiError(403, "Organization access required");
   const date_time = new Date();
 
   const [amp] = await sql`
         UPDATE "Appointments" 
         SET "check_out" = ${date_time}
         WHERE id = ${appointment_id}
+          AND organization_id = ${user.organization_id}
+          AND check_out IS NULL
         RETURNING *
     `;
 
@@ -47,10 +51,10 @@ const checkOutService = asyncHandler(async (appointment_id, user, ip) => {
   }
 
   return amp;
-});
+};
 
 const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
-  console.log("Service",appointment_id);
+  if (!user?.organization_id) throw new ApiError(403, "Organization access required");
   const [amp] = await sql`
     WITH updated AS (
       UPDATE "Appointments"
@@ -58,8 +62,9 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
         "is_approve" = ${is_approve},
         "is_rejected" = ${!is_approve}
       WHERE "id" = ${appointment_id}
-      AND "is_approve" = FALSE
-      AND "is_rejected" = FALSE
+      AND organization_id = ${user.organization_id}
+      AND COALESCE("is_approve", FALSE) = FALSE
+      AND COALESCE("is_rejected", FALSE) = FALSE
       AND "check_out" IS NULL
       RETURNING *
     )
@@ -77,12 +82,10 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
         ON e."id" = updated."employee_id"
 
       LEFT JOIN "Users" u 
-        ON u."id" = e."user_id"
+        ON u."id" = e."user_id" AND u.organization_id = ${user.organization_id}
   `;
 
 
-  console.log("DADAFDF",amp, is_approve, appointment_id, user, ip);
-  
 
   if (!amp) {
     const audit_data = {
@@ -103,16 +106,16 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
   }
 
   const [visitor] = await sql`
-        SELECT 
-            CONCAT(u.first_name, ' ', u.last_name) AS full_name,
-            u.email,
-            u.phone,
+        SELECT
+            CONCAT(COALESCE(v.first_name, u.first_name), ' ', COALESCE(v.last_name, u.last_name)) AS full_name,
+            COALESCE(v.email, u.email) AS email,
+            COALESCE(v.phone, u.phone::text) AS phone,
             v.company,
             v.position
-        FROM "Users" u
-        JOIN "Visitors" v
-            ON v.user_id = u.id
-        WHERE  v.id = ${amp.visitor_id} AND u.organization_id = ${user.organization_id}
+        FROM "Visitors" v
+        LEFT JOIN "Users" u ON v.user_id = u.id AND u.organization_id = ${user.organization_id}
+        WHERE v.id = ${amp.visitor_id}
+          AND v.organization_id = ${user.organization_id}
     `;
 
   if (!visitor) {

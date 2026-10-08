@@ -20,9 +20,8 @@ export const visitorSchema = z.object({
   // department_id: z.string().min(1, "Department is required"),
   employee_id: z.string().min(1, "Employee is required"),
   other_person_name: z.string().optional(),
-  other_department: z.string().optional(),
   other_person_phone: z.string().optional(),
-  other_person_email: z.string().optional(),
+  other_person_email: z.string().optional().refine((value) => !value?.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()), "Enter a valid email"),
 });
 
 
@@ -33,13 +32,10 @@ export const walkinSchema = visitorSchema.extend({
     if (!values.other_person_name?.trim()) {
         context.addIssue({ code: "custom", path: ["other_person_name"], message: "Person to meet is required" });
     }
-    if (!values.other_department?.trim()) {
-        context.addIssue({ code: "custom", path: ["other_department"], message: "Department is required" });
-    }
     if (!values.other_person_phone?.trim()) {
         context.addIssue({ code: "custom", path: ["other_person_phone"], message: "Phone is required" });
     }
-    if (!values.other_person_email?.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.other_person_email.trim())) {
+    if (values.other_person_email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.other_person_email.trim())) {
         context.addIssue({ code: "custom", path: ["other_person_email"], message: "Enter a valid email" });
     }
 });

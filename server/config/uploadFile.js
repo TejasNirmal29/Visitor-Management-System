@@ -2,7 +2,7 @@
  * @param {{ originalname: string, mimetype: string, buffer: Buffer }} file
  * @param {string} folder
  */
-import fs from "fs";
+import fs from "node:fs";
 import path from "path";
 import supabase, { isSupabaseConfigured } from "../config/supabase.js";
 

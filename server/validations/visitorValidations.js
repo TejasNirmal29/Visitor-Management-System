@@ -39,7 +39,6 @@ const checkInValidations = [
         .withMessage("Employee ID is required"),
 
     body("other_person_name").optional({ checkFalsy: true }).isString(),
-    body("other_department").optional({ checkFalsy: true }).isString(),
     body("other_person_phone").optional({ checkFalsy: true }).isString(),
     body("other_person_email").optional({ checkFalsy: true }).isEmail(),
 

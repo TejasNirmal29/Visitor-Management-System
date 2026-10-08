@@ -4,3 +4,9 @@ dist
 .github
 npm-debug.log
 *.log
+# Client build configuration is injected through build arguments.
+.env*
+*.pem
+*.key
+*.p12
+*.pfx

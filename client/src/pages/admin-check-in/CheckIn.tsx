@@ -823,20 +823,16 @@ export default function CheckIn() {
     const user = useSelector(selectUser);
     console.log("user", user);
     
-    // const { getOrg, getPlan } = useDemoSaaS();
     const canPreschedule = useMemo(() => {
         // Receptionist check-in is walk-in only. Org admin follows plan features.
         if (user?.role !== "admin" && user?.role !== "super_admin") {
             return false;
         }
-        // const org = getOrg(DEMO_CURRENT_ORG_ID);
-        // const plan = org ? getPlan(org.plan_id) : undefined;
-        return Boolean(user?.features["pre_schedule_check_in"]);
-    }, [user?.role]);
+        return Boolean(user?.features?.["pre_schedule_check_in"]);
+    }, [user?.role, user?.features]);
 
     const showModeTabs = canPreschedule;
     const isSuperAdmin = user?.role === "super_admin" || user?.role === "admin";
-    // const orgSlug = getOrg(DEMO_CURRENT_ORG_ID)?.slug ?? "";
     const [activeTab, setActiveTab] = useState<"walkin" | "preschedule">("walkin");
     
     // Walk-in states ONLY
@@ -846,6 +842,7 @@ export default function CheckIn() {
     const [visitorOtp, setVisitorOtp] = useState(["", "", "", "", "", ""]);
     const [visitorOtpSent, setVisitorOtpSent] = useState(false);
     const [visitorEmailVerified, setVisitorEmailVerified] = useState(false);
+    const [returningVisitorFound, setReturningVisitorFound] = useState(false);
     const [visitorResendLoading, setVisitorResendLoading] = useState(false);
     const [visitorResendTimer, setVisitorResendTimer] = useState(30);
     const [selectedEmployee, setSelectedEmployee] = useState<SearchEmployee | null>(null);
@@ -886,7 +883,6 @@ export default function CheckIn() {
             vehicle_no: "",
             employee_id: "",
             other_person_name: "",
-            other_department: "",
             other_person_phone: "",
             other_person_email: "",
         },
@@ -901,6 +897,7 @@ export default function CheckIn() {
         setVisitorEmailVerified(false);
         setVisitorOtpSent(false);
         setVisitorOtp(["", "", "", "", "", ""]);
+        setReturningVisitorFound(false);
     }, [visitorEmail]);
     const resetForm = () => {
         reset({
@@ -919,7 +916,6 @@ export default function CheckIn() {
             vehicle_no: "",
             employee_id: "",
             other_person_name: "",
-            other_department: "",
             other_person_phone: "",
             other_person_email: "",
         });
@@ -937,17 +933,6 @@ export default function CheckIn() {
             //     console.error("Organization slug is required for check-in");
             //     return;
             // }
-
-             const loggedin_user = user
-        ? {
-            id: user.id,
-            first_name: user.first_name ?? "",
-            last_name: user.last_name ?? "",
-            email: user.email ?? "",
-            phone: user.phone ?? "",
-            organization_id: user.organization_id ?? null,
-          }
-        : "";
 
             const hasValidLaptopDetails =
                 data.is_laptop &&
@@ -972,14 +957,9 @@ export default function CheckIn() {
             formData.append("visitor_otp", visitorOtp.join(""));
             if (data.employee_id === "other") {
                 formData.append("other_person_name", data.other_person_name?.trim() || "");
-                formData.append("other_department", data.other_department?.trim() || "");
                 formData.append("other_person_phone", data.other_person_phone?.trim() || "");
                 formData.append("other_person_email", data.other_person_email?.trim() || "");
             }
-            formData.append(
-        "loggedin_user",
-        typeof loggedin_user === "string" ? "" : JSON.stringify(loggedin_user),
-      );
             formData.append("is_laptop", String(!!hasValidLaptopDetails));
             formData.append("is_vehicle", String(!!hasValidVehicleDetails));
 
@@ -1014,7 +994,7 @@ export default function CheckIn() {
         try {
             const email = watch("email");
             if (!email) return;
-            await sendVisitorOtp({ email }).unwrap();
+            await sendVisitorOtp({ email, slug: user?.slug ?? "" }).unwrap();
             setVisitorOtpSent(true);
             setVisitorResendTimer(30);
         } catch (err) {
@@ -1024,7 +1004,22 @@ export default function CheckIn() {
 
     const handleVerifyVisitorOtp = async () => {
         try {
-            await verifyVisitorOtp({ email: watch("email"), otp: visitorOtp.join("") }).unwrap();
+            const result = await verifyVisitorOtp({ email: watch("email"), otp: visitorOtp.join(""), slug: user?.slug ?? "" }).unwrap();
+            const saved = result.data?.existingVisitor;
+            if (saved) {
+                setValue("first_name", saved.first_name, { shouldValidate: true });
+                setValue("last_name", saved.last_name, { shouldValidate: true });
+                setValue("phone", saved.phone, { shouldValidate: true });
+                setValue("position", saved.position || "", { shouldValidate: true });
+                setValue("company", saved.company || "", { shouldValidate: true });
+                setValue("is_laptop", saved.is_laptop, { shouldValidate: true });
+                setValue("make", saved.laptop_make || "", { shouldValidate: true });
+                setValue("model", saved.laptop_model || "", { shouldValidate: true });
+                setValue("serial_no", saved.laptop_serial_no || "", { shouldValidate: true });
+                setValue("is_vehicle", saved.is_vehicle, { shouldValidate: true });
+                setValue("vehicle_no", saved.vehicle_no || "", { shouldValidate: true });
+            }
+            setReturningVisitorFound(Boolean(saved));
             setVisitorEmailVerified(true);
         } catch (err) {
             console.error(err);
@@ -1034,7 +1029,7 @@ export default function CheckIn() {
     const handleResendVisitorOtp = async () => {
         try {
             setVisitorResendLoading(true);
-            await sendVisitorOtp({ email: watch("email") }).unwrap();
+            await sendVisitorOtp({ email: watch("email"), slug: user?.slug ?? "" }).unwrap();
             setVisitorOtp(["", "", "", "", "", ""]);
             setVisitorResendTimer(30);
         } catch (err) {
@@ -1152,6 +1147,7 @@ export default function CheckIn() {
                                             showVisitorEmailVerification={true}
                                             visitorOtpSent={visitorOtpSent}
                                             visitorEmailVerified={visitorEmailVerified}
+                                            returningVisitorFound={returningVisitorFound}
                                             handleSendVisitorOtp={handleSendVisitorOtp}
                                             sendVisitorOtpLoading={sendVisitorOtpLoading}
                                             visitorOtp={visitorOtp}

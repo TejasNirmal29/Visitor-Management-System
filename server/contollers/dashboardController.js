@@ -77,9 +77,6 @@ const pastAppointments = asyncHandler(async (req, res) => {
 
 const downlaodAppointments = async (req, res) => {
 
-    console.log(req.user);
-    
-
     const {
         fileName,
         mimeType,

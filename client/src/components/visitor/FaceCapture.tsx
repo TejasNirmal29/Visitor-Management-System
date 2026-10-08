@@ -63,9 +63,7 @@ export default function FaceCapture({
     useEffect(() => {
         if (!modelsLoaded) return;
 
-        let interval: NodeJS.Timeout;
-
-        interval = setInterval(async () => {
+        const interval = setInterval(async () => {
             if (capturedImage) return;
 
             if (isDetecting) return;

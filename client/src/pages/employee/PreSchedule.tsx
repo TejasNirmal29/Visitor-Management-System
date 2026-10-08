@@ -103,8 +103,8 @@ export default function PreSchedule() {
     data: googleStatus,
     isLoading: googleStatusLoading,
     error: googleStatusError,
-  } = useGetGoogleCalendarStatusQuery(debouncedEmail, {
-    skip: !isValidEmail,
+  } = useGetGoogleCalendarStatusQuery({ email: debouncedEmail, slug: trimmedSlug }, {
+    skip: !isValidEmail || !trimmedSlug,
   });
 
   const isGoogleConnected = googleStatus?.data?.google_calendar_connected;
@@ -191,6 +191,7 @@ export default function PreSchedule() {
       // call backend api here
       await sendOtp({
         employee_email: empEmail,
+        slug: trimmedSlug,
       }).unwrap();
 
       setOtpSent(true);
@@ -208,6 +209,7 @@ export default function PreSchedule() {
 
       await sendOtp({
         employee_email: empEmail,
+        slug: trimmedSlug,
       }).unwrap();
 
       // reset otp boxes
@@ -234,6 +236,7 @@ export default function PreSchedule() {
       await verifyOtp({
         email: empEmail,
         otp: enteredOtp,
+        slug: trimmedSlug,
       }).unwrap();
       setOtpVerified(true);
     } catch (error) {

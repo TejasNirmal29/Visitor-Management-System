@@ -90,6 +90,9 @@ CREATE TABLE public."Organizations" (
     slug character varying(200),
     storage_used double precision DEFAULT 0 NOT NULL
 );
+CREATE UNIQUE INDEX "Organizations_slug_lower_key"
+    ON public."Organizations" (LOWER(BTRIM(slug)))
+    WHERE slug IS NOT NULL AND BTRIM(slug) <> '';
 
 --
 -- TABLE: Users
@@ -135,6 +138,9 @@ CREATE TABLE public."Departments" (
     name character varying(255),
     organization_id uuid
 );
+CREATE UNIQUE INDEX "Departments_organization_name_key"
+    ON public."Departments" (organization_id, LOWER(name))
+    WHERE organization_id IS NOT NULL AND name IS NOT NULL;
 
 --
 -- TABLE: Employee
@@ -180,6 +186,11 @@ CREATE TABLE public."Visitors" (
     "position" character varying(255),
     company character varying(255),
     user_id uuid,
+    organization_id uuid,
+    first_name character varying(255),
+    last_name character varying(255),
+    email character varying(255),
+    phone character varying(255),
     photo text
 );
 
@@ -300,6 +311,10 @@ ALTER TABLE ONLY public."EmailOtp"
 
 ALTER TABLE ONLY public."Users"
     ADD CONSTRAINT "Users_email_key" UNIQUE (email);
+CREATE UNIQUE INDEX "Users_email_lower_key"
+    ON public."Users" (LOWER(BTRIM(email))) WHERE email IS NOT NULL;
+
+-- Phone numbers are not globally unique across employees or organizations.
 
 ALTER TABLE ONLY public."Users"
     ADD CONSTRAINT "Users_fcm_token_key" UNIQUE (fcm_token);
@@ -310,17 +325,17 @@ ALTER TABLE ONLY public."Users"
 ALTER TABLE ONLY public."Users"
     ADD CONSTRAINT "Users_google_refresh_token_key" UNIQUE (google_refresh_token);
 
-ALTER TABLE ONLY public."Users"
-    ADD CONSTRAINT "Users_phone_key" UNIQUE (phone);
-
 ALTER TABLE ONLY public."Employee"
     ADD CONSTRAINT "Employee_google_access_token_key" UNIQUE (google_access_token);
 
 ALTER TABLE ONLY public."Employee"
     ADD CONSTRAINT "Employee_google_refresh_token_key" UNIQUE (google_refresh_token);
 
-ALTER TABLE ONLY public."EmailOtp"
-    ADD CONSTRAINT "EmailOtp_email_key" UNIQUE (email);
+CREATE UNIQUE INDEX "EmailOtp_email_organization_key"
+    ON public."EmailOtp" (
+      email,
+      (COALESCE(organization_id, '00000000-0000-0000-0000-000000000000'::uuid))
+    );
 
 --
 -- FOREIGN KEYS

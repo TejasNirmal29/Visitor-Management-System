@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1130" viewBox="0 0 1440 1130" role="img" aria-labelledby="title desc">
+<title id="title">VisitMI database schema</title>
+<desc id="desc">Entity relationship diagram of the VisitMI PostgreSQL schema. Organizations are scoped to Plans, Users, Departments, Visitors, Appointments and audit records.</desc>
+<defs>
+  <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0 0L10 4L0 8Z" fill="#64748b"/></marker>
+  <style>
+    text{font-family:Inter,Segoe UI,Arial,sans-serif;fill:#172033}.title{font-size:30px;font-weight:700}.subtitle{font-size:14px;fill:#526174}.node{fill:#fff;stroke:#cbd5e1;stroke-width:1.5;rx:12}.head{fill:#eef2f7}.headtenant{fill:#e7edf9}.table{font-size:17px;font-weight:700}.fields{font-size:13px;fill:#344256}.muted{font-size:12px;fill:#64748b}.edge{fill:none;stroke:#64748b;stroke-width:1.8;marker-end:url(#arrow)}.edge2{fill:none;stroke:#8b5cf6;stroke-width:1.8;stroke-dasharray:5 4;marker-end:url(#arrow)}.edge-label{font-size:11px;fill:#475569;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}.tenant{fill:#f8fafc;stroke:#94a3b8;stroke-width:1.5;stroke-dasharray:8 6;rx:20}.tenant-label{font-size:13px;font-weight:600;fill:#475569}
+  </style>
+</defs>
+<rect width="1440" height="1130" fill="#f5f7fa"/>
+<text x="48" y="54" class="title">VisitMI database schema</text>
+<text x="48" y="80" class="subtitle">Entity relationships from server/db/init/visitmi.sql · Foreign-key arrows point to the referenced table</text>
+
+<!-- Tenant boundary -->
+<rect x="292" y="172" width="1100" height="790" class="tenant"/>
+<text x="316" y="198" class="tenant-label">Organization-scoped business data</text>
+
+<!-- Relationship lines, drawn behind tables -->
+<path d="M720 220 L720 176" class="edge"/><text x="732" y="202" class="edge-label">plan_id → Plans.id</text>
+<path d="M340 354 L402 354" class="edge"/><text x="341" y="341" class="edge-label">organization_id → id</text>
+<path d="M402 385 C374 385 374 413 340 413" class="edge2"/><text x="346" y="432" class="edge-label">org_admin_id → Users.id</text>
+<path d="M1000 372 L934 372" class="edge"/><text x="934" y="358" class="edge-label">organization_id → id</text>
+<path d="M620 558 L620 510 L350 510 L350 420 L340 420" class="edge"/><text x="392" y="503" class="edge-label">Employee.user_id → Users.id</text>
+<path d="M720 558 L740 530 L960 530 L960 450 L1150 450 L1150 442" class="edge"/><text x="787" y="522" class="edge-label">Employee.department → Departments.id</text>
+<path d="M1000 600 L970 520 L350 520 L350 420 L340 420" class="edge"/><text x="854" y="514" class="edge-label">Receptionist.user_id → Users.id</text>
+<path d="M900 558 L900 500 L960 500 L960 455 L934 455" class="edge"/><text x="846" y="493" class="edge-label">Visitors.organization_id → Organizations.id</text>
+<path d="M720 558 L720 540 L360 540 L360 420 L340 420" class="edge2"/><text x="438" y="534" class="edge-label">Visitors.user_id → Users.id (optional)</text>
+<path d="M702 790 L650 720 L620 690" class="edge"/><text x="572" y="738" class="edge-label">employee_id</text>
+<path d="M852 760 L852 690" class="edge"/><text x="864" y="733" class="edge-label">visitor_id</text>
+<path d="M1092 790 L1360 720 L1360 485 L950 485 L950 450 L934 450" class="edge"/><text x="1168" y="477" class="edge-label">organization_id</text>
+
+<!-- Tables -->
+<g transform="translate(500 102)"><rect width="440" height="74" class="node"/><path d="M1 12Q1 1 12 1H428Q439 1 439 12V36H1Z" class="head"/><text x="18" y="26" class="table">Plans</text><text x="18" y="57" class="fields">PK id · type · price · seat/visitor/storage limits · features</text></g>
+<g transform="translate(402 220)"><rect width="532" height="255" class="node"/><path d="M1 12Q1 1 12 1H520Q531 1 531 12V38H1Z" class="headtenant"/><text x="18" y="27" class="table">Organizations</text><text x="18" y="64" class="fields">PK id · FK plan_id → Plans.id</text><text x="18" y="87" class="fields">FK org_admin_id → Users.id</text><text x="18" y="110" class="fields">name · slug · contact details · storage_used</text><text x="18" y="137" class="muted">Tenant root: business records carry organization_id</text></g>
+<g transform="translate(40 290)"><rect width="300" height="152" class="node"/><path d="M1 12Q1 1 12 1H288Q299 1 299 12V38H1Z" class="head"/><text x="16" y="27" class="table">Users</text><text x="16" y="63" class="fields">PK id · FK organization_id</text><text x="16" y="86" class="fields">role · name · email · phone</text><text x="16" y="109" class="fields">password · MFA · Google tokens</text><text x="16" y="132" class="muted">organization_id is nullable for platform admins</text></g>
+<g transform="translate(1000 290)"><rect width="300" height="152" class="node"/><path d="M1 12Q1 1 12 1H288Q299 1 299 12V38H1Z" class="headtenant"/><text x="16" y="27" class="table">Departments</text><text x="16" y="63" class="fields">PK id · FK organization_id</text><text x="16" y="86" class="fields">name</text><text x="16" y="119" class="muted">Name unique within an organization</text></g>
+<g transform="translate(470 558)"><rect width="300" height="132" class="node"/><path d="M1 12Q1 1 12 1H288Q299 1 299 12V38H1Z" class="headtenant"/><text x="16" y="27" class="table">Employee</text><text x="16" y="63" class="fields">PK id · FK user_id · FK department</text><text x="16" y="86" class="fields">position · company · calendar connection</text></g>
+<g transform="translate(1000 558)"><rect width="300" height="112" class="node"/><path d="M1 12Q1 1 12 1H288Q299 1 299 12V38H1Z" class="headtenant"/><text x="16" y="27" class="table">Receptionist</text><text x="16" y="63" class="fields">PK id · FK user_id</text></g>
+<g transform="translate(720 558)"><rect width="300" height="132" class="node"/><path d="M1 12Q1 1 12 1H288Q299 1 299 12V38H1Z" class="headtenant"/><text x="16" y="27" class="table">Visitors</text><text x="16" y="63" class="fields">PK id · FK organization_id · optional user_id</text><text x="16" y="86" class="fields">name · email · phone · company</text><text x="16" y="109" class="muted">Email profile is unique per organization</text></g>
+<g transform="translate(702 760)"><rect width="390" height="197" class="node"/><path d="M1 12Q1 1 12 1H378Q389 1 389 12V38H1Z" class="headtenant"/><text x="16" y="27" class="table">Appointments</text><text x="16" y="63" class="fields">PK id · FK organization_id</text><text x="16" y="86" class="fields">FK visitor_id · optional employee_id</text><text x="16" y="109" class="fields">schedule_by · approved_by · checkout_by</text><text x="16" y="132" class="fields">check_in · check_out · date_time · status</text><text x="16" y="155" class="fields">purpose · vehicle/laptop · host details</text><text x="16" y="180" class="muted">One row per visit, including repeat visits</text></g>
+<g transform="translate(150 822)"><rect width="300" height="112" class="node"/><path d="M1 12Q1 1 12 1H288Q299 1 299 12V38H1Z" class="headtenant"/><text x="16" y="27" class="table">Notifications</text><text x="16" y="63" class="fields">PK id · FK organization_id · FK user_id</text><text x="16" y="86" class="fields">message · created_at</text></g>
+<g transform="translate(500 822)"><rect width="300" height="112" class="node"/><path d="M1 12Q1 1 12 1H288Q299 1 299 12V38H1Z" class="headtenant"/><text x="16" y="27" class="table">EmailOtp</text><text x="16" y="63" class="fields">PK id · email · otp · expires_at</text><text x="16" y="86" class="fields">FK organization_id (nullable)</text></g>
+<g transform="translate(1100 822)"><rect width="250" height="112" class="node"/><path d="M1 12Q1 1 12 1H238Q249 1 249 12V38H1Z" class="headtenant"/><text x="16" y="27" class="table">Audits</text><text x="16" y="63" class="fields">PK id · FK organization_id</text><text x="16" y="86" class="fields">action · record · IP · created_at</text></g>
+
+<!-- Legend -->
+<line x1="50" y1="1033" x2="104" y2="1033" class="edge"/><text x="116" y="1037" class="muted">Foreign key</text>
+<line x1="230" y1="1033" x2="284" y2="1033" class="edge2"/><text x="296" y="1037" class="muted">Optional relationship</text>
+<text x="50" y="1080" class="muted">This diagram shows schema relationships, not live records. PK = primary key · FK = foreign key.</text>
+</svg>

@@ -18,6 +18,7 @@ const VisitorCheckIn = lazy(
 const ForgetPassword = lazy(()=> import("@/pages/ForgetPassword"))
 const PreSchedule = lazy(() => import("@/pages/employee/PreSchedule"));
 const ManageTeam = lazy(() => import("@/components/team/ManageTeam"));
+const VehicleManagement = lazy(() => import("@/pages/vehicles/VehicleManagement"));
 const ChangePassword = lazy(() => import("@/pages/settings/ChangePassword"));
 const Profile = lazy(() => import("@/pages/settings/Profile"));
 const CheckIn = lazy(() => import("@/pages/admin-check-in/CheckIn"));
@@ -50,6 +51,7 @@ const orgOpsChildren = [
   { index: true, element: <DashHome /> },
   { path: "visitors", element: <ManageAppointment /> },
   { path: "team", element: <ManageTeam /> },
+  { path: "vehicles", element: <VehicleManagement /> },
   { path: "audit", element: <Audit /> },
   { path: "settings", element: <Settings /> },
   { path: "check-in", element: <CheckIn /> },
@@ -134,6 +136,7 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <DashHome /> },
           { path: "visitors", element: <ManageAppointment /> },
+          { path: "vehicles", element: <VehicleManagement /> },
           { path: "check-in", element: <CheckIn /> },
           { path: "change-password", element: <ChangePassword /> },
           { path: "profile", element: <Profile /> },

@@ -11,7 +11,7 @@ import { Ban, Pencil } from "lucide-react";
 import { format, parseISO, formatDistanceToNow } from "date-fns";
 import { Link } from "react-router-dom";
 import { getNameInitials } from "@/lib/utils/helperFunctions";
-import type { PlatformAdmin } from "@/data/demoSaaS";
+import type { PlatformAdmin } from "@/data/saasModels";
 import DeactivateOrgModal from "@/components/saas/DeactivateOrgModal";
 import { toast } from "sonner";
 

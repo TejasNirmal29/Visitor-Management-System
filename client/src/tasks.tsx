@@ -1,6 +1,7 @@
 import {
   Building2,
   CalendarClock,
+  CarFront,
   ChartNoAxesCombined,
   CreditCard,
   Layers,
@@ -73,6 +74,13 @@ export const ORG_ADMIN_TASKS = [
     path: "/org/team",
   },
   {
+    key: "vehicles",
+    label: "Vehicles",
+    icon: CarFront,
+    bg: "bg-emerald-700 shadow-lg shadow-emerald-700/40",
+    path: "/org/vehicles",
+  },
+  {
     key: "analytics",
     label: "Analytics",
     icon: ChartNoAxesCombined,
@@ -106,6 +114,13 @@ export const ORG_ADMIN_TASKS = [
 export const SUPER_ADMIN_TASKS = ORG_ADMIN_TASKS;
 
 export const RECEPTIONIST_TASKS = [
+  {
+    key: "vehicles",
+    label: "Vehicles",
+    icon: CarFront,
+    bg: "bg-emerald-700 shadow-lg shadow-emerald-700/40",
+    path: "/user/vehicles",
+  },
   {
     key: "visitors",
     label: "Visitors",

@@ -98,10 +98,6 @@ export default function EmployeeSearchSelect<
                             "other_person_name" as Path<T>,
                             "" as PathValue<T, Path<T>>
                         );
-                        setValue(
-                            "other_department" as Path<T>,
-                            "" as PathValue<T, Path<T>>
-                        );
                         setValue("other_person_phone" as Path<T>, "" as PathValue<T, Path<T>>);
                         setValue("other_person_email" as Path<T>, "" as PathValue<T, Path<T>>);
                         setValue(
@@ -253,10 +249,6 @@ export default function EmployeeSearchSelect<
                                 );
                                 setValue(
                                     "other_person_name" as Path<T>,
-                                    "" as PathValue<T, Path<T>>
-                                );
-                                setValue(
-                                    "other_department" as Path<T>,
                                     "" as PathValue<T, Path<T>>
                                 );
                                 setValue("other_person_phone" as Path<T>, "" as PathValue<T, Path<T>>);

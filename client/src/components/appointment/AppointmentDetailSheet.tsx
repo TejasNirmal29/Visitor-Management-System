@@ -26,6 +26,7 @@ import {
   LogOut,
   // ShieldCheck,
   IdCard,
+  type LucideIcon,
 } from "lucide-react";
 
 import { format, parseISO } from "date-fns";
@@ -43,7 +44,7 @@ function DetailRow({
   label,
   value,
 }: {
-  icon: any;
+  icon: LucideIcon;
   label: string;
   value: React.ReactNode;
 }) {
@@ -66,12 +67,16 @@ function DetailRow({
   );
 }
 
-export default function AppointmentDetailSheet({
+export default function AppointmentDetailSheet(props: Props) {
+  if (!props.appointment) return null;
+  return <AppointmentDetailSheetContent {...props} appointment={props.appointment} />;
+}
+
+function AppointmentDetailSheetContent({
   appointment,
   open,
   onClose,
-}: Props) {
-  if (!appointment) return null;
+}: Props & { appointment: AppointmentRow }) {
 
   const printRef = useRef<HTMLDivElement>(null);
 
@@ -232,8 +237,7 @@ export default function AppointmentDetailSheet({
 
                 {isOtherHost ? (
                   <>
-                    <DetailRow icon={Briefcase} label="Department" value={appointment.other_department} />
-                    <DetailRow icon={Mail} label="Email" value={appointment.other_person_email} />
+                    {appointment.other_person_email && <DetailRow icon={Mail} label="Email" value={appointment.other_person_email} />}
                     <DetailRow icon={Phone} label="Phone" value={appointment.other_person_phone} />
                   </>
                 ) : <DetailRow

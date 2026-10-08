@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { organizationColumns } from "./table/column";
 import { OrganizationDataTable } from "./table/data-table";
-import type { Organization } from "@/data/demoSaaS";
+import type { Organization } from "@/data/saasModels";
 
 interface OrganizationsTableProps {
   organizations: Organization[];
@@ -14,7 +14,7 @@ interface OrganizationsTableProps {
   onNext: () => void;
   isFetching?: boolean;
   setOrgActive: (id: string, is_active: boolean) => void | Promise<void>;
-  plans: import("@/data/demoSaaS").Plan[];
+  plans: import("@/data/saasModels").Plan[];
 }
 
 export default function OrganizationsTable({

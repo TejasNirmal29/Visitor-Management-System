@@ -104,7 +104,6 @@ export interface SignUpPayload {
 
 interface AuthenticationWaysData {
   user_id: string;
-  is_2fa_enabled?: boolean;
   is_otp_authentication_email?: boolean;
 }
 

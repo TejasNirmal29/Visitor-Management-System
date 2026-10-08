@@ -60,7 +60,8 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
   }, [org, reset]);
 
   const onSubmit = async (data: EditOrganizationFormValues) => {
-    const { slug: _slug, ...body } = data;
+    const { slug, ...body } = data;
+    void slug;
     try {
       await updateOrganization({ id: org.id, body }).unwrap();
       navigate(`/admin/organizations/${org.id}`);

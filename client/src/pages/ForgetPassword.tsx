@@ -79,25 +79,35 @@ interface PersistedState {
   loginToken: string;
 }
 
+const loadPersistedState = (): PersistedState | null => {
+  try {
+    const raw = typeof window === "undefined" ? null : window.sessionStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) as PersistedState : null;
+  } catch (error) {
+    console.error("Failed to restore forgot password state", error);
+    return null;
+  }
+};
+
 // ==================== COMPONENT ====================
 export default function ForgetPassword() {
   const navigate = useNavigate();
   const dispatch = useDispatch();
+  const [persistedState] = useState(loadPersistedState);
 
   // ==================== UI STATES ====================
   const [showPw, setShowPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
-  const [selectedOption, setSelectedOption] = useState<OptionType | null>(null);
-  const [step, setStep] = useState<StepType>("email");
-  const [email, setEmail] = useState("");
+  const [selectedOption, setSelectedOption] = useState<OptionType | null>(persistedState?.selectedOption ?? null);
+  const [step, setStep] = useState<StepType>(persistedState?.step ?? "email");
+  const [email, setEmail] = useState(persistedState?.email ?? "");
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [resendTimer, setResendTimer] = useState(30);
-  const [loginToken, setLoginToken] = useState("");
-  const [isOTPVerified, setIsOTPVerified] = useState(false);
+  const [loginToken, setLoginToken] = useState(persistedState?.loginToken ?? "");
+  const [isOTPVerified, setIsOTPVerified] = useState(persistedState?.isOTPVerified ?? false);
   const [userData, setUserData] = useState<
     ForgotPasswordResponse["data"] | null
-  >(null);
-  const [isRestoring, setIsRestoring] = useState(true);
+  >(persistedState?.userData ?? null);
 
   // ==================== API HOOKS ====================
   const [sendOtp, { isLoading: sendOtpLoading }] = useSendOtpMutation();
@@ -124,30 +134,8 @@ export default function ForgetPassword() {
       defaultValues: { newPassword: "", confirmPassword: "" },
     });
 
-  // ==================== PERSISTENCE: RESTORE ====================
-  useEffect(() => {
-    try {
-      const raw = sessionStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const saved: PersistedState = JSON.parse(raw);
-        setStep(saved.step);
-        setEmail(saved.email);
-        setSelectedOption(saved.selectedOption);
-        setUserData(saved.userData);
-        setIsOTPVerified(saved.isOTPVerified);
-        setLoginToken(saved.loginToken);
-      }
-    } catch (err) {
-      console.error("Failed to restore forgot password state", err);
-    } finally {
-      setIsRestoring(false);
-    }
-  }, []);
-
   // ==================== PERSISTENCE: SAVE ====================
   useEffect(() => {
-    if (isRestoring) return;
-
     if (step === "email" && !email) {
       sessionStorage.removeItem(STORAGE_KEY);
       return;
@@ -169,7 +157,6 @@ export default function ForgetPassword() {
     userData,
     isOTPVerified,
     loginToken,
-    isRestoring,
   ]);
 
   // ==================== RESET STATE HELPER ====================
@@ -416,23 +403,6 @@ export default function ForgetPassword() {
     }
     return options;
   };
-
-  // ==================== RENDER: LOADING (RESTORING) ====================
-  if (isRestoring) {
-    return (
-      <div
-        className="w-full min-h-screen flex flex-col items-center justify-center px-4 py-6"
-        style={{
-          background: `radial-gradient(circle at 50% 0%, var(--color-maroon) 0%, var(--color-maroon-dark) 100%)`,
-        }}
-      >
-        <div className="bg-white rounded-2xl w-full max-w-sm min-h-[450px] flex flex-col items-center justify-center p-6">
-          <Spinner className="text-maroon" />
-          <p className="text-sm text-[#7a7a8a] mt-3">Loading...</p>
-        </div>
-      </div>
-    );
-  }
 
   // ==================== RENDER FUNCTIONS (NOT COMPONENTS) ====================
 

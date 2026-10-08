@@ -14,7 +14,7 @@ import {
   editPlatformAdminSchema,
   type EditPlatformAdminFormValues,
 } from "@/schema/platformAdminSchema";
-import type { PlatformAdmin } from "@/data/demoSaaS";
+import type { PlatformAdmin } from "@/data/saasModels";
 
 function adminToFormValues(admin: PlatformAdmin): EditPlatformAdminFormValues {
   return {

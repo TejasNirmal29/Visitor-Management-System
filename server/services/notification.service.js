@@ -7,7 +7,7 @@ const processtBirthdayService = async () => {
   const users = await sql`
         SELECT 
             u.id,
-            u.orgnization_id,
+            u.organization_id,
             CONCAT(u.first_name, ' ', u.last_name) AS name,
             e.position,
             e.company,

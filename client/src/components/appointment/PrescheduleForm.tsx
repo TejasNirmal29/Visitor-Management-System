@@ -4,12 +4,12 @@ import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
     usePortalPreScheduleVisitorMutation,
-    useGetOrganizationDepartmentsQuery,
-    useVisitorSendOtpMutation,
-    useVisitorVerifyOtpMutation,
+    useSendPortalPreScheduleOtpMutation,
+    useVerifyPortalPreScheduleOtpMutation,
 } from "@/lib/features/visitor-check-in/visitorApi";
 import z from "zod";
 import { useEffect, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import {
     CalendarIcon,
     Clock3,
@@ -67,7 +67,7 @@ export default function PreScheduleForm() {
     const [time, setTime] = useState("");
     const [selectedEmployee, setSelectedEmployee] = useState<SearchEmployee | null>(null);
     const [isOtherHost, setIsOtherHost] = useState(false);
-    const [otherHost, setOtherHost] = useState({ name: "", department: "", phone: "", email: "" });
+    const [otherHost, setOtherHost] = useState({ name: "", phone: "", email: "" });
     const [otp, setOtp] = useState(["", "", "", "", "", ""]);
     const [otpSent, setOtpSent] = useState(false);
     const [otpVerified, setOtpVerified] = useState(false);
@@ -83,8 +83,8 @@ export default function PreScheduleForm() {
     // const status = queryParams.get("status");
 
     const [preScheduleVisitor, { isLoading: isSubmitting }] = usePortalPreScheduleVisitorMutation();
-    const [sendOtp, { isLoading: sendOtpLoading }] = useVisitorSendOtpMutation();
-    const [verifyOtp, { isLoading: verifyOtpLoading }] = useVisitorVerifyOtpMutation();
+    const [sendOtp, { isLoading: sendOtpLoading }] = useSendPortalPreScheduleOtpMutation();
+    const [verifyOtp, { isLoading: verifyOtpLoading }] = useVerifyPortalPreScheduleOtpMutation();
 
     const {
         control,
@@ -131,15 +131,27 @@ export default function PreScheduleForm() {
     });
 
     const employees = employeeData?.data || [];
-    const { data: departments = [] } = useGetOrganizationDepartmentsQuery();
-    const otpEmail = isOtherHost ? otherHost.email.trim() : selectedEmployee?.email.trim() ?? "";
+    const otpEmail = user?.email?.trim() ?? "";
 
-    useEffect(() => {
+    const resetOtpState = () => {
         setOtp(["", "", "", "", "", ""]);
         setOtpSent(false);
         setOtpVerified(false);
         setResendTimer(30);
-    }, [otpEmail]);
+    };
+
+    const handleEmployeeSelection: Dispatch<SetStateAction<SearchEmployee | null>> = (nextEmployee) => {
+        const employee = typeof nextEmployee === "function"
+            ? nextEmployee(selectedEmployee)
+            : nextEmployee;
+        if (employee?.email !== selectedEmployee?.email) resetOtpState();
+        setSelectedEmployee(employee);
+    };
+
+    const handleOtherHostSelection = (selected: boolean) => {
+        if (selected !== isOtherHost) resetOtpState();
+        setIsOtherHost(selected);
+    };
 
     useEffect(() => {
         if (!otpSent || resendTimer <= 0) return;
@@ -150,7 +162,7 @@ export default function PreScheduleForm() {
     const handleSendOtp = async () => {
         if (!otpEmail) return;
         try {
-            await sendOtp({ email: otpEmail }).unwrap();
+            await sendOtp({ slug: user?.slug ?? "" }).unwrap();
             setOtpSent(true);
             setOtpVerified(false);
             setResendTimer(30);
@@ -164,7 +176,7 @@ export default function PreScheduleForm() {
         if (!otpEmail) return;
         try {
             setResendLoading(true);
-            await sendOtp({ email: otpEmail }).unwrap();
+            await sendOtp({ slug: user?.slug ?? "" }).unwrap();
             setOtp(["", "", "", "", "", ""]);
             setResendTimer(30);
         } catch (error) {
@@ -177,7 +189,7 @@ export default function PreScheduleForm() {
 
     const handleVerifyOtp = async () => {
         try {
-            await verifyOtp({ email: otpEmail, otp: otp.join("") }).unwrap();
+            await verifyOtp({ slug: user?.slug ?? "", otp: otp.join("") }).unwrap();
             setOtpVerified(true);
         } catch (error) {
             console.error(error);
@@ -188,8 +200,12 @@ export default function PreScheduleForm() {
     // Form submission
     const onSubmit = async (data: FormValues) => {
         if (!date || !time || (!isOtherHost && !selectedEmployee?.email)) return;
-        if (isOtherHost && (!otherHost.name.trim() || !otherHost.department || !otherHost.phone.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otherHost.email.trim()))) {
-            toast.error("Enter the other host’s name, department, phone, and a valid email.");
+        if (isOtherHost && (!otherHost.name.trim() || !otherHost.phone.trim() || (otherHost.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otherHost.email.trim())))) {
+            toast.error("Enter the other host’s name and phone, and a valid email if provided.");
+            return;
+        }
+        if (!otpVerified) {
+            toast.error("Verify the selected employee email before scheduling.");
             return;
         }
         // if (!slug) {
@@ -210,9 +226,8 @@ export default function PreScheduleForm() {
                 ...(isOtherHost ? {
                     other_host: {
                         name: otherHost.name.trim(),
-                        department: otherHost.department,
                         phone: otherHost.phone.trim(),
-                        email: otherHost.email.trim(),
+                        email: otherHost.email.trim() || null,
                     },
                 } : {}),
                 otp_email: otpEmail,
@@ -224,6 +239,8 @@ export default function PreScheduleForm() {
                 toast.error(
                     `${delivery.failed} of ${delivery.total} meeting invitations could not be sent. The appointment was saved; please check email settings and resend the invitations.`,
                 );
+            } else if (result.data?.host_invitation === "missing_email") {
+                toast.success("Appointment scheduled. Visitor invitations were sent; the host was not emailed because no host email was provided.");
             } else {
                 toast.success("Appointment scheduled and invitations sent.");
             }
@@ -233,7 +250,7 @@ export default function PreScheduleForm() {
             setTime("");
             setSelectedEmployee(null);
             setIsOtherHost(false);
-            setOtherHost({ name: "", department: "", phone: "", email: "" });
+            setOtherHost({ name: "", phone: "", email: "" });
             setOtp(["", "", "", "", "", ""]);
             setOtpSent(false);
             setOtpVerified(false);
@@ -251,12 +268,7 @@ export default function PreScheduleForm() {
     const isStep2Complete = isEmployeeSelected;
 
     const isStep3Complete = isValid;
-    const isOtherHostValid =
-        !isOtherHost ||
-        (!!otherHost.name.trim() &&
-            !!otherHost.department &&
-            !!otherHost.phone.trim() &&
-            /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otherHost.email.trim()));
+    const isOtherHostValid = !isOtherHost || (!!otherHost.name.trim() && !!otherHost.phone.trim() && (!otherHost.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otherHost.email.trim())));
 
     const canScheduleBase =
         isStep1Complete &&
@@ -357,10 +369,10 @@ export default function PreScheduleForm() {
                         employeeSearch={employeeSearch}
                         setEmployeeSearch={setEmployeeSearch}
                         selectedEmployee={selectedEmployee}
-                        setSelectedEmployee={setSelectedEmployee}
+                        setSelectedEmployee={handleEmployeeSelection}
                         debounced={debounced}
                         setDebounced={setDebounced}
-                        onSelectOther={setIsOtherHost}
+                        onSelectOther={handleOtherHostSelection}
                     />
                     {isOtherHost && (
                         <div className="grid grid-cols-1 gap-4 rounded-xl border bg-white p-4 sm:grid-cols-2">
@@ -369,21 +381,15 @@ export default function PreScheduleForm() {
                                 <Input value={otherHost.name} onChange={(event) => setOtherHost({ ...otherHost, name: event.target.value })} placeholder="Enter the person's name" required />
                             </label>
                             <label className="space-y-2 text-sm font-medium">
-                                <span>Department</span>
-                                <Select value={otherHost.department} onValueChange={(department) => setOtherHost({ ...otherHost, department })}>
-                                    <SelectTrigger className="h-11 w-full rounded-md"><SelectValue placeholder="Select department" /></SelectTrigger>
-                                    <SelectContent className="max-h-72">
-                                        {departments.map((department) => <SelectItem key={department.id} value={department.name}>{department.name}</SelectItem>)}
-                                    </SelectContent>
-                                </Select>
-                            </label>
-                            <label className="space-y-2 text-sm font-medium">
                                 <span>Phone</span>
                                 <Input type="tel" value={otherHost.phone} onChange={(event) => setOtherHost({ ...otherHost, phone: event.target.value })} placeholder="Enter their phone number" required />
                             </label>
                             <label className="space-y-2 text-sm font-medium">
                                 <span>Email</span>
-                                <Input type="email" value={otherHost.email} onChange={(event) => setOtherHost({ ...otherHost, email: event.target.value })} placeholder="Enter their email address" required />
+                                <Input type="email" value={otherHost.email} onChange={(event) => {
+                                    if (event.target.value.trim() !== otherHost.email.trim()) resetOtpState();
+                                    setOtherHost({ ...otherHost, email: event.target.value });
+                                }} placeholder="Enter their email address" />
                             </label>
                         </div>
                     )}

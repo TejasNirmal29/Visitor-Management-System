@@ -13,6 +13,7 @@ type ColumnFilter = {
   id: string;
   value: string;
 };
+type ColumnFilterUpdater = ColumnFilter[] | ((current: ColumnFilter[]) => ColumnFilter[]);
 
 const LIMIT = 10;
 
@@ -32,9 +33,10 @@ export default function AdminsPage() {
     return () => clearTimeout(handler);
   }, [searchInput]);
 
-  useEffect(() => {
+  const handleColumnFiltersChange = (updater: ColumnFilterUpdater) => {
+    setColumnFilters((current) => typeof updater === "function" ? updater(current) : updater);
     setPage(1);
-  }, [columnFilters]);
+  };
 
   const statusFilter = useMemo(
     () => columnFilters.find((f) => f.id === "is_active")?.value || "",
@@ -57,11 +59,7 @@ export default function AdminsPage() {
   const admins = data?.admins ?? [];
   const totalPages = Math.max(1, data?.pagination.total_pages ?? 1);
 
-  useEffect(() => {
-    if (page > totalPages) {
-      setPage(Math.max(1, totalPages));
-    }
-  }, [page, totalPages]);
+  const currentPage = Math.min(page, totalPages);
 
   const handleSetPlatformAdminActive = async (
     id: string,
@@ -102,9 +100,9 @@ export default function AdminsPage() {
         currentUserId={user?.id}
         setPage={setPage}
         columnFilters={columnFilters}
-        setColumnFilters={setColumnFilters}
+        setColumnFilters={handleColumnFiltersChange}
         totalPages={totalPages}
-        page={page}
+        page={currentPage}
         onPrevious={() => setPage((p) => Math.max(p - 1, 1))}
         onNext={() => setPage((p) => (p < totalPages ? p + 1 : p))}
         isFetching={isLoading || isFetching}

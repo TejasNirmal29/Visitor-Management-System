@@ -1,5 +1,5 @@
 import z from "zod";
-import type { PlanFeatureKey } from "@/data/demoSaaS";
+import type { PlanFeatureKey } from "@/data/saasModels";
 
 const FEATURE_KEYS = [
   "walk_in_check_in",
@@ -23,7 +23,9 @@ const optionalLimit = z
 
 export const planFormSchema = z.object({
   name: z.string().min(2, "Plan name is required"),
-  type: z.string().min(1, "Plan type is required").max(100, "Plan type is too long"),
+  type: z.enum(["basic", "business", "enterprise"], {
+    message: "Select a supported plan type",
+  }),
   description: z.string().optional(),
   monthly_price: z.coerce.number().min(0, "Price cannot be negative"),
   display_order: z.coerce.number().int().min(0),

@@ -13,7 +13,7 @@ import {
   formatLimit,
   formatStorage,
   type Plan,
-} from "@/data/demoSaaS";
+} from "@/data/saasModels";
 import DeactivateOrgModal from "@/components/saas/DeactivateOrgModal";
 
 export const planColumns = [

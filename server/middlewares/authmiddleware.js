@@ -4,23 +4,35 @@ import sql from "../db/database.js"// your postgres connection
 import ApiError from "../utils/ApiError.js";
 
 const protect = asyncHandler(async (req, res, next) => {
-  const token = req.cookies['token'];
+  const token = req.cookies?.token;
 
   if (!token) {
     throw new ApiError(401, "Not Authorized")
   }
 
-  const decoded = jwt.verify(token, process.env.JWT_SECRET);
+  let decoded;
+  try {
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    throw new ApiError(401, "Session is invalid or expired");
+  }
 
   const users = await sql`
-        SELECT "id", "first_name", "last_name", "last_login", "phone",  "email", "created_at", "role" , "organization_id"
-        FROM "Users" 
-        WHERE "id" = ${decoded.id}
+        SELECT u."id", u."first_name", u."last_name", u."last_login", u."phone", u."email", u."created_at", u."role", u."organization_id", u."is_active",
+               o.is_active AS organization_is_active, p.is_active AS plan_is_active
+        FROM "Users" u
+        LEFT JOIN "Organizations" o ON o.id = u.organization_id
+        LEFT JOIN "Plans" p ON p.id = o.plan_id
+        WHERE u."id" = ${decoded.id} AND u."is_active" = true
   `;
 
   if (!users.length) {
     res.status(401);
     throw new Error('User not found');
+  }
+
+  if (users[0].organization_id && (!users[0].organization_is_active || !users[0].plan_is_active)) {
+    throw new ApiError(403, "Organization access is unavailable");
   }
 
   req.user = users[0];
@@ -32,4 +44,34 @@ const protect = asyncHandler(async (req, res, next) => {
 
 });
 
-export { protect };
+const optionalAuth = asyncHandler(async (req, res, next) => {
+  const token = req.cookies?.token;
+  if (!token) return next();
+
+  let decoded;
+  try {
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
+  } catch {
+    // A stale portal cookie should not prevent an otherwise valid
+    // OTP-verified public visitor check-in.
+    return next();
+  }
+
+  const [user] = await sql`
+    SELECT u.id, u.first_name, u.last_name, u.last_login, u.phone, u.email,
+           u.created_at, u.role, u.organization_id, u.is_active,
+           o.is_active AS organization_is_active, p.is_active AS plan_is_active
+    FROM "Users" u
+    LEFT JOIN "Organizations" o ON o.id = u.organization_id
+    LEFT JOIN "Plans" p ON p.id = o.plan_id
+    WHERE u.id = ${decoded.id} AND u.is_active = true
+  `;
+  if (!user) return next();
+  if (user.organization_id && (!user.organization_is_active || !user.plan_is_active)) {
+    return next();
+  }
+  req.user = user;
+  next();
+});
+
+export { protect, optionalAuth };

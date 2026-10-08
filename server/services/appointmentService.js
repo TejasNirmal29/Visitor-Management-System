@@ -211,10 +211,10 @@ export const getAppointmentsService = async ({
         OR a.other_department ILIKE ${`%${search}%`}
         OR a.other_person_phone ILIKE ${`%${search}%`}
         OR a.other_person_email ILIKE ${`%${search}%`}
-        OR vu.email ILIKE ${`%${search}%`}
-        OR vu.first_name ILIKE ${`%${search}%`}
-        OR vu.last_name ILIKE ${`%${search}%`}
-        OR v.company ILIKE ${`%${search}%`}
+        OR COALESCE(v.email, vu.email) ILIKE ${`%${search}%`}
+        OR COALESCE(v.first_name, vu.first_name) ILIKE ${`%${search}%`}
+        OR COALESCE(v.last_name, vu.last_name) ILIKE ${`%${search}%`}
+        OR COALESCE(a.visitor_company, v.company) ILIKE ${`%${search}%`}
       )
     `;
   }
@@ -277,8 +277,8 @@ export const getAppointmentsService = async ({
 
       -- Visitor
       v.id AS visitor_id,
-      v.position AS visitor_position,
-      v.company,
+      COALESCE(a.visitor_position, v.position) AS visitor_position,
+      COALESCE(a.visitor_company, v.company) AS company,
       v.is_laptop,
       v.laptop_make,
       v.laptop_model,
@@ -287,15 +287,16 @@ export const getAppointmentsService = async ({
       v.vehicle_no,
 
       -- Visitor User
-      vu.first_name AS visitor_first_name,
-      vu.last_name AS visitor_last_name,
-      vu.email AS visitor_email,
-      vu.phone AS visitor_phone
+      COALESCE(v.first_name, vu.first_name) AS visitor_first_name,
+      COALESCE(v.last_name, vu.last_name) AS visitor_last_name,
+      COALESCE(v.email, vu.email) AS visitor_email,
+      COALESCE(v.phone, vu.phone::text) AS visitor_phone
     FROM "Appointments" a
     LEFT JOIN "Employee" e ON e.id = a.employee_id
-    JOIN "Visitors" v ON v.id = a.visitor_id
-    LEFT JOIN "Users" eu ON eu.id = e.user_id
-    JOIN "Users" vu ON vu.id = v.user_id
+      AND EXISTS (SELECT 1 FROM "Users" employee_user WHERE employee_user.id = e.user_id AND employee_user.organization_id = a.organization_id)
+    JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+    LEFT JOIN "Users" eu ON eu.id = e.user_id AND eu.organization_id = a.organization_id
+    LEFT JOIN "Users" vu ON vu.id = v.user_id AND vu.organization_id = a.organization_id
     WHERE a.organization_id = ${login_user.organization_id} AND ${whereClause}
     ORDER BY ${orderClause}
     LIMIT ${limit}
@@ -306,9 +307,10 @@ export const getAppointmentsService = async ({
     SELECT COUNT(*) AS total
     FROM "Appointments" a
     LEFT JOIN "Employee" e ON e.id = a.employee_id
-    JOIN "Visitors" v ON v.id = a.visitor_id
-    LEFT JOIN "Users" eu ON eu.id = e.user_id
-    JOIN "Users" vu ON vu.id = v.user_id
+      AND EXISTS (SELECT 1 FROM "Users" employee_user WHERE employee_user.id = e.user_id AND employee_user.organization_id = a.organization_id)
+    JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+    LEFT JOIN "Users" eu ON eu.id = e.user_id AND eu.organization_id = a.organization_id
+    LEFT JOIN "Users" vu ON vu.id = v.user_id AND vu.organization_id = a.organization_id
     WHERE a.organization_id = ${login_user.organization_id} AND ${whereClause}
   `;
 

@@ -12,12 +12,15 @@ import {
   useUpdatePlanMutation,
 } from "@/lib/features/platform/platformApi";
 import { planFormSchema, type PlanFormValues } from "@/schema/planSchema";
-import type { Plan } from "@/data/demoSaaS";
+import type { Plan } from "@/data/saasModels";
 
 function planToFormValues(plan: Plan): PlanFormValues {
   return {
     name: plan.name,
-    type: plan.code || "",
+    type:
+      plan.code === "business" || plan.code === "enterprise"
+        ? plan.code
+        : "basic",
     description: plan.description,
     monthly_price: plan.monthly_price,
     display_order: plan.display_order,
@@ -94,8 +97,6 @@ export default function EditPlanPage() {
     isError,
   } = useGetPlanByIdQuery(id!, { skip: !id });
 
-  console.log("useGetPlanByIdQuery", plan);
-  
 
   if (!id) {
     return (

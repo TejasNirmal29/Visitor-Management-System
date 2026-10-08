@@ -2,7 +2,15 @@
 -- Safe to re-run on every deploy. Does NOT wipe data.
 -- Constraint / table / column names match visitmi.sql exactly.
 
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public;
+
+CREATE TABLE IF NOT EXISTS public."SchemaMigrations" (
+    id text PRIMARY KEY,
+    applied_at timestamp with time zone NOT NULL DEFAULT now()
+);
 
 -- ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -198,6 +206,44 @@ ALTER TABLE public."Organizations" ADD COLUMN IF NOT EXISTS org_admin_id uuid;
 ALTER TABLE public."Organizations" ADD COLUMN IF NOT EXISTS slug character varying(200);
 ALTER TABLE public."Organizations" ADD COLUMN IF NOT EXISTS storage_used double precision DEFAULT 0 NOT NULL;
 
+-- Every tenant needs a stable, unambiguous public URL key.
+UPDATE public."Organizations"
+SET slug = COALESCE(
+    NULLIF(
+        REGEXP_REPLACE(
+            REGEXP_REPLACE(LOWER(BTRIM(slug)), '[^a-z0-9]+', '-', 'g'),
+            '(^-+|-+$)', '', 'g'
+        ),
+        ''
+    ),
+    'org-' || LEFT(id::text, 8)
+)
+WHERE slug IS DISTINCT FROM COALESCE(
+    NULLIF(
+        REGEXP_REPLACE(
+            REGEXP_REPLACE(LOWER(BTRIM(slug)), '[^a-z0-9]+', '-', 'g'),
+            '(^-+|-+$)', '', 'g'
+        ),
+        ''
+    ),
+    'org-' || LEFT(id::text, 8)
+);
+
+WITH ranked_slugs AS (
+    SELECT id, slug,
+           ROW_NUMBER() OVER (PARTITION BY LOWER(BTRIM(slug)) ORDER BY created_at NULLS LAST, id) AS duplicate_number
+    FROM public."Organizations"
+)
+UPDATE public."Organizations" organization
+SET slug = LEFT(ranked_slugs.slug, 160) || '-' || organization.id::text
+FROM ranked_slugs
+WHERE ranked_slugs.id = organization.id
+  AND ranked_slugs.duplicate_number > 1;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "Organizations_slug_lower_key"
+    ON public."Organizations" (LOWER(BTRIM(slug)))
+    WHERE slug IS NOT NULL AND BTRIM(slug) <> '';
+
 CREATE TABLE IF NOT EXISTS public."Users" (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -227,6 +273,8 @@ CREATE TABLE IF NOT EXISTS public."Users" (
     is_active boolean DEFAULT true NOT NULL,
     is_verified boolean DEFAULT false NOT NULL
 );
+ALTER TABLE public."Users" DROP CONSTRAINT IF EXISTS "Users_phone_key";
+DROP INDEX IF EXISTS public."Users_phone_key";
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS organization_id uuid;
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS address text;
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS city character varying(100);
@@ -239,6 +287,29 @@ ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS is_otp_authentication_email 
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS profile_image text;
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS is_active boolean DEFAULT true NOT NULL;
 ALTER TABLE public."Users" ADD COLUMN IF NOT EXISTS is_verified boolean DEFAULT false NOT NULL;
+
+-- Login emails are global identities. Normalize clean data and enforce
+-- case-insensitive uniqueness without deleting ambiguous legacy accounts.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM public."Users"
+        WHERE email IS NOT NULL
+        GROUP BY LOWER(BTRIM(email))
+        HAVING COUNT(*) > 1
+    ) THEN
+        CREATE INDEX IF NOT EXISTS "Users_email_lower_idx"
+            ON public."Users" (LOWER(BTRIM(email))) WHERE email IS NOT NULL;
+        RAISE NOTICE 'Ambiguous case-insensitive user emails exist; uniqueness deferred until account reconciliation.';
+    ELSE
+        UPDATE public."Users"
+        SET email = LOWER(BTRIM(email))
+        WHERE email IS NOT NULL AND email <> LOWER(BTRIM(email));
+        DROP INDEX IF EXISTS public."Users_email_lower_idx";
+        CREATE UNIQUE INDEX IF NOT EXISTS "Users_email_lower_key"
+            ON public."Users" (LOWER(BTRIM(email))) WHERE email IS NOT NULL;
+    END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS public."Departments" (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -282,6 +353,11 @@ CREATE TABLE IF NOT EXISTS public."Visitors" (
     user_id uuid,
     photo text
 );
+ALTER TABLE public."Visitors" ADD COLUMN IF NOT EXISTS organization_id uuid;
+ALTER TABLE public."Visitors" ADD COLUMN IF NOT EXISTS first_name character varying(255);
+ALTER TABLE public."Visitors" ADD COLUMN IF NOT EXISTS last_name character varying(255);
+ALTER TABLE public."Visitors" ADD COLUMN IF NOT EXISTS email character varying(255);
+ALTER TABLE public."Visitors" ADD COLUMN IF NOT EXISTS phone character varying(255);
 
 CREATE TABLE IF NOT EXISTS public."Appointments" (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -319,6 +395,165 @@ ALTER TABLE public."Appointments" ADD COLUMN IF NOT EXISTS other_person_name cha
 ALTER TABLE public."Appointments" ADD COLUMN IF NOT EXISTS other_department character varying(255);
 ALTER TABLE public."Appointments" ADD COLUMN IF NOT EXISTS other_person_phone character varying(50);
 ALTER TABLE public."Appointments" ADD COLUMN IF NOT EXISTS other_person_email character varying(255);
+
+-- Recover the tenant boundary for older appointments before splitting shared
+-- visitor records or adding tenant-aware constraints.
+UPDATE public."Appointments" a
+SET organization_id = COALESCE(
+    (SELECT u.organization_id
+     FROM public."Employee" e JOIN public."Users" u ON u.id = e.user_id
+     WHERE e.id = a.employee_id),
+    (SELECT u.organization_id FROM public."Users" u WHERE u.id = a.schedule_by),
+    (SELECT u.organization_id FROM public."Users" u WHERE u.id = a.approved_by),
+    (SELECT u.organization_id FROM public."Users" u WHERE u.id = a.checkout_by),
+    (SELECT v.organization_id FROM public."Visitors" v WHERE v.id = a.visitor_id)
+)
+WHERE a.organization_id IS NULL;
+
+-- Store visitor contact details on tenant-local visitor records. Existing
+-- shared rows are copied per organization and each appointment is relinked.
+UPDATE public."Visitors" v
+SET first_name = COALESCE(v.first_name, u.first_name),
+    last_name = COALESCE(v.last_name, u.last_name),
+    email = COALESCE(v.email, u.email),
+    phone = COALESCE(v.phone, u.phone::text)
+FROM public."Users" u
+WHERE u.id = v.user_id;
+
+DO $$
+DECLARE
+    visitor_row record;
+    target_org uuid;
+    visitor_copy_id uuid;
+    primary_org uuid;
+BEGIN
+    FOR visitor_row IN
+        SELECT v.id AS visitor_id,
+               v.organization_id AS existing_org_id,
+               array_agg(DISTINCT a.organization_id ORDER BY a.organization_id) AS organization_ids
+        FROM public."Visitors" v
+        JOIN public."Appointments" a ON a.visitor_id = v.id
+        WHERE a.organization_id IS NOT NULL
+        GROUP BY v.id, v.organization_id
+        HAVING v.organization_id IS NULL
+            OR COUNT(DISTINCT a.organization_id) > 1
+            OR BOOL_OR(a.organization_id <> v.organization_id)
+    LOOP
+        primary_org := CASE
+            WHEN visitor_row.existing_org_id = ANY(visitor_row.organization_ids)
+                THEN visitor_row.existing_org_id
+            ELSE visitor_row.organization_ids[1]
+        END;
+
+        UPDATE public."Visitors"
+        SET organization_id = primary_org
+        WHERE id = visitor_row.visitor_id;
+
+        FOREACH target_org IN ARRAY visitor_row.organization_ids
+        LOOP
+            IF target_org = primary_org THEN
+                CONTINUE;
+            END IF;
+
+            INSERT INTO public."Visitors" (
+                created_at, is_laptop, laptop_make, laptop_model, laptop_serial_no,
+                is_vehicle, vehicle_no, pass_id, "position", company, user_id,
+                organization_id, first_name, last_name, email, phone, photo
+            )
+            SELECT created_at, is_laptop, laptop_make, laptop_model, laptop_serial_no,
+                   is_vehicle, vehicle_no, pass_id, "position", company, user_id,
+                   target_org, first_name, last_name, email, phone, photo
+            FROM public."Visitors"
+            WHERE id = visitor_row.visitor_id
+            RETURNING id INTO visitor_copy_id;
+
+            UPDATE public."Appointments"
+            SET visitor_id = visitor_copy_id
+            WHERE visitor_id = visitor_row.visitor_id
+              AND organization_id = target_org;
+        END LOOP;
+    END LOOP;
+END $$;
+
+UPDATE public."Visitors" v
+SET organization_id = (
+    SELECT MIN(a.organization_id::text)::uuid
+    FROM public."Appointments" a
+    WHERE a.visitor_id = v.id AND a.organization_id IS NOT NULL
+)
+WHERE v.organization_id IS NULL
+  AND (SELECT COUNT(DISTINCT a.organization_id)
+       FROM public."Appointments" a
+       WHERE a.visitor_id = v.id AND a.organization_id IS NOT NULL) = 1;
+
+-- A visitor profile without an appointment can be safely linked to its legacy
+-- user tenant; a profile referenced by tenantless appointments stays unscoped.
+UPDATE public."Visitors" v
+SET organization_id = u.organization_id
+FROM public."Users" u
+WHERE v.organization_id IS NULL
+  AND v.user_id = u.id
+  AND NOT EXISTS (
+      SELECT 1 FROM public."Appointments" a
+      WHERE a.visitor_id = v.id AND a.organization_id IS NOT NULL
+  );
+
+-- Preserve legacy duplicates rather than deleting profiles/history. Enforce
+-- scoped uniqueness on clean data; defer it safely if legacy duplicates exist.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM public."Visitors"
+        WHERE organization_id IS NOT NULL AND email IS NOT NULL
+        GROUP BY organization_id, LOWER(email)
+        HAVING COUNT(*) > 1
+    ) THEN
+        IF to_regclass('public."Visitors_organization_email_key"') IS NULL THEN
+            CREATE UNIQUE INDEX "Visitors_organization_email_key"
+                ON public."Visitors" (organization_id, lower(email))
+                WHERE organization_id IS NOT NULL AND email IS NOT NULL;
+        END IF;
+    ELSE
+        RAISE NOTICE 'Legacy duplicate visitor profiles exist; scoped uniqueness deferred until reconciliation.';
+        IF to_regclass('public."Visitors_organization_email_key"') IS NOT NULL THEN
+            DROP INDEX public."Visitors_organization_email_key";
+        END IF;
+        CREATE INDEX IF NOT EXISTS "Visitors_organization_email_idx"
+            ON public."Visitors" (organization_id, lower(email))
+            WHERE organization_id IS NOT NULL AND email IS NOT NULL;
+    END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS "Visitors_id_organization_id_key"
+    ON public."Visitors" (id, organization_id);
+CREATE INDEX IF NOT EXISTS "Appointments_organization_date_idx"
+    ON public."Appointments" (organization_id, date_time DESC);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'appointments_visitor_tenant_fkey'
+    ) THEN
+        ALTER TABLE public."Appointments"
+            ADD CONSTRAINT appointments_visitor_tenant_fkey
+            FOREIGN KEY (visitor_id, organization_id)
+            REFERENCES public."Visitors" (id, organization_id)
+            NOT VALID;
+    END IF;
+END $$;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM public."Appointments" a
+        LEFT JOIN public."Visitors" v
+          ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+        WHERE a.visitor_id IS NOT NULL AND a.organization_id IS NOT NULL AND v.id IS NULL
+    ) THEN
+        ALTER TABLE public."Appointments" VALIDATE CONSTRAINT appointments_visitor_tenant_fkey;
+    ELSE
+        RAISE NOTICE 'Tenant visitor constraint remains NOT VALID because legacy appointments require reconciliation.';
+    END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS public."Notifications" (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -362,6 +597,17 @@ CREATE TABLE IF NOT EXISTS public."EmailOtp" (
     organization_id uuid
 );
 ALTER TABLE public."EmailOtp" ADD COLUMN IF NOT EXISTS organization_id uuid;
+ALTER TABLE public."EmailOtp" DROP CONSTRAINT IF EXISTS "EmailOtp_email_key";
+ALTER TABLE public."EmailOtp" DROP CONSTRAINT IF EXISTS "EmailOtp_global_email_key";
+DROP INDEX IF EXISTS public."EmailOtp_email_key";
+DROP INDEX IF EXISTS public."EmailOtp_global_email_key";
+-- Preserve outstanding codes during schema migration; security migration 001
+-- expires legacy plaintext codes after adding the hashed/purpose-scoped model.
+CREATE UNIQUE INDEX IF NOT EXISTS "EmailOtp_email_organization_key"
+    ON public."EmailOtp" (
+      email,
+      (COALESCE(organization_id, '00000000-0000-0000-0000-000000000000'::uuid))
+    );
 
 -- ── Primary keys (exact names from visitmi.sql) ──────────────────────────────
 
@@ -379,20 +625,34 @@ SELECT public._visitmi_ensure_pk('public."EmailOtp"'::regclass, 'EmailOtp_pkey')
 
 -- ── Unique constraints (exact names from visitmi.sql) ────────────────────────
 
-SELECT public._visitmi_ensure_unique('public."Users"'::regclass, 'Users_email_key', 'email');
+-- Legacy imports may contain exact duplicate account emails when the old
+-- unique constraint was removed manually. Keep migration deployable in that
+-- case and report the reconciliation requirement instead of failing halfway.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM public."Users"
+        WHERE email IS NOT NULL
+        GROUP BY email
+        HAVING COUNT(*) > 1
+    ) THEN
+        RAISE NOTICE 'Duplicate exact account emails exist; Users_email_key deferred until account reconciliation.';
+    ELSE
+        PERFORM public._visitmi_ensure_unique('public."Users"'::regclass, 'Users_email_key', 'email');
+    END IF;
+END $$;
 SELECT public._visitmi_ensure_unique('public."Users"'::regclass, 'Users_fcm_token_key', 'fcm_token');
 SELECT public._visitmi_ensure_unique('public."Users"'::regclass, 'Users_google_access_token_key', 'google_access_token');
 SELECT public._visitmi_ensure_unique('public."Users"'::regclass, 'Users_google_refresh_token_key', 'google_refresh_token');
-SELECT public._visitmi_ensure_unique('public."Users"'::regclass, 'Users_phone_key', 'phone');
 SELECT public._visitmi_ensure_unique('public."Employee"'::regclass, 'Employee_google_access_token_key', 'google_access_token');
 SELECT public._visitmi_ensure_unique('public."Employee"'::regclass, 'Employee_google_refresh_token_key', 'google_refresh_token');
-SELECT public._visitmi_ensure_unique('public."EmailOtp"'::regclass, 'EmailOtp_email_key', 'email');
 
 -- ── Foreign keys (exact names from visitmi.sql) ──────────────────────────────
 
 SELECT public._visitmi_ensure_fk('public."Organizations"'::regclass, 'Organizations_plan_id_fkey', 'plan_id', 'public."Plans"'::regclass);
 SELECT public._visitmi_ensure_fk('public."Organizations"'::regclass, 'org_admin', 'org_admin_id', 'public."Users"'::regclass);
 SELECT public._visitmi_ensure_fk('public."Users"'::regclass, 'fk_user_org', 'organization_id', 'public."Organizations"'::regclass);
+SELECT public._visitmi_ensure_fk('public."Visitors"'::regclass, 'fk_visitor_org', 'organization_id', 'public."Organizations"'::regclass);
 SELECT public._visitmi_ensure_fk('public."Departments"'::regclass, 'fk_department_org', 'organization_id', 'public."Organizations"'::regclass);
 SELECT public._visitmi_ensure_fk('public."Notifications"'::regclass, 'fk_notification_org', 'organization_id', 'public."Organizations"'::regclass);
 SELECT public._visitmi_ensure_fk('public."Notifications"'::regclass, 'notifications_user_id_fkey', 'user_id', 'public."Users"'::regclass);
@@ -436,100 +696,7 @@ INSERT INTO public."Plans" (
 )
 ON CONFLICT (id) DO NOTHING;
 
--- ── Replace legacy departments with the organization default set ────────────
--- Preserve IDs for departments that already match a default. Rename the legacy
--- Administrations entry to Admin when no Admin row exists for that organization.
-UPDATE public."Departments" legacy
-SET name = 'Admin'
-WHERE LOWER(legacy.name) = 'administrations'
-  AND NOT EXISTS (
-      SELECT 1
-      FROM public."Departments" current
-      WHERE current.organization_id = legacy.organization_id
-        AND LOWER(current.name) = 'admin'
-  );
-
--- If an Admin row already exists, preserve employee records and point employees
--- at that row before removing the duplicate legacy department.
-UPDATE public."Employee" employee
-SET department = current.id
-FROM public."Departments" legacy
-JOIN public."Departments" current
-  ON current.organization_id = legacy.organization_id
- AND LOWER(current.name) = 'admin'
-WHERE LOWER(legacy.name) = 'administrations'
-  AND employee.department = legacy.id;
-
-DELETE FROM public."Departments" legacy
-WHERE LOWER(legacy.name) = 'administrations'
-  AND EXISTS (
-      SELECT 1
-      FROM public."Departments" current
-      WHERE current.organization_id = legacy.organization_id
-        AND LOWER(current.name) = 'admin'
-  );
-
--- Normalize case/spelling and merge any duplicate default departments, keeping
--- the oldest row's UUID and updating employee references to that UUID.
-UPDATE public."Departments" department
-SET name = defaults.name
-FROM (VALUES
-    ('HR'), ('Admin'), ('Sales'), ('Marketing'), ('IT'),
-    ('Purchase / Procurement'), ('Services'), ('Logistics'), ('Accounts')
-) AS defaults(name)
-WHERE LOWER(department.name) = LOWER(defaults.name);
-
-WITH ranked_departments AS (
-    SELECT id,
-           FIRST_VALUE(id) OVER (
-               PARTITION BY organization_id, LOWER(name)
-               ORDER BY created_at, id
-           ) AS keep_id,
-           ROW_NUMBER() OVER (
-               PARTITION BY organization_id, LOWER(name)
-               ORDER BY created_at, id
-           ) AS row_number
-    FROM public."Departments"
-)
-UPDATE public."Employee" employee
-SET department = ranked.keep_id
-FROM ranked_departments ranked
-WHERE ranked.row_number > 1
-  AND employee.department = ranked.id;
-
-WITH ranked_departments AS (
-    SELECT id,
-           ROW_NUMBER() OVER (
-               PARTITION BY organization_id, LOWER(name)
-               ORDER BY created_at, id
-           ) AS row_number
-    FROM public."Departments"
-)
-DELETE FROM public."Departments" department
-USING ranked_departments ranked
-WHERE ranked.row_number > 1
-  AND department.id = ranked.id;
-
--- Obsolete departments are no longer part of the default set. Keep employees,
--- but clear their obsolete department assignment before deleting the rows.
-UPDATE public."Employee" employee
-SET department = NULL
-WHERE employee.department IN (
-    SELECT department.id
-    FROM public."Departments" department
-    WHERE LOWER(department.name) NOT IN (
-        'hr', 'admin', 'sales', 'marketing', 'it',
-        'purchase / procurement', 'services', 'logistics', 'accounts'
-    )
-);
-
-DELETE FROM public."Departments" department
-WHERE LOWER(department.name) NOT IN (
-    'hr', 'admin', 'sales', 'marketing', 'it',
-    'purchase / procurement', 'services', 'logistics', 'accounts'
-);
-
--- Seed every existing organization, generating UUIDs for newly added rows.
+-- Add the default departments while preserving existing/custom department rows.
 INSERT INTO public."Departments" (name, organization_id)
 SELECT defaults.name, organization.id
 FROM public."Organizations" organization
@@ -551,8 +718,14 @@ WHERE NOT EXISTS (
       AND LOWER(existing.name) = LOWER(defaults.name)
 );
 
+INSERT INTO public."SchemaMigrations" (id)
+VALUES ('tenant-default-departments-v1')
+ON CONFLICT (id) DO NOTHING;
+
 -- ── Cleanup helpers ──────────────────────────────────────────────────────────
 
 DROP FUNCTION IF EXISTS public._visitmi_ensure_pk(regclass, text);
 DROP FUNCTION IF EXISTS public._visitmi_ensure_unique(regclass, text, text);
 DROP FUNCTION IF EXISTS public._visitmi_ensure_fk(regclass, text, text, regclass);
+
+COMMIT;

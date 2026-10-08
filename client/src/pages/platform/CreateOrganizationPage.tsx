@@ -22,8 +22,6 @@ export default function CreateOrganizationPage() {
   const slugTouchedRef = useRef(false);
 
   const { data: plans = [], isLoading: plansLoading } = useGetAllPlansQuery();
-  console.log("plans", plans);
-  
   const [createOrganization, { isLoading: isCreating }] =
     useCreateOrganizationMutation();
 

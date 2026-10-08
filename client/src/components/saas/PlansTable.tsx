@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { planColumns } from "./plan-table/column";
 import { PlanDataTable } from "./plan-table/data-table";
-import type { Plan } from "@/data/demoSaaS";
+import type { Plan } from "@/data/saasModels";
 
 interface PlansTableProps {
   plans: Plan[];

@@ -12,6 +12,7 @@ type ColumnFilter = {
   id: string;
   value: string;
 };
+type ColumnFilterUpdater = ColumnFilter[] | ((current: ColumnFilter[]) => ColumnFilter[]);
 
 const LIMIT = 10;
 
@@ -31,9 +32,10 @@ export default function OrganizationsPage() {
     return () => clearTimeout(handler);
   }, [searchInput]);
 
-  useEffect(() => {
+  const handleColumnFiltersChange = (updater: ColumnFilterUpdater) => {
+    setColumnFilters((current) => typeof updater === "function" ? updater(current) : updater);
     setPage(1);
-  }, [columnFilters]);
+  };
 
   const planFilter = useMemo(
     () => columnFilters.find((f) => f.id === "plan")?.value || "",
@@ -62,11 +64,7 @@ export default function OrganizationsPage() {
   const organizations = data?.organizations ?? [];
   const totalPages = Math.max(1, data?.pagination.total_pages ?? 1);
 
-  useEffect(() => {
-    if (page > totalPages) {
-      setPage(Math.max(1, totalPages));
-    }
-  }, [page, totalPages]);
+  const currentPage = Math.min(page, totalPages);
 
   const handleClear = () => {
     setSearchInput("");
@@ -101,9 +99,9 @@ export default function OrganizationsPage() {
         organizations={organizations}
         setPage={setPage}
         columnFilters={columnFilters}
-        setColumnFilters={setColumnFilters}
+        setColumnFilters={handleColumnFiltersChange}
         totalPages={totalPages}
-        page={page}
+        page={currentPage}
         onPrevious={handlePrevious}
         onNext={handleNext}
         isFetching={isLoading || isFetching}

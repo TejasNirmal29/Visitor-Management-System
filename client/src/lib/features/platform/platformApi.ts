@@ -4,10 +4,10 @@ import type {
   PlanFeatureKey,
   PlatformAdmin,
   SupportLevel,
-} from "@/data/demoSaaS";
+} from "@/data/saasModels";
 import type { CreateOrganizationFormValues, EditOrganizationFormValues } from "@/schema/createOrganizationSchema";
 import type { PlanFormParsed } from "@/schema/planSchema";
-import type { Organization } from "@/data/demoSaaS";
+import type { Organization } from "@/data/saasModels";
 
 const FEATURE_KEYS = new Set<PlanFeatureKey>([
   "walk_in_check_in",
@@ -285,6 +285,20 @@ export type GetOrganizationsQueryParams = {
 export type GetOrganizationsPaginatedResult = {
   organizations: Organization[];
   pagination: OrganizationsPagination;
+};
+
+export type PlatformOverview = {
+  total_organizations: number;
+  active_organizations: number;
+  suspended_organizations: number;
+  plans_in_use: number;
+  near_limit_organizations: Array<{
+    id: string;
+    name: string;
+    users_used: number;
+    user_limit: number;
+    usage_percentage: number;
+  }>;
 };
 
 export type CreateOrganizationResponse = {
@@ -660,6 +674,15 @@ function parseSuperAdminsPaginatedResponse(
 
 export const platformApi = api.injectEndpoints({
   endpoints: (builder) => ({
+    getPlatformOverview: builder.query<PlatformOverview, void>({
+      query: () => ({
+        url: "/api/v1/super-admin/overview",
+        method: "GET",
+      }),
+      transformResponse: (response: { data: PlatformOverview }) => response.data,
+      providesTags: ["Organizations", "Plans"],
+      extraOptions: { skipToast: true },
+    }),
     getAllPlans: builder.query<Plan[], { is_active?: boolean } | void>({
       query: (params) => ({
         url: "/api/v1/super-admin/all-plans",
@@ -750,6 +773,13 @@ export const platformApi = api.injectEndpoints({
       },
     }),
 
+    getMyOrganization: builder.query<ApiOrganization, void>({
+      query: () => ({ url: "/api/v1/admin/my-organization", method: "GET" }),
+      transformResponse: (response: GetOrganizationResponse) => response.data,
+      providesTags: (result) => result ? [{ type: "Organizations", id: result.id }] : [],
+      extraOptions: { skipToast: true },
+    }),
+
     updateOrganization: builder.mutation<
       UpdateOrganizationResponse,
       UpdateOrganizationPayload
@@ -800,7 +830,7 @@ export const platformApi = api.injectEndpoints({
     }),
 
     getSuperAdminById: builder.query<PlatformAdmin, string>({
-      query: (_id) => ({
+      query: () => ({
         url: "/api/v1/super-admin/all-super-admins",
         method: "GET",
         params: { page: 1, limit: 500 },
@@ -862,6 +892,7 @@ export const platformApi = api.injectEndpoints({
 });
 
 export const {
+  useGetPlatformOverviewQuery,
   useGetAllPlansQuery,
   useGetPlansPaginatedQuery,
   useGetPlanByIdQuery,
@@ -869,6 +900,7 @@ export const {
   useUpdatePlanMutation,
   useCreateOrganizationMutation,
   useGetOrganizationByIdQuery,
+  useGetMyOrganizationQuery,
   useUpdateOrganizationMutation,
   useGetOrganizationsPaginatedQuery,
   useGetSuperAdminsPaginatedQuery,

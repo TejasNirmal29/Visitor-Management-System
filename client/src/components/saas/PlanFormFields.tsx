@@ -4,7 +4,7 @@ import {
   PLAN_FEATURE_OPTIONS,
   SUPPORT_OPTIONS,
   type PlanFeatureKey,
-} from "@/data/demoSaaS";
+} from "@/data/saasModels";
 import type { PlanFormValues } from "@/schema/planSchema";
 
 type Props = {
@@ -83,11 +83,16 @@ export default function PlanFormFields({ control }: Props) {
             placeholder="Basic"
             className="sm:col-span-2"
           />
-          <CustomInputField
+          <SelectField
             name="type"
             label="Plan type"
             control={control}
-            placeholder="e.g. basic, business, enterprise"
+            placeholder="Select a plan type"
+            options={[
+              { label: "Basic", value: "basic" },
+              { label: "Business", value: "business" },
+              { label: "Enterprise", value: "enterprise" },
+            ]}
             className="sm:col-span-2"
           />
           <div className="sm:col-span-2 space-y-2">

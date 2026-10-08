@@ -68,7 +68,7 @@ import {
 } from "@/lib/features/visitor-check-in/visitorApi";
 
 import {
-    useGetOrganizationByIdQuery,
+    useGetMyOrganizationQuery,
 } from "@/lib/features/platform/platformApi";
 
 import {
@@ -144,8 +144,8 @@ export default function Profile() {
         skip: isSuperAdmin,
     });
 
-    const { data: organization } = useGetOrganizationByIdQuery(
-        organizationId,
+    const { data: organization } = useGetMyOrganizationQuery(
+        undefined,
         { skip: !organizationId },
     );
 

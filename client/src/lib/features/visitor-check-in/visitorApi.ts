@@ -9,7 +9,6 @@ export interface Department {
 export interface Employee {
   id: string;
   user_id: string;
-  department: string;
   position: string;
 
   first_name: string;
@@ -36,7 +35,6 @@ export interface CheckInPayload {
 
   employee_id: string;
   other_person_name?: string;
-  other_department?: string;
   other_person_phone?: string;
   other_person_email?: string;
 }
@@ -57,9 +55,8 @@ export interface PreSchedulePayload {
   visitors: PreScheduleVisitor[];
   other_host?: {
     name: string;
-    department: string;
     phone: string;
-    email: string;
+    email?: string | null;
   };
   otp_email: string;
   otp: string;
@@ -85,12 +82,36 @@ export type VisitorCheckInArgs = {
 
 type SendOtpPayload = {
   employee_email: string;
+  slug: string;
 };
 
 type VerifyOtpPayload = {
   email: string;
   otp: string;
+  slug: string;
 };
+
+type VisitorOtpPayload = { email: string; slug: string };
+type VisitorVerifyOtpPayload = { email: string; otp: string; slug: string };
+
+export interface ExistingVisitorProfile {
+  first_name: string;
+  last_name: string;
+  phone: string;
+  position: string | null;
+  company: string | null;
+  is_laptop: boolean;
+  laptop_make: string | null;
+  laptop_model: string | null;
+  laptop_serial_no: string | null;
+  is_vehicle: boolean;
+  vehicle_no: string | null;
+}
+
+export interface VisitorVerifyOtpResponse {
+  otpVerified: boolean;
+  existingVisitor: ExistingVisitorProfile | null;
+}
 
 // type VisitorPayload = {
 //   first_name: string;
@@ -108,6 +129,7 @@ export interface ApiResponse<T = unknown> {
 }
 
 export interface PreScheduleResult {
+  host_invitation?: "missing_email" | "included";
   invitation_delivery?: {
     channel: "google_calendar" | "email";
     total: number;
@@ -126,10 +148,6 @@ export type CheckSlugOrganization = {
 export type CheckSlugResult = {
   exists: boolean;
   organization: CheckSlugOrganization | null;
-};
-
-type SendOtpPayloadVisitor = {
-  email: string;
 };
 
 interface VerifyOtpResponse {
@@ -152,20 +170,6 @@ export const visitorApi = api.injectEndpoints({
     }),
 
     // GET DEPARTMENTS
-    getDepartments: builder.query<Department[], void>({
-      query: () => ({
-        url: "/api/v1/visitors/departments",
-        method: "GET",
-      }),
-      extraOptions: {
-        skipToast: true,
-      },
-
-      transformResponse: (response: ApiResponse<Department[]>) => response.data,
-
-      providesTags: ["Department"],
-    }),
-
     getOrganizationDepartments: builder.query<Department[], void>({
       query: () => ({
         url: "/api/v1/visitors/admin/departments",
@@ -178,10 +182,19 @@ export const visitorApi = api.injectEndpoints({
       providesTags: ["Department"],
     }),
 
+    getPublicOrganizationDepartments: builder.query<Department[], string>({
+      query: (slug) => ({
+        url: `/api/v1/visitors/departments/${encodeURIComponent(slug)}`,
+        method: "GET",
+      }),
+      extraOptions: { skipToast: true },
+      transformResponse: (response: ApiResponse<Department[]>) => response.data,
+    }),
+
     // GET EMPLOYEES BY DEPARTMENT
-    getEmployees: builder.query<Employee[], string>({
-      query: (dept_id) => ({
-        url: `/api/v1/visitors/employees/${dept_id}`,
+    getEmployees: builder.query<Employee[], { dept_id: string; slug: string }>({
+      query: ({ dept_id, slug }) => ({
+        url: `/api/v1/visitors/employees/${dept_id}?slug=${encodeURIComponent(slug)}`,
         method: "GET",
       }),
       extraOptions: {
@@ -204,6 +217,13 @@ export const visitorApi = api.injectEndpoints({
       extraOptions: { skipToast: true },
     }),
 
+    sendPortalPreScheduleOtp: builder.mutation<ApiResponse, { slug: string }>({
+      query: (body) => ({ url: "/api/v1/employee/preschedule/portal/otp/send", method: "POST", body }),
+    }),
+
+    verifyPortalPreScheduleOtp: builder.mutation<ApiResponse<{ otpVerified: boolean }>, { slug: string; otp: string }>({
+      query: (body) => ({ url: "/api/v1/employee/preschedule/portal/otp/verify", method: "POST", body }),
+    }),
     portalPreScheduleVisitor: builder.mutation<ApiResponse<PreScheduleResult>, PortalPreSchedulePayload>({
       query: ({ slug, ...body }) => ({
         url: `/api/v1/employee/preschedule/portal/${slug}`,
@@ -259,7 +279,7 @@ export const visitorApi = api.injectEndpoints({
       }),
     }),
 
-    visitorSendOtp: builder.mutation<SendOtpResponse, SendOtpPayloadVisitor>({
+    visitorSendOtp: builder.mutation<SendOtpResponse, VisitorOtpPayload>({
       query: (body) => ({
         url: "/api/v1/visitors/send-otp",
         method: "POST",
@@ -267,7 +287,7 @@ export const visitorApi = api.injectEndpoints({
       }),
     }),
 
-    visitorVerifyOtp: builder.mutation<any, VerifyOtpPayload>({
+    visitorVerifyOtp: builder.mutation<ApiResponse<VisitorVerifyOtpResponse>, VisitorVerifyOtpPayload>({
       query: (body) => ({
         url: "/api/v1/visitors/verify-otp",
         method: "POST",
@@ -281,12 +301,14 @@ export const visitorApi = api.injectEndpoints({
 
 export const {
   useCheckSlugQuery,
-  useGetDepartmentsQuery,
   useGetOrganizationDepartmentsQuery,
+  useGetPublicOrganizationDepartmentsQuery,
   useGetEmployeesQuery,
   useVisitorCheckInMutation,
   usePreScheduleVisitorMutation,
   usePortalPreScheduleVisitorMutation,
+  useSendPortalPreScheduleOtpMutation,
+  useVerifyPortalPreScheduleOtpMutation,
   useEmpoyeeSendOtpMutation,
   useEmpoyeeVerifyOtpMutation,
   useVisitorSendOtpMutation,

@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
-import crypto from "crypto";
+import crypto from "node:crypto";
 import sendResponse from "../utils/sendResponse.js";
 import {
   setPassIdService,
@@ -11,18 +11,17 @@ import {
   chekIsApproveService,
 } from "../services/receptionist.service.js";
 
-import { getIO } from "../config/socket.js";
+import { emitToOrganization } from "../config/socket.js";
 import { auditService } from "../services/audit.service.js";
+import { sendAppointmentDecisionEmails } from "../services/appointmentDecisionEmail.service.js";
 
 const setPassId = asyncHandler(async (req, res) => {
   const { appointment_id } = req.params;
 
-  const appointment = await setPassIdService(appointment_id, req.body);
+  const appointment = await setPassIdService(appointment_id, req.body, req.user);
   if (appointment) {
-    const io = getIO();
-    io.emit("appointment_updated", {
+    emitToOrganization(req.user.organization_id, "appointment_updated", {
       type: "pass_id_set",
-      data: appointment,
     });
     sendResponse(
       res,
@@ -53,11 +52,8 @@ const checkOut = asyncHandler(async (req, res) => {
     };
 
     await auditService(audit_data, req.user.organization_id);
-    const io = getIO();
-
-    io.emit("appointment_updated", {
+    emitToOrganization(req.user.organization_id, "appointment_updated", {
       type: "checked_out",
-      data: appointment,
     });
 
     sendResponse(res, 200, appointment, "Check-out set successfully");
@@ -65,11 +61,10 @@ const checkOut = asyncHandler(async (req, res) => {
 });
 
 const checkIsApprove = asyncHandler(async (req, res) => {
-  const is_approve = req.body.is_approve; //=== "true"
+  const is_approve = req.body.is_approve === true || req.body.is_approve === "true";
   // approval flag logging removed
 
   const { appointment_id } = req.params;
-  console.log("controller",appointment_id);
   
   const appoinment = await chekIsApproveService(
     is_approve,
@@ -94,6 +89,12 @@ const checkIsApprove = asyncHandler(async (req, res) => {
     };
 
     await auditService(audit_data, req.user.organization_id);
+    await sendAppointmentDecisionEmails({
+      appointment: appoinment.amp,
+      visitor: appoinment.visitor,
+      organizationId: req.user.organization_id,
+      approved: Boolean(is_approve),
+    });
     sendResponse(res, 200, appoinment, msg);
   } else {
     const audit_data = {

@@ -1,175 +1,112 @@
 #!/bin/sh
-# Visitmi — encrypted DB + uploads backup
+# Encrypted, authenticated database and uploads snapshots.
 
 set -eu
+umask 077
 
 BACKUP_DIR="${BACKUP_DIR:-/backups}"
 UPLOADS_DIR="${UPLOADS_DIR:-/uploads}"
 RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
-BACKUP_OFFSITE_REMOTE="${BACKUP_OFFSITE_REMOTE:-}"
-RCLONE_CONFIG_B64="${RCLONE_CONFIG_B64:-}"
 BACKUP_ENCRYPTION_KEY="${BACKUP_ENCRYPTION_KEY:-}"
-BACKUP_PROTECT_MODE="${BACKUP_PROTECT_MODE:-immutable}"
-
 KEY_FILE=""
-IMMUTABLE_SUPPORTED="false"
+DB_PLAIN=""
+DB_GZIP=""
+UPLOADS_PLAIN=""
+ENCRYPT_TMP=""
+HMAC_TMP=""
+DB_FILE=""
+UPLOADS_FILE=""
+BACKUP_COMPLETE=0
 
 cleanup() {
-  [ -n "${KEY_FILE}" ] && [ -f "${KEY_FILE}" ] && rm -f "${KEY_FILE}" || true
+  status=$?
+  if [ "$BACKUP_COMPLETE" -ne 1 ]; then
+    # Remove only artifacts named by this invocation. Preserve every prior
+    # backup, including historical files without authentication sidecars.
+    for file in "$DB_FILE" "$DB_FILE.hmac" "$UPLOADS_FILE" "$UPLOADS_FILE.hmac"; do
+      [ -n "$file" ] && [ -f "$file" ] && rm -f -- "$file"
+    done
+  fi
+  for file in "$KEY_FILE" "$DB_PLAIN" "$DB_GZIP" "$UPLOADS_PLAIN" "$ENCRYPT_TMP" "$HMAC_TMP"; do
+    [ -n "$file" ] && [ -f "$file" ] && rm -f -- "$file"
+  done
+  return "$status"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-check_immutable_support() {
-  if [ "${BACKUP_PROTECT_MODE}" != "immutable" ]; then
-    return 0
-  fi
-
-  if ! command -v chattr >/dev/null 2>&1 || ! command -v lsattr >/dev/null 2>&1; then
-    echo "[backup] WARN: chattr/lsattr unavailable, continuing without immutable protection"
-    BACKUP_PROTECT_MODE="none"
-    return 0
-  fi
-
-  PROBE_FILE="${BACKUP_DIR}/.immutable-probe"
-  rm -f "${PROBE_FILE}" 2>/dev/null || true
-  : > "${PROBE_FILE}" 2>/dev/null || {
-    echo "[backup] WARN: cannot write probe file in ${BACKUP_DIR}, continuing without immutable protection"
-    BACKUP_PROTECT_MODE="none"
-    return 0
-  }
-
-  if chattr +i "${PROBE_FILE}" >/dev/null 2>&1; then
-    chattr -i "${PROBE_FILE}" >/dev/null 2>&1 || true
-    rm -f "${PROBE_FILE}" >/dev/null 2>&1 || true
-    IMMUTABLE_SUPPORTED="true"
-  else
-    rm -f "${PROBE_FILE}" >/dev/null 2>&1 || true
-    echo "[backup] WARN: immutable flag not supported on backup storage, continuing without immutable protection"
-    BACKUP_PROTECT_MODE="none"
-  fi
-}
-
-protect_file() {
-  file="$1"
-  if [ "${BACKUP_PROTECT_MODE}" = "immutable" ] && [ "${IMMUTABLE_SUPPORTED}" = "true" ]; then
-    chattr +i "${file}" >/dev/null 2>&1 || true
-  fi
-}
-
-unprotect_file() {
-  file="$1"
-  if [ "${BACKUP_PROTECT_MODE}" = "immutable" ] && [ "${IMMUTABLE_SUPPORTED}" = "true" ]; then
-    chattr -i "${file}" >/dev/null 2>&1 || true
-  fi
-}
-
-MISSING=""
 for bin in openssl tar gzip pg_dump; do
-  if ! command -v "$bin" >/dev/null 2>&1; then
-    MISSING="$MISSING $bin"
-  fi
+  command -v "$bin" >/dev/null 2>&1 || { echo "[backup] ERROR: missing $bin" >&2; exit 1; }
 done
+[ -n "${DB_USER:-}" ] && [ -n "${DB_PASSWORD:-}" ] && [ -n "${DB_NAME:-}" ] || {
+  echo "[backup] ERROR: DB_USER, DB_PASSWORD, and DB_NAME are required" >&2; exit 1;
+}
+[ "$(printf '%s' "$BACKUP_ENCRYPTION_KEY" | wc -c | tr -d ' ')" -ge 32 ] || {
+  echo "[backup] ERROR: BACKUP_ENCRYPTION_KEY must be at least 32 bytes" >&2; exit 1;
+}
+[ -d "$UPLOADS_DIR" ] || { echo "[backup] ERROR: uploads mount missing" >&2; exit 1; }
+case "$RETENTION_DAYS" in ''|*[!0-9]*) echo "[backup] ERROR: invalid retention period" >&2; exit 1;; esac
 
-if [ -n "$MISSING" ]; then
-  echo "[backup] ERROR: missing dependencies:$MISSING"
-  exit 1
-fi
+mkdir -p "$BACKUP_DIR/database" "$BACKUP_DIR/uploads"
+chmod 700 "$BACKUP_DIR" "$BACKUP_DIR/database" "$BACKUP_DIR/uploads"
 
-if [ -z "${DB_USER:-}" ] || [ -z "${DB_PASSWORD:-}" ] || [ -z "${DB_NAME:-}" ]; then
-  echo "[backup] ERROR: DB_USER, DB_PASSWORD, and DB_NAME are required"
-  exit 1
-fi
+KEY_FILE="$(mktemp /tmp/visitmi-backup-key.XXXXXX)"
+DB_PLAIN="$(mktemp /tmp/visitmi-db.XXXXXX)"
+DB_GZIP="$(mktemp /tmp/visitmi-db-gzip.XXXXXX)"
+UPLOADS_PLAIN="$(mktemp /tmp/visitmi-uploads.XXXXXX)"
+chmod 600 "$KEY_FILE" "$DB_PLAIN" "$DB_GZIP" "$UPLOADS_PLAIN"
+printf '%s' "$BACKUP_ENCRYPTION_KEY" > "$KEY_FILE"
 
-if [ -z "${BACKUP_ENCRYPTION_KEY}" ]; then
-  echo "[backup] ERROR: BACKUP_ENCRYPTION_KEY is required"
-  exit 1
-fi
+# Derive a separate MAC key from the configured backup key using a domain tag.
+MAC_KEY_HEX="$(printf 'visitmi-backup-hmac-v1' | openssl dgst -sha256 -hmac "$BACKUP_ENCRYPTION_KEY" | awk '{print $NF}')"
+STAMP="$(date +%Y%m%d-%H%M%S)-$$"
 
-KEY_FILE="$(mktemp /tmp/bk-key.XXXXXX)"
-chmod 600 "${KEY_FILE}"
-printf '%s' "${BACKUP_ENCRYPTION_KEY}" > "${KEY_FILE}"
+encrypt_and_authenticate() {
+  input="$1"
+  output="$2"
+  ENCRYPT_TMP="${output}.tmp.$$"
+  HMAC_TMP="${output}.hmac.tmp.$$"
 
-mkdir -p "${BACKUP_DIR}/database" "${BACKUP_DIR}/uploads"
-chmod 750 "${BACKUP_DIR}/database" "${BACKUP_DIR}/uploads" 2>/dev/null || true
+  openssl enc -aes-256-cbc -salt -pbkdf2 -iter 1000000 -md sha256 \
+    -pass "file:${KEY_FILE}" -in "$input" -out "$ENCRYPT_TMP"
+  [ -s "$ENCRYPT_TMP" ] || { echo "[backup] ERROR: encryption produced an empty file" >&2; return 1; }
 
-check_immutable_support
+  digest_output="$(openssl dgst -sha256 -mac HMAC -macopt "hexkey:${MAC_KEY_HEX}" "$ENCRYPT_TMP")"
+  printf '%s\n' "$digest_output" | awk '{print $NF}' > "$HMAC_TMP"
+  [ -s "$HMAC_TMP" ] || { echo "[backup] ERROR: HMAC generation produced an empty file" >&2; return 1; }
 
-STAMP="$(date +%Y%m%d-%H%M%S)"
+  chmod 600 "$ENCRYPT_TMP" "$HMAC_TMP"
+  # Publish the sidecar first and the .enc file last. Restore discovery only
+  # selects .enc files, so it cannot observe an incomplete backup pair.
+  mv "$HMAC_TMP" "${output}.hmac"
+  mv "$ENCRYPT_TMP" "$output"
+  ENCRYPT_TMP=""
+  HMAC_TMP=""
+}
+
 DB_FILE="${BACKUP_DIR}/database/visitmi-db-${STAMP}.sql.gz.enc"
-UPLOADS_PLAIN="${BACKUP_DIR}/uploads/visitmi-uploads-${STAMP}.tar.gz"
-UPLOADS_FILE="${UPLOADS_PLAIN}.enc"
+UPLOADS_FILE="${BACKUP_DIR}/uploads/visitmi-uploads-${STAMP}.tar.gz.enc"
 
-encrypt_stream() {
-  output_file="$1"
-  openssl enc -aes-256-cbc -salt \
-    -out "${output_file}" \
-    -pass "file:${KEY_FILE}" \
-    -md sha256 -pbkdf2 -iter 1000000
-}
+echo "[backup] Dumping database to protected temporary storage"
+PGPASSWORD="$DB_PASSWORD" pg_dump \
+  --host="${DB_HOST:-database}" --port="${DB_PORT:-5432}" \
+  --username="$DB_USER" --dbname="$DB_NAME" \
+  --format=plain --no-owner --no-privileges --no-password > "$DB_PLAIN"
+[ -s "$DB_PLAIN" ] || { echo "[backup] ERROR: database dump is empty" >&2; exit 1; }
+gzip -9 -c "$DB_PLAIN" > "$DB_GZIP"
+encrypt_and_authenticate "$DB_GZIP" "$DB_FILE"
 
-encrypt_inplace() {
-  input_file="$1"
-  output_file="${input_file}.enc"
-  if openssl enc -aes-256-cbc -salt \
-    -in "${input_file}" \
-    -out "${output_file}" \
-    -pass "file:${KEY_FILE}" \
-    -md sha256 -pbkdf2 -iter 1000000; then
-    fsize=$(wc -c < "${input_file}" 2>/dev/null || echo 4096)
-    dd if=/dev/urandom of="${input_file}" bs=1k count=$(( (fsize / 1024) + 1 )) 2>/dev/null || true
-    rm -f "${input_file}"
-    return 0
-  fi
-  rm -f "${output_file}"
-  return 1
-}
+echo "[backup] Archiving uploads to protected temporary storage"
+tar -C "$UPLOADS_DIR" -czf "$UPLOADS_PLAIN" .
+[ -s "$UPLOADS_PLAIN" ] || { echo "[backup] ERROR: uploads archive is empty" >&2; exit 1; }
+encrypt_and_authenticate "$UPLOADS_PLAIN" "$UPLOADS_FILE"
 
-echo "[backup] Visitmi backup started: ${STAMP}"
-
-if PGPASSWORD="${DB_PASSWORD}" pg_dump \
-  --host="${DB_HOST:-database}" \
-  --port="5432" \
-  --username="${DB_USER}" \
-  --dbname="${DB_NAME}" \
-  --format=plain \
-  --no-owner \
-  --no-privileges \
-  --no-password \
-  | gzip -9 \
-  | encrypt_stream "${DB_FILE}"; then
-  [ -s "${DB_FILE}" ] || { rm -f "${DB_FILE}"; echo "[backup] ERROR: empty DB backup"; exit 1; }
-else
-  rm -f "${DB_FILE}"
-  echo "[backup] ERROR: database backup failed"
-  exit 1
-fi
-protect_file "${DB_FILE}"
-
-if [ ! -d "${UPLOADS_DIR}" ]; then
-  echo "[backup] ERROR: uploads mount missing at ${UPLOADS_DIR}"
-  exit 1
-fi
-
-if tar -C "${UPLOADS_DIR}" -czf "${UPLOADS_PLAIN}" .; then
-  if ! encrypt_inplace "${UPLOADS_PLAIN}"; then
-    echo "[backup] ERROR: uploads encryption failed"
-    exit 1
-  fi
-  [ -s "${UPLOADS_FILE}" ] || { rm -f "${UPLOADS_FILE}"; echo "[backup] ERROR: empty uploads backup"; exit 1; }
-else
-  rm -f "${UPLOADS_PLAIN}"
-  echo "[backup] ERROR: uploads archive failed"
-  exit 1
-fi
-protect_file "${UPLOADS_FILE}"
-
-for old_file in $(find "${BACKUP_DIR}/database" -type f -mtime +"${RETENTION_DAYS}" 2>/dev/null); do
-  unprotect_file "${old_file}"
-  rm -f "${old_file}" || true
-done
-for old_file in $(find "${BACKUP_DIR}/uploads" -type f -mtime +"${RETENTION_DAYS}" 2>/dev/null); do
-  unprotect_file "${old_file}"
-  rm -f "${old_file}" || true
-done
-
-echo "[backup] Visitmi backup completed"
+# Retain unauthenticated legacy artifacts for manual recovery assessment. Only
+# prune new-format backup pairs after their retention age has elapsed.
+find "$BACKUP_DIR/database" -type f -name 'visitmi-db-*.sql.gz.enc' -mtime "+${RETENTION_DAYS}" \
+  -exec sh -c 'for file do [ -f "${file}.hmac" ] || continue; rm -f -- "$file" "${file}.hmac"; done' sh {} +
+find "$BACKUP_DIR/uploads" -type f -name 'visitmi-uploads-*.tar.gz.enc' -mtime "+${RETENTION_DAYS}" \
+  -exec sh -c 'for file do [ -f "${file}.hmac" ] || continue; rm -f -- "$file" "${file}.hmac"; done' sh {} +
+BACKUP_COMPLETE=1
+echo "[backup] VisitMI backup completed: ${STAMP}"

@@ -110,7 +110,7 @@ export default function AppointmentReportDownload() {
         format: "xlsx",
       });
     } catch (error) {
-      console.error("Failed to download report");
+      console.error("Failed to download report", error);
     }
   };
 

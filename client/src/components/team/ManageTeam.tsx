@@ -58,9 +58,10 @@ export default function ManageTeam() {
     return () => clearTimeout(handler);
   }, [searchInput]);
 
-  useEffect(() => {
+  const handleColumnFiltersChange = (updater: ColumnFilter[] | ((current: ColumnFilter[]) => ColumnFilter[])) => {
+    setColumnFilters((current) => typeof updater === "function" ? updater(current) : updater);
     setPage(1);
-  }, [departmentFilter, roleFilter]);
+  };
 
   const { data, isLoading, isFetching } = useGetAllEmployeesQuery({
     page,
@@ -126,7 +127,7 @@ export default function ManageTeam() {
         departments={departments || []}
         setPage={setPage}
         columnFilters={columnFilters}
-        setColumnFilters={setColumnFilters}
+        setColumnFilters={handleColumnFiltersChange}
         totalPages={totalPages}
         page={currentPage}
         onPrevious={handlePrevious}

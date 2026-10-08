@@ -19,7 +19,7 @@ export default function CreatePlanPage() {
     resolver: zodResolver(planFormSchema),
     defaultValues: {
       name: "",
-      type: "",
+      type: "basic",
       description: "",
       monthly_price: 0,
       display_order: 1,

@@ -61,7 +61,8 @@ type FeaturesDto = {
     "walk_in_check_in": boolean,
     "role_based_access": boolean,
     "email_notifications": boolean,
-    "pre_schedule_check_in": boolean
+    "pre_schedule_check_in": boolean,
+    "smart_reports"?: boolean,
 }
 
 //auth slice Users
@@ -75,7 +76,7 @@ export interface User {
     role: "super_admin" | "admin" | "user";
     last_login: Date | string | null;
     organization_id?: string | null;
-    features: FeaturesDto,
+    features: FeaturesDto | null,
     slug: string | null;
     company?: string;
     department?: string;

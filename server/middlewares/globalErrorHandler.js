@@ -20,7 +20,13 @@ export const globalErrorHandler = (err, req, res, next) => {
       });
     } else {
       // Non-operational: Don't leak implementation details
-      console.error('ERROR 💥', err); // Log full error to server logs
+      console.error('API request failed', {
+        name: err.name,
+        code: err.code,
+        statusCode: err.statusCode,
+        method: req.method,
+        path: req.originalUrl,
+      });
       res.status(500).json({
         status: 'error',
         message: 'Something went very wrong!'

@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
-import crypto from "crypto";
+import crypto from "node:crypto";
 import { addOrganizationService, 
     addPlanService,
     editPlanService,
@@ -18,6 +18,7 @@ import { addOrganizationService,
     getAllOrganizationsService,
     getOrganizationsService,
     getAllSuperAdminsService,
+    getPlatformOverviewService,
     deleteOrgAdminService
  } from "../services/superAdmin.service.js";
 import { log } from "console";
@@ -30,7 +31,15 @@ function parseQueryBoolean(value) {
 }
 
 const addOrganization = asyncHandler(async (req, res) => {
-    const org = await addOrganizationService(req.body)
+    let org;
+    try {
+        org = await addOrganizationService(req.body);
+    } catch (error) {
+        if (error?.code === "23505" && error?.constraint === "Organizations_slug_lower_key") {
+            throw new ApiError(409, "This organization URL is already in use");
+        }
+        throw error;
+    }
     if(org){
         sendResponse(res, 200, org, 
             `Organization "${org.organization.name}" created with admin ${org.org_admin.email}`
@@ -149,8 +158,6 @@ const getAllPlans = asyncHandler(async (req, res) => {
         search: String(search ?? ""),
         is_active: parseQueryBoolean(is_active),
     });
-    console.log(plans);
-    
     sendResponse(res, 200, plans, "All plans")
 })
 
@@ -174,6 +181,11 @@ const getAllOrganizations = asyncHandler(async (req, res) => {
 
   sendResponse(res, 201, data, "Organization Data")
 })
+
+const getPlatformOverview = asyncHandler(async (_req, res) => {
+    const overview = await getPlatformOverviewService();
+    sendResponse(res, 200, overview, "Platform overview");
+});
 
 const getOrganization = asyncHandler(async (req, res) => {
     const {id} = req.params
@@ -217,5 +229,6 @@ export{
     getAllOrganizations,
     getOrganization,
     getAllSuperAdmins,
+    getPlatformOverview,
     deleteOrgAdmin
 }

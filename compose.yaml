@@ -10,12 +10,13 @@ services:
     <<: *service-defaults
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${DB_NAME:-visitmi}
-      POSTGRES_USER: ${DB_USER:-visitmi}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-visitmi}
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME in the deployment environment}
+      POSTGRES_USER: ${DB_MIGRATION_USER:?Set DB_MIGRATION_USER in the deployment environment}
+      POSTGRES_PASSWORD: ${DB_MIGRATION_PASSWORD:?Set DB_MIGRATION_PASSWORD in the deployment environment}
     volumes:
       - ${DATA_ROOT:-/mnt/racca-data/visitmi}/database:/var/lib/postgresql/data
-      - ./server/db/init:/docker-entrypoint-initdb.d:ro
+      - ./server/db/init/visitmi.sql:/docker-entrypoint-initdb.d/01-visitmi.sql:ro
+      - ./server/db/init/visitmi_migration.sql:/docker-entrypoint-initdb.d/02-visitmi_migration.sql:ro
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB" ]
       interval: 10s
@@ -24,21 +25,21 @@ services:
 
   backend:
     <<: *service-defaults
-    image: visitor-management-system-backend:latest
+    image: visitor-management-system-backend:${IMAGE_TAG:-latest}
     build:
       context: ./server
       dockerfile: Dockerfile
     env_file:
-      - .env.production
+      - .env.production.backend
     environment:
       NODE_ENV: production
       PORT: 5000
       POSTGRES_HOST: ${POSTGRES_HOST:-database}
       POSTGRES_PORT: ${POSTGRES_PORT:-5432}
-      POSTGRES_DB: ${DB_NAME:-visitmi}
-      POSTGRES_USER: ${DB_USER:-visitmi}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-visitmi}
-      POSTGRES_URL: ${POSTGRES_URL:-postgresql://visitmi:visitmi@database:5432/visitmi}
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME in the deployment environment}
+      POSTGRES_USER: ${DB_USER:?Set DB_USER in the deployment environment}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in the deployment environment}
+      POSTGRES_URL: ${POSTGRES_URL:-}
       # DATABASE_URL intentionally omitted — services should use POSTGRES_* env vars
       APP_URL: ${APP_URL:-https://visitmi.raccainfotech.com}
       BACKEND_URL: ${BACKEND_URL:-https://visitmi.raccainfotech.com}
@@ -50,13 +51,13 @@ services:
       SEED_ADMIN1_EMAIL: ${SEED_ADMIN1_EMAIL:-admin@visitmi.com}
       SEED_ADMIN1_PHONE: ${SEED_ADMIN1_PHONE:-9999999991}
       SEED_ADMIN1_ROLE: ${SEED_ADMIN1_ROLE:-super_admin}
-      SEED_ADMIN1_PASSWORD: ${SEED_ADMIN1_PASSWORD:-Admin@123}
+      SEED_ADMIN1_PASSWORD: ${SEED_ADMIN1_PASSWORD:-}
       SEED_ADMIN2_FIRST_NAME: ${SEED_ADMIN2_FIRST_NAME:-System}
       SEED_ADMIN2_LAST_NAME: ${SEED_ADMIN2_LAST_NAME:-Admin}
       SEED_ADMIN2_EMAIL: ${SEED_ADMIN2_EMAIL:-admin2@visitmi.com}
       SEED_ADMIN2_PHONE: ${SEED_ADMIN2_PHONE:-9999999992}
       SEED_ADMIN2_ROLE: ${SEED_ADMIN2_ROLE:-super_admin}
-      SEED_ADMIN2_PASSWORD: ${SEED_ADMIN2_PASSWORD:-Admin@456}
+      SEED_ADMIN2_PASSWORD: ${SEED_ADMIN2_PASSWORD:-}
     expose:
       - "5000"
     ports:
@@ -77,7 +78,7 @@ services:
 
   frontend:
     <<: *service-defaults
-    image: visitor-management-system-frontend:latest
+    image: visitor-management-system-frontend:${IMAGE_TAG:-latest}
     build:
       context: ./client
       dockerfile: Dockerfile
@@ -125,12 +126,12 @@ services:
     restart: unless-stopped
     user: root
     env_file:
-      - .env.production
+      - .env.production.backend
     environment:
-      PGPASSWORD: "${POSTGRES_PASSWORD}"
-      DB_PASSWORD: "${POSTGRES_PASSWORD}"
+      PGPASSWORD: "${DB_PASSWORD}"
+      DB_PASSWORD: "${DB_PASSWORD}"
       DB_HOST: database
-      DB_USER: "${POSTGRES_USER}"
+      DB_USER: "${DB_USER}"
       DB_NAME: "${DB_NAME}"
       BACKUP_DIR: /backups
       UPLOADS_DIR: /uploads

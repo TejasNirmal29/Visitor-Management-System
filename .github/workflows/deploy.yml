@@ -3,11 +3,13 @@ name: Deploy Visitor Management System
 on:
   push:
     branches: [production]
+  pull_request:
+    branches: [production]
   workflow_dispatch:
 
 concurrency:
   group: production-deploy
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -17,6 +19,20 @@ jobs:
     name: Build and Validate
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: visitmi_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - name: Checkout
@@ -50,11 +66,115 @@ jobs:
         run: |
           find server -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
 
+      - name: Run PostgreSQL security integration tests
+        working-directory: ./server
+        env:
+          NODE_ENV: test
+          POSTGRES_URL: postgresql://postgres:visitmi_test_only@127.0.0.1:5432/postgres
+          OTP_SECRET: visitmi-ci-test-secret-32-bytes-minimum
+        run: npm test
+
+      - name: Install PostgreSQL client utilities
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Exercise authenticated backup and restore on disposable Linux PostgreSQL
+        env:
+          DB_USER: postgres
+          DB_PASSWORD: visitmi_test_only
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_NAME: visitmi_backup_test
+          BACKUP_ENCRYPTION_KEY: visitmi-ci-only-backup-key-with-32-bytes-minimum
+          BACKUP_RETENTION_DAYS: 7
+          TEST_ROOT: ${{ runner.temp }}/visitmi-backup-test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PGPASSWORD="$DB_PASSWORD"
+          mkdir -p "$TEST_ROOT/uploads" "$TEST_ROOT/backups"
+          printf 'synthetic upload fixture\n' > "$TEST_ROOT/uploads/fixture.txt"
+          restore_db_name="visitmi_test_restore_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          cleanup_restore_db() {
+            dropdb --if-exists --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" "$restore_db_name" >/dev/null 2>&1 || true
+          }
+          trap cleanup_restore_db EXIT
+          createdb --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" "$DB_NAME"
+          psql -X --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$DB_NAME" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE public."Users" (id integer PRIMARY KEY, email text);
+          CREATE TABLE public."Appointments" (id integer PRIMARY KEY, organization_id integer);
+          INSERT INTO public."Users" VALUES (1, 'synthetic@example.invalid');
+          INSERT INTO public."Appointments" VALUES (1, 1);
+          SQL
+
+          BACKUP_DIR="$TEST_ROOT/backups" UPLOADS_DIR="$TEST_ROOT/uploads" sh infra/scripts/run-backup.sh
+          BACKUP_DIR="$TEST_ROOT/backups" RESTORE_TEST_DB_NAME="$restore_db_name" KEEP_RESTORE_DB=1 \
+            RESTORE_EXPECTED_UPLOAD_FILE=fixture.txt RESTORE_EXPECTED_UPLOAD_CONTENT='synthetic upload fixture' \
+            sh infra/scripts/verify-backup-restore.sh
+          test "$(psql -XAt --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$restore_db_name" -c "SELECT count(*) FROM public.\"Users\" WHERE email = 'synthetic@example.invalid'")" = 1
+          test "$(psql -XAt --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$restore_db_name" -c 'SELECT count(*) FROM public."Appointments" WHERE organization_id = 1')" = 1
+          test "$(psql -XAt --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$restore_db_name" -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('Users','Appointments')")" = 2
+          cleanup_restore_db
+          restore_db_name=""
+
+          db_backup="$(find "$TEST_ROOT/backups/database" -maxdepth 1 -type f -name '*.enc' | sort | tail -n1)"
+          mv "$db_backup.hmac" "$db_backup.hmac.disabled"
+          if BACKUP_DIR="$TEST_ROOT/backups" sh infra/scripts/verify-backup-restore.sh; then
+            echo "Restore accepted a missing authentication sidecar" >&2
+            exit 1
+          fi
+          mv "$db_backup.hmac.disabled" "$db_backup.hmac"
+
+          cp "$db_backup" "$TEST_ROOT/database.backup"
+          printf 'invalid-hmac\n' > "$db_backup.hmac"
+          if BACKUP_DIR="$TEST_ROOT/backups" sh infra/scripts/verify-backup-restore.sh; then
+            echo "Restore accepted a corrupt authentication sidecar" >&2
+            exit 1
+          fi
+          mv "$TEST_ROOT/database.backup" "$db_backup"
+
+          if BACKUP_DIR="$TEST_ROOT/backups" UPLOADS_DIR="$TEST_ROOT/uploads" DB_NAME=visitmi_missing_test_db sh infra/scripts/run-backup.sh; then
+            echo "Backup reported success for a missing database" >&2
+            exit 1
+          fi
+          test "$(find "$TEST_ROOT/backups" -type f -name '*.enc' | wc -l)" -eq 2
+
+          mkdir -p "$TEST_ROOT/failing-bin" "$TEST_ROOT/partial-backups"
+          real_tar="$(command -v tar)"
+          cat > "$TEST_ROOT/failing-bin/tar" <<'SH'
+          #!/bin/sh
+          case " $* " in *" -C "*) echo "injected archive failure" >&2; exit 17;; esac
+          exec "$REAL_TAR" "$@"
+          SH
+          chmod +x "$TEST_ROOT/failing-bin/tar"
+          if BACKUP_DIR="$TEST_ROOT/partial-backups" UPLOADS_DIR="$TEST_ROOT/uploads" \
+            REAL_TAR="$real_tar" PATH="$TEST_ROOT/failing-bin:$PATH" sh infra/scripts/run-backup.sh; then
+            echo "Backup reported success after an uploads archive failure" >&2
+            exit 1
+          fi
+          test "$(find "$TEST_ROOT/partial-backups" -type f | wc -l)" -eq 0
+
+          mkdir -p "$TEST_ROOT/retention/database" "$TEST_ROOT/retention/uploads"
+          old_db="$TEST_ROOT/retention/database/visitmi-db-old.sql.gz.enc"
+          old_uploads="$TEST_ROOT/retention/uploads/visitmi-uploads-old.tar.gz.enc"
+          printf old > "$old_db"
+          printf authenticated > "$old_db.hmac"
+          printf old > "$old_uploads"
+          printf authenticated > "$old_uploads.hmac"
+          printf legacy > "$TEST_ROOT/retention/database/visitmi-db-legacy.sql.gz.enc"
+          touch -d '10 days ago' "$old_db" "$old_db.hmac" "$old_uploads" "$old_uploads.hmac" "$TEST_ROOT/retention/database/visitmi-db-legacy.sql.gz.enc"
+          BACKUP_DIR="$TEST_ROOT/retention" UPLOADS_DIR="$TEST_ROOT/uploads" sh infra/scripts/run-backup.sh
+          test ! -e "$old_db" && test ! -e "$old_db.hmac"
+          test ! -e "$old_uploads" && test ! -e "$old_uploads.hmac"
+          test -e "$TEST_ROOT/retention/database/visitmi-db-legacy.sql.gz.enc"
+
   deploy:
     name: Deploy to Production Host
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: verify
+    if: github.ref == 'refs/heads/production'
+    environment:
+      name: production
 
     steps:
       - name: Checkout
@@ -69,12 +189,16 @@ jobs:
           POSTGRES_DB_SECRET: ${{ secrets.POSTGRES_DB }}
           DB_USER_VAR: ${{ vars.DB_USER }}
           DB_USER_SECRET: ${{ secrets.DB_USER }}
+          DB_PASSWORD_VAR: ${{ vars.DB_PASSWORD }}
+          DB_PASSWORD_SECRET: ${{ secrets.DB_PASSWORD }}
+          DB_MIGRATION_USER_VAR: ${{ vars.DB_MIGRATION_USER }}
+          DB_MIGRATION_USER_SECRET: ${{ secrets.DB_MIGRATION_USER }}
+          DB_MIGRATION_PASSWORD_VAR: ${{ vars.DB_MIGRATION_PASSWORD }}
+          DB_MIGRATION_PASSWORD_SECRET: ${{ secrets.DB_MIGRATION_PASSWORD }}
           POSTGRES_USER_VAR: ${{ vars.POSTGRES_USER }}
           POSTGRES_USER_SECRET: ${{ secrets.POSTGRES_USER }}
           POSTGRES_PASSWORD_VAR: ${{ vars.POSTGRES_PASSWORD }}
           POSTGRES_PASSWORD_SECRET: ${{ secrets.POSTGRES_PASSWORD }}
-          DB_PASSWORD_VAR: ${{ vars.DB_PASSWORD }}
-          DB_PASSWORD_SECRET: ${{ secrets.DB_PASSWORD }}
           DATA_ROOT_VAR: ${{ vars.DATA_ROOT }}
           DATA_ROOT_SECRET: ${{ secrets.DATA_ROOT }}
           JWT_SECRET_VAR: ${{ vars.JWT_SECRET }}
@@ -140,6 +264,10 @@ jobs:
           GOOGLE_REDIRECT_URI_SECRET: ${{ secrets.GOOGLE_REDIRECT_URI }}
           BACKUP_ENCRYPTION_KEY_VAR: ${{ vars.BACKUP_ENCRYPTION_KEY }}
           BACKUP_ENCRYPTION_KEY_SECRET: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          APP_ENCRYPTION_KEY_VAR: ${{ vars.APP_ENCRYPTION_KEY }}
+          APP_ENCRYPTION_KEY_SECRET: ${{ secrets.APP_ENCRYPTION_KEY }}
+          OTP_SECRET_VAR: ${{ vars.OTP_SECRET }}
+          OTP_SECRET_SECRET: ${{ secrets.OTP_SECRET }}
         run: |
           set -euo pipefail
           mkdir -p .deploy
@@ -165,8 +293,10 @@ jobs:
           DB_NAME="${DB_NAME:-$(resolve_value "" "$POSTGRES_DB_SECRET" "visitmi")}"
           DB_USER="$(resolve_value "$DB_USER_VAR" "$DB_USER_SECRET" "$POSTGRES_USER_VAR")"
           DB_USER="${DB_USER:-$(resolve_value "" "$POSTGRES_USER_SECRET" "visitmi")}"
-          POSTGRES_PASSWORD="$(resolve_value "$POSTGRES_PASSWORD_VAR" "$POSTGRES_PASSWORD_SECRET" "")"
-          POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(resolve_value "$DB_PASSWORD_VAR" "$DB_PASSWORD_SECRET" "") }"
+          DB_PASSWORD="$(resolve_value "$DB_PASSWORD_VAR" "$DB_PASSWORD_SECRET" "")"
+          DB_PASSWORD="${DB_PASSWORD:-$(resolve_value "$POSTGRES_PASSWORD_VAR" "$POSTGRES_PASSWORD_SECRET" "")}"
+          DB_MIGRATION_USER="$(resolve_value "$DB_MIGRATION_USER_VAR" "$DB_MIGRATION_USER_SECRET" "")"
+          DB_MIGRATION_PASSWORD="$(resolve_value "$DB_MIGRATION_PASSWORD_VAR" "$DB_MIGRATION_PASSWORD_SECRET" "")"
           JWT_SECRET="$(resolve_value "$JWT_SECRET_VAR" "$JWT_SECRET_SECRET" "change_me")"
           APP_URL="$(resolve_value "$APP_URL_VAR" "$APP_URL_SECRET" "https://visitmi.raccainfotech.com")"
           BACKEND_URL="$(resolve_value "$BACKEND_URL_VAR" "$BACKEND_URL_SECRET" "https://visitmi.raccainfotech.com")"
@@ -187,21 +317,27 @@ jobs:
           SEED_ADMIN1_EMAIL="$(resolve_value "$SEED_ADMIN1_EMAIL_VAR" "$SEED_ADMIN1_EMAIL_SECRET" "admin@visitmi.com")"
           SEED_ADMIN1_PHONE="$(resolve_value "$SEED_ADMIN1_PHONE_VAR" "$SEED_ADMIN1_PHONE_SECRET" "9999999991")"
           SEED_ADMIN1_ROLE="$(resolve_value "$SEED_ADMIN1_ROLE_VAR" "$SEED_ADMIN1_ROLE_SECRET" "super_admin")"
-          SEED_ADMIN1_PASSWORD="$(resolve_value "$SEED_ADMIN1_PASSWORD_VAR" "$SEED_ADMIN1_PASSWORD_SECRET" "Admin@123")"
+          SEED_ADMIN1_PASSWORD="$(resolve_value "$SEED_ADMIN1_PASSWORD_VAR" "$SEED_ADMIN1_PASSWORD_SECRET" "")"
           SEED_ADMIN2_FIRST_NAME="$(resolve_value "$SEED_ADMIN2_FIRST_NAME_VAR" "$SEED_ADMIN2_FIRST_NAME_SECRET" "System")"
           SEED_ADMIN2_LAST_NAME="$(resolve_value "$SEED_ADMIN2_LAST_NAME_VAR" "$SEED_ADMIN2_LAST_NAME_SECRET" "Admin")"
           SEED_ADMIN2_EMAIL="$(resolve_value "$SEED_ADMIN2_EMAIL_VAR" "$SEED_ADMIN2_EMAIL_SECRET" "admin2@visitmi.com")"
           SEED_ADMIN2_PHONE="$(resolve_value "$SEED_ADMIN2_PHONE_VAR" "$SEED_ADMIN2_PHONE_SECRET" "9999999992")"
           SEED_ADMIN2_ROLE="$(resolve_value "$SEED_ADMIN2_ROLE_VAR" "$SEED_ADMIN2_ROLE_SECRET" "super_admin")"
-          SEED_ADMIN2_PASSWORD="$(resolve_value "$SEED_ADMIN2_PASSWORD_VAR" "$SEED_ADMIN2_PASSWORD_SECRET" "Admin@456")"
+          SEED_ADMIN2_PASSWORD="$(resolve_value "$SEED_ADMIN2_PASSWORD_VAR" "$SEED_ADMIN2_PASSWORD_SECRET" "")"
           DATA_ROOT="$(resolve_value "$DATA_ROOT_VAR" "$DATA_ROOT_SECRET" "/mnt/racca-data/visitmi")"
           GOOGLE_CLIENT_ID="$(resolve_value "$GOOGLE_CLIENT_ID_VAR" "$GOOGLE_CLIENT_ID_SECRET" "")"
           GOOGLE_CLIENT_SECRET="$(resolve_value "$GOOGLE_CLIENT_SECRET_VAR" "$GOOGLE_CLIENT_SECRET_SECRET" "")"
           GOOGLE_REDIRECT_URI="$(resolve_value "$GOOGLE_REDIRECT_URI_VAR" "$GOOGLE_REDIRECT_URI_SECRET" "")"
           BACKUP_ENCRYPTION_KEY="$(resolve_value "$BACKUP_ENCRYPTION_KEY_VAR" "$BACKUP_ENCRYPTION_KEY_SECRET" "")"
+          APP_ENCRYPTION_KEY="$(resolve_value "$APP_ENCRYPTION_KEY_VAR" "$APP_ENCRYPTION_KEY_SECRET" "")"
+          OTP_SECRET="$(resolve_value "$OTP_SECRET_VAR" "$OTP_SECRET_SECRET" "")"
 
-          if [[ -z "$POSTGRES_PASSWORD" ]]; then
-            echo "❌ POSTGRES_PASSWORD is required — set GitHub secret POSTGRES_PASSWORD"
+          if [[ -z "$DB_PASSWORD" ]]; then
+            echo "❌ DB_PASSWORD (or legacy POSTGRES_PASSWORD) is required for the runtime app role"
+            exit 1
+          fi
+          if [[ -z "$DB_MIGRATION_USER" || -z "$DB_MIGRATION_PASSWORD" ]]; then
+            echo "❌ Set DB_MIGRATION_USER and DB_MIGRATION_PASSWORD as protected production secrets"
             exit 1
           fi
           if [[ -z "$JWT_SECRET" || "$JWT_SECRET" == "change_me" ]]; then
@@ -212,12 +348,25 @@ jobs:
             echo "❌ BACKUP_ENCRYPTION_KEY is required — add GitHub secret BACKUP_ENCRYPTION_KEY"
             exit 1
           fi
+          if [[ -z "$APP_ENCRYPTION_KEY" || ${#APP_ENCRYPTION_KEY} -lt 32 ]]; then
+            echo "❌ APP_ENCRYPTION_KEY is required and must be at least 32 characters — add GitHub secret APP_ENCRYPTION_KEY"
+            exit 1
+          fi
+          if [[ -z "$OTP_SECRET" || ${#OTP_SECRET} -lt 32 ]]; then
+            echo "❌ OTP_SECRET is required and must be at least 32 characters — add GitHub secret OTP_SECRET"
+            exit 1
+          fi
 
           DB_NAME_ESC="$(escape_dollars "$DB_NAME")"
           DB_USER_ESC="$(escape_dollars "$DB_USER")"
-          POSTGRES_PASSWORD_ESC="$(escape_dollars "$POSTGRES_PASSWORD")"
+          DB_PASSWORD_ESC="$(escape_dollars "$DB_PASSWORD")"
+          DB_MIGRATION_USER_ESC="$(escape_dollars "$DB_MIGRATION_USER")"
+          DB_MIGRATION_PASSWORD_ESC="$(escape_dollars "$DB_MIGRATION_PASSWORD")"
           JWT_SECRET_ESC="$(escape_dollars "$JWT_SECRET")"
           DATA_ROOT_ESC="$(escape_dollars "$DATA_ROOT")"
+          APP_ENCRYPTION_KEY_ESC="$(escape_dollars "$APP_ENCRYPTION_KEY")"
+          OTP_SECRET_ESC="$(escape_dollars "$OTP_SECRET")"
+
           APP_URL_ESC="$(escape_dollars "$APP_URL")"
           BACKEND_URL_ESC="$(escape_dollars "$BACKEND_URL")"
           BACKEND_DEV_URL_ESC="$(escape_dollars "$BACKEND_DEV_URL")"
@@ -251,11 +400,12 @@ jobs:
             printf 'POSTGRES_PORT=5432\n'
             printf 'DB_NAME=%s\n'                  "${DB_NAME_ESC}"
             printf 'DB_USER=%s\n'                  "${DB_USER_ESC}"
+            printf 'DB_PASSWORD=%s\n'              "${DB_PASSWORD_ESC}"
+            printf 'DB_MIGRATION_USER=%s\n'        "${DB_MIGRATION_USER_ESC}"
+            printf 'DB_MIGRATION_PASSWORD=%s\n'    "${DB_MIGRATION_PASSWORD_ESC}"
             printf 'POSTGRES_DB=%s\n'              "${DB_NAME_ESC}"
             printf 'POSTGRES_USER=%s\n'            "${DB_USER_ESC}"
-            printf 'POSTGRES_PASSWORD=%s\n'        "${POSTGRES_PASSWORD_ESC}"
-            printf 'POSTGRES_URL=postgresql://%s:%s@database:5432/%s\n' \
-              "${DB_USER_ESC}" "${POSTGRES_PASSWORD_ESC}" "${DB_NAME_ESC}"
+            printf 'POSTGRES_PASSWORD=%s\n'        "${DB_PASSWORD_ESC}"
             printf 'DATA_ROOT=%s\n'                "${DATA_ROOT_ESC}"
             printf 'APP_URL=%s\n'                  "${APP_URL_ESC}"
             printf 'BACKEND_URL=%s\n'              "${BACKEND_URL_ESC}"
@@ -285,9 +435,17 @@ jobs:
             printf 'GOOGLE_CLIENT_SECRET=%s\n'     "${GOOGLE_CLIENT_SECRET_ESC}"
             printf 'GOOGLE_REDIRECT_URI=%s\n'      "${GOOGLE_REDIRECT_URI_ESC}"
             printf 'BACKUP_ENCRYPTION_KEY=%s\n'    "${BACKUP_ENCRYPTION_KEY_ESC}"
+            printf 'APP_ENCRYPTION_KEY=%s\n'       "${APP_ENCRYPTION_KEY_ESC}"
+            printf 'OTP_SECRET=%s\n'               "${OTP_SECRET_ESC}"
           } > .deploy/.env.production
+
+          # Runtime services get the application credentials only. Keep the
+          # privileged migration identity out of backend/backup containers.
+          grep -v '^DB_MIGRATION_' .deploy/.env.production > .deploy/.env.production.backend
+
           # scp-action runs in Docker; mode 600 blocks the copy step. Server sets 600 after deploy.
           chmod 644 .deploy/.env.production
+          chmod 644 .deploy/.env.production.backend
 
       - name: Prepare deploy directory on host
         uses: appleboy/ssh-action@v1.0.3
@@ -345,6 +503,9 @@ jobs:
             if [ -f "$ROOT/.env.production" ]; then
               chmod 600 "$ROOT/.env.production" || true
             fi
+            if [ -f "$ROOT/.env.production.backend" ]; then
+              chmod 600 "$ROOT/.env.production.backend" || true
+            fi
 
       - name: Copy app files
         uses: appleboy/scp-action@v1
@@ -366,7 +527,7 @@ jobs:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
           timeout: 60s
-          source: ".deploy/.env.production"
+          source: ".deploy/.env.production,.deploy/.env.production.backend"
           target: "/opt/visitor-management-system"
           strip_components: 1
 
@@ -376,6 +537,9 @@ jobs:
 
       - name: Build Docker images on server
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        envs: GITHUB_SHA
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
@@ -385,13 +549,16 @@ jobs:
             set -euo pipefail
             cd /opt/visitor-management-system
             echo "Building backend image..."
-            docker build -t visitor-management-system-backend:latest ./server
+            docker build -t "visitor-management-system-backend:${GITHUB_SHA}" ./server
             echo "Building frontend image..."
-            docker build -t visitor-management-system-frontend:latest ./client
+            docker build -t "visitor-management-system-frontend:${GITHUB_SHA}" ./client
             echo "Images built successfully."
 
       - name: Deploy stack on server
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        envs: GITHUB_SHA
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
@@ -405,6 +572,7 @@ jobs:
             DATA_ROOT="${DATA_ROOT:-/mnt/racca-data/visitmi}"
 
             chmod 600 .env.production
+            chmod 600 .env.production.backend
 
             # Host nginx is admin-only (interactive sudo). CI never runs sudo nginx.
             if [ ! -e /etc/nginx/sites-enabled/visitmi.conf ] && [ ! -e /etc/nginx/sites-enabled/visitmi ]; then
@@ -420,20 +588,31 @@ jobs:
               fi
             done
 
-            docker compose -f compose.yaml --env-file .env.production config --quiet
+            IMAGE_TAG="${GITHUB_SHA}" docker compose -f compose.yaml --env-file .env.production config --quiet
 
-            # Keep the current app serving against the old schema until the
-            # additive/backward-compatible migration has completed.
-            docker compose -f compose.yaml --env-file .env.production up -d database
+            # Keep the database container and its persistent volume in place.
+            # PostgreSQL init variables are immutable after first initialization.
+            # The backend is stopped after backup and role preflight, immediately
+            # before the first migration; do not recreate the live database.
+            if ! docker compose -f compose.yaml --env-file .env.production ps -q database | grep -q .; then
+              docker compose -f compose.yaml --env-file .env.production up -d database
+            fi
+            docker compose -f compose.yaml --env-file .env.production up -d --no-deps backup
 
             DB_USER="$(grep '^DB_USER=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
+            DB_MIGRATION_USER="$(grep '^DB_MIGRATION_USER=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
             DB_NAME="$(grep '^DB_NAME=' .env.production | cut -d= -f2- | tr -d '[:space:]')"
             DB_USER="${DB_USER:-visitmi}"
+            DB_MIGRATION_USER="${DB_MIGRATION_USER:?DB_MIGRATION_USER is required}"
             DB_NAME="${DB_NAME:-visitmi}"
+            if [ "${DB_USER}" = "${DB_MIGRATION_USER}" ]; then
+              echo "Refusing deployment: DB_USER must be a separate, non-privileged runtime login." >&2
+              exit 1
+            fi
 
             echo "Waiting for database..."
             for i in $(seq 1 30); do
-              if docker compose -f compose.yaml --env-file .env.production exec -T database pg_isready -U "${DB_USER}" -d "${DB_NAME}" >/dev/null 2>&1; then
+              if docker compose -f compose.yaml --env-file .env.production exec -T database pg_isready -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" >/dev/null 2>&1; then
                 echo "database is ready"
                 break
               fi
@@ -444,10 +623,81 @@ jobs:
               sleep 2
             done
 
-            echo "Running visitmi_migration.sql..."
-            cat server/db/init/visitmi_migration.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_USER}" -d "${DB_NAME}"
+            MIGRATION_ROLE_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" -c "SELECT (rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls) FROM pg_roles WHERE rolname = current_user")"
+            if [ "${MIGRATION_ROLE_READY}" != "t" ]; then
+              echo "Refusing migration: DB_MIGRATION_USER must be a non-superuser login without CREATEDB, CREATEROLE, or BYPASSRLS." >&2
+              exit 1
+            fi
+            APP_ROLE_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -v app_login="${DB_USER}" -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" -c "SELECT (rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls AND pg_has_role(rolname, 'visitmi_app', 'MEMBER')) FROM pg_roles WHERE rolname = :'app_login'")"
+            if [ "${APP_ROLE_READY}" != "t" ]; then
+              echo "Refusing deployment: DB_USER must already exist as a non-superuser LOGIN role." >&2
+              exit 1
+            fi
 
-            docker compose -f compose.yaml --env-file .env.production up -d --force-recreate --no-build --remove-orphans
+            CAPABILITY_ROLES_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" -c "SELECT count(*) = 3 FROM pg_roles WHERE rolname = ANY(ARRAY['visitmi_app', 'visitmi_audit_owner', 'visitmi_audit_maintenance']) AND NOT rolcanlogin")"
+            if [ "${CAPABILITY_ROLES_READY}" != "t" ]; then
+              echo "Refusing migration: provision visitmi_app, visitmi_audit_owner, and visitmi_audit_maintenance as NOLOGIN roles first." >&2
+              exit 1
+            fi
+            MIGRATION_OWNERSHIP_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" -c "SELECT pg_has_role(current_user, 'visitmi_audit_owner', 'MEMBER') AND has_schema_privilege(current_user, 'public', 'CREATE') AND has_schema_privilege('visitmi_audit_owner', 'public', 'CREATE') AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'S', 'v', 'm', 'f') AND NOT pg_has_role(current_user, c.relowner, 'MEMBER'))")"
+            if [ "${MIGRATION_OWNERSHIP_READY}" != "t" ]; then
+              echo "Refusing migration: grant CREATE on public to the migration and audit-owner roles, membership in visitmi_audit_owner, and ownership of existing public relations." >&2
+              exit 1
+            fi
+            echo "Applying runtime grants through the pre-provisioned capability role..."
+            docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" <<'SQL'
+            GRANT USAGE ON SCHEMA public TO visitmi_app;
+            GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app;
+            GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app;
+            SQL
+            docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -v migration_login="${DB_MIGRATION_USER}" -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" <<'SQL'
+            SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO visitmi_app', :'migration_login') \gexec
+            SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO visitmi_app', :'migration_login') \gexec
+            SQL
+
+            echo "Waiting for backup service dependencies..."
+            for i in $(seq 1 30); do
+              if docker compose -f compose.yaml --env-file .env.production exec -T backup test -f /tmp/deps-ready >/dev/null 2>&1; then break; fi
+              if [ "$i" -eq 30 ]; then echo "Backup service dependencies did not initialize" >&2; exit 1; fi
+              sleep 2
+            done
+
+            BACKEND_STOP_REQUESTED=0
+            FORWARD_ONLY_STARTED=0
+            rollback_on_failure() {
+              status=$?
+              if [ "$status" -ne 0 ] && [ "$FORWARD_ONLY_STARTED" -eq 1 ]; then
+                echo "Deployment failed after forward-only migrations began. Automatic database and backend rollback is disabled: the prior image reads/writes plaintext OTPs and cannot verify HMAC-only OTP rows. Preserve the pre-deploy backup, inspect logs, and deploy a corrected forward-compatible image. Do not run restoreLegacySecrets.js or restart the prior image." >&2
+              elif [ "$status" -ne 0 ] && [ "$BACKEND_STOP_REQUESTED" -eq 1 ]; then
+                echo "Deployment failed before migrations began; attempting to restart the unchanged backend against the unchanged schema." >&2
+                docker compose -f compose.yaml --env-file .env.production start backend || echo "Automatic pre-migration backend restart failed; inspect service state." >&2
+              fi
+              return "$status"
+            }
+            trap rollback_on_failure EXIT
+
+            # Quiesce writes so the database and uploads backup represent one
+            # consistent point. Before migrations, backup failure can safely
+            # restart the unchanged backend and leave the old schema in place.
+            BACKEND_STOP_REQUESTED=1
+            docker compose -f compose.yaml --env-file .env.production stop backend
+            echo "Creating authenticated encrypted pre-deploy backups..."
+            docker compose -f compose.yaml --env-file .env.production exec -T backup sh /run-backup.sh
+
+            # From the first migration onward, never restart the old image.
+            FORWARD_ONLY_STARTED=1
+
+            echo "Running ordered database migrations..."
+            cat server/db/init/visitmi_migration.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+            cat server/db/migrations/001_security_and_constraints.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+            cat server/db/migrations/003_employee_vehicles.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+            cat server/db/migrations/004_employee_tenant_backfill.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+            cat server/db/migrations/002_concurrent_indexes.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+
+            echo "Encrypting legacy TOTP and OAuth credentials before application rollout..."
+            IMAGE_TAG="${GITHUB_SHA}" docker compose -f compose.yaml --env-file .env.production run --rm --no-deps backend node scripts/backfillEncryptedSecrets.js
+
+            IMAGE_TAG="${GITHUB_SHA}" docker compose -f compose.yaml --env-file .env.production up -d --force-recreate --no-build --remove-orphans
 
             docker compose -f compose.yaml --env-file .env.production ps
 
@@ -468,14 +718,11 @@ jobs:
               return 1
             }
 
-            echo "Waiting for backend and frontend health checks..."
-            wait_for_url "http://127.0.0.1:8003/health" "backend"  40 3
-            wait_for_url "http://127.0.0.1:3003/health" "frontend" 40 3
-
-            echo ""
-            echo "Host nginx check via VisitMi site"
-            if curl -fsS -H "Host: visitmi.raccainfotech.com" http://127.0.0.1/health >/dev/null 2>&1; then
-              echo "host nginx is healthy"
-            else
-              echo "Warning: host nginx health check failed — containers are healthy, check nginx config manually (infra/FIRST_DEPLOY.md)"
+            echo "Waiting for backend, frontend, and host nginx health checks..."
+            if ! wait_for_url "http://127.0.0.1:8003/health" "backend" 40 3 || ! wait_for_url "http://127.0.0.1:3003/health" "frontend" 40 3 || ! curl -fsS -H "Host: visitmi.raccainfotech.com" http://127.0.0.1/health >/dev/null 2>&1; then
+              echo "New version failed a health check; preserve the forward schema and pre-deploy backup. Do not start the prior backend image. Use the forward-recovery runbook to roll forward a corrected image." >&2
+              exit 1
             fi
+
+            echo "backend, frontend, and host nginx are healthy"
+            FORWARD_ONLY_STARTED=0

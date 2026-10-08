@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
-import crypto from "crypto";
+import crypto from "node:crypto";
 import sendResponse from "../utils/sendResponse.js";
 import { processtBirthdayService } from "../services/notification.service.js";
 

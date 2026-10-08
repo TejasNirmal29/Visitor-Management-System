@@ -5,6 +5,7 @@ import { protect } from "../middlewares/authmiddleware.js";
 import { authorize } from "../middlewares/authoriseRoleMiddleware.js";
 
 import validate from "../middlewares/validate.js";
+import requirePlanFeature from "../middlewares/requirePlanFeature.js";
 
 import {
     getMe,
@@ -27,6 +28,7 @@ import {
 import {
     registerValidation,
     loginValidation,
+    changePassValidation,
     resetPassValidation,
     setAuthWaysValidation,
 
@@ -45,8 +47,8 @@ router.post(
 );
 router.post("/signin", loginValidation, validate, loginUser)
 router.post("/signout", protect, logoutUser);
-router.post("/change-password", protect, changePassword)
-router.put("/update-me", protect, authorize("super_admin", "admin", "user"),updateMe)
+router.post("/change-password", protect, changePassValidation, validate, changePassword)
+router.put("/update-me", protect, authorize("super_admin", "admin", "user", "employee", "receptionist"), updateMe)
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp)
 router.post("/otp-verify", verifyOTP)
@@ -54,12 +56,14 @@ router.post("/otp-verify", verifyOTP)
 router.post(
     "/2fa/setup",
     protect,
+    requirePlanFeature("mfa_security"),
     setupAuthenticator
 );
 
 router.post(
     "/2fa/enable",
     protect,
+    requirePlanFeature("mfa_security"),
     verifySetup
 );
 
@@ -70,8 +74,8 @@ router.post(
 
 router.post("/ask-auth-ways", askAuthenticationWays)
 
-router.post("/mfa/disable", protect, authorize("super_admin", "admin", "user"),disableMFA)
+router.post("/mfa/disable", protect, authorize("super_admin", "admin", "user", "employee", "receptionist"), disableMFA)
 router.put("/reset-password", resetPassValidation, validate, resetPassword)
-router.patch("/set-authentication-ways/:user_id", setAuthWaysValidation, validate, setAuthenticationWays)
+router.patch("/set-authentication-ways/:user_id", protect, setAuthWaysValidation, validate, setAuthenticationWays)
 
 export default router;

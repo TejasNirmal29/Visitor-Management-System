@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { platformAdminColumns } from "./admin-table/column";
 import { AdminDataTable } from "./admin-table/data-table";
-import type { PlatformAdmin } from "@/data/demoSaaS";
+import type { PlatformAdmin } from "@/data/saasModels";
 
 interface AdminsTableProps {
   admins: PlatformAdmin[];

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
 import {
@@ -9,6 +9,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Popover,
   PopoverContent,
@@ -27,6 +35,9 @@ import {
   User,
   Mail,
   Phone,
+  CarFront,
+  Plus,
+  X,
 } from "lucide-react";
 
 import {
@@ -39,6 +50,9 @@ import {
   useAddEmployeeMutation,
   useUpdateEmployeeMutation,
   type Employee,
+  type VehiclePayload,
+  useAddEmployeeVehicleMutation,
+  useGetEmployeeVehiclesForUserQuery,
 } from "@/lib/features/employee/employeeApi";
 
 import { z } from "zod";
@@ -48,7 +62,7 @@ import { employeeSchema } from "@/schema/employeeSchema";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import type { Department } from "@/lib/features/visitor-check-in/visitorApi";
-import { useGetOrganizationByIdQuery } from "@/lib/features/platform/platformApi";
+import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
 
 
 type EmployeeFormValues =
@@ -81,7 +95,7 @@ export default function EmployeeForm({
 
   const user = useSelector(selectUser);
   const organizationId = user?.organization_id ?? "";
-  const { data: organization } = useGetOrganizationByIdQuery(organizationId, {
+  const { data: organization } = useGetMyOrganizationQuery(undefined, {
     skip: !organizationId,
   });
   const organizationName = organization?.name?.trim() || user?.company || "";
@@ -115,9 +129,18 @@ export default function EmployeeForm({
     updateEmployee,
     { isLoading: isUpdating },
   ] = useUpdateEmployeeMutation();
+  const [addEmployeeVehicle, { isLoading: isAddingVehicle }] = useAddEmployeeVehicleMutation();
+  const [vehicleDialogOpen, setVehicleDialogOpen] = useState(false);
+  const [pendingVehicles, setPendingVehicles] = useState<VehiclePayload[]>([]);
+  const [vehicleDraft, setVehicleDraft] = useState<VehiclePayload>({ vehicle_type: "car", vehicle_number: "" });
+  const [vehicleSaveMessage, setVehicleSaveMessage] = useState("");
+  const { data: existingVehiclesResponse, isLoading: areExistingVehiclesLoading } = useGetEmployeeVehiclesForUserQuery(employee?.id || "", {
+    skip: !open || !isEdit || !employee?.id,
+  });
+  const existingVehicles = existingVehiclesResponse?.data || [];
 
   const isLoading =
-    isAdding || isUpdating;
+    isAdding || isUpdating || isAddingVehicle;
 
   // ── Prefill ───────────────────────────────
   useEffect(() => {
@@ -153,6 +176,7 @@ export default function EmployeeForm({
         role:
           employee.role || "employee",
       });
+      setPendingVehicles([]);
     } else {
       reset({
         first_name: "",
@@ -164,6 +188,7 @@ export default function EmployeeForm({
         position: "",
         role: "employee",
       });
+      setPendingVehicles([]);
     }
   }, [
     employee,
@@ -185,8 +210,10 @@ export default function EmployeeForm({
       position: values.position || null,
       role: values.role || "employee",
       company: organizationName || "Organization",
+      ...(!isEdit && { vehicles: pendingVehicles }),
     };
     try {
+      let employeeUserId = employee?.id;
       if (
         isEdit &&
         employee
@@ -196,13 +223,22 @@ export default function EmployeeForm({
             employee.id,
           ...payload,
         }).unwrap();
+        employeeUserId = employee.id;
       } else {
-        await addEmployee(
+        const created = await addEmployee(
           payload
         ).unwrap();
+        employeeUserId = created.data.user_.id;
+      }
+
+      if (isEdit && employeeUserId && pendingVehicles.length) {
+        for (const vehicle of pendingVehicles) {
+          await addEmployeeVehicle({ userId: employeeUserId, vehicle }).unwrap();
+        }
       }
 
       reset();
+      setPendingVehicles([]);
 
       onClose(false);
     } catch (error) {
@@ -339,6 +375,29 @@ export default function EmployeeForm({
                 { label: "User", value: "user" },
               ]}
             />
+
+            <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><CarFront className="h-4 w-4 text-maroon" />Employee vehicles</h3>
+                  <p className="mt-1 text-xs text-slate-500">Register one or more vehicles assigned to this employee.</p>
+                </div>
+                <Button type="button" variant="outline" size="sm" onClick={() => { setVehicleSaveMessage(""); setVehicleDialogOpen(true); }}><Plus className="mr-1 h-4 w-4" />Add vehicle</Button>
+              </div>
+              {vehicleSaveMessage && <p className="mt-3 text-xs font-medium text-emerald-700">{vehicleSaveMessage}</p>}
+              {isEdit && <div className="mt-3 space-y-2">
+                {areExistingVehiclesLoading ? <p className="rounded-lg bg-white px-3 py-3 text-sm text-slate-500">Loading existing vehicles…</p> : existingVehicles.length ? existingVehicles.map((vehicle) => <div key={vehicle.id} className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm">
+                  <span><strong>{vehicle.vehicle_number}</strong><span className="ml-2 text-slate-500">{[vehicle.make, vehicle.model].filter(Boolean).join(" ") || vehicle.vehicle_type}</span></span>
+                  <span className="text-xs text-slate-500">Already saved</span>
+                </div>) : <p className="rounded-lg bg-white px-3 py-3 text-sm text-slate-500">No vehicles have been added for this employee yet.</p>}
+              </div>}
+              {pendingVehicles.length > 0 && <div className="mt-3 space-y-2">
+                {pendingVehicles.map((vehicle, index) => <div key={`${vehicle.vehicle_number}-${index}`} className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-sm">
+                  <span><strong>{vehicle.vehicle_number}</strong><span className="ml-2 text-slate-500">{[vehicle.make, vehicle.model].filter(Boolean).join(" ") || vehicle.vehicle_type}</span></span>
+                  <button type="button" aria-label="Remove vehicle" className="rounded p-1 text-slate-500 hover:bg-slate-100" onClick={() => setPendingVehicles((items) => items.filter((_, itemIndex) => itemIndex !== index))}><X className="h-4 w-4" /></button>
+                </div>)}
+              </div>}
+            </section>
           </div>
 
           <SheetFooter className="flex w-full flex-row items-center border-t border-gray-200 p-4">
@@ -373,6 +432,38 @@ export default function EmployeeForm({
           </SheetFooter>
         </form>
       </SheetContent>
+      <Dialog open={vehicleDialogOpen} onOpenChange={setVehicleDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader><DialogTitle>Add employee vehicle</DialogTitle><DialogDescription>Vehicle details are stored separately from visitor vehicle history.</DialogDescription></DialogHeader>
+          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+            <label className="space-y-1 text-sm font-medium">Vehicle type<select className="h-10 w-full rounded-md border px-3 font-normal" value={vehicleDraft.vehicle_type} onChange={(e) => setVehicleDraft((v) => ({ ...v, vehicle_type: e.target.value }))}>{["car", "motorcycle", "scooter", "van", "truck", "other"].map((type) => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}</select></label>
+            <label className="space-y-1 text-sm font-medium">Vehicle number *<input autoFocus maxLength={64} className="h-10 w-full rounded-md border px-3 font-normal uppercase" placeholder="e.g. KA01AB1234" value={vehicleDraft.vehicle_number} onChange={(e) => setVehicleDraft((v) => ({ ...v, vehicle_number: e.target.value.toUpperCase() }))} /></label>
+            <label className="space-y-1 text-sm font-medium">Make<input maxLength={100} className="h-10 w-full rounded-md border px-3 font-normal" placeholder="Manufacturer" value={vehicleDraft.make || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, make: e.target.value }))} /></label>
+            <label className="space-y-1 text-sm font-medium">Model<input maxLength={100} className="h-10 w-full rounded-md border px-3 font-normal" placeholder="Model" value={vehicleDraft.model || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, model: e.target.value }))} /></label>
+            <label className="space-y-1 text-sm font-medium">Color<input maxLength={50} className="h-10 w-full rounded-md border px-3 font-normal" placeholder="Color" value={vehicleDraft.color || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, color: e.target.value }))} /></label>
+            <label className="space-y-1 text-sm font-medium sm:col-span-2">Notes<textarea maxLength={500} rows={2} className="w-full rounded-md border px-3 py-2 font-normal" value={vehicleDraft.notes || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, notes: e.target.value }))} /></label>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={isAddingVehicle} onClick={() => setVehicleDialogOpen(false)}>Close</Button>
+            <Button type="button" disabled={!vehicleDraft.vehicle_number.trim() || isAddingVehicle} className="bg-maroon hover:bg-maroon-dark" onClick={async () => {
+              const nextVehicle = { ...vehicleDraft, vehicle_number: vehicleDraft.vehicle_number.trim().toUpperCase() };
+              if (isEdit && employee) {
+                try {
+                  await addEmployeeVehicle({ userId: employee.id, vehicle: nextVehicle }).unwrap();
+                  setVehicleSaveMessage(`${nextVehicle.vehicle_number} saved to this employee.`);
+                  setVehicleDraft({ vehicle_type: "car", vehicle_number: "" });
+                } catch (error) {
+                  console.error(error);
+                }
+                return;
+              }
+              setPendingVehicles((items) => [...items, nextVehicle]);
+              setVehicleDraft({ vehicle_type: "car", vehicle_number: "" });
+              setVehicleSaveMessage(`${nextVehicle.vehicle_number} will be saved when you add the employee.`);
+            }}>{isAddingVehicle ? "Saving…" : isEdit ? "Save vehicle" : "Add vehicle"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Sheet>
   );
 }

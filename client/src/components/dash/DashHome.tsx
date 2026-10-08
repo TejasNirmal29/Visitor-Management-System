@@ -20,26 +20,20 @@ import {
   Cake,
   Sparkles,
 } from "lucide-react";
-import { useDemoSaaS } from "@/lib/demoSaaSContext";
 
 const socket = getSocket();
 
 export default function DashHome() {
   const user = useSelector(selectUser);
   const role = user?.role;
-  const { platformStats } = useDemoSaaS();
 
   const tasks = useMemo(() => {
     if (role === "super_admin") {
-      return PLATFORM_SUPER_ADMIN_TASKS.map((t) =>
-        t.key === "organizations"
-          ? { ...t, badge: platformStats.pendingUpgradeRequests }
-          : t,
-      );
+      return PLATFORM_SUPER_ADMIN_TASKS;
     }
     if (role === "admin") return ORG_ADMIN_TASKS;
     return RECEPTIONIST_TASKS;
-  }, [role, platformStats.pendingUpgradeRequests]);
+  }, [role]);
 
   const subtitle =
     role === "super_admin"

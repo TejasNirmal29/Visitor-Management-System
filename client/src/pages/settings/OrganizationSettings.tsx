@@ -15,7 +15,7 @@ import {
 import OrgPublicLinks from "@/components/saas/OrgPublicLinks";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import {
-  useGetOrganizationByIdQuery,
+  useGetMyOrganizationQuery,
   useUpdateOrganizationMutation,
   type ApiOrganization,
 } from "@/lib/features/platform/platformApi";
@@ -58,7 +58,7 @@ export default function OrganizationSettings() {
     data: org,
     isLoading,
     isError,
-  } = useGetOrganizationByIdQuery(organizationId, {
+  } = useGetMyOrganizationQuery(undefined, {
     skip: !organizationId,
   });
 
@@ -105,7 +105,8 @@ export default function OrganizationSettings() {
   );
 
   const onSubmit = async (data: OrgSelfSettingsFormValues) => {
-    const { slug: _slug, ...body } = data;
+    const { slug, ...body } = data;
+    void slug;
     try {
       await updateOrganization({ id: org.id, body }).unwrap();
     } catch (error) {

@@ -98,10 +98,11 @@ export function SelectField<T extends FieldValues>({
   options = [],
   rules = {},
   disabled = false,
-  required = true
+  required = true,
+  className = "",
 }: SelectFieldProps<T>) {
   return (
-    <div className="space-y-2">
+    <div className={`space-y-2 ${className}`}>
       {label && <FormLabel htmlFor={name} label={label} required={required}/>}
 
       <Controller

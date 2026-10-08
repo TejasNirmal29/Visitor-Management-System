@@ -10,6 +10,7 @@ export function getSocket(): Socket {
   socket = io(SOCKET_URL, {
     path: "/socket.io",
     transports: ["websocket"],
+    withCredentials: true,
     reconnection: true,
     reconnectionDelay: 2000,
     reconnectionAttempts: 10,
