@@ -347,23 +347,25 @@ jobs:
             fi
 
       - name: Copy app files
-        uses: appleboy/scp-action@v0.1.7
+        uses: appleboy/scp-action@v1
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
+          timeout: 60s
           source: "compose.yaml,client,server,infra"
           target: "/opt/visitor-management-system"
           strip_components: 0
 
       - name: Copy production env file
-        uses: appleboy/scp-action@v0.1.7
+        uses: appleboy/scp-action@v1
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
+          timeout: 60s
           source: ".deploy/.env.production"
           target: "/opt/visitor-management-system"
           strip_components: 1
