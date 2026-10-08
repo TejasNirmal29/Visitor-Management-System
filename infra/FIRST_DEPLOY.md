@@ -56,3 +56,8 @@ GitHub Actions secrets should match this host:
 - Keep every `.env*` at mode `600`.
 - Keep `SSH_PRIVATE_KEY` only in GitHub Actions.
 - Enable GitHub Environment protection on `production` where used.
+- `APP_ENCRYPTION_KEY` may be set as a dedicated GitHub secret. If omitted, the
+  deployment workflow derives a purpose-specific key from `OTP_SECRET`. Keep
+  `OTP_SECRET` stable while encrypted OAuth/TOTP credentials exist; rotating it
+  changes the derived encryption key and requires re-encrypting those credentials
+  before the rotation.

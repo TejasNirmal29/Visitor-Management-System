@@ -339,6 +339,19 @@ jobs:
           APP_ENCRYPTION_KEY="$(resolve_value "$APP_ENCRYPTION_KEY_VAR" "$APP_ENCRYPTION_KEY_SECRET" "")"
           OTP_SECRET="$(resolve_value "$OTP_SECRET_VAR" "$OTP_SECRET_SECRET" "")"
 
+          if [[ -z "$OTP_SECRET" || ${#OTP_SECRET} -lt 32 ]]; then
+            echo "❌ OTP_SECRET is required and must be at least 32 characters — add GitHub secret OTP_SECRET"
+            exit 1
+          fi
+          # Keep an explicitly configured app key when present. Otherwise derive a
+          # purpose-separated key from OTP_SECRET so deployment needs no extra secret.
+          # OTP_SECRET must remain stable while encrypted credentials exist; rotating
+          # it requires decrypting and re-encrypting those credentials first.
+          if [[ -z "$APP_ENCRYPTION_KEY" ]]; then
+            APP_ENCRYPTION_KEY="$(printf '%s' 'VisitMI:APP_ENCRYPTION_KEY:v1' | openssl dgst -sha256 -hmac "$OTP_SECRET" | awk '{print $NF}')"
+          fi
+          echo "::add-mask::${APP_ENCRYPTION_KEY}"
+
           if [[ -z "$DB_PASSWORD" || ${#DB_PASSWORD} -lt 32 ]]; then
             echo "❌ Failed to generate a strong runtime database password"
             exit 1
@@ -356,11 +369,7 @@ jobs:
             exit 1
           fi
           if [[ -z "$APP_ENCRYPTION_KEY" || ${#APP_ENCRYPTION_KEY} -lt 32 ]]; then
-            echo "❌ APP_ENCRYPTION_KEY is required and must be at least 32 characters — add GitHub secret APP_ENCRYPTION_KEY"
-            exit 1
-          fi
-          if [[ -z "$OTP_SECRET" || ${#OTP_SECRET} -lt 32 ]]; then
-            echo "❌ OTP_SECRET is required and must be at least 32 characters — add GitHub secret OTP_SECRET"
+            echo "❌ Could not resolve APP_ENCRYPTION_KEY from its configured value or OTP_SECRET"
             exit 1
           fi
 
