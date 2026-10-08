@@ -64,7 +64,7 @@ import {
 } from "@/lib/features/auth/authApi";
 
 import {
-    useGetDepartmentsQuery,
+    useGetOrganizationDepartmentsQuery,
 } from "@/lib/features/visitor-check-in/visitorApi";
 
 import {
@@ -141,7 +141,7 @@ export default function Profile() {
 
     const {
         data: departmentsData,
-    } = useGetDepartmentsQuery(undefined, {
+    } = useGetOrganizationDepartmentsQuery(undefined, {
         skip: isSuperAdmin,
     });
 

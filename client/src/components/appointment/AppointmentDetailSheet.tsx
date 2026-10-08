@@ -77,7 +77,8 @@ export default function AppointmentDetailSheet({
 
   const visitorName = `${appointment.visitor_first_name} ${appointment.visitor_last_name}`;
 
-  const employeeName = `${appointment.employee_first_name} ${appointment.employee_last_name}`;
+  const employeeName = `${appointment.employee_first_name ?? ""} ${appointment.employee_last_name ?? ""}`.trim();
+  const isOtherHost = Boolean(appointment.other_person_name);
   const visitorImageUrl = resolveImageUrl(appointment.visitor_img);
 
   function handleImageClick(url: string) {
@@ -225,27 +226,33 @@ export default function AppointmentDetailSheet({
               <div className="rounded-2xl border bg-white px-4 print-card">
                 <DetailRow
                   icon={User}
-                  label="Employee Name"
+                  label={isOtherHost ? "Person to Meet" : "Employee Name"}
                   value={employeeName}
                 />
 
-                <DetailRow
+                {isOtherHost ? (
+                  <>
+                    <DetailRow icon={Briefcase} label="Department" value={appointment.other_department} />
+                    <DetailRow icon={Mail} label="Email" value={appointment.other_person_email} />
+                    <DetailRow icon={Phone} label="Phone" value={appointment.other_person_phone} />
+                  </>
+                ) : <DetailRow
                   icon={Mail}
                   label="Employee Email"
                   value={appointment.employee_email}
-                />
+                />}
 
-                <DetailRow
+                {!isOtherHost && <DetailRow
                   icon={Phone}
                   label="Employee Phone"
                   value={appointment.employee_phone}
-                />
+                />}
 
-                <DetailRow
+                {!isOtherHost && <DetailRow
                   icon={Briefcase}
                   label="Employee Position"
                   value={appointment.employee_position}
-                />
+                />}
 
                 {/* <DetailRow
                                 icon={ShieldCheck}

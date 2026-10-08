@@ -3,13 +3,13 @@ import { body } from "express-validator"
 const checkInValidations = [
     body("first_name")
         .trim()
-        .isLength({ min: 2, max: 100 })
-        .withMessage("First name must be at least 2 characters"),
+        .isLength({ min: 1, max: 100 })
+        .withMessage("First name is required"),
 
     body("last_name")
         .trim()
-        .isLength({ min: 2, max: 100 })
-        .withMessage("Last name must be at least 2 characters"),
+        .isLength({ min: 1, max: 100 })
+        .withMessage("Last name is required"),
 
     body("email")
         .trim()
@@ -18,14 +18,8 @@ const checkInValidations = [
         .isEmail()
         .withMessage("Invalid email format"),
 
-    body("password")
-        .trim()
-        .notEmpty()
-        .withMessage("Password is required")
-        .isLength({ min: 6 })
-        .withMessage("Password must be at least 6 characters")
-        .matches(/^(?=.*[A-Z])(?=.*[!@#$%^&*])/)
-        .withMessage("Password must contain at least one uppercase letter and one special character"),
+    body("password").optional({ checkFalsy: true }).isLength({ min: 6 })
+        .withMessage("Password must be at least 6 characters"),
 
     body("role")
         .optional()
@@ -43,6 +37,11 @@ const checkInValidations = [
     body("employee_id")
         .notEmpty()
         .withMessage("Employee ID is required"),
+
+    body("other_person_name").optional({ checkFalsy: true }).isString(),
+    body("other_department").optional({ checkFalsy: true }).isString(),
+    body("other_person_phone").optional({ checkFalsy: true }).isString(),
+    body("other_person_email").optional({ checkFalsy: true }).isEmail(),
 
     body("is_laptop")
         .isBoolean()

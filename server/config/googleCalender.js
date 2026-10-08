@@ -22,7 +22,7 @@ export const scheduleEvent = async ({summary,
             SELECT
             *
             FROM "Users"
-            WHERE id = ${employeeId.id}
+            WHERE id = ${typeof employeeId === "string" ? employeeId : employeeId?.id}
         `;
 
     if (!employee) {

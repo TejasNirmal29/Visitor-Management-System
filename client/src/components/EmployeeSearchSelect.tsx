@@ -36,6 +36,7 @@ type Props<T extends FieldValues> = {
     placeholder?: string;
 
     errorMsg?: string | null;
+    onSelectOther?: (active: boolean) => void;
 };
 
 export default function EmployeeSearchSelect<
@@ -55,7 +56,8 @@ export default function EmployeeSearchSelect<
     setDebounced,
 
     placeholder = "Search employee by name, email or phone",
-    errorMsg = null
+    errorMsg = null,
+    onSelectOther,
 }: Props<T>) {
     const [showDropdown, setShowDropdown] =
         useState(false);
@@ -91,6 +93,22 @@ export default function EmployeeSearchSelect<
                         setEmployeeSearch(e.target.value);
 
                         setSelectedEmployee(null);
+                        onSelectOther?.(false);
+                        setValue(
+                            "other_person_name" as Path<T>,
+                            "" as PathValue<T, Path<T>>
+                        );
+                        setValue(
+                            "other_department" as Path<T>,
+                            "" as PathValue<T, Path<T>>
+                        );
+                        setValue("other_person_phone" as Path<T>, "" as PathValue<T, Path<T>>);
+                        setValue("other_person_email" as Path<T>, "" as PathValue<T, Path<T>>);
+                        setValue(
+                            "employee_id" as Path<T>,
+                            "" as PathValue<T, Path<T>>,
+                            { shouldValidate: true }
+                        );
 
                         setShowDropdown(true);
                     }}
@@ -143,6 +161,7 @@ export default function EmployeeSearchSelect<
                                     setSelectedEmployee(
                                         employee
                                     );
+                                    onSelectOther?.(false);
 
                                     setValue(
                                         "employee_id" as Path<T>,
@@ -220,6 +239,37 @@ export default function EmployeeSearchSelect<
                                 </div>
                             </button>
                         ))}
+
+                    {!isLoading && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setSelectedEmployee(null);
+                                onSelectOther?.(true);
+                                setValue(
+                                    "employee_id" as Path<T>,
+                                    "other" as PathValue<T, Path<T>>,
+                                    { shouldValidate: true }
+                                );
+                                setValue(
+                                    "other_person_name" as Path<T>,
+                                    "" as PathValue<T, Path<T>>
+                                );
+                                setValue(
+                                    "other_department" as Path<T>,
+                                    "" as PathValue<T, Path<T>>
+                                );
+                                setValue("other_person_phone" as Path<T>, "" as PathValue<T, Path<T>>);
+                                setValue("other_person_email" as Path<T>, "" as PathValue<T, Path<T>>);
+                                setEmployeeSearch("Other");
+                                setDebounced("");
+                                setShowDropdown(false);
+                            }}
+                            className="flex w-full items-center border-t border-gray-200 p-3 text-left text-sm font-medium text-[#8b1a30] transition-colors hover:bg-[#8b1a30]/5"
+                        >
+                            Other — enter host details
+                        </button>
+                    )}
                 </div>
             )}
 
