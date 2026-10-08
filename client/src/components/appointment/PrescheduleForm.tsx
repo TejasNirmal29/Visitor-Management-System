@@ -61,7 +61,6 @@ export type FormValues = z.infer<typeof formSchema>;
 export default function PreScheduleForm() {
 // export default function PreScheduleForm({ slug }: PreScheduleFormProps) {
     const user = useSelector(selectUser)
-     const isGoogleCalendarConnected = user?.google_calendar_connected === true;
 
     // Schedule fields (Step 1)
     const [date, setDate] = useState<Date>();
@@ -249,8 +248,7 @@ export default function PreScheduleForm() {
 
     const isEmployeeSelected = isOtherHost || !!selectedEmployee;
 
-    const isStep2Complete =
-        isEmployeeSelected && (isOtherHost || isGoogleCalendarConnected);
+    const isStep2Complete = isEmployeeSelected;
 
     const isStep3Complete = isValid;
     const isOtherHostValid =
@@ -364,20 +362,6 @@ export default function PreScheduleForm() {
                         setDebounced={setDebounced}
                         onSelectOther={setIsOtherHost}
                     />
-                    {!isOtherHost && selectedEmployee && !isGoogleCalendarConnected && (
-                        <div className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-3">
-                            <p className="text-sm font-medium text-yellow-800">Your Google Calendar is not connected.</p>
-                            <p className="mt-1 text-sm text-yellow-700">Connect it in Settings to schedule a meeting with this employee.</p>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="mt-3"
-                                onClick={() => { window.location.href = "/org/settings"; }}
-                            >
-                                Go to Settings
-                            </Button>
-                        </div>
-                    )}
                     {isOtherHost && (
                         <div className="grid grid-cols-1 gap-4 rounded-xl border bg-white p-4 sm:grid-cols-2">
                             <label className="space-y-2 text-sm font-medium">
@@ -471,8 +455,6 @@ export default function PreScheduleForm() {
                     <Button type="button" disabled className="bg-maroon hover:bg-maroon-dark">
                         {!isStep1Complete
                             ? "Fill Schedule & Select Employee First"
-                            : !isOtherHost && selectedEmployee && !isGoogleCalendarConnected
-                                ? "Connect Google Calendar First"
                             : !isOtherHostValid
                                 ? "Enter Other Host Details"
                             : !isStep3Complete
