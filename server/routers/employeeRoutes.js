@@ -3,7 +3,7 @@ import {protect} from "../middlewares/authmiddleware.js";
 import { authorize } from "../middlewares/authoriseRoleMiddleware.js";
 import validate from "../middlewares/validate.js";
 
-import { chekIsApprove,
+import { chekIsApprove, submitApproval,
     preSchedule,
     sendOtp,
     verifyOtp,
@@ -15,6 +15,7 @@ const router = express.Router();
 
 
 router.get("/is-approve/:appointment_id", chekIsApprove)
+router.post("/is-approve/:appointment_id", submitApproval)
 router.post("/preschedule/:slug", preSchedule)
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp);

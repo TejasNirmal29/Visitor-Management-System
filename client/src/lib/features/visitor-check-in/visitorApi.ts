@@ -97,6 +97,15 @@ export interface ApiResponse<T = unknown> {
   data: T;
 }
 
+export interface PreScheduleResult {
+  invitation_delivery?: {
+    channel: "google_calendar" | "email";
+    total: number;
+    sent: number;
+    failed: number;
+  };
+}
+
 export type CheckSlugOrganization = {
   id: string;
   name: string;
@@ -174,7 +183,7 @@ export const visitorApi = api.injectEndpoints({
       providesTags: ["Employees"],
     }),
 
-    preScheduleVisitor: builder.mutation<ApiResponse, PreSchedulePayload>({
+    preScheduleVisitor: builder.mutation<ApiResponse<PreScheduleResult>, PreSchedulePayload>({
       query: ({ slug, ...body }) => ({
         url: `/api/v1/employee/preschedule/${slug}`,
         method: "POST",
@@ -182,6 +191,7 @@ export const visitorApi = api.injectEndpoints({
       }),
 
       invalidatesTags: ["Appointments", "Visitor"],
+      extraOptions: { skipToast: true },
     }),
 
     // VISITOR CHECK-IN

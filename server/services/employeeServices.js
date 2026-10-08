@@ -5,12 +5,14 @@ import { sendEmail } from "../utils/mailer.js";
 import { userExistbyemailService } from "./auth.service.js";
 import { scheduleEvent } from "../config/googleCalender.js";
 import { auditService } from "./audit.service.js";
+import escapeHtml from "../utils/escapeHtml.js";
 
 const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, org_slug) => {
   const [org] = await sql`
     SELECT * FROM "Organizations"
     WHERE slug = ${org_slug}
   `
+  if (!org) throw new ApiError(404, "Organization not found");
   console.log(is_approve, appointment_id);
   
   console.log("org", org);
@@ -23,8 +25,8 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, 
         "is_approve" = ${is_approve},
         "is_rejected" = ${!is_approve}
       WHERE "id" = ${appointment_id} 
-      AND "is_approve" IS FALSE 
-      AND "is_rejected" IS FALSE
+      AND COALESCE("is_approve", FALSE) = FALSE
+      AND COALESCE("is_rejected", FALSE) = FALSE
       AND "check_out" IS NULL
       AND organization_id = ${org.id}
       RETURNING *
@@ -49,6 +51,18 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, 
   `;
 
   if (!amp) {
+    const [existing] = await sql`
+      SELECT a.id, a.is_approve, a.is_rejected, a.check_out,
+             a.organization_id, o.id AS org_id
+      FROM "Appointments" a
+      JOIN "Organizations" o ON o.id = a.organization_id
+      WHERE a.id = ${appointment_id} AND o.slug = ${org_slug}
+    `;
+
+    if (existing && (existing.is_approve || existing.is_rejected)) {
+      return { already_decided: true, amp: existing, org: { id: existing.org_id } };
+    }
+
     const audit_data = {
       ip: ip,
       action: "checkin_approval_failed",
@@ -160,7 +174,7 @@ const preScheduleService = async (
       if (!existingVisitor) {
         const [createdVisitor] = await sql`
                     INSERT INTO "Visitors"
-                    ("position", "company", "user_id", )
+                    ("position", "company", "user_id")
                     VALUES (
                         ${v.position},
                         ${v.company},
@@ -284,14 +298,47 @@ const preScheduleService = async (
       ...visitors.map((visitor) => visitor.email),
     ],
   };
-  const credentialID = login_user ? login_user : employee.user_id;
-  const response = await scheduleEvent(event, credentialID);
+  // The meeting belongs on the selected employee's calendar. `login_user` is
+  // the admin who created it and may not have a connected calendar.
+  const invitationRecipients = [...new Set([employee_email, ...visitors.map((visitor) => visitor.email)])];
+  let invitation_delivery;
+  try {
+    await scheduleEvent(event, employee.user_id);
+    invitation_delivery = {
+      channel: "google_calendar",
+      total: invitationRecipients.length,
+      sent: invitationRecipients.length,
+      failed: 0,
+    };
+  } catch (calendarError) {
+    console.warn("Calendar invitation unavailable; sending email invitations instead:", calendarError.message);
+    const emailResults = await Promise.all(
+      invitationRecipients.map((to) =>
+        sendEmail({
+          to,
+          subject: `${plan.organization_name} visitor meeting invitation`,
+          text: `${plan.organization_name} has scheduled a visitor meeting for ${new Date(date_time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}.\n\n${visitors.map((visitor) => `${visitor.first_name} ${visitor.last_name} (${visitor.email})`).join("\n")}`,
+          html: `<p>${escapeHtml(plan.organization_name)} has scheduled a visitor meeting for <strong>${new Date(date_time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</strong>.</p><ul>${visitors.map((visitor) => `<li>${escapeHtml(visitor.first_name)} ${escapeHtml(visitor.last_name)} (${escapeHtml(visitor.email)})</li>`).join("")}</ul>`,
+        }),
+      ),
+    );
+    const sent = emailResults.filter((result) => result.success).length;
+    invitation_delivery = {
+      channel: "email",
+      total: invitationRecipients.length,
+      sent,
+      failed: invitationRecipients.length - sent,
+    };
+    if (emailResults.some((result) => !result.success)) {
+      console.error("One or more preschedule email invitations failed", emailResults.filter((result) => !result.success));
+    }
+  }
 
   return {
     amp,
     employee,
     vs,
-    response,
+    invitation_delivery,
   };
 };
 
