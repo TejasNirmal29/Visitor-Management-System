@@ -83,7 +83,10 @@ if [ -n "${RESTORE_EXPECTED_UPLOAD_FILE:-}" ]; then
   fi
 fi
 
-exists="$(PGPASSWORD="$DB_PASSWORD" psql -XAt --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$DB_NAME" -v name="$TEST_DB" -c "SELECT 1 FROM pg_database WHERE datname = :'name'")"
+exists="$(PGPASSWORD="$DB_PASSWORD" psql -XAt --set=ON_ERROR_STOP=1 --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$DB_NAME" -v name="$TEST_DB" <<'SQL'
+SELECT 1 FROM pg_database WHERE datname = :'name';
+SQL
+)"
 [ -z "$exists" ] || { echo "Disposable database name already exists; refusing to drop it" >&2; exit 1; }
 PGPASSWORD="$DB_PASSWORD" createdb --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" "$TEST_DB"
 CREATED=true
