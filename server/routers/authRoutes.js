@@ -46,7 +46,7 @@ router.post(
 router.post("/signin", loginValidation, validate, loginUser)
 router.post("/signout", protect, logoutUser);
 router.post("/change-password", protect, changePassword)
-router.put("/update-me", protect, authorize("super_admin", "admin", "users"),updateMe)
+router.put("/update-me", protect, authorize("super_admin", "admin", "user"),updateMe)
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp)
 router.post("/otp-verify", verifyOTP)
