@@ -539,12 +539,12 @@ jobs:
         uses: appleboy/ssh-action@v1.0.3
         env:
           GITHUB_SHA: ${{ github.sha }}
-        envs: GITHUB_SHA
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
+          envs: GITHUB_SHA
           script: |
             set -euo pipefail
             cd /opt/visitor-management-system
@@ -558,12 +558,12 @@ jobs:
         uses: appleboy/ssh-action@v1.0.3
         env:
           GITHUB_SHA: ${{ github.sha }}
-        envs: GITHUB_SHA
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           port: 22
+          envs: GITHUB_SHA
           script: |
             set -euo pipefail
             cd /opt/visitor-management-system
