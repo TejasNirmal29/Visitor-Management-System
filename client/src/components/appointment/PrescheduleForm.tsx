@@ -59,6 +59,7 @@ export type FormValues = z.infer<typeof formSchema>;
 export default function PreScheduleForm() {
 // export default function PreScheduleForm({ slug }: PreScheduleFormProps) {
     const user = useSelector(selectUser)
+     const isGoogleCalendarConnected = user?.google_calendar_connected === true;
 
     // Schedule fields (Step 1)
     const [date, setDate] = useState<Date>();
@@ -253,7 +254,8 @@ export default function PreScheduleForm() {
 
     const isEmployeeSelected = !!selectedEmployee;
 
-    const isStep2Complete = isEmployeeSelected;
+    const isStep2Complete =
+        isEmployeeSelected && isGoogleCalendarConnected;
 
     const isStep3Complete = isValid;
 
@@ -264,7 +266,32 @@ export default function PreScheduleForm() {
         isStep3Complete &&
         !otpSent;
 
-    
+if (!isGoogleCalendarConnected) {
+    return (
+        <div className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-4 max-w-xl">
+            <p className="text-sm font-medium text-yellow-800">
+                Your Google Calendar is not connected.
+            </p>
+
+            <p className="text-sm text-yellow-700 mt-1">
+                Please connect your Google Calendar first from
+                Settings to enable appointment scheduling.
+            </p>
+
+            <Button
+                type="button"
+                variant="outline"
+                className="mt-4"
+                onClick={() => {
+                    window.location.href = "/admin/settings";
+                }}
+            >
+                Go to Settings
+            </Button>
+        </div>
+    );
+}
+        
     return (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6 max-w-xl">
             {/* STEP 1: Schedule Details */}
@@ -461,11 +488,13 @@ export default function PreScheduleForm() {
             <div className="border-t p-4 flex justify-end">
                 {!canSendOtp && !otpSent ? (
                     <Button type="button" disabled className="bg-maroon hover:bg-maroon-dark">
-                        {!isStep1Complete || !isEmployeeSelected
+                        {!isStep1Complete
                             ? "Fill Schedule & Select Employee First"
-                            : !isStep3Complete
-                                ? "Add Visitor Details First"
-                                : "Complete Form"}
+                            : !isGoogleCalendarConnected
+                                ? "Connect Google Calendar First"
+                                : !isStep3Complete
+                                    ? "Add Visitor Details First"
+                                    : "Complete Form"}
                     </Button>
                 ) : !otpSent ? (
                     <Button
