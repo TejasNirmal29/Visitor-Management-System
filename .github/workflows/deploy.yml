@@ -191,10 +191,6 @@ jobs:
           DB_USER_SECRET: ${{ secrets.DB_USER }}
           DB_PASSWORD_VAR: ${{ vars.DB_PASSWORD }}
           DB_PASSWORD_SECRET: ${{ secrets.DB_PASSWORD }}
-          DB_MIGRATION_USER_VAR: ${{ vars.DB_MIGRATION_USER }}
-          DB_MIGRATION_USER_SECRET: ${{ secrets.DB_MIGRATION_USER }}
-          DB_MIGRATION_PASSWORD_VAR: ${{ vars.DB_MIGRATION_PASSWORD }}
-          DB_MIGRATION_PASSWORD_SECRET: ${{ secrets.DB_MIGRATION_PASSWORD }}
           POSTGRES_USER_VAR: ${{ vars.POSTGRES_USER }}
           POSTGRES_USER_SECRET: ${{ secrets.POSTGRES_USER }}
           POSTGRES_PASSWORD_VAR: ${{ vars.POSTGRES_PASSWORD }}
@@ -291,12 +287,17 @@ jobs:
 
           DB_NAME="$(resolve_value "$DB_NAME_VAR" "$DB_NAME_SECRET" "$POSTGRES_DB_VAR")"
           DB_NAME="${DB_NAME:-$(resolve_value "" "$POSTGRES_DB_SECRET" "visitmi")}"
-          DB_USER="$(resolve_value "$DB_USER_VAR" "$DB_USER_SECRET" "$POSTGRES_USER_VAR")"
-          DB_USER="${DB_USER:-$(resolve_value "" "$POSTGRES_USER_SECRET" "visitmi")}"
+          POSTGRES_USER="$(resolve_value "$POSTGRES_USER_VAR" "$POSTGRES_USER_SECRET" "")"
+          POSTGRES_PASSWORD="$(resolve_value "$POSTGRES_PASSWORD_VAR" "$POSTGRES_PASSWORD_SECRET" "")"
+          DB_USER="$(resolve_value "$DB_USER_VAR" "$DB_USER_SECRET" "$POSTGRES_USER")"
+          DB_USER="${DB_USER:-visitmi}"
           DB_PASSWORD="$(resolve_value "$DB_PASSWORD_VAR" "$DB_PASSWORD_SECRET" "")"
-          DB_PASSWORD="${DB_PASSWORD:-$(resolve_value "$POSTGRES_PASSWORD_VAR" "$POSTGRES_PASSWORD_SECRET" "")}"
-          DB_MIGRATION_USER="$(resolve_value "$DB_MIGRATION_USER_VAR" "$DB_MIGRATION_USER_SECRET" "")"
-          DB_MIGRATION_PASSWORD="$(resolve_value "$DB_MIGRATION_PASSWORD_VAR" "$DB_MIGRATION_PASSWORD_SECRET" "")"
+          DB_PASSWORD="${DB_PASSWORD:-$POSTGRES_PASSWORD}"
+          # Reuse the existing PostgreSQL credentials for migrations. They must
+          # identify the separately provisioned, least-privilege migration role;
+          # the checks below reject runtime or superuser accounts.
+          DB_MIGRATION_USER="$POSTGRES_USER"
+          DB_MIGRATION_PASSWORD="$POSTGRES_PASSWORD"
           JWT_SECRET="$(resolve_value "$JWT_SECRET_VAR" "$JWT_SECRET_SECRET" "change_me")"
           APP_URL="$(resolve_value "$APP_URL_VAR" "$APP_URL_SECRET" "https://visitmi.raccainfotech.com")"
           BACKEND_URL="$(resolve_value "$BACKEND_URL_VAR" "$BACKEND_URL_SECRET" "https://visitmi.raccainfotech.com")"
@@ -337,7 +338,7 @@ jobs:
             exit 1
           fi
           if [[ -z "$DB_MIGRATION_USER" || -z "$DB_MIGRATION_PASSWORD" ]]; then
-            echo "❌ Set DB_MIGRATION_USER and DB_MIGRATION_PASSWORD as protected production secrets"
+            echo "❌ Set existing POSTGRES_USER and POSTGRES_PASSWORD production credentials for the migration role"
             exit 1
           fi
           if [[ -z "$JWT_SECRET" || "$JWT_SECRET" == "change_me" ]]; then
@@ -625,7 +626,7 @@ jobs:
 
             MIGRATION_ROLE_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" -c "SELECT (rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls) FROM pg_roles WHERE rolname = current_user")"
             if [ "${MIGRATION_ROLE_READY}" != "t" ]; then
-              echo "Refusing migration: DB_MIGRATION_USER must be a non-superuser login without CREATEDB, CREATEROLE, or BYPASSRLS." >&2
+              echo "Refusing migration: POSTGRES_USER must be the provisioned non-superuser migration login without CREATEDB, CREATEROLE, or BYPASSRLS." >&2
               exit 1
             fi
             APP_ROLE_READY="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -v app_login="${DB_USER}" -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" <<'SQL'
