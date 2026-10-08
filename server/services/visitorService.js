@@ -3,7 +3,6 @@ import path from "path";
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
 import { sendEmail } from "../utils/mailer.js";
-import { userExistbyemailService } from "./auth.service.js";
 import { getBackendUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "./audit.service.js";
@@ -63,7 +62,12 @@ const checkInService = async (
   }
 
 
-  const [visitorexist] = await userExistbyemailService(email);
+  const [visitorexist] = await sql`
+    SELECT *
+    FROM "Users"
+    WHERE LOWER(email) = ${String(email).trim().toLowerCase()}
+    LIMIT 1
+  `;
   if (visitorexist && visitorexist.organization_id !== org_plan.organization_id) {
     throw new ApiError(409, "This email is already registered with another organization. Use a different visitor email.");
   }

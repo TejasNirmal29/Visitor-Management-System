@@ -23,7 +23,8 @@ const generateOTP = () => {
 };
 
 const sendOtp = asyncHandler(async (req, res) => {
-  const { email } = req.body;
+  const email = String(req.body.email || "").trim().toLowerCase();
+  if (!email) throw new ApiError(400, "Email is required");
 
   const otp = generateOTP();
 
@@ -88,32 +89,26 @@ const sendOtp = asyncHandler(async (req, res) => {
 });
 
 const verifyOtp = asyncHandler(async (req, res) => {
-  const { otp, email } = req.body;
+  const email = String(req.body.email || "").trim().toLowerCase();
+  const otp = String(req.body.otp || "").trim();
+  const [verifiedOtp] = await sql`
+    UPDATE "EmailOtp"
+    SET expires_at = NOW() + INTERVAL '30 minutes'
+    WHERE LOWER(email) = ${email}
+      AND otp = ${otp}
+      AND expires_at > NOW()
+    RETURNING id
+  `;
 
-  const result = await sql`
-
-        SELECT *
-
-        FROM "EmailOtp"
-
-        WHERE email = ${email}
-
-        AND otp = ${otp}
-
-        AND expires_at > NOW()
-
-        LIMIT 1
-    `;
-
-  if (result.length === 0) {
-    throw new ApiError(401, "OTP is invalid or Expired");
-  } else {
-    sendResponse(res, 200, result, "OTP is verified");
-  }
+  if (!verifiedOtp) throw new ApiError(401, "OTP is invalid or expired");
+  sendResponse(res, 200, { otpVerified: true }, "OTP is verified");
 });
 
 const checkIn = asyncHandler(async (req, res) => {
   const {slug} = req.params
+  const email = String(req.body.email || "").trim().toLowerCase();
+  const visitorOtp = String(req.body.visitor_otp || "").trim();
+  req.body.email = email;
   const org_plan = await getPlanDetailsBySlugService(slug)
 
   const planStorageMB = org_plan.storage_gb * 1024;
@@ -136,8 +131,8 @@ const checkIn = asyncHandler(async (req, res) => {
 
   const [verifiedOtp] = await sql`
     DELETE FROM "EmailOtp"
-    WHERE email = ${req.body.email}
-      AND otp = ${req.body.visitor_otp}
+    WHERE LOWER(email) = ${email}
+      AND otp = ${visitorOtp}
       AND expires_at > NOW()
     RETURNING id
   `;

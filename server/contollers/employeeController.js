@@ -156,7 +156,7 @@ const consumeEmailOtp = async (email, otp) => {
   if (!email || !otp) throw new ApiError(400, "Email verification is required");
   const [verified] = await sql`
     DELETE FROM "EmailOtp"
-    WHERE email = ${email}
+    WHERE LOWER(email) = ${String(email).trim().toLowerCase()}
       AND otp = ${otp}
       AND expires_at > NOW()
     RETURNING id
@@ -210,7 +210,8 @@ const submitApproval = asyncHandler(async (req, res) => {
 });
 
 const sendOtp = asyncHandler(async (req, res) => {
-  const { employee_email } = req.body;
+  const employee_email = String(req.body.employee_email || "").trim().toLowerCase();
+  if (!employee_email) throw new ApiError(400, "Employee email is required");
 
   const userExist = await employeeEsistService(employee_email);
 
@@ -283,24 +284,18 @@ const sendOtp = asyncHandler(async (req, res) => {
 });
 
 const verifyOtp = asyncHandler(async (req, res) => {
-  const { otp, email } = req.body;
+  const email = String(req.body.email || "").trim().toLowerCase();
+  const otp = String(req.body.otp || "").trim();
+  const [verifiedOtp] = await sql`
+    UPDATE "EmailOtp"
+    SET expires_at = NOW() + INTERVAL '30 minutes'
+    WHERE LOWER(email) = ${email}
+      AND otp = ${otp}
+      AND expires_at > NOW()
+    RETURNING id
+  `;
 
-  const result = await sql`
-
-        SELECT *
-
-        FROM "EmailOtp"
-
-        WHERE email = ${email}
-
-        AND otp = ${otp}
-
-        AND expires_at > NOW()
-
-        LIMIT 1
-    `;
-
-  if (result.length === 0) {
+  if (!verifiedOtp) {
     const userExist = await employeeEsistService(email);
 
     await sendEmailToSuperAdmin({

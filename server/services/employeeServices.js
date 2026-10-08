@@ -364,7 +364,7 @@ const employeeEsistService = async (email) => {
         FROM "Users" u
         JOIN "Employee" e
             ON e.user_id = u.id
-        WHERE u.email = ${email} AND u.role = 'employee'
+        WHERE LOWER(u.email) = LOWER(${email}) AND u.role = 'employee'
     `;
   return emp;
 };
