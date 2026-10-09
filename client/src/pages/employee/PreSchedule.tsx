@@ -45,7 +45,6 @@ import VisitorCard from "./VisitorCard";
 import { visitorSchema } from "@/schema/visitorSchema";
 import OTPVerification from "@/components/OTPVerification";
 import { useGetGoogleCalendarStatusQuery } from "@/lib/features/employee/employeeApi";
-import { getBaseUrl } from "@/lib/utils/urlConfig";
 
 const singleVisitorSchema = visitorSchema.pick({
   first_name: true,
@@ -109,10 +108,11 @@ export default function PreSchedule() {
 
   const isGoogleConnected = googleStatus?.data?.google_calendar_connected;
 
-  const isEmployeeNotFound =
+  const isHostNotFound =
     googleStatusError &&
     "status" in googleStatusError &&
     googleStatusError.status === 404;
+  const hasHostAccount = Boolean(googleStatus?.data);
 
   const {
     control,
@@ -268,7 +268,7 @@ export default function PreSchedule() {
     }
   }, [status, navigate, employeeBasePath]);
 
-  const canSchedule = otpVerified && isGoogleConnected;
+  const canSchedule = otpVerified;
 
   if (!trimmedSlug) {
     return <Navigate to="/404" replace />;
@@ -348,7 +348,7 @@ export default function PreSchedule() {
                 <h2 className="text-lg font-semibold">Schedule Visit</h2>
 
                 <p className="text-sm text-muted-foreground">
-                  Select date, time of vist and your work email first
+                  Select the visit date, time, and an active organization host.
                 </p>
               </div>
 
@@ -438,19 +438,28 @@ export default function PreSchedule() {
                   </Select>
                 </div>
 
-                {/* Employee Email */}
+                {/* Host email */}
                 <div className="space-y-2">
                   <FormLabel
-                    htmlFor="employee_email"
-                    label="Employee email"
+                    htmlFor="host_email"
+                    label="Host email"
                     required={true}
                   />
                   <Input
-                    name="employee_email"
+                    name="host_email"
                     type="email"
-                    placeholder="john@iravya.com"
+                    placeholder="name@company.com"
                     value={empEmail}
-                    onChange={(e) => setEmpEmail(e.target.value)}
+                    onChange={(e) => {
+                      const nextEmail = e.target.value;
+                      if (nextEmail.trim().toLowerCase() !== empEmail.trim().toLowerCase()) {
+                        setOtp(["", "", "", "", "", ""]);
+                        setOtpSent(false);
+                        setOtpVerified(false);
+                        setResendTimer(30);
+                      }
+                      setEmpEmail(nextEmail);
+                    }}
                     className="rounded-md text-sm text-[#1a1a2e] bg-[#fafafa] transition-all duration-200 border border-[#e8e8f0]"
                   />
 
@@ -462,21 +471,21 @@ export default function PreSchedule() {
                       </p>
                     )}
 
-                    {/* EMPLOYEE NOT FOUND */}
+                    {/* HOST NOT FOUND */}
                     {debouncedEmail &&
                       !googleStatusLoading &&
-                      isEmployeeNotFound && (
+                      isHostNotFound && (
                         <div className="flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
                           <div className="h-2 w-2 rounded-full bg-red-600" />
 
-                          <span>Employee not found</span>
+                          <span>Account not found in this organization</span>
                         </div>
                       )}
 
                     {/* GOOGLE CONNECTED */}
                     {debouncedEmail &&
                       !googleStatusLoading &&
-                      !isEmployeeNotFound &&
+                      hasHostAccount &&
                       isGoogleConnected && (
                         <div className="flex items-center gap-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded-md px-3 py-2">
                           <div className="h-2 w-2 rounded-full bg-green-600" />
@@ -485,16 +494,14 @@ export default function PreSchedule() {
                         </div>
                       )}
 
-                    {/* GOOGLE NOT CONNECTED */}
+                    {/* HOST FOUND WITHOUT CALENDAR */}
                     {debouncedEmail &&
                       !googleStatusLoading &&
-                      !isEmployeeNotFound &&
-                      googleStatus &&
+                      hasHostAccount &&
                       !isGoogleConnected && (
-                        <div className="flex items-center gap-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-                          <div className="h-2 w-2 rounded-full bg-amber-500" />
-
-                          <span>Google Calendar Not Connected</span>
+                        <div className="flex items-center gap-2 text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-3 py-2">
+                          <div className="h-2 w-2 rounded-full bg-blue-500" />
+                          <span>Host found. The invitation will be sent by email.</span>
                         </div>
                       )}
                   </div>
@@ -502,7 +509,7 @@ export default function PreSchedule() {
               </div>
             </div>
 
-            {date && time && empEmail && isGoogleConnected && (
+            {date && time && empEmail && hasHostAccount && (
               <div className="space-y-5">
                 {fields.map((field, index) => (
                   <VisitorCard
@@ -552,7 +559,7 @@ export default function PreSchedule() {
                   <h3 className={`font-semibold text-lg`}>Verify OTP</h3>
 
                   <p className={`text-sm text-muted-foreground leading-5`}>
-                    Enter the 6 digit OTP sent to employee email
+                    Enter the 6 digit code sent to the host email
                   </p>
                 </div>
 
@@ -612,27 +619,9 @@ export default function PreSchedule() {
                         )} */}
 
             <div className="border-t p-4 flex justify-end">
-              {/* GOOGLE NOT CONNECTED */}
+              {/* SEND OTP TO ANY ACTIVE HOST ACCOUNT IN THIS ORGANIZATION */}
               {isValidEmail &&
-                !googleStatusLoading &&
-                debouncedEmail &&
-                !isEmployeeNotFound &&
-                !isGoogleConnected && (
-                  <Button
-                    type="button"
-                    onClick={() => {
-                      window.location.href = `${getBaseUrl()}/api/v1/auth/google/?email=${encodeURIComponent(empEmail)}&redirect=${encodeURIComponent(employeeBasePath)}`;
-                    }}
-                    className="bg-[#4285F4] hover:bg-[#3367d6] text-white"
-                  >
-                    Connect Google Calendar
-                  </Button>
-                )}
-
-              {/* GOOGLE CONNECTED -> SEND OTP */}
-              {isValidEmail &&
-                !isEmployeeNotFound &&
-                isGoogleConnected &&
+                hasHostAccount &&
                 !otpSent && (
                   <Button
                     type="button"

@@ -125,6 +125,7 @@ export default function OrganizationSettings() {
       <OrgPublicLinks
         links={org.links}
         slug={org.slug}
+        organizationName={org.name}
         className="max-w-3xl border-0 shadow-sm"
         showEmployeePreschedule={showEmployeePreschedule}
       />

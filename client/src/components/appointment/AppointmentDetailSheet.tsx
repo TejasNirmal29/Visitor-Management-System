@@ -26,6 +26,7 @@ import {
   LogOut,
   // ShieldCheck,
   IdCard,
+  Printer,
   type LucideIcon,
 } from "lucide-react";
 
@@ -78,9 +79,12 @@ function AppointmentDetailSheetContent({
   onClose,
 }: Props & { appointment: AppointmentRow }) {
 
-  const printRef = useRef<HTMLDivElement>(null);
+  const visitorIdCardRef = useRef<HTMLDivElement>(null);
 
-  const visitorName = `${appointment.visitor_first_name} ${appointment.visitor_last_name}`;
+  const visitorName =
+    [appointment.visitor_first_name, appointment.visitor_last_name]
+      .filter(Boolean)
+      .join(" ") || "Visitor";
 
   const employeeName = `${appointment.employee_first_name ?? ""} ${appointment.employee_last_name ?? ""}`.trim();
   const isOtherHost = Boolean(appointment.other_person_name);
@@ -90,15 +94,27 @@ function AppointmentDetailSheetContent({
     window.open(url, "_blank");
   }
 
-  const handlePrint = useReactToPrint({
-    contentRef: printRef,
-    documentTitle: "Appointment Details",
+  const handlePrintVisitorId = useReactToPrint({
+    contentRef: visitorIdCardRef,
+    documentTitle: `Visitor Pass ${appointment.pass_id || appointment.appointment_id.slice(0, 8)}`,
+    pageStyle: `
+      @page { size: A4 portrait; margin: 0; }
+      @media print {
+        html, body { width: 210mm !important; height: 297mm !important; margin: 0 !important; padding: 0 !important; box-sizing: border-box !important; }
+        body { display: flex !important; align-items: flex-start !important; justify-content: flex-end !important; padding: 10mm !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+        .visitor-id-card { flex: none !important; width: 85.6mm !important; min-width: 85.6mm !important; height: 54mm !important; max-width: none !important; aspect-ratio: auto !important; border-radius: 3mm !important; box-shadow: none !important; }
+        .visitor-id-photo, .visitor-id-photo-placeholder { width: 20mm !important; max-width: 20mm !important; height: 30mm !important; }
+        .visitor-id-photo { object-fit: cover !important; }
+      }
+    `,
   });
+
+  const visitorPassId = appointment.pass_id || appointment.appointment_id.slice(0, 8).toUpperCase();
 
   return (
     <Sheet open={open} onOpenChange={onClose}>
       <SheetContent className="sheet-print w-full sm:max-w-xl p-0 bg-white overflow-y-auto">
-        <div ref={printRef}>
+        <div>
           {/* HEADER */}
           <SheetHeader className="border-b p-4">
             <div className="flex items-center gap-4">
@@ -219,6 +235,102 @@ function AppointmentDetailSheetContent({
                   label="Company"
                   value={appointment.company}
                 />
+              </div>
+            </section>
+
+            <section className="mb-6 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+                    Visitor ID card
+                  </h3>
+                  <p className="mt-1 text-xs text-gray-500">
+                    One 85.6 × 54 mm card, centered on A4 paper
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="gap-2 bg-maroon text-white hover:bg-maroon-dark"
+                  onClick={handlePrintVisitorId}
+                >
+                  <Printer size={15} />
+                  Print ID card
+                </Button>
+              </div>
+
+              <div
+                ref={visitorIdCardRef}
+                className="visitor-id-card relative flex aspect-[1.585] w-full max-w-[340px] overflow-hidden rounded-xl border border-[#d9c3ca] bg-white text-[#35101d] shadow-sm"
+                style={{
+                  printColorAdjust: "exact",
+                  WebkitPrintColorAdjust: "exact",
+                }}
+              >
+                <div className="flex w-[32%] shrink-0 flex-col items-center justify-center gap-2 bg-[#6f142b] px-3 text-center text-white">
+                  {visitorImageUrl ? (
+                    <img
+                      src={visitorImageUrl}
+                      alt={`${visitorName} visitor ID photo`}
+                      className="visitor-id-photo h-[58%] max-h-32 w-full rounded-md border-2 border-white/80 object-cover"
+                    />
+                  ) : (
+                    <div className="visitor-id-photo-placeholder flex h-[58%] max-h-32 w-full items-center justify-center rounded-md border-2 border-white/80 bg-white/15">
+                      <User size={36} aria-hidden="true" />
+                    </div>
+                  )}
+                  <span className="text-[9px] font-semibold uppercase tracking-[0.18em]">
+                    Visitor
+                  </span>
+                </div>
+
+                <div className="flex min-w-0 flex-1 flex-col justify-between p-3">
+                  <div className="flex items-start justify-between gap-2 border-b border-[#eadde1] pb-2">
+                    <div className="min-w-0">
+                      <p className="text-[8px] font-bold uppercase tracking-[0.16em] text-[#8b1a30]">
+                        VisitMI · Visitor Pass
+                      </p>
+                      <p className="mt-1 truncate text-base font-bold leading-tight">
+                        {visitorName}
+                      </p>
+                      <p className="mt-0.5 truncate text-[10px] text-gray-600">
+                        {appointment.company || "Visitor"}
+                      </p>
+                    </div>
+                    <div className="shrink-0 rounded-md bg-[#f7f0f2] px-2 py-1 text-right">
+                      <p className="text-[7px] font-semibold uppercase tracking-wider text-gray-500">
+                        Pass ID
+                      </p>
+                      <p className="font-mono text-[9px] font-bold text-[#6f142b]">
+                        {visitorPassId}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-x-2 gap-y-1 py-2 text-[8px] leading-tight">
+                    <div className="min-w-0">
+                      <p className="font-semibold uppercase tracking-wider text-gray-400">Visiting</p>
+                      <p className="mt-0.5 truncate font-medium">
+                        {appointment.other_person_name || employeeName || "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-semibold uppercase tracking-wider text-gray-400">Visit date</p>
+                      <p className="mt-0.5 font-medium">
+                        {appointment.check_in
+                          ? format(parseISO(appointment.check_in), "dd MMM yyyy")
+                          : appointment.date_time
+                            ? format(parseISO(appointment.date_time), "dd MMM yyyy")
+                            : "—"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-[#eadde1] pt-1.5 text-[7px] font-semibold uppercase tracking-wider text-gray-500">
+                    <span>{appointment.is_preschedule ? "Scheduled visit" : "Walk-in visit"}</span>
+                    <span>{appointment.check_out ? "Checked out" : appointment.check_in ? "Checked in" : "Visitor pass"}</span>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -377,17 +489,10 @@ function AppointmentDetailSheetContent({
         </div>
 
         {/* FOOTER */}
-        <div className="sticky bottom-0 border-t bg-white p-4 flex gap-3">
+        <div className="sticky bottom-0 border-t bg-white p-4 flex justify-end">
           <Button
             variant="outline"
-            className="flex-1 bg-maroon text-white hover:bg-maroon-dark hover:text-white"
-            onClick={handlePrint}
-          >
-            Print / Download
-          </Button>
-          <Button
-            variant="outline"
-            className="flex-1"
+            className="min-w-28"
             onClick={() => onClose(false)}
           >
             Close

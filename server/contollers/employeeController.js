@@ -84,15 +84,15 @@ const submitApproval = asyncHandler(async (req, res) => {
 const sendOtp = asyncHandler(async (req, res) => {
   const employee_email = String(req.body.employee_email || "").trim().toLowerCase();
   const slug = String(req.body.slug || "").trim().toLowerCase();
-  if (!employee_email) throw new ApiError(400, "Employee email is required");
+  if (!employee_email) throw new ApiError(400, "Host email is required");
   if (!slug) throw new ApiError(400, "Organization is required");
   const plan = await getPlanDetailsBySlugService(slug);
   if (!plan || !plan.organization_is_active || !plan.plan_is_active) throw new ApiError(404, "Organization is unavailable");
   requirePlanFeature(plan, "pre_schedule_check_in");
 
-  const userExist = await employeeEsistService(employee_email);
+  const userExist = await employeeEsistService(employee_email, plan.organization_id);
 
-  if (userExist && userExist.organization_id === plan.organization_id) {
+  if (userExist) {
     const otp = generateEmailOtp();
     await issueEmailOtp(employee_email, otp, plan.organization_id, "employee_preschedule");
 
@@ -134,7 +134,7 @@ const sendOtp = asyncHandler(async (req, res) => {
   } else {
     await sendEmailToOrganizationAdmin(req.body, plan.organization_id);
 
-    sendResponse(res, 404, [], "Employee not exist");
+    sendResponse(res, 404, [], "Host account not found in this organization");
   }
 });
 
@@ -146,8 +146,8 @@ const verifyOtp = asyncHandler(async (req, res) => {
   const plan = await getPlanDetailsBySlugService(slug);
   if (!plan || !plan.organization_is_active || !plan.plan_is_active) throw new ApiError(404, "Organization is unavailable");
   requirePlanFeature(plan, "pre_schedule_check_in");
-  const employee = await employeeEsistService(email);
-  if (!employee || employee.organization_id !== plan.organization_id) throw new ApiError(404, "Employee not found");
+  const employee = await employeeEsistService(email, plan.organization_id);
+  if (!employee) throw new ApiError(404, "Host not found in this organization");
   const verifiedOtp = await extendEmailOtp(email, otp, plan.organization_id, "employee_preschedule");
 
   if (!verifiedOtp) {
@@ -235,7 +235,13 @@ const sendPortalPreScheduleOtp = asyncHandler(async (req, res) => {
   if (!plan || !plan.organization_is_active || !plan.plan_is_active) throw new ApiError(404, "Organization is unavailable");
   requirePlanFeature(plan, "pre_schedule_check_in");
   if (req.user.organization_id !== plan.organization_id || !req.user.email) throw new ApiError(403, "You cannot verify for this organization");
-  const email = String(req.user.email).trim().toLowerCase();
+  const requestedHostEmail = String(req.body.employee_email || "").trim().toLowerCase();
+  let email = String(req.user.email).trim().toLowerCase();
+  if (requestedHostEmail) {
+    const host = await employeeEsistService(requestedHostEmail, plan.organization_id);
+    if (!host) throw new ApiError(404, "Selected host was not found in this organization");
+    email = host.email.trim().toLowerCase();
+  }
   const otp = generateEmailOtp();
   await issueEmailOtp(email, otp, plan.organization_id, "employee_preschedule");
   const result = await sendEmail({
@@ -253,7 +259,14 @@ const verifyPortalPreScheduleOtp = asyncHandler(async (req, res) => {
   if (!plan || !plan.organization_is_active || !plan.plan_is_active) throw new ApiError(404, "Organization is unavailable");
   requirePlanFeature(plan, "pre_schedule_check_in");
   if (req.user.organization_id !== plan.organization_id || !req.user.email) throw new ApiError(403, "You cannot verify for this organization");
-  const verified = await extendEmailOtp(String(req.user.email).trim().toLowerCase(), req.body.otp, plan.organization_id, "employee_preschedule");
+  const requestedHostEmail = String(req.body.employee_email || "").trim().toLowerCase();
+  let email = String(req.user.email).trim().toLowerCase();
+  if (requestedHostEmail) {
+    const host = await employeeEsistService(requestedHostEmail, plan.organization_id);
+    if (!host) throw new ApiError(404, "Selected host was not found in this organization");
+    email = host.email.trim().toLowerCase();
+  }
+  const verified = await extendEmailOtp(email, req.body.otp, plan.organization_id, "employee_preschedule");
   if (!verified) throw new ApiError(401, "Email verification code is invalid or expired");
   return sendResponse(res, 200, { otpVerified: true }, "OTP verified");
 });
@@ -286,7 +299,11 @@ const preScheduleFromPortal = asyncHandler(async (req, res) => {
   }
 
 
-  const otpTarget = String(req.user.email || "").trim().toLowerCase();
+  const otpTarget = String(scheduleData.other_host ? req.user.email : scheduleData.employee_email || "").trim().toLowerCase();
+  if (!scheduleData.other_host) {
+    const selectedHost = await employeeEsistService(otpTarget, plan.organization_id);
+    if (!selectedHost) throw new ApiError(404, "Selected host was not found in this organization");
+  }
   if (String(scheduleData.otp_email || "").trim().toLowerCase() !== String(otpTarget || "").trim().toLowerCase()) {
     throw new ApiError(400, "Verify the selected host email before scheduling");
   }
@@ -324,7 +341,7 @@ export const getGoogleCalendarStatus = async (req, res) => {
     if (!email) {
       return res.status(400).json({
         success: false,
-        message: "Employee email is required",
+        message: "Host email is required",
       });
     }
 
@@ -344,7 +361,7 @@ export const getGoogleCalendarStatus = async (req, res) => {
     if (!employee) {
       return res.status(404).json({
         success: false,
-        message: "Employee not found",
+        message: "Host account not found",
       });
     }
 

@@ -131,7 +131,9 @@ export default function PreScheduleForm() {
     });
 
     const employees = employeeData?.data || [];
-    const otpEmail = user?.email?.trim() ?? "";
+    const otpEmail = isOtherHost
+        ? user?.email?.trim() ?? ""
+        : selectedEmployee?.email?.trim() ?? "";
 
     const resetOtpState = () => {
         setOtp(["", "", "", "", "", ""]);
@@ -162,7 +164,10 @@ export default function PreScheduleForm() {
     const handleSendOtp = async () => {
         if (!otpEmail) return;
         try {
-            await sendOtp({ slug: user?.slug ?? "" }).unwrap();
+            await sendOtp({
+                slug: user?.slug ?? "",
+                ...(isOtherHost ? {} : { employee_email: otpEmail }),
+            }).unwrap();
             setOtpSent(true);
             setOtpVerified(false);
             setResendTimer(30);
@@ -176,7 +181,10 @@ export default function PreScheduleForm() {
         if (!otpEmail) return;
         try {
             setResendLoading(true);
-            await sendOtp({ slug: user?.slug ?? "" }).unwrap();
+            await sendOtp({
+                slug: user?.slug ?? "",
+                ...(isOtherHost ? {} : { employee_email: otpEmail }),
+            }).unwrap();
             setOtp(["", "", "", "", "", ""]);
             setResendTimer(30);
         } catch (error) {
@@ -189,7 +197,11 @@ export default function PreScheduleForm() {
 
     const handleVerifyOtp = async () => {
         try {
-            await verifyOtp({ slug: user?.slug ?? "", otp: otp.join("") }).unwrap();
+            await verifyOtp({
+                slug: user?.slug ?? "",
+                otp: otp.join(""),
+                ...(isOtherHost ? {} : { employee_email: otpEmail }),
+            }).unwrap();
             setOtpVerified(true);
         } catch (error) {
             console.error(error);
@@ -205,7 +217,7 @@ export default function PreScheduleForm() {
             return;
         }
         if (!otpVerified) {
-            toast.error("Verify the selected employee email before scheduling.");
+            toast.error("Verify the selected host email before scheduling.");
             return;
         }
         // if (!slug) {

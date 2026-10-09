@@ -217,11 +217,11 @@ export const visitorApi = api.injectEndpoints({
       extraOptions: { skipToast: true },
     }),
 
-    sendPortalPreScheduleOtp: builder.mutation<ApiResponse, { slug: string }>({
+    sendPortalPreScheduleOtp: builder.mutation<ApiResponse, { slug: string; employee_email?: string }>({
       query: (body) => ({ url: "/api/v1/employee/preschedule/portal/otp/send", method: "POST", body }),
     }),
 
-    verifyPortalPreScheduleOtp: builder.mutation<ApiResponse<{ otpVerified: boolean }>, { slug: string; otp: string }>({
+    verifyPortalPreScheduleOtp: builder.mutation<ApiResponse<{ otpVerified: boolean }>, { slug: string; otp: string; employee_email?: string }>({
       query: (body) => ({ url: "/api/v1/employee/preschedule/portal/otp/verify", method: "POST", body }),
     }),
     portalPreScheduleVisitor: builder.mutation<ApiResponse<PreScheduleResult>, PortalPreSchedulePayload>({

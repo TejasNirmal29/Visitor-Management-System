@@ -116,20 +116,22 @@ const preScheduleService = async (
   if (!other_host) [employee] = await sql`
         SELECT
             e.id AS employee_id,
-            e.user_id,
+            u.id AS user_id,
             e.department,
             e.position,
 
-            u.id AS user_id,
             u.first_name,
             u.last_name,
             u.email,
             u.phone
-        FROM "Employee" e
-        JOIN "Users" u
-            ON u.id = e.user_id
+        FROM "Users" u
+        LEFT JOIN "Employee" e
+            ON e.user_id = u.id
+           AND e.organization_id = u.organization_id
         WHERE LOWER(BTRIM(u.email)) = LOWER(BTRIM(${String(employee_email ?? "")}))
           AND u.organization_id = ${plan.organization_id}
+          AND u.is_active = true
+          AND u.role IN ('employee', 'admin', 'user', 'receptionist')
     `;
 
   const preschedule_by = login_user?.email || employee_email;
@@ -144,12 +146,12 @@ const preScheduleService = async (
         ...visitors,
         date_time,
         employee_email,
-        message: "Employee not found",
+        message: "Host account not found in this organization",
       },
     };
 
     await auditService(audit_data, plan.organization_id);
-    throw new ApiError(404, "Employee not found");
+    throw new ApiError(404, "Host account not found in this organization");
   }
 
   const { amp, vs } = await sql.begin(async (tx) => {
@@ -213,8 +215,9 @@ const preScheduleService = async (
         VALUES (
           ${employee?.employee_id ?? null}, ${visitor.id}, ${true}, ${date_time}, ${true},
           ${visitorInput.company}, ${visitorInput.position}, ${plan.organization_id},
-          ${other_host?.name ?? null}, ${null},
-          ${other_host?.phone ?? null}, ${other_host?.email ?? null}
+          ${other_host?.name ?? (employee && !employee.employee_id ? `${employee.first_name} ${employee.last_name}`.trim() : null)}, ${null},
+          ${other_host?.phone ?? (employee && !employee.employee_id ? employee.phone : null)},
+          ${other_host?.email ?? (employee && !employee.employee_id ? employee.email : null)}
         )
         RETURNING *
       `;
@@ -310,7 +313,7 @@ const preScheduleService = async (
   };
 };
 
-const employeeEsistService = async (email) => {
+const employeeEsistService = async (email, organizationId) => {
   const [emp] = await sql`
         SELECT
             u.id AS user_id,
@@ -320,15 +323,19 @@ const employeeEsistService = async (email) => {
             u.phone,
             u.role,
             u.organization_id,
+            u.google_calendar_connected,
             e.id AS employee_id,
             e.position,
             e.department,
             e.company
-        
         FROM "Users" u
-        JOIN "Employee" e
+        LEFT JOIN "Employee" e
             ON e.user_id = u.id
-        WHERE LOWER(u.email) = LOWER(${email}) AND u.role = 'employee'
+           AND e.organization_id = u.organization_id
+        WHERE LOWER(BTRIM(u.email)) = LOWER(BTRIM(${email}))
+          AND u.organization_id = ${organizationId}
+          AND u.is_active = true
+          AND u.role IN ('employee', 'admin', 'user', 'receptionist')
     `;
   return emp;
 };
@@ -348,16 +355,13 @@ const allSuperAdminService = async (organizationId) => {
 export const getGoogleCalendarStatusService = async (email, organizationId) => {
   if (!organizationId) return null;
   const [emp] = await sql`
-        SELECT
-            u.id,
-            u.email,
-            u.google_calendar_connected,
-            u.role
+        SELECT u.google_calendar_connected
         FROM "Users" u
         WHERE 
-          lower(u.email) = lower(${email})
+          lower(btrim(u.email)) = lower(btrim(${email}))
           AND u.organization_id = ${organizationId}
-          AND u.role = 'employee'
+          AND u.is_active = true
+          AND u.role IN ('employee', 'admin', 'user', 'receptionist')
     `;
   // console.log(emp);
 

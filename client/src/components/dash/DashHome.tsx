@@ -39,7 +39,7 @@ export default function DashHome() {
     role === "super_admin"
       ? "Manage organizations, plans and platform overview."
       : role === "admin"
-        ? "Manage visitors, team, analytics and your subscription."
+        ? "Manage visitors, team, analytics and organization settings."
         : "Create walk-in appointment";
 
   const [

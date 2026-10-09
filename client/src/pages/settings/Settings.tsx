@@ -4,6 +4,7 @@ import {
   Lock,
   CalendarDays,
   Building2,
+  CreditCard,
   ShieldCheck,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -14,6 +15,7 @@ const ChangePassword = lazy(() => import("./ChangePassword"));
 const GoogleCalendarSettings = lazy(() => import("./GoogleCalendarSettings"));
 const OrganizationSettings = lazy(() => import("./OrganizationSettings"));
 const AuthenticatorSettings = lazy(() => import("./AuthenticatorSettings"));
+const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
 
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
@@ -24,7 +26,8 @@ type SectionKey =
   | "organization"
   | "password"
   | "calendar"
-  | "security";
+  | "security"
+  | "subscription";
 
 type NavItem = {
   key: SectionKey;
@@ -56,6 +59,7 @@ export default function Settings() {
         { key: "password", label: "Password", icon: Lock },
         { key: "security", label: "Authentication", icon: ShieldCheck },
         { key: "calendar", label: "Google Calendar", icon: CalendarDays },
+        { key: "subscription", label: "Subscription", icon: CreditCard },
       ];
     }
 
@@ -74,6 +78,7 @@ export default function Settings() {
     password: <ChangePassword />,
     calendar: <GoogleCalendarSettings />,
     security: <AuthenticatorSettings />,
+    subscription: <SubscriptionPage embedded />,
   };
 
   const [active, setActive] = useState<SectionKey>(

@@ -24,7 +24,13 @@ function enabledFeatureKeys(
   return new Set();
 }
 
-export default function SubscriptionPage() {
+type SubscriptionPageProps = {
+  embedded?: boolean;
+};
+
+export default function SubscriptionPage({
+  embedded = false,
+}: SubscriptionPageProps) {
   const user = useSelector(selectUser);
   const organizationId = user?.organization_id ?? "";
 
@@ -59,12 +65,12 @@ export default function SubscriptionPage() {
   if (!organizationId) {
     return (
       <section>
-        <AdminSubHeader
+        {!embedded && <AdminSubHeader
           showBack
           to="/org"
           heading="Subscription"
           subh="Your plan limits and current usage"
-        />
+        />}
         <p className="p-6 text-center text-muted-foreground">
           No organization is linked to this account.
         </p>
@@ -75,12 +81,12 @@ export default function SubscriptionPage() {
   if (isLoading) {
     return (
       <section>
-        <AdminSubHeader
+        {!embedded && <AdminSubHeader
           showBack
           to="/org"
           heading="Subscription"
           subh="Your plan limits and current usage"
-        />
+        />}
         <p className="p-6 text-center text-muted-foreground">Loading…</p>
       </section>
     );
@@ -89,12 +95,14 @@ export default function SubscriptionPage() {
   if (isError || !org) {
     return (
       <section>
-        <AdminSubHeader
-          showBack
-          to="/org"
-          heading="Subscription"
-          subh="Your plan limits and current usage"
-        />
+        {!embedded && (
+          <AdminSubHeader
+            showBack
+            to="/org"
+            heading="Subscription"
+            subh="Your plan limits and current usage"
+          />
+        )}
         <p className="p-6 text-center text-muted-foreground">
           Organization not found.
         </p>
@@ -104,14 +112,31 @@ export default function SubscriptionPage() {
 
   return (
     <section>
-      <AdminSubHeader
-        showBack
-        to="/org"
-        heading="Subscription"
-        subh="Your plan limits and current usage"
-      />
+      {!embedded && (
+        <AdminSubHeader
+          showBack
+          to="/org"
+          heading="Subscription"
+          subh="Your plan limits and current usage"
+        />
+      )}
 
-      <div className="px-4 lg:px-10 py-6 max-w-3xl mx-auto space-y-5">
+      {embedded && (
+        <div className="mb-5">
+          <h2 className="text-lg font-semibold text-gray-800">Subscription</h2>
+          <p className="text-sm text-muted-foreground">
+            Your plan limits and current usage
+          </p>
+        </div>
+      )}
+
+      <div
+        className={
+          embedded
+            ? "max-w-3xl space-y-5"
+            : "px-4 lg:px-10 py-6 max-w-3xl mx-auto space-y-5"
+        }
+      >
         <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-3">
           <div className="flex flex-wrap items-center gap-2 justify-between">
             <div>

@@ -3,7 +3,6 @@ import {
   CalendarClock,
   CarFront,
   ChartNoAxesCombined,
-  CreditCard,
   Layers,
   Search,
   Settings,
@@ -93,13 +92,6 @@ export const ORG_ADMIN_TASKS = [
     icon: Search,
     bg: "bg-violet-600 shadow-lg shadow-violet-600/40",
     path: "/org/audit",
-  },
-  {
-    key: "subscription",
-    label: "Subscription",
-    icon: CreditCard,
-    bg: "bg-rose-700 shadow-lg shadow-rose-700/40",
-    path: "/org/subscription",
   },
   {
     key: "settings",
