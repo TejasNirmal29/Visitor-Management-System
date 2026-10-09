@@ -23,7 +23,7 @@ sudo chown -R 70:70     "$DATA/database"
 sudo chown -R 1000:1000 "$DATA/uploads" "$DATA/export"
 sudo chown root:root    "$DATA/backups" "$DATA/backups/database" "$DATA/backups/uploads"
 sudo chmod 700          "$DATA/database"
-sudo chmod 750          "$DATA/backups" "$DATA/backups/database" "$DATA/backups/uploads"
+sudo chmod 700          "$DATA/backups" "$DATA/backups/database" "$DATA/backups/uploads"
 ```
 
 After the first CI deploy copies `infra/nginx/sites-available/visitmi.conf`:

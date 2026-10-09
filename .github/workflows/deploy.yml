@@ -491,7 +491,7 @@ jobs:
               echo "  sudo chown -R 70:70 $DATA/database"
               echo "  sudo chown -R 1000:1000 $DATA/uploads $DATA/export"
               echo "  sudo chown root:root $DATA/backups $DATA/backups/database $DATA/backups/uploads"
-              echo "  sudo chmod 750 $DATA/backups $DATA/backups/database $DATA/backups/uploads"
+              echo "  sudo chmod 700 $DATA/backups $DATA/backups/database $DATA/backups/uploads"
               echo "See infra/FIRST_DEPLOY.md"
               exit 1
             fi
@@ -501,7 +501,10 @@ jobs:
               exit 1
             fi
             missing=0
-            for d in database uploads export backups backups/database backups/uploads; do
+            # The deploy account must not traverse the private backup tree.
+            # The root-only backup container creates database/uploads inside
+            # this mounted root before the mandatory pre-migration backup.
+            for d in database uploads export backups; do
               if [ ! -d "$DATA/$d" ]; then
                 echo "❌ Missing $DATA/$d"
                 missing=1
@@ -613,7 +616,9 @@ jobs:
               echo "    See infra/FIRST_DEPLOY.md"
             fi
 
-            for d in database uploads export backups backups/database backups/uploads; do
+            # Keep the private backup subdirectories inaccessible to deploy;
+            # run-backup.sh creates and protects them as root in the container.
+            for d in database uploads export backups; do
               if [ ! -d "${DATA_ROOT}/$d" ]; then
                 echo "❌ Missing ${DATA_ROOT}/$d — create once as admin (infra/FIRST_DEPLOY.md)"
                 exit 1
