@@ -34,6 +34,9 @@ let checkInService;
 let checkOutService;
 let canAccessVisitorPhotoService;
 let loginUserService;
+let getEmpbySearchService;
+let issueAppointmentApprovalToken;
+let consumeAppointmentApproval;
 let testDatabase;
 const organizationA = "30000000-0000-4000-8000-000000000001";
 const organizationB = "30000000-0000-4000-8000-000000000002";
@@ -58,6 +61,8 @@ before(async () => {
   ({ checkOutService } = await import("../services/receptionist.service.js"));
   ({ canAccessVisitorPhotoService } = await import("../services/visitorService.js"));
   ({ loginUserService } = await import("../services/auth.service.js"));
+  ({ getEmpbySearchService } = await import("../services/org_superAdmin.service.js"));
+  ({ issueAppointmentApprovalToken, consumeAppointmentApproval } = await import("../services/appointmentApproval.service.js"));
 
   await db`CREATE TABLE "Plans" (
     id uuid PRIMARY KEY, storage_gb integer NOT NULL, no_of_visitors integer NOT NULL,
@@ -79,12 +84,12 @@ before(async () => {
   )`;
   await db`CREATE TABLE "Employee" (
     id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES "Users"(id),
-    department uuid, position text, company text
+    organization_id uuid, department uuid, position text, company text
   )`;
   await db`CREATE TABLE "Departments" (id uuid PRIMARY KEY, organization_id uuid, name text)`;
   await db`CREATE TABLE "Visitors" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
-    first_name text, last_name text, email text, phone text, organization_id uuid NOT NULL,
+    first_name text, last_name text, email text, phone text, organization_id uuid NOT NULL, user_id uuid,
     is_laptop boolean, laptop_make text, laptop_model text, laptop_serial_no text,
     is_vehicle boolean, vehicle_no text, position text, company text, photo text
   )`;
@@ -95,7 +100,18 @@ before(async () => {
     serial_no text, is_vehicle boolean, vehicle_no text, visitor_company text,
     visitor_position text, visitor_img text, purpose text, schedule_by uuid,
     organization_id uuid NOT NULL, other_person_name text, other_department text,
-    other_person_phone text, other_person_email text
+    other_person_phone text, other_person_email text,
+    is_approve boolean NOT NULL DEFAULT false,
+    is_rejected boolean NOT NULL DEFAULT false,
+    UNIQUE (id, organization_id)
+  )`;
+  await db`CREATE TABLE "AppointmentApprovalTokens" (
+    token_hash character(64) PRIMARY KEY, appointment_id uuid NOT NULL,
+    organization_id uuid NOT NULL, decision boolean NOT NULL,
+    expires_at timestamptz NOT NULL, used_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    FOREIGN KEY (appointment_id, organization_id)
+      REFERENCES "Appointments" (id, organization_id) ON DELETE CASCADE
   )`;
   await db`CREATE TABLE "Audits" (
     id bigserial PRIMARY KEY, ip_address text, audit_record jsonb,
@@ -107,10 +123,11 @@ before(async () => {
   await db`INSERT INTO "Organizations" (id, plan_id) VALUES
     (${organizationA}, ${planId.id}), (${organizationB}, ${planId.id})`;
   await db`UPDATE "Organizations" SET slug = CASE WHEN id = ${organizationA} THEN 'tenant-a' ELSE 'tenant-b' END`;
-  await db`INSERT INTO "Users" (id, organization_id, first_name, last_name, email, phone) VALUES
-    (${userA}, ${organizationA}, 'Asha', 'Host', 'asha@tenant-a.example', '1111111111'),
-    (${userB}, ${organizationB}, 'Bala', 'Host', 'bala@tenant-b.example', '2222222222')`;
-  await db`INSERT INTO "Employee" (id, user_id) VALUES (${employeeA}, ${userA}), (${employeeB}, ${userB})`;
+  await db`INSERT INTO "Users" (id, organization_id, first_name, last_name, email, phone, role) VALUES
+    (${userA}, ${organizationA}, 'Asha', 'Host', 'asha@tenant-a.example', '1111111111', 'employee'),
+    (${userB}, ${organizationB}, 'Bala', 'Host', 'bala@tenant-b.example', '2222222222', 'employee')`;
+  await db`INSERT INTO "Employee" (id, user_id, organization_id) VALUES
+    (${employeeA}, ${userA}, ${organizationA}), (${employeeB}, ${userB}, ${organizationB})`;
 });
 
 after(async () => {
@@ -195,4 +212,55 @@ test("visitor photos are visible only to the organization that owns their record
   assert.equal(await canAccessVisitorPhotoService(photoUrl, organizationA), true);
   assert.equal(await canAccessVisitorPhotoService(photoUrl, organizationB), false);
   assert.equal(await canAccessVisitorPhotoService("/uploads/visitor_photos/missing.jpg", organizationA), false);
+});
+
+test("employee lookup is tenant-scoped and does not disclose phone numbers", async () => {
+  const users = await getEmpbySearchService("Host", { organization_id: organizationA });
+  assert.equal(users.length, 1);
+  assert.equal(users[0].email, "asha@tenant-a.example");
+  assert.equal("phone" in users[0], false);
+  assert.equal(users.some((user) => user.email === "bala@tenant-b.example"), false);
+});
+
+test("approval capabilities are decision-bound, one-time and atomic under concurrent submission", async () => {
+  const created = await submitCheckIn(organizationA, employeeA);
+  const appointmentId = created.appointment[0].id;
+  const token = await issueAppointmentApprovalToken(appointmentId, organizationA, true);
+
+  await assert.rejects(
+    consumeAppointmentApproval({ appointmentId, token, decision: false }),
+    /invalid, expired, or already used/,
+  );
+  await assert.rejects(
+    consumeAppointmentApproval({ appointmentId: "30000000-0000-4000-8000-000000000099", token, decision: true }),
+    /invalid, expired, or already used/,
+  );
+
+  const results = await Promise.allSettled([
+    consumeAppointmentApproval({ appointmentId, token, decision: true }),
+    consumeAppointmentApproval({ appointmentId, token, decision: true }),
+  ]);
+  assert.equal(
+    results.filter((result) => result.status === "fulfilled").length,
+    1,
+    JSON.stringify(results.map((result) => result.status === "rejected" ? result.reason?.message : "fulfilled")),
+  );
+  assert.equal(results.filter((result) => result.status === "rejected").length, 1);
+  const [appointment] = await db`SELECT is_approve, is_rejected FROM "Appointments" WHERE id = ${appointmentId}`;
+  assert.equal(appointment.is_approve, true);
+  assert.equal(appointment.is_rejected, false);
+
+  await assert.rejects(
+    consumeAppointmentApproval({ appointmentId, token, decision: true }),
+    /invalid, expired, or already used/,
+  );
+
+  const expiredToken = await issueAppointmentApprovalToken(appointmentId, organizationA, false);
+  const expiredHash = crypto.createHash("sha256").update(expiredToken).digest("hex");
+  await db`UPDATE "AppointmentApprovalTokens" SET expires_at = now() - interval '1 second'
+    WHERE token_hash = ${expiredHash}`;
+  await assert.rejects(
+    consumeAppointmentApproval({ appointmentId, token: expiredToken, decision: false }),
+    /invalid, expired, or already used/,
+  );
 });

@@ -508,11 +508,15 @@ const getEmpbySearch = asyncHandler(async (req, res) => {
     if (!org_plan || !org_plan.organization_is_active || !org_plan.plan_is_active) {
         throw new ApiError(404, "Organization is unavailable");
     }
-    if (!search) {
-        throw new ApiError(400, 'Please provide Employee name, email or number to search')
+    if (req.user.organization_id !== org_plan.organization_id) {
+        throw new ApiError(403, "You cannot search employees in another organization");
+    }
+    const normalizedSearch = String(search ?? "").trim();
+    if (normalizedSearch.length < 2 || normalizedSearch.length > 80) {
+        throw new ApiError(400, "Search must contain between 2 and 80 characters");
     }
 
-    const users = await getEmpbySearchService(search, org_plan)
+    const users = await getEmpbySearchService(normalizedSearch, org_plan)
     sendResponse(res, 200, users, 'Got the searched employee.')
 })
 

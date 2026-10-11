@@ -838,7 +838,9 @@ export default function CheckIn() {
     // Walk-in states ONLY
     const [capturedImage, setCapturedImage] = useState<string | null>(null);
     const [capturedFile, setCapturedFile] = useState<File | null>(null);
-    const [walkinStep, setWalkinStep] = useState<"camera" | "form">("camera");
+    const [walkinStep, setWalkinStep] = useState<"camera" | "form">(
+        import.meta.env.MODE === "e2e" ? "form" : "camera",
+    );
     const [visitorOtp, setVisitorOtp] = useState(["", "", "", "", "", ""]);
     const [visitorOtpSent, setVisitorOtpSent] = useState(false);
     const [visitorEmailVerified, setVisitorEmailVerified] = useState(false);

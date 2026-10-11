@@ -18,6 +18,10 @@ import { auditService } from "../services/audit.service.js";
 import { getPlanDetailsBySlugService, requirePlanFeature } from "../services/token.service.js";
 import { issueEmailOtp, extendEmailOtp, consumeEmailOtp, generateEmailOtp } from "../services/emailOtp.service.js";
 import { sendAppointmentDecisionEmails } from "../services/appointmentDecisionEmail.service.js";
+import {
+  consumeAppointmentApproval,
+  isAppointmentApprovalTokenValid,
+} from "../services/appointmentApproval.service.js";
 
 const sendEmailToOrganizationAdmin = async (visitor, organizationId) => {
   const admins = await allSuperAdminService(organizationId);
@@ -45,9 +49,14 @@ const chekIsApprove = asyncHandler(async (req, res) => {
     throw new ApiError(400, "is_approve must be true or false");
   }
   const decision = req.query.is_approve === "true" ? "approve" : "reject";
-  const orgSlug = String(req.query.org_slug || "").replace(/[&<>"']/g, "");
   const appointmentId = String(req.params.appointment_id || "").replace(/[&<>"']/g, "");
-  const form = `<form method="post" action="/api/v1/employee/is-approve/${appointmentId}"><input type="hidden" name="is_approve" value="${decision === "approve"}"><input type="hidden" name="org_slug" value="${orgSlug}"><button type="submit">Confirm ${decision}</button></form>`;
+  const token = typeof req.query.token === "string" ? req.query.token : "";
+  if (!await isAppointmentApprovalTokenValid(appointmentId, token, decision === "approve")) {
+    throw new ApiError(403, "This approval link is invalid or expired");
+  }
+  res.set("Referrer-Policy", "no-referrer");
+  res.set("Cache-Control", "no-store");
+  const form = `<form method="post" action="/api/v1/employee/is-approve/${appointmentId}"><input type="hidden" name="is_approve" value="${decision === "approve"}"><input type="hidden" name="token" value="${token}"><button type="submit">Confirm ${decision}</button></form>`;
   res.type("html").send(approvalPage(`Confirm ${decision}`, `Please confirm that you want to ${decision} this appointment.`, form));
 });
 
@@ -57,11 +66,14 @@ const submitApproval = asyncHandler(async (req, res) => {
     throw new ApiError(400, "is_approve must be true or false");
   }
   const is_approve = rawDecision === true || rawDecision === "true";
-  const org_slug = req.body.org_slug;
+  const token = typeof req.body?.token === "string" ? req.body.token : "";
   const { appointment_id } = req.params;
-  const { amp, visitor, org, already_decided } = await chekIsApproveService(
-    is_approve, appointment_id, req.ip, null, org_slug
-  );
+  const result = await consumeAppointmentApproval({
+    appointmentId: appointment_id,
+    token,
+    decision: is_approve,
+  });
+  const { amp, visitor, org, already_decided } = result;
   if (already_decided) {
     return res.type("html").send(approvalPage("Appointment already processed", "This appointment has already been approved or rejected."));
   }

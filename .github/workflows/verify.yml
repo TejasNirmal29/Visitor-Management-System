@@ -1,0 +1,300 @@
+name: VisitMI CI Verification
+
+on:
+  pull_request:
+    branches: [production]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build and Validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16.15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: visitmi_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            client/package-lock.json
+            server/package-lock.json
+
+      - name: Install client dependencies
+        working-directory: ./client
+        run: npm ci
+
+      - name: Build client
+        working-directory: ./client
+        env:
+          VITE_API_BASE_URL: /
+        run: npm run build
+
+      - name: Install server dependencies
+        working-directory: ./server
+        run: npm ci
+
+      - name: Print PostgreSQL 16 server version
+        env:
+          PGPASSWORD: visitmi_test_only
+        run: |
+          set -euo pipefail
+          psql -XAt --host=127.0.0.1 --username=postgres --dbname=postgres \
+            -c "SELECT current_setting('server_version')" | tee "$RUNNER_TEMP/postgres-version.txt"
+          grep -Eq '^16\.' "$RUNNER_TEMP/postgres-version.txt"
+
+      - name: Initialize and rerun the full migration sequence on a synthetic fresh schema
+        working-directory: ./server
+        env:
+          PGPASSWORD: visitmi_test_only
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          MIGRATION_PASSWORD: ci-migration-only-password
+          RUNTIME_PASSWORD: ci-runtime-only-password
+          FRESH_DB: visitmi_fresh_ci_${{ github.run_id }}_${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -X --username=postgres --dbname=postgres -v ON_ERROR_STOP=1 \
+            -v migration_password="$MIGRATION_PASSWORD" -v runtime_password="$RUNTIME_PASSWORD" <<'SQL'
+          CREATE ROLE visitmi_app NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE ROLE visitmi_audit_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE ROLE visitmi_audit_maintenance NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE ROLE visitmi_migration LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'migration_password';
+          CREATE ROLE visitmi_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS PASSWORD :'runtime_password';
+          GRANT visitmi_audit_owner, visitmi_audit_maintenance TO visitmi_migration;
+          GRANT visitmi_app TO visitmi_runtime;
+          SQL
+          createdb --username=postgres --owner=visitmi_migration "$FRESH_DB"
+          psql -X --username=postgres --dbname="$FRESH_DB" -v ON_ERROR_STOP=1 <<'SQL'
+          GRANT USAGE, CREATE ON SCHEMA public TO visitmi_migration, visitmi_audit_owner;
+          SQL
+          PGPASSWORD="$MIGRATION_PASSWORD" psql -X --host="$PGHOST" --port="$PGPORT" \
+            --username=visitmi_migration --dbname="$FRESH_DB" -v ON_ERROR_STOP=1 \
+            -f tests/fixtures/minimal-fresh-schema.sql
+
+          export NODE_ENV=test POSTGRES_HOST="$PGHOST" POSTGRES_PORT="$PGPORT"
+          export DB_NAME="$FRESH_DB" POSTGRES_DB="$FRESH_DB"
+          export DB_MIGRATION_USER=visitmi_migration DB_MIGRATION_PASSWORD="$MIGRATION_PASSWORD"
+          export DB_USER=visitmi_runtime DB_PASSWORD="$RUNTIME_PASSWORD"
+          export VISITMI_SCHEMA_FILE=tests/fixtures/minimal-fresh-schema.sql
+          npm run db:init
+          npm run db:init
+
+          # psql does not treat a returned false value as an error, so every
+          # catalog result is captured and asserted by the shell.
+          valid_constraints="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM pg_constraint WHERE conname = ANY(ARRAY['Appointments_employee_org_fkey','chk_appointment_approve_reject_conflict','chk_appointment_checkin_checkout_order','Employee_user_tenant_fkey','Employee_department_tenant_fkey','appointments_visitor_tenant_fkey']) AND convalidated")"
+          test "$valid_constraints" = 6
+          valid_indexes="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE c.relname = ANY(ARRAY['Appointments_active_walkins_idx','Appointments_pending_review_idx','FileAssets_org_active_bytes_idx','EmailOtp_email_purpose_lookup_idx']) AND i.indisvalid")"
+          test "$valid_indexes" = 4
+          applied_migrations="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM public.\"SchemaMigrations\" WHERE id = ANY(ARRAY['tenant-default-departments-v1','001-security-hardening-v1','002-concurrent-indexes-v1','003-employee-vehicles-v1','004-employee-tenant-backfill-v1','005-validate-appointment-constraints-v1','006-appointment-approval-tokens-v1','007-tenant-relationship-constraints-v1'])")"
+          test "$applied_migrations" = 8
+
+          # Verify runtime privileges with the actual non-superuser login.
+          PGPASSWORD="$RUNTIME_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" \
+            --username=visitmi_runtime --dbname="$FRESH_DB" -c "SELECT NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls FROM pg_roles WHERE rolname=current_user" | grep -qx t
+          PGPASSWORD="$RUNTIME_PASSWORD" psql -X --host="$PGHOST" --port="$PGPORT" \
+            --username=visitmi_runtime --dbname="$FRESH_DB" -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public."Audits" (audit_record) VALUES ('{"source":"synthetic-ci"}');
+          SQL
+          statements=(
+            "UPDATE public.\"Audits\" SET audit_record = '{}'"
+            'DELETE FROM public."Audits"'
+            'TRUNCATE public."Audits"'
+            'CREATE TABLE public.runtime_schema_change_must_fail (id integer)'
+            'ALTER TABLE public."SchemaMigrations" ADD COLUMN runtime_schema_change_must_fail integer'
+          )
+          for statement in "${statements[@]}"; do
+            if output="$(PGPASSWORD="$RUNTIME_PASSWORD" psql -Xv VERBOSITY=verbose --host="$PGHOST" --port="$PGPORT" --username=visitmi_runtime --dbname="$FRESH_DB" -c "$statement" 2>&1)"; then
+              echo "Runtime role unexpectedly succeeded: $statement" >&2
+              exit 1
+            fi
+            grep -q '42501' <<<"$output"
+          done
+
+      - name: Syntax check server files
+        shell: bash
+        run: |
+          find server -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
+
+      - name: Run PostgreSQL security integration tests
+        working-directory: ./server
+        env:
+          NODE_ENV: test
+          POSTGRES_URL: postgresql://postgres:visitmi_test_only@127.0.0.1:5432/postgres
+          OTP_SECRET: visitmi-ci-test-secret-32-bytes-minimum
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/backend-tests.tap"
+          npm test 2>&1 | tee "$report"
+          grep -Eq '^# tests [1-9][0-9]*$' "$report"
+          grep -q '^# fail 0$' "$report"
+          grep -q '^# skipped 0$' "$report"
+
+  browser_e2e:
+    name: Browser critical journeys (mocked services)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Install client dependencies
+        working-directory: ./client
+        run: npm ci
+      - name: Build the E2E-only app mode
+        working-directory: ./client
+        env:
+          VITE_API_BASE_URL: /
+        run: npm run build -- --mode e2e
+      - name: Install Playwright Chromium
+        working-directory: ./client
+        run: npx playwright install --with-deps chromium
+      - name: Run browser critical journeys
+        working-directory: ./client
+        env:
+          CI: "true"
+        run: npm run test:e2e
+  backup_restore:
+    name: Linux encrypted backup and restore
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16.15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: visitmi_test_only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install PostgreSQL client utilities
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Exercise authenticated backup and restore on disposable Linux PostgreSQL
+        env:
+          DB_USER: postgres
+          DB_PASSWORD: visitmi_test_only
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_NAME: visitmi_backup_test
+          BACKUP_ENCRYPTION_KEY: visitmi-ci-only-backup-key-with-32-bytes-minimum
+          BACKUP_RETENTION_DAYS: 7
+          TEST_ROOT: ${{ runner.temp }}/visitmi-backup-test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PGPASSWORD="$DB_PASSWORD"
+          mkdir -p "$TEST_ROOT/uploads" "$TEST_ROOT/backups"
+          printf 'synthetic upload fixture\n' > "$TEST_ROOT/uploads/fixture.txt"
+          restore_db_name="visitmi_test_restore_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+          cleanup_restore_db() {
+            dropdb --if-exists --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" "$restore_db_name" >/dev/null 2>&1 || true
+          }
+          trap cleanup_restore_db EXIT
+          createdb --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" "$DB_NAME"
+          psql -X --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$DB_NAME" -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE public."Users" (id integer PRIMARY KEY, email text);
+          CREATE TABLE public."Appointments" (id integer PRIMARY KEY, organization_id integer);
+          INSERT INTO public."Users" VALUES (1, 'synthetic@example.invalid');
+          INSERT INTO public."Appointments" VALUES (1, 1);
+          SQL
+
+          BACKUP_DIR="$TEST_ROOT/backups" UPLOADS_DIR="$TEST_ROOT/uploads" sh infra/scripts/run-backup.sh
+          db_backup="$(find "$TEST_ROOT/backups/database" -maxdepth 1 -type f -name '*.sql.gz.enc' | sort | tail -n1)"
+          uploads_backup="$(find "$TEST_ROOT/backups/uploads" -maxdepth 1 -type f -name '*.tar.gz.enc' | sort | tail -n1)"
+          test -s "$db_backup" && test -s "$db_backup.hmac"
+          test -s "$uploads_backup" && test -s "$uploads_backup.hmac"
+          BACKUP_DIR="$TEST_ROOT/backups" RESTORE_TEST_DB_NAME="$restore_db_name" KEEP_RESTORE_DB=1 \
+            RESTORE_EXPECTED_UPLOAD_FILE=fixture.txt RESTORE_EXPECTED_UPLOAD_CONTENT='synthetic upload fixture' \
+            sh infra/scripts/verify-backup-restore.sh
+          test "$(psql -XAt --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$restore_db_name" -c "SELECT count(*) FROM public.\"Users\" WHERE email = 'synthetic@example.invalid'")" = 1
+          test "$(psql -XAt --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$restore_db_name" -c 'SELECT count(*) FROM public."Appointments" WHERE organization_id = 1')" = 1
+          test "$(psql -XAt --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$restore_db_name" -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('Users','Appointments')")" = 2
+          cleanup_restore_db
+          restore_db_name=""
+
+          mv "$db_backup.hmac" "$db_backup.hmac.disabled"
+          if BACKUP_DIR="$TEST_ROOT/backups" sh infra/scripts/verify-backup-restore.sh; then
+            echo "Restore accepted a missing authentication sidecar" >&2
+            exit 1
+          fi
+          mv "$db_backup.hmac.disabled" "$db_backup.hmac"
+
+          cp "$db_backup" "$TEST_ROOT/database.backup"
+          printf 'invalid-hmac\n' > "$db_backup.hmac"
+          if BACKUP_DIR="$TEST_ROOT/backups" sh infra/scripts/verify-backup-restore.sh; then
+            echo "Restore accepted a corrupt authentication sidecar" >&2
+            exit 1
+          fi
+          mv "$TEST_ROOT/database.backup" "$db_backup"
+
+          if BACKUP_DIR="$TEST_ROOT/backups" UPLOADS_DIR="$TEST_ROOT/uploads" DB_NAME=visitmi_missing_test_db sh infra/scripts/run-backup.sh; then
+            echo "Backup reported success for a missing database" >&2
+            exit 1
+          fi
+          test "$(find "$TEST_ROOT/backups" -type f -name '*.enc' | wc -l)" -eq 2
+
+          mkdir -p "$TEST_ROOT/failing-bin" "$TEST_ROOT/partial-backups"
+          real_tar="$(command -v tar)"
+          cat > "$TEST_ROOT/failing-bin/tar" <<'SH'
+          #!/bin/sh
+          case " $* " in *" -C "*) echo "injected archive failure" >&2; exit 17;; esac
+          exec "$REAL_TAR" "$@"
+          SH
+          chmod +x "$TEST_ROOT/failing-bin/tar"
+          if BACKUP_DIR="$TEST_ROOT/partial-backups" UPLOADS_DIR="$TEST_ROOT/uploads" \
+            REAL_TAR="$real_tar" PATH="$TEST_ROOT/failing-bin:$PATH" sh infra/scripts/run-backup.sh; then
+            echo "Backup reported success after an uploads archive failure" >&2
+            exit 1
+          fi
+          test "$(find "$TEST_ROOT/partial-backups" -type f | wc -l)" -eq 0
+
+          mkdir -p "$TEST_ROOT/retention/database" "$TEST_ROOT/retention/uploads"
+          old_db="$TEST_ROOT/retention/database/visitmi-db-old.sql.gz.enc"
+          old_uploads="$TEST_ROOT/retention/uploads/visitmi-uploads-old.tar.gz.enc"
+          printf old > "$old_db"
+          printf authenticated > "$old_db.hmac"
+          printf old > "$old_uploads"
+          printf authenticated > "$old_uploads.hmac"
+          printf legacy > "$TEST_ROOT/retention/database/visitmi-db-legacy.sql.gz.enc"
+          touch -d '10 days ago' "$old_db" "$old_db.hmac" "$old_uploads" "$old_uploads.hmac" "$TEST_ROOT/retention/database/visitmi-db-legacy.sql.gz.enc"
+          BACKUP_DIR="$TEST_ROOT/retention" UPLOADS_DIR="$TEST_ROOT/uploads" sh infra/scripts/run-backup.sh
+          test ! -e "$old_db" && test ! -e "$old_db.hmac"
+          test ! -e "$old_uploads" && test ! -e "$old_uploads.hmac"
+          test -e "$TEST_ROOT/retention/database/visitmi-db-legacy.sql.gz.enc"

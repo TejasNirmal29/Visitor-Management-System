@@ -3,8 +3,6 @@ name: Deploy Visitor Management System
 on:
   push:
     branches: [production]
-  pull_request:
-    branches: [production]
   workflow_dispatch:
 
 concurrency:
@@ -17,162 +15,14 @@ permissions:
 jobs:
   verify:
     name: Build and Validate
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: visitmi_test_only
-          POSTGRES_DB: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: |
-            client/package-lock.json
-            server/package-lock.json
-
-      - name: Install client dependencies
-        working-directory: ./client
-        run: npm ci
-
-      - name: Build client
-        working-directory: ./client
-        env:
-          VITE_API_BASE_URL: /
-        run: npm run build
-
-      - name: Install server dependencies
-        working-directory: ./server
-        run: npm ci
-
-      - name: Syntax check server files
-        shell: bash
-        run: |
-          find server -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
-
-      - name: Run PostgreSQL security integration tests
-        working-directory: ./server
-        env:
-          NODE_ENV: test
-          POSTGRES_URL: postgresql://postgres:visitmi_test_only@127.0.0.1:5432/postgres
-          OTP_SECRET: visitmi-ci-test-secret-32-bytes-minimum
-        run: npm test
-
-      - name: Install PostgreSQL client utilities
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
-
-      - name: Exercise authenticated backup and restore on disposable Linux PostgreSQL
-        env:
-          DB_USER: postgres
-          DB_PASSWORD: visitmi_test_only
-          DB_HOST: 127.0.0.1
-          DB_PORT: 5432
-          DB_NAME: visitmi_backup_test
-          BACKUP_ENCRYPTION_KEY: visitmi-ci-only-backup-key-with-32-bytes-minimum
-          BACKUP_RETENTION_DAYS: 7
-          TEST_ROOT: ${{ runner.temp }}/visitmi-backup-test
-        shell: bash
-        run: |
-          set -euo pipefail
-          export PGPASSWORD="$DB_PASSWORD"
-          mkdir -p "$TEST_ROOT/uploads" "$TEST_ROOT/backups"
-          printf 'synthetic upload fixture\n' > "$TEST_ROOT/uploads/fixture.txt"
-          restore_db_name="visitmi_test_restore_ci_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-          cleanup_restore_db() {
-            dropdb --if-exists --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" "$restore_db_name" >/dev/null 2>&1 || true
-          }
-          trap cleanup_restore_db EXIT
-          createdb --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" "$DB_NAME"
-          psql -X --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$DB_NAME" -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE TABLE public."Users" (id integer PRIMARY KEY, email text);
-          CREATE TABLE public."Appointments" (id integer PRIMARY KEY, organization_id integer);
-          INSERT INTO public."Users" VALUES (1, 'synthetic@example.invalid');
-          INSERT INTO public."Appointments" VALUES (1, 1);
-          SQL
-
-          BACKUP_DIR="$TEST_ROOT/backups" UPLOADS_DIR="$TEST_ROOT/uploads" sh infra/scripts/run-backup.sh
-          BACKUP_DIR="$TEST_ROOT/backups" RESTORE_TEST_DB_NAME="$restore_db_name" KEEP_RESTORE_DB=1 \
-            RESTORE_EXPECTED_UPLOAD_FILE=fixture.txt RESTORE_EXPECTED_UPLOAD_CONTENT='synthetic upload fixture' \
-            sh infra/scripts/verify-backup-restore.sh
-          test "$(psql -XAt --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$restore_db_name" -c "SELECT count(*) FROM public.\"Users\" WHERE email = 'synthetic@example.invalid'")" = 1
-          test "$(psql -XAt --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$restore_db_name" -c 'SELECT count(*) FROM public."Appointments" WHERE organization_id = 1')" = 1
-          test "$(psql -XAt --host="$DB_HOST" --port="$DB_PORT" --username="$DB_USER" --dbname="$restore_db_name" -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('Users','Appointments')")" = 2
-          cleanup_restore_db
-          restore_db_name=""
-
-          db_backup="$(find "$TEST_ROOT/backups/database" -maxdepth 1 -type f -name '*.enc' | sort | tail -n1)"
-          mv "$db_backup.hmac" "$db_backup.hmac.disabled"
-          if BACKUP_DIR="$TEST_ROOT/backups" sh infra/scripts/verify-backup-restore.sh; then
-            echo "Restore accepted a missing authentication sidecar" >&2
-            exit 1
-          fi
-          mv "$db_backup.hmac.disabled" "$db_backup.hmac"
-
-          cp "$db_backup" "$TEST_ROOT/database.backup"
-          printf 'invalid-hmac\n' > "$db_backup.hmac"
-          if BACKUP_DIR="$TEST_ROOT/backups" sh infra/scripts/verify-backup-restore.sh; then
-            echo "Restore accepted a corrupt authentication sidecar" >&2
-            exit 1
-          fi
-          mv "$TEST_ROOT/database.backup" "$db_backup"
-
-          if BACKUP_DIR="$TEST_ROOT/backups" UPLOADS_DIR="$TEST_ROOT/uploads" DB_NAME=visitmi_missing_test_db sh infra/scripts/run-backup.sh; then
-            echo "Backup reported success for a missing database" >&2
-            exit 1
-          fi
-          test "$(find "$TEST_ROOT/backups" -type f -name '*.enc' | wc -l)" -eq 2
-
-          mkdir -p "$TEST_ROOT/failing-bin" "$TEST_ROOT/partial-backups"
-          real_tar="$(command -v tar)"
-          cat > "$TEST_ROOT/failing-bin/tar" <<'SH'
-          #!/bin/sh
-          case " $* " in *" -C "*) echo "injected archive failure" >&2; exit 17;; esac
-          exec "$REAL_TAR" "$@"
-          SH
-          chmod +x "$TEST_ROOT/failing-bin/tar"
-          if BACKUP_DIR="$TEST_ROOT/partial-backups" UPLOADS_DIR="$TEST_ROOT/uploads" \
-            REAL_TAR="$real_tar" PATH="$TEST_ROOT/failing-bin:$PATH" sh infra/scripts/run-backup.sh; then
-            echo "Backup reported success after an uploads archive failure" >&2
-            exit 1
-          fi
-          test "$(find "$TEST_ROOT/partial-backups" -type f | wc -l)" -eq 0
-
-          mkdir -p "$TEST_ROOT/retention/database" "$TEST_ROOT/retention/uploads"
-          old_db="$TEST_ROOT/retention/database/visitmi-db-old.sql.gz.enc"
-          old_uploads="$TEST_ROOT/retention/uploads/visitmi-uploads-old.tar.gz.enc"
-          printf old > "$old_db"
-          printf authenticated > "$old_db.hmac"
-          printf old > "$old_uploads"
-          printf authenticated > "$old_uploads.hmac"
-          printf legacy > "$TEST_ROOT/retention/database/visitmi-db-legacy.sql.gz.enc"
-          touch -d '10 days ago' "$old_db" "$old_db.hmac" "$old_uploads" "$old_uploads.hmac" "$TEST_ROOT/retention/database/visitmi-db-legacy.sql.gz.enc"
-          BACKUP_DIR="$TEST_ROOT/retention" UPLOADS_DIR="$TEST_ROOT/uploads" sh infra/scripts/run-backup.sh
-          test ! -e "$old_db" && test ! -e "$old_db.hmac"
-          test ! -e "$old_uploads" && test ! -e "$old_uploads.hmac"
-          test -e "$TEST_ROOT/retention/database/visitmi-db-legacy.sql.gz.enc"
+    uses: ./.github/workflows/verify.yml
 
   deploy:
     name: Deploy to Production Host
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: verify
-    if: github.ref == 'refs/heads/production'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/production'
     environment:
       name: production
 
@@ -747,6 +597,8 @@ jobs:
             cat server/db/migrations/003_employee_vehicles.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/004_employee_tenant_backfill.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/005_validate_appointment_constraints.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+            cat server/db/migrations/006_appointment_approval_tokens.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+            cat server/db/migrations/007_tenant_relationship_constraints.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/002_concurrent_indexes.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
 
             echo "Activating restricted runtime database login..."

@@ -18,6 +18,7 @@ import { getAllowedOrigins } from "./config/runtimeUrls.js";
 import { createOAuth2Client, oauth2Client } from "./config/googleCalender.js";
 import { protect } from "./middlewares/authmiddleware.js";
 import { authorize } from "./middlewares/authoriseRoleMiddleware.js";
+import { createCsrfProtection } from "./middlewares/csrfProtection.js";
 import { getVisitorPhoto } from "./contollers/visitorController.js";
 import sql from "./db/database.js";
 import path from "path";
@@ -52,6 +53,10 @@ app.use(express.json({ limit: "16kb" }));
 app.use(express.urlencoded({ extended: true, limit: "16kb" }));
 app.use(express.static("public"));
 app.use(cookieParser());
+// Browser mutations authenticated by the VisitMI cookie must originate from
+// an explicitly trusted frontend origin. This protects cookie-authenticated
+// APIs without changing the public visitor/approval form workflows.
+app.use(createCsrfProtection(getAllowedOrigins()));
 
 // Static file serving
 app.use("/export", express.static(path.join(process.cwd(), "data", "export")));

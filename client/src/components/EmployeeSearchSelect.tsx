@@ -55,7 +55,7 @@ export default function EmployeeSearchSelect<
     debounced,
     setDebounced,
 
-    placeholder = "Search employee by name, email or phone",
+    placeholder = "Search employee by name or email",
     errorMsg = null,
     onSelectOther,
 }: Props<T>) {
@@ -212,7 +212,7 @@ export default function EmployeeSearchSelect<
                                         </p>
 
                                         <p className="text-xs text-gray-500">
-                                            {employee.phone}
+                                            {employee.phone || ""}
                                         </p>
                                     </div>
 

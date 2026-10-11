@@ -34,16 +34,26 @@ if (migrationUser === appUser) {
 const connectionString = getConnectionString(migrationUser, migrationPassword, databaseName);
 const pool = new Pool({ connectionString });
 
-const schemaFilePath = path.resolve("db/init/visitmi.sql");
+const configuredSchemaFile = process.env.VISITMI_SCHEMA_FILE;
+if (configuredSchemaFile && process.env.NODE_ENV !== "test") {
+  throw new Error("VISITMI_SCHEMA_FILE overrides are permitted only in NODE_ENV=test.");
+}
+const schemaFilePath = path.resolve(configuredSchemaFile || "db/init/visitmi.sql");
 const migrationFilePath = path.resolve("db/init/visitmi_migration.sql");
 const securityMigrationFilePath = path.resolve("db/migrations/001_security_and_constraints.sql");
 const employeeVehiclesMigrationFilePath = path.resolve("db/migrations/003_employee_vehicles.sql");
 const employeeTenantMigrationFilePath = path.resolve("db/migrations/004_employee_tenant_backfill.sql");
+const appointmentValidationMigrationFilePath = path.resolve("db/migrations/005_validate_appointment_constraints.sql");
+const approvalTokensMigrationFilePath = path.resolve("db/migrations/006_appointment_approval_tokens.sql");
+const tenantRelationshipsMigrationFilePath = path.resolve("db/migrations/007_tenant_relationship_constraints.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
 const employeeVehiclesMigrationSql = fs.readFileSync(employeeVehiclesMigrationFilePath, "utf8");
 const employeeTenantMigrationSql = fs.readFileSync(employeeTenantMigrationFilePath, "utf8");
+const appointmentValidationMigrationSql = fs.readFileSync(appointmentValidationMigrationFilePath, "utf8");
+const approvalTokensMigrationSql = fs.readFileSync(approvalTokensMigrationFilePath, "utf8");
+const tenantRelationshipsMigrationSql = fs.readFileSync(tenantRelationshipsMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -96,6 +106,9 @@ const run = async () => {
     await client.query(securityMigrationSql);
     await client.query(employeeVehiclesMigrationSql);
     await client.query(employeeTenantMigrationSql);
+    await client.query(appointmentValidationMigrationSql);
+    await client.query(approvalTokensMigrationSql);
+    await client.query(tenantRelationshipsMigrationSql);
     await applyConcurrentIndexes(client);
     console.log("✅ Database initialization completed.");
   } catch (err) {

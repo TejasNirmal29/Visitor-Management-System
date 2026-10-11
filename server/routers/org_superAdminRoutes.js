@@ -33,7 +33,7 @@ router.put('/update-employee/:id', protect, authorize('admin'),updateEmployee)
 router.put('/update-user/:id', protect, authorize('admin'), updateUser)
 router.delete('/delete-dept/:id', protect,authorize('admin'),deleteDeparment)
 router.delete('/delete-emp/:id', protect,authorize('admin'), deleteEmployee)
-router.get("/employee",getEmpbySearch)
+router.get("/employee", protect, authorize("admin", "user"), getEmpbySearch)
 router.get("/audits",protect, authorize('admin'),getAllAudits) //
 router.get('/vehicles/employees', protect, authorize('admin', 'user'), getEmployeeVehicles)
 router.get('/vehicles/employees/:userId', protect, authorize('admin', 'user'), getEmployeeVehiclesForUser)

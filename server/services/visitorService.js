@@ -5,6 +5,7 @@ import ApiError from "../utils/ApiError.js";
 import { sendEmail } from "../utils/mailer.js";
 import { getBackendUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
+import { issueAppointmentApprovalToken } from "./appointmentApproval.service.js";
 import { auditService } from "./audit.service.js";
 
 
@@ -140,7 +141,16 @@ const checkInService = async (
     ? org_plan.organization_admin_email
     : employee.email;
 
-  const approvalEmailHtml = (appointmentId) => `
+  const approvalEmailHtml = async (appointmentId) => {
+    const approveToken = await issueAppointmentApprovalToken(appointmentId, org_plan.organization_id, true);
+    const rejectToken = await issueAppointmentApprovalToken(appointmentId, org_plan.organization_id, false);
+    const approveUrl = new URL(`/api/v1/employee/is-approve/${appointmentId}`, backendUrl);
+    approveUrl.searchParams.set("is_approve", "true");
+    approveUrl.searchParams.set("token", approveToken);
+    const rejectUrl = new URL(`/api/v1/employee/is-approve/${appointmentId}`, backendUrl);
+    rejectUrl.searchParams.set("is_approve", "false");
+    rejectUrl.searchParams.set("token", rejectToken);
+    return `
     <p>Hi ${escapeHtml(isOtherPerson ? org_plan.organization_admin_first_name || "Admin" : employee.first_name)}${isOtherPerson ? "" : ` ${escapeHtml(employee.last_name)}`}</p>
     <p>${escapeHtml(first_name)} ${escapeHtml(last_name)} (${escapeHtml(company)}) wants to meet ${isOtherPerson ? "a person not listed as an employee" : "you"}.</p>
     ${isOtherPerson ? `<p><strong>Person to meet:</strong> ${escapeHtml(other_person_name.trim())}${other_person_email?.trim() ? `<br><strong>Email:</strong> ${escapeHtml(other_person_email.trim())}` : ""}<br><strong>Phone:</strong> ${escapeHtml(other_person_phone.trim())}</p>` : ""}
@@ -149,16 +159,17 @@ const checkInService = async (
     <p><strong>Email:</strong> ${escapeHtml(email)}</p>
     <p><strong>Phone:</strong> ${escapeHtml(phone)}</p>
     <div style="text-align:center; margin-top:25px;">
-      <a href="${escapeHtml(backendUrl)}/api/v1/employee/is-approve/${appointmentId}?is_approve=true&&org_slug=${org_plan.slug}"
+      <a href="${escapeHtml(approveUrl.toString())}"
         style="background:#10b981;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;margin-right:10px;display:inline-block;font-weight:bold;">
         Approve
       </a>
-      <a href="${escapeHtml(backendUrl)}/api/v1/employee/is-approve/${appointmentId}?is_approve=false&&org_slug=${org_plan.slug}"
+      <a href="${escapeHtml(rejectUrl.toString())}"
         style="background:#ef4444;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:bold;">
         Deny
       </a>
     </div>
-  `;
+    `;
+  };
 
   const createAppointment = async (tx) => {
     // Serialize first-time profile creation for this tenant/email across app replicas.
@@ -253,7 +264,7 @@ const checkInService = async (
   const notificationResult = await sendApprovalNotification({
       to: approvalRecipient,
       subject: "Appointment Check-In",
-      html: approvalEmailHtml(created.appointment[0].id),
+      html: await approvalEmailHtml(created.appointment[0].id),
     });
   const emailNotificationSent = notificationResult.success;
   if (!emailNotificationSent) {
