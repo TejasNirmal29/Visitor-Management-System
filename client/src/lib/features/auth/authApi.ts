@@ -238,9 +238,10 @@ export const authApi = api.injectEndpoints({
             extraOptions: { skipToast: true },
         }),
         setupAuthenticator: builder.mutation<AuthenticatorSetupResponse, { reauthToken: string }>({
-            query: () => ({
+            query: (body) => ({
                 url: "/api/v1/auth/2fa/setup",
                 method: "POST",
+                body,
             }),
         }),
         cancelAuthenticatorSetup: builder.mutation<unknown, void>({
