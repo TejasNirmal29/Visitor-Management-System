@@ -78,7 +78,7 @@ import {
 import {
     selectUser,
 } from "@/lib/features/auth/authSlice";
-import { toast } from "sonner";
+import { notify as toast } from "@/lib/utils/toasts";
 
 // ─────────────────────────────────────
 // SCHEMA

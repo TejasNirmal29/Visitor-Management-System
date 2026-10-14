@@ -1,0 +1,149 @@
+import { useRef, useState } from "react";
+import { useLocation, useParams } from "react-router-dom";
+import { useReactToPrint } from "react-to-print";
+import { CalendarDays, Car, Clock3, Laptop, LoaderCircle, Mail, Phone, Printer, RefreshCw, UserRound, type LucideIcon } from "lucide-react";
+import { format, parseISO } from "date-fns";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import AdminSubHeader from "@/components/AdminSubHeader";
+import SetPassIdDialog from "@/components/appointment/SetPassIdDialog";
+import VisitorPassCard, { VISITOR_PASS_PRINT_PAGE_STYLE } from "@/components/appointment/VisitorPassCard";
+import { useGetAppointmentByIdQuery } from "@/lib/features/appointment/appointmentApi";
+import { resolveImageUrl } from "@/lib/utils/helperFunctions";
+
+function InfoCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border bg-card p-5 shadow-sm">
+      <h2 className="mb-4 text-base font-semibold">{title}</h2>
+      <div className="space-y-4">{children}</div>
+    </section>
+  );
+}
+
+function Info({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value?: string | null }) {
+  return (
+    <div className="flex min-w-0 items-start gap-3">
+      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="text-xs text-muted-foreground">{label}</p>
+        <p className="break-words text-sm font-medium">{value?.trim() || "—"}</p>
+      </div>
+    </div>
+  );
+}
+
+export default function AppointmentDetailsPage() {
+  const { appointmentId = "" } = useParams();
+  const location = useLocation();
+  const listPath = location.pathname.replace(/\/[^/]+\/?$/, "");
+  const { data, isLoading, isError, refetch } = useGetAppointmentByIdQuery(appointmentId, { skip: !appointmentId });
+  const [isPassDialogOpen, setIsPassDialogOpen] = useState(false);
+  const passCardRef = useRef<HTMLDivElement>(null);
+  const appointment = data?.data;
+  const visitorName = [appointment?.visitor_first_name, appointment?.visitor_last_name].filter(Boolean).join(" ") || "Visitor";
+  const hostName = appointment?.other_person_name || [appointment?.employee_first_name, appointment?.employee_last_name].filter(Boolean).join(" ") || "—";
+  const passId = appointment?.pass_id?.trim() || "";
+  const canPrintPass = Boolean(appointment?.is_approve && !appointment.is_rejected && passId);
+  const canAssignPass = Boolean(appointment?.is_approve && !appointment.is_rejected && !appointment.check_out && !passId);
+  const photoUrl = appointment?.visitor_img ? resolveImageUrl(appointment.visitor_img) : "";
+
+  const printPass = useReactToPrint({
+    contentRef: passCardRef,
+    documentTitle: `Visitor Pass ${passId || appointmentId.slice(0, 8)}`,
+    pageStyle: VISITOR_PASS_PRINT_PAGE_STYLE,
+  });
+
+  if (isLoading) {
+    return <>
+      <AdminSubHeader showBack to={listPath} heading="Appointment Details" subh="Loading appointment information" />
+      <main className="mx-auto flex min-h-64 max-w-7xl items-center justify-center gap-2 p-4 text-muted-foreground sm:p-6" role="status"><LoaderCircle className="size-5 animate-spin" />Loading appointment…</main>
+    </>;
+  }
+
+  if (isError || !appointment) {
+    return (
+      <>
+        <AdminSubHeader showBack to={listPath} heading="Appointment Details" subh="Visitor and appointment information" />
+        <main className="mx-auto max-w-7xl space-y-4 p-4 sm:p-6">
+        <section className="rounded-xl border p-8 text-center" role="alert">
+          <h1 className="text-lg font-semibold">Appointment details unavailable</h1>
+          <p className="mt-2 text-sm text-muted-foreground">The appointment may have been removed, or you may not have access to it.</p>
+          <Button className="mt-4" variant="outline" onClick={() => void refetch()}><RefreshCw className="size-4" />Try again</Button>
+        </section>
+        </main>
+      </>
+    );
+  }
+
+  const status = appointment.check_out ? "Checked out" : appointment.is_rejected ? "Rejected" : appointment.is_approve ? "Approved" : "Pending";
+  const statusClass = appointment.check_out ? "bg-gray-100 text-gray-700" : appointment.is_rejected ? "bg-red-100 text-red-800" : appointment.is_approve ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900";
+
+  return (
+    <>
+      <AdminSubHeader
+        showBack
+        to={listPath}
+        heading="Appointment Details"
+        subh={`${visitorName} · ${appointment.is_preschedule ? "Pre-scheduled visit" : "Walk-in visit"}`}
+      />
+      <main className="mx-auto max-w-7xl space-y-5 p-4 pb-10 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Badge className={statusClass}>{status}</Badge>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+        <div className="space-y-5">
+          <InfoCard title="Visitor">
+            <div className="flex items-center gap-4">
+              {photoUrl ? <img src={photoUrl} alt={`${visitorName} visitor photo`} className="size-16 rounded-lg border object-cover" /> : <div className="flex size-16 items-center justify-center rounded-lg bg-muted"><UserRound className="size-7 text-muted-foreground" /></div>}
+              <div className="min-w-0"><p className="break-words text-lg font-semibold">{visitorName}</p><p className="text-sm text-muted-foreground">{appointment.company || "Visitor"}</p></div>
+            </div>
+            <Info icon={Mail} label="Email" value={appointment.visitor_email} />
+            <Info icon={Phone} label="Phone" value={appointment.visitor_phone} />
+            <Info icon={UserRound} label="Position" value={appointment.visitor_position} />
+          </InfoCard>
+
+          <InfoCard title="Host">
+            <Info icon={UserRound} label={appointment.other_person_name ? "Person to meet" : "Employee"} value={hostName} />
+            <Info icon={Mail} label="Email" value={appointment.other_person_email || appointment.employee_email} />
+            <Info icon={Phone} label="Phone" value={appointment.other_person_phone || appointment.employee_phone} />
+            {appointment.other_department && <Info icon={UserRound} label="Department" value={appointment.other_department} />}
+          </InfoCard>
+
+          <InfoCard title="Visit">
+            <Info icon={CalendarDays} label="Scheduled" value={appointment.date_time ? format(parseISO(appointment.date_time), "dd MMM yyyy") : null} />
+            <Info icon={Clock3} label="Time" value={appointment.date_time ? format(parseISO(appointment.date_time), "hh:mm a") : null} />
+            <Info icon={Clock3} label="Checked in" value={appointment.check_in ? format(parseISO(appointment.check_in), "dd MMM yyyy, hh:mm a") : "Not checked in"} />
+            <Info icon={Clock3} label="Checked out" value={appointment.check_out ? format(parseISO(appointment.check_out), "dd MMM yyyy, hh:mm a") : "Not checked out"} />
+          </InfoCard>
+
+          {(appointment.is_laptop || appointment.is_vehicle) && <InfoCard title="Registered items">
+            {appointment.is_laptop && <><Info icon={Laptop} label="Laptop" value={[appointment.laptop_make, appointment.laptop_model].filter(Boolean).join(" ")} /><Info icon={Laptop} label="Serial number" value={appointment.laptop_serial_no} /></>}
+            {appointment.is_vehicle && <Info icon={Car} label="Vehicle number" value={appointment.vehicle_no} />}
+          </InfoCard>}
+        </div>
+
+        <div className="space-y-4">
+          <InfoCard title="Visitor pass">
+            {appointment.is_rejected ? (
+              <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">This appointment was rejected. No visitor pass can be issued.</p>
+            ) : !appointment.is_approve ? (
+              <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Approve the appointment before issuing a visitor pass.</p>
+            ) : !passId ? (
+              <div className="space-y-3"><p className="text-sm text-muted-foreground">No visit pass ID has been assigned to this appointment yet.</p>{canAssignPass && <Button onClick={() => setIsPassDialogOpen(true)}>Assign pass ID</Button>}</div>
+            ) : (
+              <>
+                <VisitorPassCard appointment={appointment} cardRef={passCardRef} />
+                <p className="break-all rounded-md bg-muted px-3 py-2 text-sm"><span className="font-semibold">Visit pass ID: </span>{passId}</p>
+                {canPrintPass && <Button variant="outline" onClick={printPass}><Printer className="size-4" />Print visitor pass</Button>}
+              </>
+            )}
+          </InfoCard>
+        </div>
+      </div>
+
+      <SetPassIdDialog open={isPassDialogOpen} onOpenChange={setIsPassDialogOpen} appointment={appointment} />
+      </main>
+    </>
+  );
+}

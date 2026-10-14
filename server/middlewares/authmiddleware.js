@@ -1,4 +1,4 @@
-import jwt, { decode } from "jsonwebtoken"
+import jwt from "jsonwebtoken"
 import asyncHandler from "../utils/asyncHandler.js"
 import sql from "../db/database.js"// your postgres connection
 import ApiError from "../utils/ApiError.js";
@@ -18,7 +18,7 @@ const protect = asyncHandler(async (req, res, next) => {
   }
 
   const users = await sql`
-        SELECT u."id", u."first_name", u."last_name", u."last_login", u."phone", u."email", u."created_at", u."role", u."organization_id", u."is_active",
+        SELECT u."id", u."first_name", u."last_name", u."last_login", u."phone", u."email", u."created_at", u."role", u."organization_id", u."is_active", u.session_version,
                o.is_active AS organization_is_active, p.is_active AS plan_is_active
         FROM "Users" u
         LEFT JOIN "Organizations" o ON o.id = u.organization_id
@@ -29,6 +29,10 @@ const protect = asyncHandler(async (req, res, next) => {
   if (!users.length) {
     res.status(401);
     throw new Error('User not found');
+  }
+
+  if (Number(decoded.sessionVersion ?? 0) !== Number(users[0].session_version ?? 0)) {
+    throw new ApiError(401, "Session has been revoked. Please sign in again.");
   }
 
   if (users[0].organization_id && (!users[0].organization_is_active || !users[0].plan_is_active)) {
@@ -59,7 +63,7 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
 
   const [user] = await sql`
     SELECT u.id, u.first_name, u.last_name, u.last_login, u.phone, u.email,
-           u.created_at, u.role, u.organization_id, u.is_active,
+           u.created_at, u.role, u.organization_id, u.is_active, u.session_version,
            o.is_active AS organization_is_active, p.is_active AS plan_is_active
     FROM "Users" u
     LEFT JOIN "Organizations" o ON o.id = u.organization_id
@@ -67,6 +71,7 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
     WHERE u.id = ${decoded.id} AND u.is_active = true
   `;
   if (!user) return next();
+  if (Number(decoded.sessionVersion ?? 0) !== Number(user.session_version ?? 0)) return next();
   if (user.organization_id && (!user.organization_is_active || !user.plan_is_active)) {
     return next();
   }

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
 import {
   Dialog,
@@ -21,6 +21,7 @@ import type { AppointmentRow } from "@/types";
 import { useSetPassIdMutation } from "@/lib/features/appointment/appointmentApi";
 
 import { CustomInputField } from "@/components/form/FormFields";
+import { notify } from "@/lib/utils/toasts";
 
 type FormValues = {
   pass_id: string;
@@ -38,12 +39,9 @@ export default function SetPassIdDialog({
   appointment,
 }: SetPassIdDialogProps) {
   
-  console.log("SetPassIdDialog");
-  
   const {
     control,
     handleSubmit,
-    watch,
     reset,
   } = useForm<FormValues>({
     defaultValues: {
@@ -51,7 +49,8 @@ export default function SetPassIdDialog({
     },
   });
 
-  const passId = watch("pass_id");
+  const passId = useWatch({ control, name: "pass_id" }) ?? "";
+  const hasAssignedPassId = typeof appointment?.pass_id === "string" && appointment.pass_id.trim().length > 0;
 
   const [
     setPassIdMutation,
@@ -59,17 +58,26 @@ export default function SetPassIdDialog({
   ] = useSetPassIdMutation();
 
   useEffect(() => {
+    if (open && hasAssignedPassId) {
+      reset({ pass_id: "" });
+      onOpenChange(false);
+      return;
+    }
     if (!open) {
       reset({
         pass_id: "",
       });
     }
-  }, [open, reset]);
+  }, [hasAssignedPassId, open, onOpenChange, reset]);
 
   const onSubmit = async (
     data: FormValues
   ) => {
     if (!appointment) return;
+    if (hasAssignedPassId) {
+      onOpenChange(false);
+      return;
+    }
 
     try {
       await setPassIdMutation({
@@ -79,13 +87,12 @@ export default function SetPassIdDialog({
       }).unwrap();
 
       reset();
-
       onOpenChange(false);
+      notify.success("Visit pass ID assigned.");
     } catch (error) {
-      console.error(
-        "Failed to set visitor id",
-        error
-      );
+      if (typeof error === "object" && error !== null && "status" in error && error.status === 409) {
+        onOpenChange(false);
+      }
     }
   };
 
@@ -97,11 +104,11 @@ export default function SetPassIdDialog({
       <DialogContent className="sm:max-w-md gap-2">
         <DialogHeader>
           <DialogTitle>
-            Set Visitor's Visitor ID
+            Assign a visit pass ID
           </DialogTitle>
 
           <DialogDescription>
-            Assign a visitor ID for{" "}
+            Assign a visit-specific pass ID for{" "}
             <span className="font-medium text-black">
               {
                 appointment?.visitor_first_name
@@ -111,8 +118,7 @@ export default function SetPassIdDialog({
               }
             </span>
             . This pass will be used
-            during visitor entry and
-            checkout.
+              to identify this appointment during check-in and checkout. A returning visitor may have a different pass ID for each visit.
           </DialogDescription>
         </DialogHeader>
 
@@ -148,12 +154,12 @@ export default function SetPassIdDialog({
           <CustomInputField
             name="pass_id"
             control={control}
-            label="Visitor ID"
+            label="Visit pass ID"
             placeholder="8787828"
             required
             rules={{
               required:
-                "Visitor ID is required",
+                "Visit pass ID is required",
               // pattern: {
               //   value: /^P-\d{4}$/,
               //   message:
@@ -183,13 +189,13 @@ export default function SetPassIdDialog({
             <Button
               type="submit"
               className="bg-maroon hover:bg-maroon-dark"
-              disabled={isLoading || !passId.trim()}
+              disabled={isLoading || hasAssignedPassId || !passId.trim()}
             >
               {isLoading && (
                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />
               )}
 
-              Set Visitor ID
+              Assign pass ID
             </Button>
           </div>
         </form>

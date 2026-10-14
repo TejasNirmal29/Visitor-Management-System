@@ -18,6 +18,7 @@ const AuthenticatorSettings = lazy(() => import("./AuthenticatorSettings"));
 const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
 
 import { useSelector } from "react-redux";
+import { useSearchParams } from "react-router-dom";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { homePathForRole } from "@/contants";
 
@@ -37,6 +38,7 @@ type NavItem = {
 
 export default function Settings() {
   const user = useSelector(selectUser);
+  const [searchParams] = useSearchParams();
   const role = user?.role;
   const isOrgAdmin = role === "admin";
   const isSuperAdmin = role === "super_admin";
@@ -82,7 +84,11 @@ export default function Settings() {
   };
 
   const [active, setActive] = useState<SectionKey>(
-    isOrgAdmin ? "organization" : "profile",
+    searchParams.has("status")
+      ? "calendar"
+      : isOrgAdmin
+        ? "organization"
+        : "profile",
   );
 
   return (
@@ -99,7 +105,11 @@ export default function Settings() {
           <h1 className="text-base sm:text-lg truncate">Settings</h1>
 
           <p className="text-xs sm:text-sm text-gray-500 leading-tight">
-            Manage your account, platform config and notification preferences
+            {isOrgAdmin
+              ? "Manage your account and organization settings."
+              : isSuperAdmin
+                ? "Manage your account and platform settings."
+                : "Manage your account settings."}
           </p>
         </div>
       </div>

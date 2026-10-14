@@ -43,17 +43,19 @@ export default function OTPVerification({
     className = "",
 }: OTPVerificationProps) {
     const { pathname } = useLocation();
-    console.log("pathname", pathname);
     return (
 <>
     <div className={`flex flex-col gap-4 ${pathname !== '/' && 'sm:flex-row'} sm:items-center`}>
         
         {/* OTP Inputs */}
-        <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+        <div role="group" aria-label="Six-digit verification code" className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
             {otp.map((digit, index) => (
                 <Input
                     key={index}
                     id={`otp-${index}`}
+                    aria-label={`Verification code digit ${index + 1} of 6`}
+                    aria-posinset={index + 1}
+                    aria-setsize={6}
                     value={digit}
                     maxLength={1}
                     inputMode="numeric"
@@ -62,16 +64,16 @@ export default function OTPVerification({
                         h-9 w-9
                         sm:h-10 sm:w-10
                         text-center
-                        border-[#c5c5ce]
+                        border-input
                         font-semibold
                         rounded-md
                         text-sm
-                        text-[#1a1a2e]
-                        bg-[#fafafa]
+                        text-foreground
+                        bg-background
                         transition-all
                         duration-200
-                        focus:ring-2
-                        focus:ring-maroon
+                        focus-visible:ring-2
+                        focus-visible:ring-ring
                     "
                     onChange={(e) => {
                         const value =
@@ -92,6 +94,18 @@ export default function OTPVerification({
 
                             (next as HTMLInputElement)?.focus();
                         }
+                    }}
+                    onPaste={(event) => {
+                        const pasted = event.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+                        if (!pasted) return;
+                        event.preventDefault();
+                        const nextOtp = [...otp];
+                        pasted.split("").forEach((digit, digitIndex) => {
+                            if (index + digitIndex < 6) nextOtp[index + digitIndex] = digit;
+                        });
+                        setOtp(nextOtp);
+                        const focusIndex = Math.min(index + pasted.length, 5);
+                        document.getElementById(`otp-${focusIndex}`)?.focus();
                     }}
                     onKeyDown={(e) => {
                         if (e.key === "Backspace") {
@@ -136,15 +150,10 @@ export default function OTPVerification({
                 otp.join("").length !== 6 ||
                 verifyOtpLoading
             }
-            className="
-                w-full
-                sm:w-auto
-                bg-maroon
-                hover:bg-maroon-dark
-            "
+            className="w-full bg-maroon hover:bg-maroon-dark sm:w-auto"
         >
             {verifyOtpLoading
-                ? <Loader2 className="w-5 h-5 animate-spin" />
+                ? <><Loader2 className="size-4 animate-spin" aria-hidden="true" /><span>Verifying…</span></>
                 : verifyButtonText}
         </Button>
     </div>
@@ -173,7 +182,7 @@ export default function OTPVerification({
             className="
                 h-auto
                 p-0
-                text-[#8b1a30]
+            text-primary
             "
         >
             {resendLoading

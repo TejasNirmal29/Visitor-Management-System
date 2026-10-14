@@ -41,6 +41,8 @@ let testDatabase;
 let issueEmailOtp;
 let consumeEmailOtp;
 let verifyEmailOtp;
+let issueTotpLoginChallenge;
+let verifyTotpLoginChallenge;
 
 before(async () => {
   const connection = parseConnection();
@@ -74,11 +76,27 @@ before(async () => {
     )
   `;
   await db`CREATE TABLE "OtpProtectedActions" (id bigserial PRIMARY KEY, email text NOT NULL)`;
+  await db`CREATE TABLE "Organizations" (id uuid PRIMARY KEY, is_active boolean DEFAULT true, plan_id uuid)`;
+  await db`CREATE TABLE "Plans" (id uuid PRIMARY KEY, is_active boolean DEFAULT true)`;
   await db`CREATE TABLE "Users" (
-    id uuid PRIMARY KEY, organization_id uuid, is_2fa_enabled boolean NOT NULL DEFAULT false,
+    id uuid PRIMARY KEY, organization_id uuid, is_active boolean NOT NULL DEFAULT true,
+    is_2fa_enabled boolean NOT NULL DEFAULT false,
     totp_secret text, totp_secret_enc text, totp_attempts integer NOT NULL DEFAULT 0,
+    totp_pending_secret_enc text, totp_pending_expires_at timestamptz,
+    session_version bigint NOT NULL DEFAULT 0,
     totp_locked_until timestamptz, totp_last_verified_step bigint
   )`;
+  await db`
+    CREATE TABLE "TotpLoginChallenges" (
+      challenge_hash character(64) PRIMARY KEY,
+      user_id uuid NOT NULL REFERENCES "Users"(id) ON DELETE CASCADE,
+      purpose text NOT NULL CHECK (purpose = 'totp_login'),
+      session_version bigint NOT NULL,
+      expires_at timestamptz NOT NULL,
+      consumed_at timestamptz,
+      created_at timestamptz NOT NULL DEFAULT now()
+    )
+  `;
   await db`
     CREATE UNIQUE INDEX "EmailOtp_email_organization_key"
     ON "EmailOtp" (
@@ -87,6 +105,7 @@ before(async () => {
     )
   `;
   ({ issueEmailOtp, consumeEmailOtp, verifyEmailOtp } = await import("../services/emailOtp.service.js"));
+  ({ issueTotpLoginChallenge, verifyTotpLoginChallenge } = await import("../services/totpLoginChallenge.service.js"));
 });
 
 after(async () => {
@@ -224,6 +243,73 @@ test("authenticator OTPs are limited, account scoped, and replay protected under
   const [locked] = await db`SELECT totp_attempts, totp_locked_until FROM "Users" WHERE id = ${limitedUserId}`;
   assert.equal(locked.totp_attempts, 5);
   assert.ok(new Date(locked.totp_locked_until) > new Date());
+});
+
+const createTotpLoginFixture = async (userId) => {
+  const secret = authenticator.generateSecret();
+  await db`INSERT INTO "Users" (id, is_2fa_enabled, totp_secret, session_version)
+    VALUES (${userId}, true, ${secret}, 4)`;
+  return { secret, challengeId: await issueTotpLoginChallenge({ id: userId, session_version: 4 }) };
+};
+
+test("TOTP login challenge succeeds once and rejects a second use", async () => {
+  const userId = "20000000-0000-4000-8000-000000000004";
+  const { secret, challengeId } = await createTotpLoginFixture(userId);
+  assert.match(challengeId, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(challengeId.includes("."), false);
+
+  const user = await verifyTotpLoginChallenge(challengeId, authenticator.generate(secret));
+  assert.equal(user.id, userId);
+  const [record] = await db`SELECT consumed_at FROM "TotpLoginChallenges" WHERE user_id = ${userId}`;
+  assert.ok(record.consumed_at);
+  await assert.rejects(verifyTotpLoginChallenge(challengeId, authenticator.generate(secret)), /invalid or expired/i);
+});
+
+test("concurrent TOTP login challenge verification can issue only one success", async () => {
+  const userId = "20000000-0000-4000-8000-000000000005";
+  const { secret, challengeId } = await createTotpLoginFixture(userId);
+  const code = authenticator.generate(secret);
+  const results = await Promise.allSettled([
+    verifyTotpLoginChallenge(challengeId, code),
+    verifyTotpLoginChallenge(challengeId, code),
+  ]);
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(results.filter((result) => result.status === "rejected").length, 1);
+});
+
+test("expired TOTP login challenges are rejected", async () => {
+  const userId = "20000000-0000-4000-8000-000000000006";
+  const { secret, challengeId } = await createTotpLoginFixture(userId);
+  await db`UPDATE "TotpLoginChallenges" SET expires_at = NOW() - INTERVAL '1 second' WHERE user_id = ${userId}`;
+  await assert.rejects(verifyTotpLoginChallenge(challengeId, authenticator.generate(secret)), /invalid or expired/i);
+});
+
+test("TOTP login challenge is invalidated when the account session version changes", async () => {
+  const userId = "20000000-0000-4000-8000-000000000007";
+  const { secret, challengeId } = await createTotpLoginFixture(userId);
+  await db`UPDATE "Users" SET session_version = session_version + 1 WHERE id = ${userId}`;
+  await assert.rejects(verifyTotpLoginChallenge(challengeId, authenticator.generate(secret)), /invalid or expired/i);
+});
+
+test("pending authenticator setup expires and only valid confirmation promotes its encrypted secret", async () => {
+  process.env.APP_ENCRYPTION_KEY = crypto.randomBytes(32).toString("hex");
+  const { encryptSecret } = await import("../utils/cryptoSecrets.js");
+  const { verifySetupService } = await import("../services/auth.service.js");
+  const userId = "20000000-0000-4000-8000-000000000003";
+  const secret = authenticator.generateSecret();
+  const encrypted = encryptSecret(secret, userId);
+  await db`INSERT INTO "Users" (id, is_2fa_enabled, totp_pending_secret_enc, totp_pending_expires_at)
+    VALUES (${userId}, false, ${encrypted}, NOW() - INTERVAL '1 second')`;
+  const code = authenticator.generate(secret);
+  await assert.rejects(verifySetupService(userId, code), /setup expired/i);
+  await db`UPDATE "Users" SET totp_pending_expires_at = NOW() + INTERVAL '10 minutes' WHERE id = ${userId}`;
+  await verifySetupService(userId, code);
+  const [enabled] = await db`SELECT is_2fa_enabled, totp_secret_enc, totp_pending_secret_enc, session_version FROM "Users" WHERE id = ${userId}`;
+  assert.equal(enabled.is_2fa_enabled, true);
+  assert.equal(enabled.totp_secret_enc, encrypted);
+  assert.equal(enabled.totp_pending_secret_enc, null);
+  assert.equal(Number(enabled.session_version), 1);
+  await assert.rejects(verifySetupService(userId, code), /already enabled/i);
 });
 
 test("migration 002 only schedules drops for catalog-invalid named indexes", async () => {

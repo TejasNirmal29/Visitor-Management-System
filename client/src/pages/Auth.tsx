@@ -21,7 +21,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { signInSchema } from "@/schema/signInSchema";
 import OTPVerification from "@/components/OTPVerification";
 import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
-import { toast } from "sonner";
+import { notify as toast } from "@/lib/utils/toasts";
 
 type SignFormValues = z.infer<typeof signInSchema>;
 
@@ -68,6 +68,7 @@ export default function Auth() {
       const response = await login(data).unwrap();
       if (response?.data?.otpRequired) {
         setEmail(data.email);
+        setLoginToken(response.data.loginToken ?? "");
 
         setStep("otp");
 
@@ -96,6 +97,7 @@ export default function Auth() {
       const response = await verifyOtp({
         email,
         otp: otp.join(""),
+        loginToken,
       }).unwrap();
 
       const user = response.data as User;
@@ -144,6 +146,7 @@ export default function Auth() {
     try {
       await resendOtp({
         email,
+        loginToken,
       }).unwrap();
 
       // clear otp

@@ -5,6 +5,8 @@ import { sendEmail } from "../utils/mailer.js";
 import { scheduleEvent } from "../config/googleCalender.js";
 import { auditService } from "./audit.service.js";
 import escapeHtml from "../utils/escapeHtml.js";
+import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
+import { logSafeError } from "../utils/safeLogger.js";
 
 const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, org_slug) => {
   const [org] = await sql`
@@ -17,7 +19,11 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, 
       UPDATE "Appointments"
       SET 
         "is_approve" = ${is_approve},
-        "is_rejected" = ${!is_approve}
+        "is_rejected" = ${!is_approve},
+        "pass_id" = CASE
+          WHEN ${is_approve} THEN COALESCE(NULLIF(BTRIM("pass_id"), ''), 'VIS-' || UPPER(SUBSTRING(REPLACE(gen_random_uuid()::text, '-', '') FROM 1 FOR 16)))
+          ELSE "pass_id"
+        END
       WHERE "id" = ${appointment_id} 
       AND COALESCE("is_approve", FALSE) = FALSE
       AND COALESCE("is_rejected", FALSE) = FALSE
@@ -112,6 +118,17 @@ const preScheduleService = async (
   { visitors, date_time, employee_email, login_user, other_host },
   ip, plan
 ) => {
+  if (other_host) {
+    other_host = {
+      ...other_host,
+      name: normalizePersonName(other_host.name, "Person to meet"),
+      phone: normalizeIndianPhone(other_host.phone),
+      email: other_host.email?.trim().toLowerCase() || null,
+    };
+    if (other_host.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(other_host.email)) {
+      throw new ApiError(400, "Enter a valid other host email address");
+    }
+  }
   let employee = null;
   if (!other_host) [employee] = await sql`
         SELECT
@@ -281,7 +298,7 @@ const preScheduleService = async (
       failed: 0,
     };
   } catch (calendarError) {
-    console.warn("Calendar invitation unavailable; sending email invitations instead:", calendarError.message);
+    logSafeError("calendar_invitation_unavailable", calendarError, { operation: "schedule_preschedule" });
     const emailResults = await Promise.all(
       invitationRecipients.map((to) =>
         sendEmail({
@@ -300,7 +317,7 @@ const preScheduleService = async (
       failed: invitationRecipients.length - sent,
     };
     if (emailResults.some((result) => !result.success)) {
-      console.error("One or more preschedule email invitations failed", emailResults.filter((result) => !result.success));
+      logSafeError("preschedule_email_delivery_failed", null, { operation: "send_preschedule_emails" });
     }
   }
 

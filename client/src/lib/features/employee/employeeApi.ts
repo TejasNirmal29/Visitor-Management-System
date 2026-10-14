@@ -16,6 +16,13 @@ export interface VehiclePayload {
   color?: string;
   notes?: string;
 }
+export interface OrganizationAdminPayload {
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string;
+  birth_date?: string | null;
+}
 export interface VehicleListResponse<T> {
   data: {
     data: T[];
@@ -172,6 +179,23 @@ export const employeeApi = api.injectEndpoints({
       }),
 
       invalidatesTags: ["Employees"],
+      extraOptions: { skipToast: true },
+    }),
+
+    addOrganizationAdmin: builder.mutation<{ data: Employee }, OrganizationAdminPayload>({
+      query: (body) => ({ url: "/api/v1/admin/organization-admins", method: "POST", body }),
+      invalidatesTags: ["Employees"],
+      extraOptions: { skipToast: true },
+    }),
+    updateOrganizationAdmin: builder.mutation<{ data: Employee }, { id: string; body: OrganizationAdminPayload }>({
+      query: ({ id, body }) => ({ url: `/api/v1/admin/organization-admins/${id}`, method: "PUT", body }),
+      invalidatesTags: ["Employees"],
+      extraOptions: { skipToast: true },
+    }),
+    deleteOrganizationAdmin: builder.mutation<{ data: Employee }, string>({
+      query: (id) => ({ url: `/api/v1/admin/organization-admins/${id}`, method: "DELETE" }),
+      invalidatesTags: ["Employees"],
+      extraOptions: { skipToast: true },
     }),
 
     updateEmployee: builder.mutation<
@@ -185,6 +209,7 @@ export const employeeApi = api.injectEndpoints({
       }),
 
       invalidatesTags: ["Employees"],
+      extraOptions: { skipToast: true },
     }),
 
     addDepartment: builder.mutation<Department, AddDepartmentPayload>({
@@ -213,6 +238,7 @@ export const employeeApi = api.injectEndpoints({
       }),
 
       invalidatesTags: ["Employees"],
+      extraOptions: { skipToast: true },
     }),
 
     importEmployees: builder.mutation<ImportEmployeeResponse, FormData>({
@@ -274,6 +300,7 @@ export const employeeApi = api.injectEndpoints({
     addEmployeeVehicle: builder.mutation<{ data: EmployeeVehicle }, { userId: string; vehicle: VehiclePayload }>({
       query: ({ userId, vehicle }) => ({ url: `/api/v1/admin/vehicles/employees/${userId}`, method: "POST", body: vehicle }),
       invalidatesTags: ["Employees"],
+      extraOptions: { skipToast: true },
     }),
     archiveEmployeeVehicle: builder.mutation<unknown, string>({
       query: (id) => ({ url: `/api/v1/admin/vehicles/employees/${id}`, method: "DELETE" }),
@@ -317,6 +344,9 @@ export interface VisitorVehicle {
 export const {
   useGetAllEmployeesQuery,
   useAddEmployeeMutation,
+  useAddOrganizationAdminMutation,
+  useUpdateOrganizationAdminMutation,
+  useDeleteOrganizationAdminMutation,
   useUpdateEmployeeMutation,
   useAddDepartmentMutation,
   useDeleteDepartmentMutation,
@@ -325,6 +355,7 @@ export const {
   useSearchEmployeesQuery,
   useGetGoogleCalendarStatusQuery,
   useGetEmployeeVehiclesQuery,
+  useLazyGetEmployeeVehiclesQuery,
   useGetEmployeeVehiclesForUserQuery,
   useGetVisitorVehiclesQuery,
   useAddEmployeeVehicleMutation,

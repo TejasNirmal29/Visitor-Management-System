@@ -17,14 +17,20 @@ import { userExistbyemailService,
     updateMeService,
     verifySetupService,
     setupAuthenticatorService,
+    cancelAuthenticatorSetupService,
     disableMFAService,
-    askAuthenticationWaysService,
     resetPasswordService,
     setAuthenticationWaysService
  } from "../services/auth.service.js";
-import { sendEmail } from "../utils/mailer.js";
+import { sendEmail, sendVerificationCodeEmail } from "../utils/mailer.js";
 import { error } from "console";
-import { issueEmailOtp, consumeEmailOtp, verifyEmailOtp, verifyAuthenticatorOtp, generateEmailOtp } from "../services/emailOtp.service.js";
+import { issueEmailOtp, releaseUndeliveredEmailOtp, consumeEmailOtp, verifyEmailOtp, verifyAuthenticatorOtp, generateEmailOtp } from "../services/emailOtp.service.js";
+import { issueTotpLoginChallenge, verifyTotpLoginChallenge } from "../services/totpLoginChallenge.service.js";
+import { createEmailLoginChallenge, verifyEmailLoginChallenge } from "../utils/emailLoginChallenge.js";
+import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
+import { encryptSecret } from "../utils/cryptoSecrets.js";
+import { authenticator } from "@otplib/preset-default";
+import QRCode from "qrcode";
 
 const authCookieOptions = {
     httpOnly: true,
@@ -35,7 +41,7 @@ const authCookieOptions = {
 };
 
 const setAuthCookie = (res, user) => {
-    const token = generateToken(user.id, user.email, user.role);
+    const token = generateToken(user.id, user.email, user.role, user.session_version);
     res.cookie("token", token, authCookieOptions);
 };
 
@@ -96,12 +102,18 @@ const registerUser = asyncHandler(async (req, res) => {
     }
 
     // Platform create-admin always creates a super_admin — never trust client role.
-    const user = await registerUserService({
-        ...req.body,
-        role: "super_admin",
-        birth_date: req.body.birth_date || null,
-        phone: req.body.phone || null,
-    })
+    let user;
+    try {
+        user = await registerUserService({
+            ...req.body,
+            role: "super_admin",
+            birth_date: req.body.birth_date || null,
+            phone: req.body.phone || null,
+        });
+    } catch (error) {
+        if (error?.code === "23505") throw new ApiError(409, "That email or phone number is already in use");
+        throw error;
+    }
 
     sendResponse(res, 201, user, "Platform admin registered successfully");
 })
@@ -109,28 +121,6 @@ const registerUser = asyncHandler(async (req, res) => {
 const loginUser = asyncHandler(async (req, res) => {
 
     const { email, password } = req.body;
-
-    // CHECK USER
-    const [userExists] = await userExistbyemailService(email);
-
-    if (!userExists) {
-
-        const audit_data = {
-            "ip": req.ip,
-            "action" : 'signin_failed',
-            "audit_record" :{
-                "email": email,
-                "error": "We couldn't find that account."
-            },
-        }
-
-        await auditService(audit_data)
-
-        throw new ApiError(
-            401,
-            "We couldn't find that account."
-        );
-    }
 
     // VALIDATE PASSWORD
     const user = await loginUserService(email, password, req.ip);
@@ -155,24 +145,24 @@ const loginUser = asyncHandler(async (req, res) => {
     }
 
     if (user.is_2fa_enabled) {
-      const loginToken = jwt.sign(
-        { userId: user.id, purpose: "2fa" },
-        process.env.JWT_SECRET,
-        { expiresIn: "5m" },
-      );
+      const loginToken = await issueTotpLoginChallenge(user);
       return sendResponse(res, 200, { requires2FA: true, loginToken }, "Enter your authenticator code");
     }
 
     if (user.is_otp_authentication_email) {
+      const loginToken = createEmailLoginChallenge(user);
       const otp = generateEmailOtp();
-      await issueEmailOtp(user.email, otp, user.organization_id, "email_login");
-      const emailResult = await sendEmail({
+      const otpIssue = await issueEmailOtp(user.email, otp, user.organization_id, "email_login");
+      const emailResult = await sendVerificationCodeEmail({
         to: user.email,
-        subject: "Your VisitMI sign-in code",
-        html: `<p>Use this code to finish signing in:</p><p style="font-size:24px;font-weight:bold;letter-spacing:6px">${otp}</p><p>This code expires in 5 minutes.</p>`,
+        code: otp,
+        purpose: "email_login",
       });
-      if (!emailResult.success) throw new ApiError(503, "Could not send a sign-in code. Please try again.");
-      return sendResponse(res, 200, { otpRequired: true, email: user.email }, "Verification code sent");
+      if (!emailResult.success) {
+        await releaseUndeliveredEmailOtp(otpIssue);
+        throw new ApiError(503, "Could not send a sign-in code. Please try again.");
+      }
+      return sendResponse(res, 200, { otpRequired: true, email: user.email, loginToken }, "Verification code sent");
     }
 
     setAuthCookie(res, user);
@@ -192,6 +182,10 @@ const loginUser = asyncHandler(async (req, res) => {
 });
 
 const logoutUser = asyncHandler(async (req, res) => {
+    await sql`
+      UPDATE "Users" SET session_version = session_version + 1 WHERE id = ${req.user.id}
+    `;
+    disconnectUserSockets(req.user.id);
     res.clearCookie("token", {
         httpOnly: authCookieOptions.httpOnly,
         secure: authCookieOptions.secure,
@@ -217,9 +211,36 @@ const logoutUser = asyncHandler(async (req, res) => {
     sendResponse(res, 200, {}, "User logged out successfully");
 });
 
+const revokeSessions = asyncHandler(async (req, res) => {
+    const [account] = await sql`SELECT password, is_2fa_enabled FROM "Users" WHERE id = ${req.user.id} AND is_active = true`;
+    if (!account || !(await bcrypt.compare(String(req.body.password ?? ""), account.password))) {
+      throw new ApiError(401, "Password verification failed");
+    }
+    let nextVersion;
+    if (account.is_2fa_enabled) {
+      if (!/^\d{6}$/.test(String(req.body.otp ?? ""))) throw new ApiError(400, "Enter a current authenticator code to revoke sessions");
+      const verified = await verifyAuthenticatorOtp(req.user.id, req.body.otp, "totp_revoke", async (tx, user) => {
+        const [updated] = await tx`UPDATE "Users" SET session_version = session_version + 1 WHERE id = ${user.id} RETURNING session_version`;
+        return Number(updated.session_version);
+      });
+      nextVersion = verified.value;
+    } else {
+      const [updated] = await sql`UPDATE "Users" SET session_version = session_version + 1 WHERE id = ${req.user.id} RETURNING session_version`;
+      nextVersion = Number(updated.session_version);
+    }
+    setAuthCookie(res, { ...req.user, session_version: nextVersion });
+    disconnectUserSockets(req.user.id);
+    await auditService({ ip: req.ip, action: "sessions_revoked", audit_record: { user_id: req.user.id, message: "Existing sessions revoked after recent password verification" } }, req.user.organization_id);
+    sendResponse(res, 200, {}, "Other sessions have been revoked");
+});
+
 const changePassword = asyncHandler(async (req, res) => {
     const user = await changePasswordService(req.body, req.user, req.ip)
     if(user){
+        disconnectUserSockets(req.user.id);
+        if (user[0]?.session_version !== undefined) {
+            setAuthCookie(res, { ...req.user, session_version: user[0].session_version });
+        }
         const audit_data = {
             "ip": req.ip,
             "action" : 'change_password',
@@ -257,93 +278,105 @@ const changePassword = asyncHandler(async (req, res) => {
 
 
 const sendOtp = asyncHandler(async (req, res) => {
+    const email = String(req.body.email ?? "").trim().toLowerCase();
+    const isPasswordReset = req.body.type === "reset";
+    let user;
 
-    const { email } = req.body;
-
-    // CHECK USER
-    const [userExist] =
-        await userExistbyemailService(email);
-
-    if (!userExist) {
-
-        throw new ApiError(
-            404,
-            "User not found"
-        );
+    if (isPasswordReset) {
+      // Avoid account enumeration in the recovery request. The same generic
+      // response is returned whether an eligible account exists or not.
+      const matches = await sql`
+        SELECT id, email, organization_id
+        FROM "Users"
+        WHERE LOWER(BTRIM(email)) = ${email} AND is_active = true
+        LIMIT 2
+      `;
+      if (matches.length === 1) [user] = matches;
+    } else {
+      // Email login codes may only be issued using proof returned after a
+      // successful password check. A TOTP-enabled account never receives this
+      // alternative challenge; its password flow requires TOTP instead.
+      const challenge = verifyEmailLoginChallenge(req.body.loginToken, email);
+      [user] = await sql`
+        SELECT u.id, u.email, u.organization_id,
+               u.is_otp_authentication_email, u.is_2fa_enabled,
+               o.is_active AS organization_is_active,
+               p.is_active AS plan_is_active
+        FROM "Users" u
+        LEFT JOIN "Organizations" o ON o.id = u.organization_id
+        LEFT JOIN "Plans" p ON p.id = o.plan_id
+        WHERE u.id = ${challenge.userId}
+          AND LOWER(BTRIM(u.email)) = ${challenge.email}
+          AND u.is_active = true
+      `;
+      if (
+        !user || !user.is_otp_authentication_email || user.is_2fa_enabled ||
+        (user.organization_id && (!user.organization_is_active || !user.plan_is_active))
+      ) {
+        throw new ApiError(401, "Sign-in verification could not be completed. Please sign in again.");
+      }
     }
 
-    if (req.body.type !== "reset" && !userExist.is_otp_authentication_email) {
-        throw new ApiError(403, "Email sign-in codes are not enabled for this account");
+    if (user) {
+      const otp = generateEmailOtp();
+      const purpose = isPasswordReset ? "password_reset" : "email_login";
+      const otpIssue = await issueEmailOtp(user.email, otp, user.organization_id, purpose);
+      const emailResult = await sendVerificationCodeEmail({
+        to: user.email,
+        code: otp,
+        purpose,
+      });
+      if (!emailResult.success) {
+        await releaseUndeliveredEmailOtp(otpIssue);
+        if (!isPasswordReset) {
+          throw new ApiError(503, "Could not send a sign-in code. Please try again.");
+        }
+      }
     }
 
-    // GENERATE OTP
-    const otp =
-        generateEmailOtp();
-
-    // SAVE OTP
-    const purpose = req.body.type === "reset" ? "password_reset" : "email_login";
-    await issueEmailOtp(email, otp, userExist.organization_id, purpose);
-
-    // SEND EMAIL
-    const emailResult = await sendEmail({
-
-        to: email,
-
-        subject: "Resend OTP",
-
-        html: `
-            <div style="
-                font-family: Arial;
-                max-width:500px;
-                margin:auto;
-                padding:30px;
-                text-align:center;
-                border:1px solid #ddd;
-                border-radius:10px;
-            ">
-
-                <h2>
-                    OTP Verification
-                </h2>
-
-                <p>
-                    Your OTP is:
-                </p>
-
-                <h1 style="
-                    letter-spacing:5px;
-                    color:#8b1a30;
-                ">
-                    ${otp}
-                </h1>
-
-                <p>
-                    Valid for 5 minutes
-                </p>
-
-            </div>
-        `
-    });
-    if (!emailResult.success) {
-        throw new ApiError(503, "Could not send a verification code. Please try again.");
-    }
-
-    sendResponse(
-        res,
-        200,
-        [],
-        "OTP resent successfully"
+    return sendResponse(
+      res,
+      200,
+      [],
+      isPasswordReset
+        ? "If the account is eligible, a verification code will be sent."
+        : "Verification code sent",
     );
 });
 
 
-export const setupAuthenticator = asyncHandler(async (req, res) => {
-
-    const result = await setupAuthenticatorService(
-        req.user.id,
-        req.user.email
+export const reauthenticateForMfaSetup = asyncHandler(async (req, res) => {
+    const [account] = await sql`SELECT password, session_version, is_2fa_enabled FROM "Users" WHERE id = ${req.user.id} AND is_active = true`;
+    if (!account || !(await bcrypt.compare(String(req.body.password ?? ""), account.password))) {
+      throw new ApiError(401, "Password verification failed");
+    }
+    if (account.is_2fa_enabled) throw new ApiError(409, "Authenticator MFA is already enabled");
+    const reauthToken = jwt.sign(
+      { userId: req.user.id, sessionVersion: Number(account.session_version ?? 0), purpose: "mfa_setup_reauth" },
+      process.env.JWT_SECRET,
+      { expiresIn: "5m", issuer: "visitmi", audience: "visitmi-mfa-setup", algorithm: "HS256" },
     );
+    await auditService({ ip: req.ip, action: "mfa_setup_reauthenticated", audit_record: { user_id: req.user.id, message: "Recent password verification succeeded for authenticator enrollment" } }, req.user.organization_id);
+    res.set("Cache-Control", "no-store");
+    sendResponse(res, 200, { reauthToken }, "Reauthentication successful");
+});
 
+export const setupAuthenticator = asyncHandler(async (req, res) => {
+    let proof;
+    try {
+      proof = jwt.verify(req.body.reauthToken, process.env.JWT_SECRET, {
+        algorithms: ["HS256"], issuer: "visitmi", audience: "visitmi-mfa-setup",
+      });
+    } catch { throw new ApiError(401, "Reauthenticate before setting up an authenticator"); }
+    if (proof.purpose !== "mfa_setup_reauth" || proof.userId !== req.user.id ||
+        Number(proof.sessionVersion ?? -1) !== Number(req.user.session_version ?? 0)) {
+      throw new ApiError(401, "Reauthenticate before setting up an authenticator");
+    }
+    const secret = authenticator.generateSecret();
+    const result = await setupAuthenticatorService(req.user.id, req.user.email, secret, encryptSecret(secret, req.user.id));
+    await auditService({ ip: req.ip, action: "mfa_setup_started", audit_record: { user_id: req.user.id, message: "Authenticator enrollment started" } }, req.user.organization_id);
+
+    res.set("Cache-Control", "no-store");
     sendResponse(
         res,
         200,
@@ -358,7 +391,10 @@ export const verifySetup = asyncHandler(async (req, res) => {
 
     const { otp } = req.body;
 
-    await verifySetupService(req.user.id, otp);
+    const enabled = await verifySetupService(req.user.id, otp);
+    disconnectUserSockets(req.user.id);
+    if (enabled?.sessionVersion !== undefined) setAuthCookie(res, { ...req.user, session_version: enabled.sessionVersion });
+    await auditService({ ip: req.ip, action: "mfa_enabled", audit_record: { user_id: req.user.id, message: "Authenticator MFA enabled" } }, req.user.organization_id);
 
     sendResponse(
         res,
@@ -369,53 +405,21 @@ export const verifySetup = asyncHandler(async (req, res) => {
 
 });
 
+export const cancelAuthenticatorSetup = asyncHandler(async (req, res) => {
+    await cancelAuthenticatorSetupService(req.user.id);
+    await auditService({ ip: req.ip, action: "mfa_setup_cancelled", audit_record: { user_id: req.user.id, message: "Pending authenticator enrollment cancelled" } }, req.user.organization_id);
+    sendResponse(res, 200, {}, "Pending authenticator setup cancelled");
+});
+
 
 export const verifyAuthenticator = asyncHandler(async (req, res) => {
 
     const { loginToken, otp } = req.body;
-
-    let payload;
-
-    try {
-
-        payload = jwt.verify(
-            loginToken,
-            process.env.JWT_SECRET
-        );
-
-    } catch {
-
-        throw new ApiError(
-            401,
-            "Login session expired"
-        );
-
-    }
-
-    if (payload.purpose !== "2fa" || !payload.userId) {
-        throw new ApiError(
-            401,
-            "Invalid login token"
-        );
-    }
-
-    const [user] = await sql`
-        SELECT u.*,
-               o.is_active AS organization_is_active,
-               p.is_active AS plan_is_active
-        FROM "Users" u
-        LEFT JOIN "Organizations" o ON o.id = u.organization_id
-        LEFT JOIN "Plans" p ON p.id = o.plan_id
-        WHERE u.id = ${payload.userId} AND u.is_active = true
-    `;
-
-    if (!user || (user.organization_id && (!user.organization_is_active || !user.plan_is_active))) {
-        throw new ApiError(403, "Account or organization access is unavailable");
-    }
-    await verifyAuthenticatorOtp(user.id, otp, "totp_login");
+    const user = await verifyTotpLoginChallenge(loginToken, otp);
 
     setAuthCookie(res, user);
     const profile = await getMeService(user.id);
+    await auditService({ ip: req.ip, action: "signin_mfa", audit_record: { email: user.email, message: "Authenticator sign-in successful" } }, user.organization_id);
 
     sendResponse(
         res,
@@ -431,32 +435,34 @@ export const verifyAuthenticator = asyncHandler(async (req, res) => {
 
 const verifyOtp = asyncHandler(async (req, res) => {
 
-    const { otp, email } = req.body;
+    const email = String(req.body.email ?? "").trim().toLowerCase();
+    const challenge = verifyEmailLoginChallenge(req.body.loginToken, email);
+    const { otp } = req.body;
 
-    const matchingUsers = await sql`
+    const [user] = await sql`
       SELECT u.*,
              o.is_active AS organization_is_active,
              p.is_active AS plan_is_active
       FROM "Users" u
       LEFT JOIN "Organizations" o ON o.id = u.organization_id
       LEFT JOIN "Plans" p ON p.id = o.plan_id
-      WHERE LOWER(BTRIM(u.email)) = LOWER(BTRIM(${String(email ?? "").trim()}))
+      WHERE u.id = ${challenge.userId}
+        AND LOWER(BTRIM(u.email)) = ${challenge.email}
         AND u.is_active = true
     `;
-    if (matchingUsers.length > 1) {
-        throw new ApiError(409, "This email is linked to multiple accounts. Contact support to resolve it.");
-    }
-    const [user] = matchingUsers;
 
     if (!user) {
-        throw new ApiError(404, "User not found");
+        throw new ApiError(401, "Sign-in verification could not be completed. Please sign in again.");
+    }
+    if (Number(challenge.sessionVersion ?? 0) !== Number(user.session_version ?? 0)) {
+        throw new ApiError(401, "Sign-in verification could not be completed. Please sign in again.");
     }
 
-    if (!user.is_otp_authentication_email) {
-        throw new ApiError(403, "Email sign-in codes are not enabled for this account");
-    }
-    if (user.organization_id && (!user.organization_is_active || !user.plan_is_active)) {
-        throw new ApiError(403, "Account or organization access is unavailable");
+    if (
+      !user.is_otp_authentication_email || user.is_2fa_enabled ||
+      (user.organization_id && (!user.organization_is_active || !user.plan_is_active))
+    ) {
+        throw new ApiError(401, "Sign-in verification could not be completed. Please sign in again.");
     }
 
     // VERIFY OTP
@@ -496,11 +502,14 @@ const disableMFA = asyncHandler(async (req, res) => {
 
     const { password, otp } = req.body;
 
-    await disableMFAService(
+    const result = await disableMFAService(
         req.user.id,
         password,
         otp
     );
+    disconnectUserSockets(req.user.id);
+    if (result?.sessionVersion !== undefined) setAuthCookie(res, { ...req.user, session_version: result.sessionVersion });
+    await auditService({ ip: req.ip, action: "mfa_disabled", audit_record: { user_id: req.user.id, message: "Authenticator MFA disabled after password and TOTP verification" } }, req.user.organization_id);
 
     sendResponse(
         res,
@@ -511,13 +520,14 @@ const disableMFA = asyncHandler(async (req, res) => {
 
 });
 
-const askAuthenticationWays = asyncHandler(async (req, res) => {
-    const auth_ways = await askAuthenticationWaysService(req.body)
-    sendResponse(res, 201, auth_ways, "Please select an option to proceed")
+const askAuthenticationWays = asyncHandler(async (_req, res) => {
+    sendResponse(res, 200, {}, "If the account is eligible, password recovery instructions will be sent.")
 })
 
 const resetPassword = asyncHandler(async (req, res) => {
     const reset = await resetPasswordService(req.body)
+    if (reset?.user?.id) disconnectUserSockets(reset.user.id);
+    await auditService({ ip: req.ip, action: "password_reset", audit_record: { email: String(req.body.email ?? "").trim().toLowerCase(), message: "Password reset completed; existing sessions revoked" } });
     sendResponse(res, 200, reset, "Password reset successfully")
 })
 
@@ -529,10 +539,7 @@ const verifyOTP = asyncHandler(async (req, res) => {
     const [user] = await userExistbyemailService(email);
 
     if (!user) {
-        throw new ApiError(
-            404,
-            "User not found"
-        );
+        throw new ApiError(401, "Verification code is invalid or expired");
     }
     const result = await verifyEmailOtp(email, otp, user.organization_id ?? null, "password_reset");
 
@@ -584,6 +591,7 @@ export{
     registerUser,
     loginUser,
     logoutUser,
+    revokeSessions,
     changePassword,
     updateMe,
     sendOtp,verifyOtp,

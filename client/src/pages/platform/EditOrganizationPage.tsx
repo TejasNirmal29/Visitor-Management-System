@@ -16,6 +16,7 @@ import {
   editOrganizationSchema,
   type EditOrganizationFormValues,
 } from "@/schema/createOrganizationSchema";
+import { notify } from "@/lib/utils/toasts";
 
 function orgToFormValues(org: ApiOrganization): EditOrganizationFormValues {
   return {
@@ -64,6 +65,7 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
     void slug;
     try {
       await updateOrganization({ id: org.id, body }).unwrap();
+      notify.success("Organization updated successfully.");
       navigate(`/admin/organizations/${org.id}`);
     } catch (error) {
       console.error("Could not update organization", error);

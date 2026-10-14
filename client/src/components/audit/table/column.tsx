@@ -204,7 +204,7 @@ function AuditDetailsDialog({ audit }: { audit: AuditRecord }) {
           <div className="grid grid-cols-2 gap-4 border-b pb-4">
             <div>
               <p className="text-sm font-medium text-gray-500">ID</p>
-              <p className="text-sm font-mono text-gray-900 break-all">
+              <p className="text-sm text-gray-900 break-all">
                 {audit.id}
               </p>
             </div>
@@ -220,7 +220,7 @@ function AuditDetailsDialog({ audit }: { audit: AuditRecord }) {
             </div>
             <div>
               <p className="text-sm font-medium text-gray-500">IP Address</p>
-              <p className="text-sm font-mono text-gray-900">
+              <p className="text-sm text-gray-900">
                 {audit.ip_address}
               </p>
             </div>
@@ -432,7 +432,7 @@ export const auditColumns = [
     accessorKey: "ip_address",
     header: "IP Address",
     cell: ({ row }: any) => (
-      <span className="font-mono text-sm text-gray-600">
+      <span className="text-sm text-gray-600">
         {row.getValue("ip_address")}
       </span>
     ),

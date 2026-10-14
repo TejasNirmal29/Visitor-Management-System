@@ -6,6 +6,8 @@ import { sendEmail } from "../utils/mailer.js";
 import { auditService } from "./audit.service.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
+import { logSafeError } from "../utils/safeLogger.js";
+import { assertPasswordPolicy } from "../utils/passwordPolicy.js";
 
 
 const addOrganizationService = async (data) => {
@@ -32,6 +34,7 @@ const addOrganizationService = async (data) => {
     admin_country,
     admin_pincode,
   } = data;
+  if (admin_password) assertPasswordPolicy(admin_password);
 
   const normalizedSlug = String(slug ?? "").trim().toLowerCase();
   const normalizedAdminEmail = String(admin_email ?? "").trim().toLowerCase();
@@ -194,7 +197,7 @@ const addOrganizationService = async (data) => {
       </div>
     `,
   }).catch((error) => {
-    console.error("Organization created but welcome email failed:", error?.message || error);
+    logSafeError("organization_welcome_email_failed", error, { operation: "send_welcome_email" });
   });
 
   return result;
@@ -258,7 +261,7 @@ const addOrgAdminService = async (data) => {
       html: `<h2>Welcome ${escapeHtml(first_name)}</h2><p>Your organization admin account has been created.</p><p>Name: ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p><p>Email: ${escapeHtml(email)}</p><p>Use the password reset option on the sign-in page to set a secure password.</p><a href="${escapeHtml(getPublicAppUrl())}">Open VisitMi →</a>`,
     });
   } catch (error) {
-    console.error("Admin account created but welcome email failed:", error?.message || error);
+    logSafeError("admin_welcome_email_failed", error, { operation: "send_welcome_email" });
   }
 
   return admin;
@@ -512,7 +515,7 @@ const updateOrganizationService = async (data, id) => {
   return organization;
 };
 
-const updateOrgAdminService = async (data, id) => {
+const updateSuperAdminService = async (data, id, actor) => {
   const {
     first_name,
     last_name,
@@ -543,10 +546,14 @@ const updateOrgAdminService = async (data, id) => {
     const [currentAdmin] = await tx`
       SELECT id, organization_id, is_active
       FROM "Users"
-      WHERE id = ${id} AND role = 'admin'
+      WHERE id = ${id} AND role = 'super_admin'
       FOR UPDATE
     `;
     if (!currentAdmin) throw new ApiError(404, "Admin not found");
+
+    if (is_active === false && actor?.id === id) {
+      throw new ApiError(400, "You cannot deactivate your own account");
+    }
 
     if (email) {
       const [existing] = await tx`
@@ -555,6 +562,15 @@ const updateOrgAdminService = async (data, id) => {
         LIMIT 1
       `;
       if (existing) throw new ApiError(409, "Email already exists");
+    }
+
+    if (phone !== undefined && phone !== null) {
+      const [existingPhone] = await tx`
+        SELECT id FROM "Users"
+        WHERE phone::text = ${String(phone)} AND id <> ${id}
+        LIMIT 1
+      `;
+      if (existingPhone) throw new ApiError(409, "Phone number already exists");
     }
 
     const destinationOrganizationId = organization_id ?? currentAdmin.organization_id;
@@ -595,11 +611,15 @@ const updateOrgAdminService = async (data, id) => {
     const [admin] = await tx`
       UPDATE "Users"
       SET ${sql(updateData)}
-      WHERE id = ${id} AND role = 'admin'
+      WHERE id = ${id} AND role = 'super_admin'
       RETURNING id, first_name, last_name, email, phone, role, organization_id,
                 birth_date, is_active, created_at, last_login
     `;
     if (!admin) throw new ApiError(404, "Admin not found");
+
+    if (is_active === false) {
+      await tx`UPDATE "Users" SET session_version = session_version + 1 WHERE id = ${id} AND role = 'super_admin'`;
+    }
 
     if (currentAdmin.organization_id &&
         (movesOrganization || !becomesActive)) {
@@ -650,7 +670,7 @@ const deleteOrgAdminService = async (id, sign_user, ip) => {
     }
     const [deactivatedAdmin] = await tx`
       UPDATE "Users"
-      SET is_active = false
+      SET is_active = false, session_version = session_version + 1
       WHERE id = ${id} AND role = 'admin'
       RETURNING id, first_name, last_name, email, phone, role, organization_id,
                 is_active, created_at, last_login
@@ -1060,6 +1080,17 @@ export const getAllSuperAdminsService = async ({
   };
 };
 
+export const getSuperAdminByIdService = async (id) => {
+  const [admin] = await sql`
+    SELECT id, first_name, last_name, email, phone, birth_date, profile_image,
+           is_active, is_verified, created_at, last_login, role
+    FROM "Users"
+    WHERE id = ${id} AND role = 'super_admin'
+    LIMIT 1
+  `;
+  return admin ?? null;
+};
+
 export const getPlatformOverviewService = async () => {
   const [summary] = await sql`
     SELECT
@@ -1109,7 +1140,7 @@ export{
   editPlanService,
   // getOrganizationByIdService,
   updateOrganizationService,
-  updateOrgAdminService,
+  updateSuperAdminService,
   addOrgAdminService,
   getAllOrgAdminService,
   getAllOrganizationsService,

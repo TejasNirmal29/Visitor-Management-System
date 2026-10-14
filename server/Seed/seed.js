@@ -1,6 +1,7 @@
 import dotenv from "dotenv";
 import { Pool } from "pg";
 import bcrypt from "bcryptjs";
+import { logSafeError } from "../utils/safeLogger.js";
 
 dotenv.config({
   path: process.env.NODE_ENV === "production" ? "./.env.production" : "./.env",
@@ -327,7 +328,7 @@ async function seed() {
     console.log("   MFA starts disabled; each user enrolls from Settings.");
   } catch (err) {
     await client.query("ROLLBACK");
-    console.error("❌ Seed failed:", err);
+    logSafeError("seed_failed", err, { operation: "seed_database" });
     process.exit(1);
   } finally {
     client.release();

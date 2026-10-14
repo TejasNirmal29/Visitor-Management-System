@@ -792,12 +792,12 @@
 
 
 import AdminSubHeader from "@/components/AdminSubHeader";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 const FaceCapture = lazy(() => import("@/components/visitor/FaceCapture"))
 import CheckInForm from "@/components/appointment/CheckInForm";
 import { useVisitorCheckInMutation, useVisitorSendOtpMutation, useVisitorVerifyOtpMutation } from "@/lib/features/visitor-check-in/visitorApi";
 // import z from "zod";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
@@ -806,8 +806,10 @@ import { selectUser } from "@/lib/features/auth/authSlice";
 import { walkinSchema } from "@/schema/visitorSchema";
 import { type SearchEmployee } from "@/lib/features/employee/employeeApi";
 import PreScheduleForm from "@/components/appointment/PrescheduleForm";
+import ReceptionistQuickCheckIn from "@/components/appointment/ReceptionistQuickCheckIn";
 import type { WalkinFormValues } from "@/schema/visitorSchema";
 import { homePathForRole } from "@/contants";
+import { notify as toast } from "@/lib/utils/toasts";
 
 // type AppointmentFormValues = z.infer<
 //     typeof visitorSchema
@@ -821,19 +823,18 @@ import { homePathForRole } from "@/contants";
 
 export default function CheckIn() {
     const user = useSelector(selectUser);
-    console.log("user", user);
     
     const canPreschedule = useMemo(() => {
-        // Receptionist check-in is walk-in only. Org admin follows plan features.
-        if (user?.role !== "admin" && user?.role !== "super_admin") {
+        if (!user || !["admin", "user", "receptionist"].includes(user.role)) {
             return false;
         }
         return Boolean(user?.features?.["pre_schedule_check_in"]);
-    }, [user?.role, user?.features]);
+    }, [user]);
 
-    const showModeTabs = canPreschedule;
+    const showModeTabs = true;
     const isSuperAdmin = user?.role === "super_admin" || user?.role === "admin";
-    const [activeTab, setActiveTab] = useState<"walkin" | "preschedule">("walkin");
+    const [activeTab, setActiveTab] = useState<"walkin" | "returning" | "preschedule">("walkin");
+    const [showPreScheduleCreateForm, setShowPreScheduleCreateForm] = useState(false);
     
     // Walk-in states ONLY
     const [capturedImage, setCapturedImage] = useState<string | null>(null);
@@ -848,6 +849,7 @@ export default function CheckIn() {
     const [visitorResendLoading, setVisitorResendLoading] = useState(false);
     const [visitorResendTimer, setVisitorResendTimer] = useState(30);
     const [selectedEmployee, setSelectedEmployee] = useState<SearchEmployee | null>(null);
+    const checkInSubmissionLock = useRef(false);
 
     const [sendVisitorOtp, { isLoading: sendVisitorOtpLoading }] = useVisitorSendOtpMutation();
     const [verifyVisitorOtp, { isLoading: verifyVisitorOtpLoading }] = useVisitorVerifyOtpMutation();
@@ -866,6 +868,7 @@ export default function CheckIn() {
         control,
         setValue,
         watch,
+        getValues,
         formState: { errors }
     } = useForm<WalkinFormValues>({
         resolver: zodResolver(walkinSchema),
@@ -891,16 +894,9 @@ export default function CheckIn() {
         mode: "onChange"
     });
 
-    const hasLaptop = watch("is_laptop") ?? false;
-    const hasVehicle = watch("is_vehicle") ?? false;
-    const visitorEmail = watch("email");
+    const hasLaptop = useWatch({ control, name: "is_laptop" }) ?? false;
+    const hasVehicle = useWatch({ control, name: "is_vehicle" }) ?? false;
 
-    useEffect(() => {
-        setVisitorEmailVerified(false);
-        setVisitorOtpSent(false);
-        setVisitorOtp(["", "", "", "", "", ""]);
-        setReturningVisitorFound(false);
-    }, [visitorEmail]);
     const resetForm = () => {
         reset({
             first_name: "",
@@ -930,6 +926,17 @@ export default function CheckIn() {
 
     // Walk-in form submission
     const onSubmit = async (data: WalkinFormValues) => {
+        if (checkInSubmissionLock.current || isLoading) return;
+        if (!visitorEmailVerified) {
+            toast.error("Verify the visitor’s email before completing check-in.");
+            return;
+        }
+        if (!capturedFile) {
+            toast.error("A visitor photo is required. Capture or choose a photo to continue.");
+            setWalkinStep("camera");
+            return;
+        }
+        checkInSubmissionLock.current = true;
         try {
             // if (!orgSlug) {
             //     console.error("Organization slug is required for check-in");
@@ -965,9 +972,7 @@ export default function CheckIn() {
             formData.append("is_laptop", String(!!hasValidLaptopDetails));
             formData.append("is_vehicle", String(!!hasValidVehicleDetails));
 
-            if (capturedFile) {
-                formData.append("visitor_photo", capturedFile);
-            }
+            formData.append("visitor_photo", capturedFile);
 
             if (hasValidLaptopDetails) {
                 formData.append("make", (data.make ?? "").trim());
@@ -987,26 +992,34 @@ export default function CheckIn() {
 
             await createAppointment({ slug: user?.slug ?? null, formData }).unwrap();
             resetForm();
-        } catch (err) {
-            console.error(err);
+            setVisitorOtp(["", "", "", "", "", ""]);
+            setVisitorOtpSent(false);
+            setVisitorEmailVerified(false);
+            setReturningVisitorFound(false);
+            toast.success("Visitor check-in completed.");
+        } catch {
+            toast.error("Unable to check in this visitor. Please check the details and try again.");
+        } finally {
+            checkInSubmissionLock.current = false;
         }
     };
 
     const handleSendVisitorOtp = async () => {
         try {
-            const email = watch("email");
+            const email = getValues("email");
             if (!email) return;
             await sendVisitorOtp({ email, slug: user?.slug ?? "" }).unwrap();
             setVisitorOtpSent(true);
             setVisitorResendTimer(30);
-        } catch (err) {
-            console.error(err);
+            toast.success("Verification code sent. Enter it to verify the visitor’s email.");
+        } catch {
+            toast.error("Could not send the verification code. Check the email address and try again.");
         }
     };
 
     const handleVerifyVisitorOtp = async () => {
         try {
-            const result = await verifyVisitorOtp({ email: watch("email"), otp: visitorOtp.join(""), slug: user?.slug ?? "" }).unwrap();
+            const result = await verifyVisitorOtp({ email: getValues("email"), otp: visitorOtp.join(""), slug: user?.slug ?? "" }).unwrap();
             const saved = result.data?.existingVisitor;
             if (saved) {
                 setValue("first_name", saved.first_name, { shouldValidate: true });
@@ -1023,19 +1036,21 @@ export default function CheckIn() {
             }
             setReturningVisitorFound(Boolean(saved));
             setVisitorEmailVerified(true);
-        } catch (err) {
-            console.error(err);
+            toast.success(saved ? "Email verified. Saved visitor details have been filled in." : "Visitor email verified.");
+        } catch {
+            toast.error("The verification code could not be accepted. Check it or request a new code.");
         }
     };
 
     const handleResendVisitorOtp = async () => {
         try {
             setVisitorResendLoading(true);
-            await sendVisitorOtp({ email: watch("email"), slug: user?.slug ?? "" }).unwrap();
+            await sendVisitorOtp({ email: getValues("email"), slug: user?.slug ?? "" }).unwrap();
             setVisitorOtp(["", "", "", "", "", ""]);
             setVisitorResendTimer(30);
-        } catch (err) {
-            console.error(err);
+            toast.success("A new verification code has been sent.");
+        } catch {
+            toast.error("Could not resend the verification code. Please try again.");
         } finally {
             setVisitorResendLoading(false);
         }
@@ -1047,11 +1062,10 @@ export default function CheckIn() {
         return () => clearTimeout(timer);
     }, [visitorOtpSent, visitorResendTimer]);
 
-    useEffect(() => {
-        if (!canPreschedule) {
-            setActiveTab("walkin");
-        }
-    }, [canPreschedule]);
+    const visibleActiveTab = activeTab;
+    const handleWalkinSubmit = (event: FormEvent<HTMLFormElement>) => {
+        void handleSubmit(onSubmit)(event);
+    };
 
     return (
         <section className="mb-10">
@@ -1059,11 +1073,7 @@ export default function CheckIn() {
                 showBack={true}
                 to={homePathForRole(user?.role)}
                 heading="Check-in"
-                subh={
-                    canPreschedule
-                        ? "Create Walk-in or Pre-Schedule Appointment"
-                        : "Create Walk-in Appointment"
-                }
+                subh="Choose a new visitor, returning visitor, or an existing prescheduled appointment."
             />
 
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6">
@@ -1075,34 +1085,54 @@ export default function CheckIn() {
                 >
                     {/* Custom Tabs */}
                     {showModeTabs && (
-                        <div className="sticky top-20 z-8999 flex sm:flex-col gap-2 rounded-xl border bg-white p-3 shadow-sm space-y-2 h-fit">
+                        <div className="sticky top-20 z-8999 flex flex-col gap-2 rounded-xl border bg-white p-3 shadow-sm h-fit" role="tablist" aria-label="Visitor check-in type">
                             <button
                                 type="button"
                                 onClick={() => setActiveTab("walkin")}
-                                className={`w-full flex items-center justify-start rounded-md h-9 px-4 text-sm font-medium transition-all ${activeTab === "walkin"
+                                role="tab"
+                                aria-selected={visibleActiveTab === "walkin"}
+                                className={`w-full flex items-center justify-start rounded-md h-9 px-4 text-sm font-medium transition-all ${visibleActiveTab === "walkin"
                                     ? "bg-[#701a40] text-white shadow-sm"
                                     : "text-[#701a40] bg-muted"
                                     }`}
                             >
-                                Walk-In
+                                New Visitor
                             </button>
 
                             <button
                                 type="button"
-                                onClick={() => setActiveTab("preschedule")}
-                                className={`w-full flex items-center justify-start rounded-md px-4 h-9 text-sm font-medium transition-all ${activeTab === "preschedule"
+                                onClick={() => setActiveTab("returning")}
+                                role="tab"
+                                aria-selected={visibleActiveTab === "returning"}
+                                className={`w-full flex items-center justify-start rounded-md px-4 h-9 text-sm font-medium transition-all ${visibleActiveTab === "returning"
                                     ? "bg-[#701a40] text-white shadow-sm"
                                     : "text-[#701a40] bg-muted"
                                     }`}
                             >
-                                Pre-Schedule
+                                Returning Visitor
                             </button>
+
+                            <button
+                                type="button"
+                                onClick={() => { setActiveTab("preschedule"); setShowPreScheduleCreateForm(false); }}
+                                disabled={!canPreschedule}
+                                role="tab"
+                                aria-selected={visibleActiveTab === "preschedule"}
+                                aria-describedby={!canPreschedule ? "preschedule-feature-note" : undefined}
+                                className={`w-full flex items-center justify-start rounded-md px-4 h-9 text-sm font-medium transition-all ${visibleActiveTab === "preschedule"
+                                    ? "bg-[#701a40] text-white shadow-sm"
+                                    : "text-[#701a40] bg-muted"
+                                    } disabled:cursor-not-allowed disabled:opacity-50`}
+                            >
+                                Prescheduled Visitor
+                            </button>
+                            {!canPreschedule && <p id="preschedule-feature-note" className="px-2 text-xs text-muted-foreground">Available on plans with prescheduled check-in.</p>}
                         </div>
                     )}
 
                     {/* WALK-IN TAB */}
-                    {activeTab === "walkin" && (
-                        <form onSubmit={handleSubmit(onSubmit)} className="h-full flex flex-col">
+                    {visibleActiveTab === "walkin" && (
+                        <form onSubmit={handleWalkinSubmit} className="h-full flex flex-col">
                             <div className="min-w-0">
                                 {walkinStep === "camera" ? (
                                     <Suspense
@@ -1159,6 +1189,12 @@ export default function CheckIn() {
                                             visitorResendTimer={visitorResendTimer}
                                             handleVerifyVisitorOtp={handleVerifyVisitorOtp}
                                             handleResendVisitorOtp={handleResendVisitorOtp}
+                                            onVisitorEmailChange={() => {
+                                                setVisitorEmailVerified(false);
+                                                setVisitorOtpSent(false);
+                                                setVisitorOtp(["", "", "", "", "", ""]);
+                                                setReturningVisitorFound(false);
+                                            }}
                                             watch={watch}
                                             errors={errors}
                                         />
@@ -1183,7 +1219,7 @@ export default function CheckIn() {
                                         <Button
                                             type="submit"
                                             className="bg-maroon hover:bg-maroon-dark"
-                                            disabled={isLoading || !visitorEmailVerified}
+                                            disabled={isLoading || !visitorEmailVerified || !capturedFile}
                                         >
                                             {isLoading ? "Creating..." : "Create Appointment"}
                                             <Plus />
@@ -1194,9 +1230,23 @@ export default function CheckIn() {
                         </form>
                     )}
 
-                    {/* PRE-SCHEDULE TAB — plan feature `pre_schedule_check_in` */}
-                    {activeTab === "preschedule" && canPreschedule && (
-                        <PreScheduleForm/>
+                    {visibleActiveTab === "returning" && (
+                        <ReceptionistQuickCheckIn mode="returning" />
+                    )}
+
+                    {/* Arrival flow reuses the appointment; scheduling remains available as a secondary action. */}
+                    {visibleActiveTab === "preschedule" && canPreschedule && (
+                        <div className="space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <p className="text-sm text-muted-foreground">Find and check in an already approved appointment.</p>
+                                <Button type="button" variant="outline" onClick={() => setShowPreScheduleCreateForm((visible) => !visible)}>
+                                    {showPreScheduleCreateForm ? "Back to visitor arrival" : "Create a future appointment"}
+                                </Button>
+                            </div>
+                            {showPreScheduleCreateForm
+                                ? <PreScheduleForm />
+                                : <ReceptionistQuickCheckIn mode="prescheduled" />}
+                        </div>
                     )}
                 </div>
             </div>

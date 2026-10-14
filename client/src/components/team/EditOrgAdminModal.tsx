@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2, UserCog } from "lucide-react";
+import { notify as toast } from "@/lib/utils/toasts";
 import {
   Dialog,
   DialogContent,
@@ -12,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { CustomInputField } from "@/components/form/FormFields";
-import { useUpdateAdminMutation } from "@/lib/features/platform/platformApi";
+import { useUpdateOrganizationAdminMutation } from "@/lib/features/employee/employeeApi";
 import type { Employee } from "@/lib/features/employee/employeeApi";
 import {
   editOrgAdminSchema,
@@ -46,9 +47,9 @@ export default function EditOrgAdminModal({
   onOpenChange,
   admin,
 }: EditOrgAdminModalProps) {
-  const [updateAdmin, { isLoading }] = useUpdateAdminMutation();
+  const [updateAdmin, { isLoading }] = useUpdateOrganizationAdminMutation();
 
-  const { control, handleSubmit, reset } = useForm<EditOrgAdminFormValues>({
+  const { control, handleSubmit, reset, setError } = useForm<EditOrgAdminFormValues>({
     resolver: zodResolver(editOrgAdminSchema),
     defaultValues: {
       first_name: "",
@@ -74,13 +75,19 @@ export default function EditOrgAdminModal({
           first_name: data.first_name.trim(),
           last_name: data.last_name.trim(),
           email: data.email.trim().toLowerCase(),
-          phone: data.phone.trim(),
+          phone: data.phone,
           birth_date: data.birth_date?.trim() || null,
         },
       }).unwrap();
+      toast.success("Organization admin updated successfully");
       onOpenChange(false);
     } catch (error) {
       console.error("Could not update organization admin", error);
+      const message = (error as { data?: { message?: string } })?.data?.message || "Could not update this admin. Please try again.";
+      const field = /first name/i.test(message) ? "first_name"
+        : /last name/i.test(message) ? "last_name"
+          : /phone/i.test(message) ? "phone" : "email";
+      setError(field, { type: "server", message });
     }
   };
 

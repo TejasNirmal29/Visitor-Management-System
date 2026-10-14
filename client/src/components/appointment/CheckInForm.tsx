@@ -56,6 +56,7 @@ type CheckInFormProps = {
   visitorResendTimer?: number;
   handleVerifyVisitorOtp?: () => void;
   handleResendVisitorOtp?: () => void;
+  onVisitorEmailChange?: (value: string) => void;
   watch: UseFormWatch<WalkinFormValues>;
   errors: FieldErrors<WalkinFormValues>;
 };
@@ -84,6 +85,7 @@ export default function CheckInForm({
   visitorResendTimer,
   handleVerifyVisitorOtp,
   handleResendVisitorOtp,
+  onVisitorEmailChange,
   watch,
   errors,
 }: CheckInFormProps) {
@@ -155,6 +157,7 @@ export default function CheckInForm({
                     placeholder="Enter their email address"
                     type="email"
                     control={control}
+                    required={false}
                     rules={{ pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email address." } }}
                   />
                 </div>
@@ -169,9 +172,10 @@ export default function CheckInForm({
 
               <CustomInputField<WalkinFormValues>
                 name="purpose"
-                label=""
+                label="Purpose of visit"
                 placeholder="Meeting with local clients"
                 control={control}
+                required={true}
               />
             </div>
           )}
@@ -210,6 +214,7 @@ export default function CheckInForm({
                 label="Email Address"
                 placeholder="rahul@gmail.com"
                 control={control}
+                onChange={onVisitorEmailChange}
               />
 
               {isWalkIn && showVisitorEmailVerification && (
@@ -224,7 +229,7 @@ export default function CheckInForm({
                       {sendVisitorOtpLoading ? "Sending OTP..." : "Verify Email"}
                     </Button>
                   ) : visitorEmailVerified ? (
-                    <div className="text-sm font-medium text-green-600">✓ Email verified{returningVisitorFound ? " · Saved details filled in" : ""}</div>
+                    <div role="status" className="text-sm font-medium text-green-800">Email verified{returningVisitorFound ? " · Saved visitor details filled in" : ""}</div>
                   ) : null}
                 </div>
               )}
@@ -236,7 +241,7 @@ export default function CheckInForm({
             <div className="rounded-2xl border bg-white p-5 space-y-5">
               <div>
                 <h3 className="font-semibold text-lg">Verify Email OTP</h3>
-                <p className="text-sm text-muted-foreground">Enter the OTP sent to your email</p>
+                <p className="text-sm text-muted-foreground">Enter the six-digit code sent to the visitor’s email. Check spam if it is not in the inbox.</p>
               </div>
               <OTPVerification
                 otp={visitorOtp!}

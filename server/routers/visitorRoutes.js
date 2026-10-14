@@ -13,7 +13,7 @@ import { checkIn,
  } from "../contollers/visitorController.js";
 import { checkInValidations } from "../validations/visitorValidations.js";
 // import upload from "../utils/upload.js";
-import {diskUpload, validateVisitorPhotoSignature} from "../middlewares/upload.middleware.js";
+import {uploadVisitorPhoto, requireVisitorPhoto, validateVisitorPhotoSignature} from "../middlewares/upload.middleware.js";
 
 const router = express.Router();
 
@@ -27,8 +27,9 @@ const router = express.Router();
 router.post(
         "/check-in/:slug",
         optionalAuth,
-        diskUpload.single("visitor_photo"), 
+        uploadVisitorPhoto,
         validateVisitorPhotoSignature,
+        requireVisitorPhoto,
         checkInValidations,
         validate,
         checkIn

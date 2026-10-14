@@ -21,6 +21,7 @@ interface TeamFilterProps {
   onCreate?: () => void;
   onAddDept?: () => void;
   onAddOrgAdmin?: () => void;
+  canManageOrganizationSettings?: boolean;
   //  onImport?: (
   //   file: File
   // ) => void;
@@ -35,6 +36,7 @@ export default function TeamFilters({
   onCreate,
   onAddDept,
   onAddOrgAdmin,
+  canManageOrganizationSettings = false,
   // onImport,
   // isImporting
 }: TeamFilterProps) {
@@ -80,13 +82,12 @@ export default function TeamFilters({
 
         <div className="flex flex-wrap gap-3">
           {/* Create Button */}
-          <Button
+          {canManageOrganizationSettings && <Button
             className="bg-maroon hover:bg-maroon-dark"
             onClick={onAddDept}
           >
-            {/* <Plus className="w-4 h-4" /> */}
             Add / Delete Department
-          </Button>
+          </Button>}
 
           <Button
             type="button"
@@ -105,13 +106,13 @@ export default function TeamFilters({
             Add Employee
           </Button>
 
-          <Button
+          {canManageOrganizationSettings && <Button
             className="bg-maroon hover:bg-maroon-dark"
             onClick={onAddOrgAdmin}
           >
             <Plus className="w-4 h-4" />
             Add Admin
-          </Button>
+          </Button>}
         </div>
 
       </div>

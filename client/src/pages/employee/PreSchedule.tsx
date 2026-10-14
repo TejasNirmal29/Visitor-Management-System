@@ -42,11 +42,10 @@ import {
 } from "react-router-dom";
 import { Input } from "@/components/ui/input";
 import VisitorCard from "./VisitorCard";
-import { visitorSchema } from "@/schema/visitorSchema";
+import { visitorFieldsSchema } from "@/schema/visitorSchema";
 import OTPVerification from "@/components/OTPVerification";
-import { useGetGoogleCalendarStatusQuery } from "@/lib/features/employee/employeeApi";
 
-const singleVisitorSchema = visitorSchema.pick({
+const singleVisitorSchema = visitorFieldsSchema.pick({
   first_name: true,
   last_name: true,
   phone: true,
@@ -79,7 +78,6 @@ export default function PreSchedule() {
   const [otpSent, setOtpSent] = useState(false);
   const [otpVerified, setOtpVerified] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
-  const [debouncedEmail, setDebouncedEmail] = useState("");
   const [resendTimer, setResendTimer] = useState(30);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -88,31 +86,7 @@ export default function PreSchedule() {
   const [verifyOtp, { isLoading: verifyOtpLoading }] =
     useEmpoyeeVerifyOtpMutation();
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedEmail(empEmail);
-    }, 700);
-
-    return () => clearTimeout(timer);
-  }, [empEmail]);
-
-  const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(debouncedEmail);
-
-  const {
-    data: googleStatus,
-    isLoading: googleStatusLoading,
-    error: googleStatusError,
-  } = useGetGoogleCalendarStatusQuery({ email: debouncedEmail, slug: trimmedSlug }, {
-    skip: !isValidEmail || !trimmedSlug,
-  });
-
-  const isGoogleConnected = googleStatus?.data?.google_calendar_connected;
-
-  const isHostNotFound =
-    googleStatusError &&
-    "status" in googleStatusError &&
-    googleStatusError.status === 404;
-  const hasHostAccount = Boolean(googleStatus?.data);
+  const isHostEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(empEmail.trim());
 
   const {
     control,
@@ -174,7 +148,6 @@ export default function PreSchedule() {
       setDate(undefined);
       setTime("");
       setEmpEmail("");
-      setDebouncedEmail("");
 
       setOtp(["", "", "", "", "", ""]);
       setOtpSent(false);
@@ -464,52 +437,20 @@ export default function PreSchedule() {
                   />
 
                   <div className="min-h-5">
-                    {/* LOADING */}
-                    {debouncedEmail && googleStatusLoading && (
+                    {empEmail.trim() && !isHostEmailValid && (
+                      <p className="text-xs text-red-700">Enter a valid host email address.</p>
+                    )}
+                    {isHostEmailValid && (
                       <p className="text-xs text-muted-foreground">
-                        Checking Google Calendar status...
+                        Host membership is verified when you request the email code. Invitations are sent by email.
                       </p>
                     )}
-
-                    {/* HOST NOT FOUND */}
-                    {debouncedEmail &&
-                      !googleStatusLoading &&
-                      isHostNotFound && (
-                        <div className="flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
-                          <div className="h-2 w-2 rounded-full bg-red-600" />
-
-                          <span>Account not found in this organization</span>
-                        </div>
-                      )}
-
-                    {/* GOOGLE CONNECTED */}
-                    {debouncedEmail &&
-                      !googleStatusLoading &&
-                      hasHostAccount &&
-                      isGoogleConnected && (
-                        <div className="flex items-center gap-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded-md px-3 py-2">
-                          <div className="h-2 w-2 rounded-full bg-green-600" />
-
-                          <span>Google Calendar Connected</span>
-                        </div>
-                      )}
-
-                    {/* HOST FOUND WITHOUT CALENDAR */}
-                    {debouncedEmail &&
-                      !googleStatusLoading &&
-                      hasHostAccount &&
-                      !isGoogleConnected && (
-                        <div className="flex items-center gap-2 text-xs text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-3 py-2">
-                          <div className="h-2 w-2 rounded-full bg-blue-500" />
-                          <span>Host found. The invitation will be sent by email.</span>
-                        </div>
-                      )}
                   </div>
                 </div>
               </div>
             </div>
 
-            {date && time && empEmail && hasHostAccount && (
+            {date && time && empEmail && isHostEmailValid && (
               <div className="space-y-5">
                 {fields.map((field, index) => (
                   <VisitorCard
@@ -620,8 +561,7 @@ export default function PreSchedule() {
 
             <div className="border-t p-4 flex justify-end">
               {/* SEND OTP TO ANY ACTIVE HOST ACCOUNT IN THIS ORGANIZATION */}
-              {isValidEmail &&
-                hasHostAccount &&
+              {isHostEmailValid &&
                 !otpSent && (
                   <Button
                     type="button"

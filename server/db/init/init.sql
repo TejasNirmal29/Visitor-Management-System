@@ -47,7 +47,10 @@ BEGIN
             'change_password_failed',
             'checkin_approval_failed',
             'preschedule_failed',
-            'checkout_failed'
+            'checkout_failed',
+            'add_organization_admin',
+            'update_organization_admin',
+            'delete_organization_admin'
         );
     END IF;
 END$$;

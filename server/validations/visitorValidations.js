@@ -11,6 +11,11 @@ const checkInValidations = [
         .isLength({ min: 1, max: 100 })
         .withMessage("Last name is required"),
 
+    body("phone")
+        .trim()
+        .isLength({ min: 10, max: 32 })
+        .withMessage("Enter a valid phone number"),
+
     body("email")
         .trim()
         .notEmpty()
@@ -25,6 +30,10 @@ const checkInValidations = [
         .optional()
         .isIn(["super_admin", "employee", "receptionist","visitor"])
         .withMessage("Invalid role"),
+    body("update_visitor_profile")
+        .optional({ checkFalsy: true })
+        .isBoolean()
+        .withMessage("Visitor profile update choice must be boolean"),
     body("position")
         .optional()
         .isString()

@@ -7,6 +7,24 @@ import { userExistbyemailService } from "./auth.service.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "./audit.service.js";
+import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
+import { normalizeEmployeeVehicle } from "../utils/employeeVehicleValidation.js";
+import { logSafeError } from "../utils/safeLogger.js";
+
+const mapStaffUniqueConflict = (error) => {
+  if (error?.code !== "23505") return error;
+  const constraintName = error.constraint_name || error.constraint;
+  if (constraintName === "Users_org_staff_phone_key") {
+    return new ApiError(409, "This phone number is already used by a staff member in this organization");
+  }
+  if (["EmployeeVehicles_employee_org_number_active_key", "employee_vehicles_org_number_active_key"].includes(constraintName)) {
+    return new ApiError(409, "This vehicle number is already active in your organization");
+  }
+  if (["Users_email_key", "Users_email_lower_key"].includes(constraintName)) {
+    return new ApiError(409, "This email is already registered. Use another email address.");
+  }
+  return new ApiError(409, "A staff account or vehicle with these details already exists");
+};
 
 const getALLEmployeesservice = async (
   { page = 1, limit = 10, search = "", department = null, role = null },
@@ -176,7 +194,7 @@ const getAllUserService = async (
   };
 };
 
-const assertAdminCapacity = async (tx, organizationId, userId) => {
+const assertAdminCapacity = async (tx, organizationId, userId = null) => {
   const [lockedOrganization] = await tx`
     SELECT id FROM "Organizations"
     WHERE id = ${organizationId} AND is_active = true
@@ -186,7 +204,8 @@ const assertAdminCapacity = async (tx, organizationId, userId) => {
   const [quota] = await tx`
     SELECT p.no_of_admins,
            (SELECT COUNT(*)::int FROM "Users" u
-            WHERE u.organization_id = o.id AND u.role = 'admin' AND u.is_active = true AND u.id <> ${userId}) AS used
+            WHERE u.organization_id = o.id AND u.role = 'admin' AND u.is_active = true
+              AND (${userId}::uuid IS NULL OR u.id <> ${userId})) AS used
     FROM "Organizations" o
     JOIN "Plans" p ON p.id = o.plan_id
     WHERE o.id = ${organizationId} AND o.is_active = true AND p.is_active = true
@@ -212,9 +231,17 @@ const addEmployeeService = async (
   },
   user,
   ip,
+  allowOrganizationAdmin = false,
 ) => {
   role = role || "employee";
-  if (!['employee', 'user'].includes(role)) {
+  company = company ?? null;
+  department = department || null;
+  position = position || null;
+  birth_date = birth_date || null;
+  first_name = normalizePersonName(first_name, "First name");
+  last_name = normalizePersonName(last_name, "Last name");
+  phone = normalizeIndianPhone(phone);
+  if (!['employee', 'user'].includes(role) && !(allowOrganizationAdmin && role === "admin")) {
     throw new ApiError(400, "New staff can only be assigned employee or user access");
   }
   if (!Array.isArray(vehicles) || vehicles.length > 10) {
@@ -222,27 +249,12 @@ const addEmployeeService = async (
   }
   const seenVehicleNumbers = new Set();
   const normalizedVehicles = vehicles.map((vehicle) => {
-    const vehicleNumber = String(vehicle?.vehicle_number || "").trim().toUpperCase();
-    const vehicleType = String(vehicle?.vehicle_type || "car").trim().toLowerCase();
-    if (!vehicleNumber || vehicleNumber.length > 64 || !/^[a-z0-9 -]+$/i.test(vehicleNumber)) {
-      throw new ApiError(400, "Enter a valid employee vehicle number");
-    }
-    if (!['car', 'motorcycle', 'scooter', 'van', 'truck', 'other'].includes(vehicleType)) {
-      throw new ApiError(400, "Select a valid employee vehicle type");
-    }
+    const normalizedVehicle = normalizeEmployeeVehicle(vehicle);
+    const vehicleNumber = normalizedVehicle.vehicle_number;
     const key = vehicleNumber.toLowerCase();
     if (seenVehicleNumbers.has(key)) throw new ApiError(400, "Vehicle numbers must be unique in this form");
     seenVehicleNumbers.add(key);
-    const details = {
-      make: String(vehicle?.make || '').trim(),
-      model: String(vehicle?.model || '').trim(),
-      color: String(vehicle?.color || '').trim(),
-      notes: String(vehicle?.notes || '').trim(),
-    };
-    if (details.make.length > 100 || details.model.length > 100 || details.color.length > 50 || details.notes.length > 500) {
-      throw new ApiError(400, "Employee vehicle details exceed the allowed length");
-    }
-    return { ...details, vehicle_number: vehicleNumber, vehicle_type: vehicleType };
+    return normalizedVehicle;
   });
   const normalizedEmail = String(email ?? "").trim().toLowerCase();
   const userExist = await userExistbyemailService(normalizedEmail);
@@ -290,17 +302,21 @@ const addEmployeeService = async (
       FOR UPDATE
     `;
     if (!lockedOrganization) throw new ApiError(403, "Organization is unavailable");
-    const [quota] = await tx`
+    if (role === "admin") {
+      await assertAdminCapacity(tx, user.organization_id);
+    } else {
+      const [quota] = await tx`
       SELECT p.no_of_users,
              (SELECT COUNT(*)::int FROM "Users" u
               WHERE u.organization_id = o.id AND u.role IN ('employee', 'user') AND u.is_active = true) AS used
       FROM "Organizations" o
       JOIN "Plans" p ON p.id = o.plan_id
       WHERE o.id = ${user.organization_id} AND o.is_active = true AND p.is_active = true
-    `;
-    if (!quota) throw new ApiError(403, "Organization plan is unavailable");
-    if (quota.no_of_users != null && quota.used >= quota.no_of_users) {
-      throw new ApiError(403, "Staff seat limit reached. Upgrade your plan to add more staff.");
+      `;
+      if (!quota) throw new ApiError(403, "Organization plan is unavailable");
+      if (quota.no_of_users != null && quota.used >= quota.no_of_users) {
+        throw new ApiError(403, "Staff seat limit reached. Upgrade your plan to add more staff.");
+      }
     }
 
     const [user_] = await tx`
@@ -308,10 +324,8 @@ const addEmployeeService = async (
         ("first_name", "last_name", "email", "phone", "role", "password", "birth_date", "organization_id")
         VALUES
         (${first_name}, ${last_name}, ${normalizedEmail}, ${phone}, ${role}, ${hashedPassword}, ${birth_date}, ${user.organization_id})
-        ON CONFLICT DO NOTHING
         RETURNING "id", "first_name", "last_name", "email", "phone", "role" ,"organization_id"
     `;
-    if (!user_) throw new ApiError(409, "This email is already registered. Use another email address.");
 
     const [emp] = await tx`
         INSERT INTO "Employee"
@@ -335,7 +349,7 @@ const addEmployeeService = async (
       return { user_, emp };
     });
   } catch (error) {
-    if (error?.code === "23505") throw new ApiError(409, "A vehicle number or account already exists in this organization");
+    if (error?.code === "23505") throw mapStaffUniqueConflict(error);
     throw error;
   }
   const publicAppUrl = getPublicAppUrl();
@@ -355,13 +369,27 @@ const addEmployeeService = async (
             `,
     });
   } catch (error) {
-    console.error("Staff account created but welcome email failed:", error?.message || error);
+    logSafeError("staff_welcome_email_failed", error, { operation: "send_welcome_email" });
   }
 
   return {
     user_: created.user_,
     emp: created.emp,
   };
+};
+
+const addOrganizationAdminService = async (data, user, ip) => {
+  const email = String(data.email ?? "").trim().toLowerCase();
+  const created = await addEmployeeService({
+    ...data,
+    email,
+    birth_date: data.birth_date || null,
+    company: user.company || "Organization",
+    department: null,
+    position: null,
+    role: "admin",
+  }, user, ip, true);
+  return created.user_;
 };
 
 const addDepartmentService = async ({ name }, login_user) => {
@@ -385,6 +413,9 @@ const updateEmployeeService = async (
   user,
   ip,
 ) => {
+  first_name = normalizePersonName(first_name, "First name");
+  last_name = normalizePersonName(last_name, "Last name");
+  phone = normalizeIndianPhone(phone);
   if (!['admin', 'user', 'employee'].includes(role)) {
     throw new ApiError(400, "Invalid organization role");
   }
@@ -428,9 +459,33 @@ const updateEmployeeService = async (
     throw new ApiError(404, "Employee not found");
   }
 
-  const updated = await sql.begin(async (tx) => {
-    if (role === "admin" && existingUser.role !== "admin") {
+  let updated;
+  try {
+    updated = await sql.begin(async (tx) => {
+    await tx`SELECT id FROM "Organizations" WHERE id = ${user.organization_id} FOR UPDATE`;
+    const [currentUser] = await tx`
+      SELECT role, is_active FROM "Users"
+      WHERE id = ${id} AND organization_id = ${user.organization_id}
+      FOR UPDATE
+    `;
+    if (!currentUser) throw new ApiError(404, "Employee not found");
+    const [emailOwner] = await tx`
+      SELECT id FROM "Users"
+      WHERE LOWER(BTRIM(email)) = ${email} AND id <> ${id}
+      LIMIT 1
+    `;
+    if (emailOwner) throw new ApiError(409, "This email is already registered. Use another email address.");
+    if (role === "admin" && currentUser.role !== "admin") {
       await assertAdminCapacity(tx, user.organization_id, id);
+    }
+    if (currentUser.role === "admin" && currentUser.is_active && role !== "admin") {
+      const [activeAdmins] = await tx`
+        SELECT COUNT(*)::int AS count FROM "Users"
+        WHERE organization_id = ${user.organization_id} AND role = 'admin' AND is_active = true
+      `;
+      if (activeAdmins.count <= 1) {
+        throw new ApiError(409, "The last active organization admin cannot be changed to another role. Add or activate another admin first.");
+      }
     }
 
     const [updatedEmployee] = await tx`
@@ -470,10 +525,143 @@ const updateEmployeeService = async (
     `;
 
     if (!updatedUser) throw new ApiError(404, "Employee not found");
+    if (currentUser.role === "admin" && role !== "admin") {
+      await tx`
+        UPDATE "Organizations" o
+        SET org_admin_id = (
+          SELECT u.id FROM "Users" u
+          WHERE u.organization_id = o.id AND u.role = 'admin' AND u.is_active = true
+          ORDER BY u.created_at, u.id LIMIT 1
+        )
+        WHERE o.id = ${user.organization_id} AND o.org_admin_id = ${id}
+      `;
+    }
     return { user: updatedUser, employee: updatedEmployee };
-  });
+    });
+  } catch (error) {
+    if (error?.code === "23505") throw mapStaffUniqueConflict(error);
+    throw error;
+  }
   return updated;
 };
+
+const updateOrganizationAdminService = async (id, data, user) => {
+  const firstName = normalizePersonName(data.first_name, "First name");
+  const lastName = normalizePersonName(data.last_name, "Last name");
+  const phone = normalizeIndianPhone(data.phone);
+  const email = String(data.email ?? "").trim().toLowerCase();
+  try {
+    const admin = await sql.begin(async (tx) => {
+      const [currentAdmin] = await tx`
+        SELECT id FROM "Users"
+        WHERE id = ${id} AND organization_id = ${user.organization_id} AND role = 'admin'
+        FOR UPDATE
+      `;
+      if (!currentAdmin) throw new ApiError(404, "Organization admin not found");
+      const [emailOwner] = await tx`
+        SELECT id FROM "Users"
+        WHERE LOWER(BTRIM(email)) = ${email} AND id <> ${id}
+        LIMIT 1
+      `;
+      if (emailOwner) throw new ApiError(409, "This email is already registered. Use another email address.");
+      const [updatedAdmin] = await tx`
+      UPDATE "Users"
+      SET first_name = ${firstName}, last_name = ${lastName}, email = ${email},
+          phone = ${phone}, birth_date = ${data.birth_date || null}
+      WHERE id = ${id} AND organization_id = ${user.organization_id} AND role = 'admin'
+      RETURNING id, first_name, last_name, email, phone, role, organization_id,
+                birth_date, is_active, created_at, last_login
+      `;
+      if (!updatedAdmin) throw new ApiError(404, "Organization admin not found");
+      return updatedAdmin;
+    });
+    return admin;
+  } catch (error) {
+    if (error?.code === "23505") throw mapStaffUniqueConflict(error);
+    throw error;
+  }
+};
+
+const updateMyOrganizationService = async (data, user) => {
+  if (user?.role !== "admin" || !user.organization_id) {
+    throw new ApiError(403, "Organization administrator access required");
+  }
+  const name = String(data.name ?? "").trim();
+  const email = String(data.email ?? "").trim().toLowerCase();
+  if (name.length < 2 || !email) throw new ApiError(400, "Organization name and email are required");
+  const update = {
+    name,
+    email,
+    phone: String(data.phone ?? "").trim(),
+    address: String(data.address ?? "").trim() || null,
+    city: String(data.city ?? "").trim(),
+    state: String(data.state ?? "").trim(),
+    country: String(data.country ?? "").trim(),
+    pincode: String(data.pincode ?? "").trim(),
+    gstin: String(data.gstin ?? "").trim() || null,
+  };
+  const [organization] = await sql`
+    UPDATE "Organizations"
+    SET ${sql(update)}, updated_at = NOW()
+    WHERE id = ${user.organization_id}
+    RETURNING id, name, slug, email, phone, address, city, state, country, pincode, gstin, updated_at
+  `;
+  if (!organization) throw new ApiError(404, "Organization not found");
+  return organization;
+};
+
+const deleteOrganizationAdminService = async (id, user) => sql.begin(async (tx) => {
+  if (String(id).toLowerCase() === String(user.id).toLowerCase()) {
+    throw new ApiError(400, "You cannot deactivate your own admin account");
+  }
+  // Serialize all admin deactivations within this tenant before counting. The
+  // organization row is also locked by admin creation/role-promotion paths.
+  const [organization] = await tx`
+    SELECT id FROM "Organizations"
+    WHERE id = ${user.organization_id}
+    FOR UPDATE
+  `;
+  if (!organization) throw new ApiError(404, "Organization not found");
+  const [admin] = await tx`
+    SELECT id FROM "Users"
+    WHERE id = ${id} AND organization_id = ${user.organization_id}
+      AND role = 'admin' AND is_active = true
+    FOR UPDATE
+  `;
+  if (!admin) throw new ApiError(404, "Organization admin not found");
+  const [activeAdmins] = await tx`
+    SELECT COUNT(*)::int AS count
+    FROM "Users"
+    WHERE organization_id = ${user.organization_id}
+      AND role = 'admin' AND is_active = true
+  `;
+  const [replacement] = await tx`
+    SELECT id FROM "Users"
+    WHERE organization_id = ${user.organization_id}
+      AND role = 'admin' AND is_active = true AND id <> ${id}
+    ORDER BY created_at, id
+    LIMIT 1
+    FOR UPDATE
+  `;
+  if (activeAdmins.count <= 1 || !replacement) {
+    throw new ApiError(409, "The last active organization admin cannot be deactivated. Add or activate another admin first.");
+  }
+  const [deactivated] = await tx`
+    UPDATE "Users" SET is_active = false, session_version = session_version + 1
+    WHERE id = ${id} AND organization_id = ${user.organization_id} AND role = 'admin'
+    RETURNING id, first_name, last_name, email, phone, role, organization_id, is_active
+  `;
+  await tx`
+    UPDATE "Organizations" o
+    SET org_admin_id = (
+      SELECT u.id FROM "Users" u
+      WHERE u.organization_id = o.id AND u.role = 'admin' AND u.is_active = true
+      ORDER BY u.created_at, u.id LIMIT 1
+    )
+    WHERE o.id = ${user.organization_id} AND o.org_admin_id = ${id}
+  `;
+  return deactivated;
+});
 
 const updateUserService = async (
   id,
@@ -494,8 +682,25 @@ const updateUserService = async (
     throw new ApiError(404, "User not found");
   }
   return sql.begin(async (tx) => {
-    if (role === "admin" && existingUser.role !== "admin") {
+    await tx`SELECT id FROM "Organizations" WHERE id = ${login_user.organization_id} FOR UPDATE`;
+    const [currentUser] = await tx`
+      SELECT id, role, is_active FROM "Users"
+      WHERE id = ${id} AND organization_id = ${login_user.organization_id}
+      FOR UPDATE
+    `;
+    if (!currentUser) throw new ApiError(404, "User not found");
+    if (role === "admin" && currentUser.role !== "admin") {
       await assertAdminCapacity(tx, login_user.organization_id, id);
+    }
+    if (currentUser.role === "admin" && currentUser.is_active && role !== "admin") {
+      const [activeAdmins] = await tx`
+        SELECT COUNT(*)::int AS count FROM "Users"
+        WHERE organization_id = ${login_user.organization_id}
+          AND role = 'admin' AND is_active = true
+      `;
+      if (activeAdmins.count <= 1) {
+        throw new ApiError(409, "The last active organization admin cannot be changed to another role. Add or activate another admin first.");
+      }
     }
     const [user] = await tx`
         UPDATE "Users"
@@ -515,6 +720,17 @@ const updateUserService = async (
             "role"
     `;
     if (!user) throw new ApiError(404, "User not found");
+    if (currentUser.role === "admin" && role !== "admin") {
+      await tx`
+        UPDATE "Organizations" o
+        SET org_admin_id = (
+          SELECT u.id FROM "Users" u
+          WHERE u.organization_id = o.id AND u.role = 'admin' AND u.is_active = true
+          ORDER BY u.created_at, u.id LIMIT 1
+        )
+        WHERE o.id = ${login_user.organization_id} AND o.org_admin_id = ${id}
+      `;
+    }
     return user;
   });
 };
@@ -556,6 +772,9 @@ const deleteEmployeeService = async (id, user) => {
 
     if (!existingUser) {
       throw new ApiError(404, "User not found");
+    }
+    if (existingUser.role === "admin") {
+      throw new ApiError(409, "Organization admins must be deactivated through the organization admin workflow");
     }
 
     // Remove the reference from appointments
@@ -707,11 +926,15 @@ export {
   getALLEmployeesservice,
   getAllUserService,
   addEmployeeService,
+  addOrganizationAdminService,
   addDepartmentService,
   updateEmployeeService,
+  updateOrganizationAdminService,
+  updateMyOrganizationService,
   updateUserService,
   deleteDeparmentService,
   deleteEmployeeService,
+  deleteOrganizationAdminService,
   getEmpbySearchService,
   getAllAuditService,
 };

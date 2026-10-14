@@ -9,6 +9,7 @@ import {
 import UsageMeter from "@/components/saas/UsageMeter";
 import DeactivateOrgModal from "@/components/saas/DeactivateOrgModal";
 import OrgPublicLinks from "@/components/saas/OrgPublicLinks";
+import { notify } from "@/lib/utils/toasts";
 
 export default function OrganizationDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -27,6 +28,7 @@ export default function OrganizationDetailPage() {
       id: org.id,
       body: { is_active: !org.is_active },
     }).unwrap();
+    notify.success(org.is_active ? "Organization deactivated successfully." : "Organization activated successfully.");
   };
 
   if (isLoading) {

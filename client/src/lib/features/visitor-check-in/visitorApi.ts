@@ -8,12 +8,10 @@ export interface Department {
 
 export interface Employee {
   id: string;
-  user_id: string;
   position: string;
 
   first_name: string;
   last_name: string;
-  email: string;
 }
 
 export interface CheckInPayload {
@@ -108,6 +106,39 @@ export interface ExistingVisitorProfile {
   vehicle_no: string | null;
 }
 
+export interface ReceptionistVisitorMatch {
+  visitor_id: string;
+  first_name: string;
+  last_name: string;
+  phone_masked: string;
+  company: string | null;
+  position: string | null;
+  photo: string | null;
+  last_visit_at: string | null;
+  last_appointment_status: "checked_out" | "checked_in" | "rejected" | "approved" | "pending" | "no_visits";
+}
+
+export interface ReceptionistVisitorSearchResponse {
+  data: ReceptionistVisitorMatch[];
+  pagination: { total: number; page: number; limit: number; totalPages: number };
+}
+
+export interface PrescheduledCheckInMatch {
+  appointment_id: string;
+  visitor_id: string;
+  date_time: string;
+  is_approve: boolean;
+  is_rejected: boolean;
+  pass_id: string | null;
+  status: "checked_out" | "checked_in" | "rejected" | "approved" | "pending";
+  check_in_eligible: boolean;
+  visitor_first_name: string;
+  visitor_last_name: string;
+  visitor_phone_masked: string;
+  visitor_photo: string | null;
+  company: string | null;
+}
+
 export interface VisitorVerifyOtpResponse {
   otpVerified: boolean;
   existingVisitor: ExistingVisitorProfile | null;
@@ -157,6 +188,40 @@ interface VerifyOtpResponse {
 
 export const visitorApi = api.injectEndpoints({
   endpoints: (builder) => ({
+    searchReceptionistVisitors: builder.query<ApiResponse<ReceptionistVisitorSearchResponse>, { search: string; page?: number; limit?: number }>({
+      query: ({ search, page = 1, limit = 10 }) => ({ url: "/api/v1/receptionist/visitors/search", params: { search, page, limit } }),
+      extraOptions: { skipToast: true },
+    }),
+    lookupPrescheduledCheckIn: builder.mutation<ApiResponse<PrescheduledCheckInMatch>, { reference: string }>({
+      query: (params) => ({ url: "/api/v1/receptionist/appointments/lookup", params }),
+      extraOptions: { skipToast: true },
+    }),
+    sendReceptionistVisitorOtp: builder.mutation<ApiResponse, { visitorId: string }>({
+      query: ({ visitorId }) => ({ url: `/api/v1/receptionist/visitors/${visitorId}/otp/send`, method: "POST" }),
+      extraOptions: { skipToast: true },
+    }),
+    verifyReceptionistVisitorOtp: builder.mutation<ApiResponse<{ otpVerified: boolean }>, { visitorId: string; otp: string }>({
+      query: ({ visitorId, otp }) => ({ url: `/api/v1/receptionist/visitors/${visitorId}/otp/verify`, method: "POST", body: { otp } }),
+      extraOptions: { skipToast: true },
+    }),
+    receptionistVisitorCheckIn: builder.mutation<ApiResponse, { visitorId: string; formData: FormData; idempotencyKey: string }>({
+      query: ({ visitorId, formData, idempotencyKey }) => ({ url: `/api/v1/receptionist/visitors/${visitorId}/check-in`, method: "POST", body: formData, headers: { "Idempotency-Key": idempotencyKey } }),
+      invalidatesTags: ["Appointments", "Visitor"],
+      extraOptions: { skipToast: true },
+    }),
+    sendPrescheduledCheckInOtp: builder.mutation<ApiResponse, { appointmentId: string }>({
+      query: ({ appointmentId }) => ({ url: `/api/v1/receptionist/appointments/${appointmentId}/otp/send`, method: "POST" }),
+      extraOptions: { skipToast: true },
+    }),
+    verifyPrescheduledCheckInOtp: builder.mutation<ApiResponse<{ otpVerified: boolean }>, { appointmentId: string; otp: string }>({
+      query: ({ appointmentId, otp }) => ({ url: `/api/v1/receptionist/appointments/${appointmentId}/otp/verify`, method: "POST", body: { otp } }),
+      extraOptions: { skipToast: true },
+    }),
+    checkInPrescheduledAppointment: builder.mutation<ApiResponse, { appointmentId: string; formData: FormData; idempotencyKey: string }>({
+      query: ({ appointmentId, formData, idempotencyKey }) => ({ url: `/api/v1/receptionist/appointments/${appointmentId}/check-in`, method: "POST", body: formData, headers: { "Idempotency-Key": idempotencyKey } }),
+      invalidatesTags: ["Appointments", "Visitor"],
+      extraOptions: { skipToast: true },
+    }),
     checkSlug: builder.query<CheckSlugResult, string>({
       query: (slug) => ({
         url: `/api/v1/appointments/check-slug/${encodeURIComponent(slug)}`,
@@ -219,10 +284,12 @@ export const visitorApi = api.injectEndpoints({
 
     sendPortalPreScheduleOtp: builder.mutation<ApiResponse, { slug: string; employee_email?: string }>({
       query: (body) => ({ url: "/api/v1/employee/preschedule/portal/otp/send", method: "POST", body }),
+      extraOptions: { skipToast: true },
     }),
 
     verifyPortalPreScheduleOtp: builder.mutation<ApiResponse<{ otpVerified: boolean }>, { slug: string; otp: string; employee_email?: string }>({
       query: (body) => ({ url: "/api/v1/employee/preschedule/portal/otp/verify", method: "POST", body }),
+      extraOptions: { skipToast: true },
     }),
     portalPreScheduleVisitor: builder.mutation<ApiResponse<PreScheduleResult>, PortalPreSchedulePayload>({
       query: ({ slug, ...body }) => ({
@@ -256,6 +323,7 @@ export const visitorApi = api.injectEndpoints({
       }),
 
       invalidatesTags: ["Appointments", "Visitor"],
+      extraOptions: { skipToast: true },
     }),
 
     // SEND OTP
@@ -265,6 +333,7 @@ export const visitorApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
+      extraOptions: { skipToast: true },
     }),
 
     // VERIFY OTP
@@ -277,6 +346,7 @@ export const visitorApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
+      extraOptions: { skipToast: true },
     }),
 
     visitorSendOtp: builder.mutation<SendOtpResponse, VisitorOtpPayload>({
@@ -285,6 +355,7 @@ export const visitorApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
+      extraOptions: { skipToast: true },
     }),
 
     visitorVerifyOtp: builder.mutation<ApiResponse<VisitorVerifyOtpResponse>, VisitorVerifyOtpPayload>({
@@ -293,6 +364,7 @@ export const visitorApi = api.injectEndpoints({
         method: "POST",
         body,
       }),
+      extraOptions: { skipToast: true },
 
       // invalidatesTags: ['Auth']
     }),
@@ -313,4 +385,13 @@ export const {
   useEmpoyeeVerifyOtpMutation,
   useVisitorSendOtpMutation,
   useVisitorVerifyOtpMutation,
+  useSearchReceptionistVisitorsQuery,
+  useLazySearchReceptionistVisitorsQuery,
+  useLookupPrescheduledCheckInMutation,
+  useSendReceptionistVisitorOtpMutation,
+  useVerifyReceptionistVisitorOtpMutation,
+  useReceptionistVisitorCheckInMutation,
+  useSendPrescheduledCheckInOtpMutation,
+  useVerifyPrescheduledCheckInOtpMutation,
+  useCheckInPrescheduledAppointmentMutation,
 } = visitorApi;

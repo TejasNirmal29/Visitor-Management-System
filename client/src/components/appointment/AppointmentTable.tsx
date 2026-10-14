@@ -1,29 +1,137 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useReactToPrint } from "react-to-print";
 import type { ColumnFiltersState } from "@tanstack/react-table";
+import { Loader2 } from "lucide-react";
 import { AppointmentDataTable } from "./table/data-table";
 import { pastColumns, preScheduleColumns, walkInColumns } from "./table/column";
 import AppointmentFilters from "./AppointmentFilters";
-import { useGetAppointmentsQuery } from "@/lib/features/appointment/appointmentApi";
+import {
+  useApproveAppointmentMutation,
+  useCheckOutMutation,
+  useGetAppointmentsQuery,
+} from "@/lib/features/appointment/appointmentApi";
 import type { AppointmentRow } from "@/types";
-import AppointmentDetailSheet from "./AppointmentDetailSheet";
-import { format } from "date-fns";
+import VisitorPassCard, { VISITOR_PASS_PRINT_PAGE_STYLE } from "./VisitorPassCard";
+import { useSelector } from "react-redux";
+import { selectUser } from "@/lib/features/auth/authSlice";
+import { notify as toast } from "@/lib/utils/toasts";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 type AppointmentType = "walkin" | "prescheduled" | "past";
+type AppointmentAction = "approve" | "reject" | "checkout";
+
+interface PendingAction {
+  type: AppointmentAction;
+  appointment: AppointmentRow;
+}
 
 interface Props {
   type: AppointmentType;
+  initialSearch?: string;
 }
 
-export default function AppointmentTable({ type }: Props) {
+export default function AppointmentTable({ type, initialSearch = "" }: Props) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const [page, setPage] = useState(1);
   const [selectedDate, setSelectedDate] = useState("");
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
-  const [searchInput, setSearchInput] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [openDetailSheet, setOpenDetailSheet] = useState(false);
-  const [selectedApp, setSelectedApp] = useState<AppointmentRow | null>(null);
+  const [searchInput, setSearchInput] = useState(initialSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
+  const [printAppointment, setPrintAppointment] = useState<AppointmentRow | null>(null);
+  const passPrintRef = useRef<HTMLDivElement>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const actionTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const actionFallbackRef = useRef<HTMLDivElement | null>(null);
+  const actionLock = useRef(false);
+  const shouldFocusFallback = useRef(false);
+  const user = useSelector(selectUser);
+  const [approveAppointment, { isLoading: isApproving }] = useApproveAppointmentMutation();
+  const [checkOutVisitor, { isLoading: isCheckingOut }] = useCheckOutMutation();
+  const isActionPending = isApproving || isCheckingOut;
+  const printVisitorPass = useReactToPrint({
+    contentRef: passPrintRef,
+    documentTitle: `Visitor Pass ${printAppointment?.pass_id || printAppointment?.appointment_id.slice(0, 8) || ""}`,
+    pageStyle: VISITOR_PASS_PRINT_PAGE_STYLE,
+    onPrintError: () => toast.error("Could not open the print dialog. Please try again."),
+  });
+  const handlePrintVisitorPass = useCallback((appointment: AppointmentRow) => {
+    if (!appointment.is_approve || appointment.is_rejected || !appointment.pass_id?.trim()) return;
+    flushSync(() => setPrintAppointment(appointment));
+    printVisitorPass();
+  }, [printVisitorPass]);
+  const visitorName = pendingAction
+    ? `${pendingAction.appointment.visitor_first_name} ${pendingAction.appointment.visitor_last_name}`.trim()
+    : "";
 
-  const todayDate = format(new Date(),"yyyy-MM-dd");
+  const requestAction = useCallback((
+    type: AppointmentAction,
+    appointment: AppointmentRow,
+    trigger: HTMLButtonElement,
+  ) => {
+    actionTriggerRef.current = trigger;
+    shouldFocusFallback.current = false;
+    setPendingAction({ type, appointment });
+  }, []);
+
+  const handleConfirmAction = async () => {
+    if (!pendingAction || isActionPending || actionLock.current) return;
+    actionLock.current = true;
+
+    try {
+      if (pendingAction.type === "checkout") {
+        await checkOutVisitor(pendingAction.appointment.appointment_id).unwrap();
+        toast.success(`${visitorName} has been checked out.`);
+      } else {
+        await approveAppointment({
+          appointment_id: pendingAction.appointment.appointment_id,
+          is_approve: pendingAction.type === "approve",
+          user: user ? {
+            id: user.id,
+            first_name: user.first_name,
+            last_name: user.last_name,
+            email: user.email,
+            phone: user.phone,
+            organization_id: user.organization_id ?? null,
+          } : null,
+        }).unwrap();
+        toast.success(pendingAction.type === "approve" ? "Appointment approved." : "Appointment rejected.");
+      }
+      shouldFocusFallback.current = true;
+    } catch {
+      shouldFocusFallback.current = false;
+      toast.error(
+        pendingAction.type === "checkout"
+          ? "Could not check out this visitor. Refresh the list and try again."
+          : `Could not ${pendingAction.type} this appointment. Refresh the list and try again.`,
+      );
+    } finally {
+      actionLock.current = false;
+      setPendingAction(null);
+    }
+  };
+
+  const handleDialogCloseAutoFocus = (event: Event) => {
+    event.preventDefault();
+    const trigger = actionTriggerRef.current;
+    if (!shouldFocusFallback.current && trigger?.isConnected && !trigger.disabled) {
+      trigger.focus();
+    } else {
+      actionFallbackRef.current?.focus();
+    }
+    actionTriggerRef.current = null;
+    shouldFocusFallback.current = false;
+  };
 
   // ─────────────────────────────────────
   // Debounce Search
@@ -68,7 +176,7 @@ export default function AppointmentTable({ type }: Props) {
   // Query
   // ─────────────────────────────────────
 
-  const { data, isLoading, isFetching } = useGetAppointmentsQuery({
+  const { data, isLoading, isFetching, isError, refetch } = useGetAppointmentsQuery({
     type, page, limit: 10,
     search: debouncedSearch,
     is_approve: filters.is_approve as
@@ -77,7 +185,9 @@ export default function AppointmentTable({ type }: Props) {
     is_preschedule: filters.is_preschedule as
       | boolean
       | undefined,
-    date: selectedDate || (type === "walkin" ? todayDate : undefined)
+    // The API's walk-in filter already scopes records to today in the
+    // organization's timezone. Send an explicit date only when the user chose one.
+    date: selectedDate || undefined
   });
 
   const appointments = useMemo(() => data?.data || [], [data])
@@ -110,18 +220,54 @@ export default function AppointmentTable({ type }: Props) {
 
 
   const meta = useMemo(() => ({
-        setSelectedApp,
-        setOpenDetailSheet
-    }), [setSelectedApp,setOpenDetailSheet])
+    openAppointment: (appointment: AppointmentRow) => {
+      const basePath = location.pathname.replace(/\/$/, "");
+      navigate(`${basePath}/${appointment.appointment_id}`);
+    },
+    onPrintVisitorPass: handlePrintVisitorPass,
+    onRequestAction: requestAction,
+  }), [handlePrintVisitorPass, location.pathname, navigate, requestAction]);
 
   return (
     <>
-
-      <AppointmentDetailSheet
-        appointment={selectedApp}
-        open={openDetailSheet}
-        onClose={setOpenDetailSheet}
-      />
+      {printAppointment && <VisitorPassCard appointment={printAppointment} cardRef={passPrintRef} printRoot />}
+      <Dialog
+        open={Boolean(pendingAction)}
+        onOpenChange={(open) => {
+          if (!open && !isActionPending && !actionLock.current) setPendingAction(null);
+        }}
+      >
+        <DialogContent onCloseAutoFocus={handleDialogCloseAutoFocus}>
+          <DialogHeader>
+            <DialogTitle>
+              {pendingAction?.type === "approve" ? "Approve this appointment?" :
+                pendingAction?.type === "reject" ? "Reject this appointment?" :
+                  "Check out this visitor?"}
+            </DialogTitle>
+            <DialogDescription>
+              {pendingAction?.type === "approve" ? `This will approve ${visitorName}’s visit request.` :
+                pendingAction?.type === "reject" ? `This will reject ${visitorName}’s visit request.` :
+                  `Confirm that ${visitorName} has left the premises.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setPendingAction(null)} disabled={isActionPending}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant={pendingAction?.type === "reject" ? "destructive" : "default"}
+              onClick={() => void handleConfirmAction()}
+              disabled={isActionPending}
+            >
+              {isActionPending && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+              {pendingAction?.type === "approve" ? "Approve appointment" :
+                pendingAction?.type === "reject" ? "Reject appointment" :
+                  "Check out visitor"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AppointmentFilters
       type={type}
@@ -132,19 +278,30 @@ export default function AppointmentTable({ type }: Props) {
         handleClear={handleClear}
       />
 
-      <AppointmentDataTable
-        data={appointments}
-        columns={columns}
-        page={currentPage}
-        meta={meta}
-        setPage={setPage}
-        totalPages={totalPages}
-        isFetching={isFetching || isLoading}
-        columnFilters={columnFilters}
-        setColumnFilters={setColumnFilters}
-        onPrevious={handlePrevious}
-        onNext={handleNext}
-      />
+      <div
+        ref={actionFallbackRef}
+        tabIndex={-1}
+        role="region"
+        aria-label="Appointment results"
+        className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <AppointmentDataTable
+          data={appointments}
+          columns={columns}
+          page={currentPage}
+          meta={meta}
+          setPage={setPage}
+          totalPages={totalPages}
+          isFetching={isFetching || isLoading}
+          isLoading={isLoading}
+          isError={isError}
+          onRetry={() => void refetch()}
+          columnFilters={columnFilters}
+          setColumnFilters={setColumnFilters}
+          onPrevious={handlePrevious}
+          onNext={handleNext}
+        />
+      </div>
     </>
   );
 }

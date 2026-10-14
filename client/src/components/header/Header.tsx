@@ -37,13 +37,7 @@ export default function Header() {
 
   return (
     <div className="bg-zinc-100 sticky top-0 z-50">
-      <nav
-        className="w-full px-4 lg:px-6 h-16 flex items-center justify-between bg-maroon shadow-lg"
-        style={{
-          background:
-            "linear-gradient(90deg, rgb(112, 26, 64) 0%, rgb(84, 11, 40) 100%)",
-        }}
-      >
+      <nav className="flex h-16 w-full items-center justify-between bg-maroon px-4 shadow-lg lg:px-6">
         <div className="flex items-center gap-3">
           <img
             src={getPublicAssetUrl("/app.png")}
@@ -59,31 +53,24 @@ export default function Header() {
             to={homePathForRole(user?.role)}
             className="flex flex-col leading-tight"
           >
-            <span className="font-bold text-white text-lg">Iravya</span>
+            <span className="font-bold text-white text-lg">VisitMI</span>
           </Link>
         </div>
 
         <div className="flex items-center gap-3">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <div className="flex items-center gap-2">
-                <span className="hidden sm:block text-sm font-semibold text-white tracking-wide">
-                  {user
-                    ? `${user.first_name} ${user.last_name} (${roleLabel})`
-                    : "Admin Manager"}
+              <Button variant="ghost" className="flex h-auto items-center gap-2 px-2 py-1.5 text-white hover:bg-white/10 hover:text-white">
+                <span className="hidden sm:block text-sm font-semibold tracking-wide">
+                  {user ? `${user.first_name} ${user.last_name} (${roleLabel})` : "Admin Manager"}
                 </span>
-                <Button
-                  variant="ghost"
-                  className="flex items-center gap-2 px-2 py-1.5 hover:bg-transparent focus-visible:ring-0"
-                >
-                  <Avatar className="w-9 h-9">
-                    <AvatarFallback className="bg-amber-500 text-maroon font-bold border-2 border-orange-200">
-                      {user?.first_name.charAt(0) || "A"}
-                      {user?.last_name.charAt(0) || "M"}
-                    </AvatarFallback>
-                  </Avatar>
-                </Button>
-              </div>
+                <Avatar className="size-9">
+                  <AvatarFallback className="border-2 border-orange-200 bg-amber-500 font-bold text-maroon">
+                    {user?.first_name.charAt(0) || "A"}
+                    {user?.last_name.charAt(0) || "M"}
+                  </AvatarFallback>
+                </Avatar>
+              </Button>
             </DropdownMenuTrigger>
 
             <DropdownMenuContent align="end" className="w-44 mt-2">

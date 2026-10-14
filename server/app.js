@@ -3,6 +3,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import rateLimit from "express-rate-limit";
 import jwt from "jsonwebtoken";
+import { randomBytes } from "node:crypto";
 import { google } from "googleapis";
 import { globalErrorHandler } from "./middlewares/globalErrorHandler.js";
 import authRoute from "./routers/authRoutes.js";
@@ -23,6 +24,7 @@ import { getVisitorPhoto } from "./contollers/visitorController.js";
 import sql from "./db/database.js";
 import path from "path";
 import { encryptSecret } from "./utils/cryptoSecrets.js";
+import { logSafeError } from "./utils/safeLogger.js";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -122,6 +124,13 @@ const employeeLookupLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "Too many employee lookups. Try again later." },
 });
+const receptionistLookupLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many receptionist lookups. Try again later." },
+});
 
 app.use("/api/v1/auth/send-otp", otpSendLimiter);
 app.use("/api/v1/auth/signin", loginLimiter);
@@ -135,6 +144,14 @@ app.use("/api/v1/auth/reset-password", otpVerifyLimiter);
 app.use("/api/v1/visitors/send-otp", otpSendLimiter);
 app.use("/api/v1/visitors/verify-otp", otpVerifyLimiter);
 app.use("/api/v1/visitors/check-in", visitorCheckInLimiter);
+app.use("/api/v1/receptionist/visitors/search", receptionistLookupLimiter);
+app.use("/api/v1/receptionist/appointments/lookup", receptionistLookupLimiter);
+app.use("/api/v1/receptionist/visitors/:visitor_id/otp/send", otpSendLimiter);
+app.use("/api/v1/receptionist/appointments/:appointment_id/otp/send", otpSendLimiter);
+app.use("/api/v1/receptionist/visitors/:visitor_id/otp/verify", otpVerifyLimiter);
+app.use("/api/v1/receptionist/appointments/:appointment_id/otp/verify", otpVerifyLimiter);
+app.use("/api/v1/receptionist/visitors/:visitor_id/check-in", visitorCheckInLimiter);
+app.use("/api/v1/receptionist/appointments/:appointment_id/check-in", visitorCheckInLimiter);
 app.use("/api/v1/employee/send-otp", otpSendLimiter);
 app.use("/api/v1/employee/verify-otp", otpVerifyLimiter);
 app.use("/api/v1/employee/google-calendar-status", employeeLookupLimiter);
@@ -172,11 +189,7 @@ const getSafeFrontendPath = (value) => {
 };
 
 app.get("/api/v1/auth/google", protect, async (req, res) => {
-  const { email, redirect } = req.query;
-
-  if (!email || typeof email !== "string" || !email.includes("@")) {
-    return res.status(400).json({ error: "Valid email is required." });
-  }
+  const { redirect } = req.query;
   if (!req.user.organization_id) {
     return res.status(403).json({ error: "Organization account required." });
   }
@@ -186,7 +199,7 @@ app.get("/api/v1/auth/google", protect, async (req, res) => {
     FROM "Users" u
     JOIN "Organizations" o ON o.id = u.organization_id AND o.is_active = true
     JOIN "Plans" p ON p.id = o.plan_id AND p.is_active = true
-    WHERE LOWER(BTRIM(u.email)) = LOWER(BTRIM(${email}))
+    WHERE u.id = ${req.user.id}
       AND u.organization_id = ${req.user.organization_id}
       AND u.is_active = true
       AND u.role IN ('admin', 'user', 'employee')
@@ -196,20 +209,23 @@ app.get("/api/v1/auth/google", protect, async (req, res) => {
   }
 
   const safePath = getSafeFrontendPath(redirect);
-  const state = jwt.sign({
+  const nonce = randomBytes(32).toString("base64url");
+  const stateCookie = jwt.sign({
     purpose: "google_calendar_oauth",
     userId: calendarUser.id,
     organizationId: calendarUser.organization_id,
     email: calendarUser.email,
     redirect: safePath,
+    nonce,
   }, process.env.JWT_SECRET, { expiresIn: "10m" });
-  res.cookie(googleOAuthStateCookie, state, googleOAuthStateCookieOptions);
+  res.cookie(googleOAuthStateCookie, stateCookie, googleOAuthStateCookieOptions);
 
   const authUrl = oauth2Client.generateAuthUrl({
     access_type: "offline",
-    scope: ["openid", "email", "https://www.googleapis.com/auth/calendar"],
-    prompt: "consent",
-    state,
+    scope: ["openid", "email", "https://www.googleapis.com/auth/calendar.events"],
+    prompt: "consent select_account",
+    login_hint: calendarUser.email,
+    state: nonce,
   });
 
   res.redirect(authUrl);
@@ -221,17 +237,32 @@ app.get("/api/v1/auth/google/callback", async (req, res) => {
   res.clearCookie(googleOAuthStateCookie, googleOAuthStateCookieOptions);
 
   try {
-    const { code, state } = req.query;
+    const { code, state, error: oauthError } = req.query;
+    const stateCookie = req.cookies?.[googleOAuthStateCookie];
+    const parsedState = typeof stateCookie === "string"
+      ? jwt.verify(stateCookie, process.env.JWT_SECRET)
+      : null;
+    const validState = typeof state === "string" &&
+      parsedState?.purpose === "google_calendar_oauth" &&
+      typeof parsedState.nonce === "string" &&
+      state === parsedState.nonce;
 
-    if (!code || typeof code !== "string" || typeof state !== "string" ||
-        !req.cookies?.[googleOAuthStateCookie] ||
-        state !== req.cookies[googleOAuthStateCookie]) {
+    if (typeof oauthError === "string") {
+      if (validState) {
+        redirectPath = getSafeFrontendPath(parsedState.redirect);
+      }
+      if (validState && oauthError === "access_denied") {
+        status = "denied";
+        return;
+      }
+      throw new Error("Google authorization provider returned an error");
+    }
+
+    if (!code || typeof code !== "string" || !validState) {
       throw new Error("OAuth state is invalid or expired");
     }
 
-    const parsedState = jwt.verify(state, process.env.JWT_SECRET);
-    if (parsedState.purpose !== "google_calendar_oauth" ||
-        !parsedState.userId || !parsedState.organizationId || !parsedState.email) {
+    if (!parsedState.userId || !parsedState.organizationId || !parsedState.email) {
       throw new Error("OAuth state is invalid");
     }
     redirectPath = getSafeFrontendPath(parsedState.redirect);
@@ -301,7 +332,7 @@ app.get("/api/v1/auth/google/callback", async (req, res) => {
 
     status = "success";
   } catch (err) {
-    console.error("OAuth callback error:", err?.message || "Unknown error");
+    logSafeError("oauth_callback_failed", err, { operation: "oauth_callback" });
     status = "failed";
   } finally {
     if (!FRONTEND_URL) return res.status(500).send("Application URL is not configured");

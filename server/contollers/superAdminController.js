@@ -12,16 +12,18 @@ import { addOrganizationService,
     getAllPlansService,
     getPlanByIdService,
     updateOrganizationService,
-    updateOrgAdminService,
+    updateSuperAdminService,
     addOrgAdminService,
     getAllOrgAdminService,
     getAllOrganizationsService,
     getOrganizationsService,
     getAllSuperAdminsService,
+    getSuperAdminByIdService,
     getPlatformOverviewService,
     deleteOrgAdminService
  } from "../services/superAdmin.service.js";
 import { log } from "console";
+import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
 
 function parseQueryBoolean(value) {
     if (value === undefined || value === null || value === "") return null;
@@ -53,7 +55,13 @@ const addOrganization = asyncHandler(async (req, res) => {
 
 const updateOrganization = asyncHandler(async (req, res) => {
     const {id} = req.params
-    const org = await updateOrganizationService(req.body, id)
+    let org;
+    try {
+      org = await updateOrganizationService(req.body, id);
+    } catch (error) {
+      if (error?.code === "23505") throw new ApiError(409, "Organization email or phone is already in use");
+      throw error;
+    }
     if(org){
         sendResponse(res, 200, org, "Updated organization data successfully")
     }
@@ -73,8 +81,15 @@ const addOrgAdmin = asyncHandler(async (req, res) => {
 
 const updateOrgAdmin = asyncHandler(async (req, res) => {
     const {id} = req.params
-    const admin = await updateOrgAdminService(req.body, id)
+    let admin;
+    try {
+      admin = await updateSuperAdminService(req.body, id, req.user);
+    } catch (error) {
+      if (error?.code === "23505") throw new ApiError(409, "That email or phone number is already in use");
+      throw error;
+    }
     if(admin){
+        if (req.body.is_active === false) disconnectUserSockets(id);
         sendResponse(res, 200, admin, "Admin updated successfully")
     }
     else{
@@ -92,6 +107,7 @@ const deleteOrgAdmin = asyncHandler(async (req, res) => {
   );
 
   if (admin) {
+    disconnectUserSockets(id);
     sendResponse(
       res,
       200,
@@ -216,6 +232,12 @@ const getAllSuperAdmins = asyncHandler(async (req, res) => {
 
 })
 
+const getSuperAdminById = asyncHandler(async (req, res) => {
+  const admin = await getSuperAdminByIdService(req.params.id);
+  if (!admin) throw new ApiError(404, "Admin not found");
+  sendResponse(res, 200, admin, "Super admin loaded");
+});
+
 export{
     addOrganization,
     addOrgAdmin,
@@ -229,6 +251,7 @@ export{
     getAllOrganizations,
     getOrganization,
     getAllSuperAdmins,
+    getSuperAdminById,
     getPlatformOverview,
     deleteOrgAdmin
 }

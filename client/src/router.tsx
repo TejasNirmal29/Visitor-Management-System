@@ -12,6 +12,9 @@ const AnalyticsPage = lazy(() => import("@/pages/analytics/AnalyticsPage"));
 const ManageAppointment = lazy(
   () => import("@/pages/appointment/ManageAppointment"),
 );
+const AppointmentDetailsPage = lazy(
+  () => import("@/pages/appointment/AppointmentDetailsPage"),
+);
 const VisitorCheckIn = lazy(
   () => import("@/components/visitor/VisitorCheckIn"),
 );
@@ -50,6 +53,7 @@ const RouteErrorPage = lazy(() => import("@/pages/RouteErrorPage"));
 const orgOpsChildren = [
   { index: true, element: <DashHome /> },
   { path: "visitors", element: <ManageAppointment /> },
+  { path: "visitors/:appointmentId", element: <AppointmentDetailsPage /> },
   { path: "team", element: <ManageTeam /> },
   { path: "vehicles", element: <VehicleManagement /> },
   { path: "audit", element: <Audit /> },
@@ -136,6 +140,7 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: <DashHome /> },
           { path: "visitors", element: <ManageAppointment /> },
+          { path: "visitors/:appointmentId", element: <AppointmentDetailsPage /> },
           { path: "vehicles", element: <VehicleManagement /> },
           { path: "check-in", element: <CheckIn /> },
           { path: "change-password", element: <ChangePassword /> },

@@ -3,6 +3,7 @@ import path from "path";
 import dotenv from "dotenv";
 import { Pool } from "pg";
 import { applyConcurrentIndexes } from "./migrations/applyConcurrentIndexes.js";
+import { logSafeError } from "../utils/safeLogger.js";
 
 dotenv.config({
   path: process.env.NODE_ENV === "production" ? "./.env.production" : "./.env",
@@ -46,6 +47,11 @@ const employeeTenantMigrationFilePath = path.resolve("db/migrations/004_employee
 const appointmentValidationMigrationFilePath = path.resolve("db/migrations/005_validate_appointment_constraints.sql");
 const approvalTokensMigrationFilePath = path.resolve("db/migrations/006_appointment_approval_tokens.sql");
 const tenantRelationshipsMigrationFilePath = path.resolve("db/migrations/007_tenant_relationship_constraints.sql");
+const staffPhoneMigrationFilePath = path.resolve("db/migrations/008_tenant_staff_phone_uniqueness.sql");
+const mfaSessionMigrationFilePath = path.resolve("db/migrations/009_mfa_session_hardening.sql");
+const totpLoginChallengesMigrationFilePath = path.resolve("db/migrations/010_totp_login_challenges.sql");
+const organizationAdminAuditMigrationFilePath = path.resolve("db/migrations/011_organization_admin_audit_actions.sql");
+const receptionistCheckInMigrationFilePath = path.resolve("db/migrations/012_checkin_idempotency.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -54,6 +60,11 @@ const employeeTenantMigrationSql = fs.readFileSync(employeeTenantMigrationFilePa
 const appointmentValidationMigrationSql = fs.readFileSync(appointmentValidationMigrationFilePath, "utf8");
 const approvalTokensMigrationSql = fs.readFileSync(approvalTokensMigrationFilePath, "utf8");
 const tenantRelationshipsMigrationSql = fs.readFileSync(tenantRelationshipsMigrationFilePath, "utf8");
+const staffPhoneMigrationSql = fs.readFileSync(staffPhoneMigrationFilePath, "utf8");
+const mfaSessionMigrationSql = fs.readFileSync(mfaSessionMigrationFilePath, "utf8");
+const totpLoginChallengesMigrationSql = fs.readFileSync(totpLoginChallengesMigrationFilePath, "utf8");
+const organizationAdminAuditMigrationSql = fs.readFileSync(organizationAdminAuditMigrationFilePath, "utf8");
+const receptionistCheckInMigrationSql = fs.readFileSync(receptionistCheckInMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -109,10 +120,15 @@ const run = async () => {
     await client.query(appointmentValidationMigrationSql);
     await client.query(approvalTokensMigrationSql);
     await client.query(tenantRelationshipsMigrationSql);
+    await client.query(staffPhoneMigrationSql);
+    await client.query(mfaSessionMigrationSql);
+    await client.query(totpLoginChallengesMigrationSql);
+    await client.query(organizationAdminAuditMigrationSql);
+    await client.query(receptionistCheckInMigrationSql);
     await applyConcurrentIndexes(client);
     console.log("✅ Database initialization completed.");
   } catch (err) {
-    console.error("❌ Database initialization failed:", err);
+    logSafeError("database_initialization_failed", err, { operation: "apply_schema_and_migrations" });
     process.exit(1);
   } finally {
     if (client) client.release();

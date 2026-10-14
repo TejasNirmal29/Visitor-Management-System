@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Copy, Download, Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { toast } from "sonner";
+import { notify as toast } from "@/lib/utils/toasts";
 
 export function getOrgPublicLinks(slug: string) {
   const origin =
@@ -132,7 +132,7 @@ export default function OrgPublicLinks({
       text.setAttribute("x", String(x));
       text.setAttribute("y", String(y));
       text.setAttribute("text-anchor", "middle");
-      text.setAttribute("font-family", "Arial, Helvetica, sans-serif");
+      text.setAttribute("font-family", '"Times New Roman", Times, serif');
       text.setAttribute("font-size", `${size}px`);
       text.setAttribute("font-weight", weight);
       text.setAttribute("fill", color);
@@ -246,7 +246,7 @@ export default function OrgPublicLinks({
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium text-gray-800">{row.label}</p>
               <p className="text-[11px] text-muted-foreground">{row.hint}</p>
-              <p className="text-xs text-gray-500 break-all mt-1 font-mono">
+              <p className="text-xs text-gray-500 break-all mt-1">
                 {row.url}
               </p>
             </div>

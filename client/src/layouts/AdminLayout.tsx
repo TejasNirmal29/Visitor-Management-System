@@ -3,9 +3,9 @@ import Header from "@/components/header/Header";
 
 export default function AdminLayout() {
   return (
-    <div className="app-container">
+    <div className="min-h-dvh bg-background">
       <Header />
-      <main className="">
+      <main id="main-content" className="min-w-0">
         <Outlet />
       </main>
     </div>

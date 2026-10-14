@@ -7,18 +7,22 @@ import ApiError from "../utils/ApiError.js";
 import sql from "../db/database.js";
 import {
   checkInService,
+  sendCheckInApprovalNotification,
   getOrganizationDepartmentsService,
   getEmployeesService,
   visitorInfoService,
   canAccessVisitorPhotoService,
 } from "../services/visitorService.js";
 import { emitToOrganization } from "../config/socket.js";
-import { sendEmail } from "../utils/mailer.js";
+import { sendVerificationCodeEmail } from "../utils/mailer.js";
 import { auditService } from "../services/audit.service.js";
 import { getPlanDetailsBySlugService, requirePlanFeature } from "../services/token.service.js";
-import { issueEmailOtp, extendEmailOtp, consumeEmailOtp, generateEmailOtp } from "../services/emailOtp.service.js";
+import { issueEmailOtp, releaseUndeliveredEmailOtp, extendEmailOtp, consumeEmailOtp, generateEmailOtp } from "../services/emailOtp.service.js";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { getCheckInRequestIdentity } from "../utils/checkInIdempotency.js";
+import { lookupCheckInIdempotencyService } from "../services/receptionistCheckIn.service.js";
+import { getAppointmentByIdService } from "../services/appointmentService.js";
 
 const sendOtp = asyncHandler(async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
@@ -33,41 +37,17 @@ const sendOtp = asyncHandler(async (req, res) => {
   requirePlanFeature(orgPlan, "walk_in_check_in");
 
   const otp = generateEmailOtp();
-  await issueEmailOtp(email, otp, orgPlan.organization_id, "visitor_check_in");
+  const otpIssue = await issueEmailOtp(email, otp, orgPlan.organization_id, "visitor_check_in");
 
-  const emailResult = await sendEmail({
+  const emailResult = await sendVerificationCodeEmail({
     to: email,
-    subject: "OTP for check-in appointment",
-    html: `
-                <div style="
-                    font-family: Arial;
-                    max-width:500px;
-                    margin:auto;
-                    padding:30px;
-                    text-align:center;
-                    border:1px solid #ddd;
-                    border-radius:10px;
-                ">
-
-                    <h2>Email Verification</h2>
-
-                    <p>Your OTP is:</p>
-
-                    <h1 style="
-                        letter-spacing:5px;
-                        color:#2563eb;
-                    ">
-                        ${otp}
-                    </h1>
-
-                    <p>
-                        Valid for 5 minutes
-                    </p>
-
-                </div>
-            `,
+    code: otp,
+    purpose: "visitor_check_in",
   });
-  if (!emailResult.success) throw new ApiError(503, "Could not send a verification code. Please try again.");
+  if (!emailResult.success) {
+    await releaseUndeliveredEmailOtp(otpIssue);
+    throw new ApiError(503, "Could not send a verification code. Please try again.");
+  }
 
   sendResponse(res, 200, [], "OTP sent successfully");
 });
@@ -131,11 +111,36 @@ const checkIn = asyncHandler(async (req, res) => {
   // so treat a cross-organization account holder as a public visitor.
   const isSameOrganization =
     authenticatedUser?.organization_id === org_plan.organization_id;
-  if (isSameOrganization && !["admin", "user"].includes(authenticatedUser.role)) {
+  if (isSameOrganization && !["admin", "user", "receptionist"].includes(authenticatedUser.role)) {
     if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
     throw new ApiError(403, "You cannot check in visitors for this organization");
   }
   const loggedin_user = isSameOrganization ? authenticatedUser : null;
+
+  let requestIdentity = null;
+  if (req.body.visitor_profile_id) {
+    try {
+      requestIdentity = await getCheckInRequestIdentity(req, { kind: "returning_visitor", visitorId: req.body.visitor_profile_id });
+    } catch (error) {
+      if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
+      throw error;
+    }
+    let replayAppointmentId;
+    try {
+      replayAppointmentId = await lookupCheckInIdempotencyService(org_plan.organization_id, requestIdentity.key, requestIdentity.fingerprint);
+    } catch (error) {
+      if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
+      throw error;
+    }
+    if (replayAppointmentId) {
+      if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
+      const replayed = await getAppointmentByIdService(replayAppointmentId, req.user);
+      if (!replayed) throw new ApiError(404, "Appointment not found");
+      return sendResponse(res, 200, { appointment: [replayed], idempotent_replay: true }, "Check-in request already completed");
+    }
+    req.body.idempotency_key = requestIdentity.key;
+    req.body.request_fingerprint = requestIdentity.fingerprint;
+  }
 
   let appointment;
   try {
@@ -143,7 +148,9 @@ const checkIn = asyncHandler(async (req, res) => {
       email,
       req.body.visitor_otp,
       org_plan.organization_id,
-      "visitor_check_in",
+      req.body.visitor_profile_id
+        ? `receptionist_visitor_check_in:${req.body.visitor_profile_id}`
+        : "visitor_check_in",
       (tx) => checkInService(
         { ...req.body, loggedin_user },
         req.file ?? null,
@@ -156,8 +163,30 @@ const checkIn = asyncHandler(async (req, res) => {
     appointment = verifiedOtp.value;
   } catch (error) {
     if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
+    if (requestIdentity) {
+      const replayAppointmentId = await lookupCheckInIdempotencyService(
+        org_plan.organization_id,
+        requestIdentity.key,
+        requestIdentity.fingerprint,
+      ).catch(() => null);
+      if (replayAppointmentId) {
+        const replayed = await getAppointmentByIdService(replayAppointmentId, req.user);
+        if (replayed) return sendResponse(res, 200, { appointment: [replayed], idempotent_replay: true }, "Check-in request already completed");
+      }
+    }
     throw error;
   }
+
+  if (appointment?.idempotent_replay) {
+    return sendResponse(res, 200, { appointment: appointment.appointment, idempotent_replay: true }, "Check-in request already completed");
+  }
+
+  const notificationResult = await sendCheckInApprovalNotification({
+    created: appointment,
+    input: req.body,
+    org_plan,
+  });
+  appointment = { ...appointment, email_notification_sent: notificationResult.success };
 
   const { visitor_otp, otp, otp_email, loggedin_user: _ignoredActor, ...auditRequestData } = req.body;
   const updated_by = loggedin_user ?? auditRequestData;

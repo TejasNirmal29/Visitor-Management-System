@@ -2,6 +2,7 @@ import multer from "multer";
 import fs from "node:fs";
 import path from "path";
 import { hasValidImageSignature } from "../utils/imageSignature.js";
+import ApiError from "../utils/ApiError.js";
 
 const UPLOAD_BASE_DIR = process.env.UPLOAD_BASE_DIR || path.join(process.cwd(), "uploads");
 
@@ -48,6 +49,27 @@ export const diskUpload = multer({
   },
 });
 
+export const uploadVisitorPhoto = (req, res, next) => {
+  diskUpload.single("visitor_photo")(req, res, (error) => {
+    if (!error) return next();
+    if (error instanceof multer.MulterError) {
+      const tooLarge = error.code === "LIMIT_FILE_SIZE";
+      return next(new ApiError(tooLarge ? 413 : 400, tooLarge
+        ? "Visitor photo must be 5 MB or smaller"
+        : "Visitor photo upload is invalid"));
+    }
+    if (error.statusCode === 400) return next(new ApiError(400, error.message));
+    return next(error);
+  });
+};
+
+export const requireVisitorPhoto = (req, res, next) => {
+  if (!req.file?.path) {
+    return next(new ApiError(400, "A visitor photo is required to check in"));
+  }
+  return next();
+};
+
 export const validateVisitorPhotoSignature = async (req, res, next) => {
   if (!req.file?.path) return next();
   let handle;
@@ -57,9 +79,7 @@ export const validateVisitorPhotoSignature = async (req, res, next) => {
     const { bytesRead } = await handle.read(signature, 0, signature.length, 0);
     if (!hasValidImageSignature(signature.subarray(0, bytesRead), req.file.mimetype)) {
       await fs.promises.unlink(req.file.path).catch(() => {});
-      const error = new Error("Uploaded visitor photo content is not a supported image");
-      error.statusCode = 400;
-      return next(error);
+      return next(new ApiError(400, "Uploaded visitor photo content is not a supported image"));
     }
     return next();
   } catch (error) {

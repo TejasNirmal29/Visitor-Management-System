@@ -7,6 +7,7 @@ import {
   useGetOrganizationsPaginatedQuery,
   useUpdateOrganizationMutation,
 } from "@/lib/features/platform/platformApi";
+import { notify } from "@/lib/utils/toasts";
 
 type ColumnFilter = {
   id: string;
@@ -78,6 +79,7 @@ export default function OrganizationsPage() {
 
   const handleSetOrgActive = async (id: string, is_active: boolean) => {
     await updateOrganization({ id, body: { is_active } }).unwrap();
+    notify.success(is_active ? "Organization activated successfully." : "Organization deactivated successfully.");
   };
 
   return (

@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useEffect, useRef, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import z from "zod";
 import { motion, AnimatePresence } from "framer-motion";
@@ -35,6 +35,9 @@ import EmployeeSearchSelect from "../EmployeeSearchSelect";
 import OTPVerification from "../OTPVerification";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
+import { notify as toast } from "@/lib/utils/toasts";
+import type { SearchEmployee } from "@/lib/features/employee/employeeApi";
+import type { ExistingVisitorProfile } from "@/lib/features/visitor-check-in/visitorApi";
 
 type VisitorFormValues = z.infer<typeof visitorSchema>;
 //
@@ -65,11 +68,11 @@ function SectionHeader({ icon, heading, description }: SectionHeaderItem) {
         <Icon className="h-4 w-4 text-white" />
       </div>
       <div>
-        <h3 className="text-md md:text-lg font-semibold text-gray-900">
+        <h3 className="text-base font-semibold text-foreground md:text-lg">
           {heading}
         </h3>
         {description && (
-          <p className="text-xs md:text-sm text-gray-500">{description}</p>
+          <p className="text-xs text-muted-foreground md:text-sm">{description}</p>
         )}
       </div>
     </div>
@@ -93,7 +96,7 @@ export default function VisitorForm({
   const user = useSelector(selectUser);
   const [step, setStep] = useState(0);
   const [employeeSearch, setEmployeeSearch] = useState("");
-  const [selectedEmployee, setSelectedEmployee] = useState<any>(null);
+  const [selectedEmployee, setSelectedEmployee] = useState<SearchEmployee | null>(null);
   const [isOtherHost, setIsOtherHost] = useState(false);
   const [debounced, setDebounced] = useState("");
   // Visitor Email OTP
@@ -101,15 +104,19 @@ export default function VisitorForm({
   const [visitorOtpSent, setVisitorOtpSent] = useState(false);
   const [visitorEmailVerified, setVisitorEmailVerified] = useState(false);
   const [returningVisitorFound, setReturningVisitorFound] = useState(false);
+  const [existingVisitor, setExistingVisitor] = useState<ExistingVisitorProfile | null>(null);
+  const [returningProfileConfirmed, setReturningProfileConfirmed] = useState(false);
+  const [updateReturningProfile, setUpdateReturningProfile] = useState(false);
   const [visitorResendLoading, setVisitorResendLoading] = useState(false);
   const [visitorResendTimer, setVisitorResendTimer] = useState(30);
+  const submitLock = useRef(false);
 
   const {
     register,
     handleSubmit,
     reset,
     control,
-    watch,
+    getValues,
     trigger,
     setValue,
     formState: { isSubmitting, errors },
@@ -138,11 +145,9 @@ export default function VisitorForm({
     mode: "onChange",
   });
 
-  console.log(errors);
-
-  const hasLaptop = watch("is_laptop");
-  const hasVehicle = watch("is_vehicle");
-  const visitorEmail = watch("email");
+  const hasLaptop = useWatch({ control, name: "is_laptop" });
+  const hasVehicle = useWatch({ control, name: "is_vehicle" });
+  const visitorEmail = useWatch({ control, name: "email" });
   // const watchedDepartment = watch("department_id");
 
   const { data, isLoading } = useSearchEmployeesQuery({
@@ -156,19 +161,11 @@ export default function VisitorForm({
 
   const employees = data?.data || [];
 
-  const [checkInVisitor] = useVisitorCheckInMutation();
+  const [checkInVisitor, { isLoading: isCheckingIn }] = useVisitorCheckInMutation();
   const [sendVisitorOtp, { isLoading: sendVisitorOtpLoading }] =
     useVisitorSendOtpMutation();
   const [verifyVisitorOtp, { isLoading: verifyVisitorOtpLoading }] =
     useVisitorVerifyOtpMutation();
-
-  useEffect(() => {
-    setVisitorOtp(["", "", "", "", "", ""]);
-    setVisitorOtpSent(false);
-    setVisitorEmailVerified(false);
-    setReturningVisitorFound(false);
-    setVisitorResendTimer(30);
-  }, [visitorEmail]);
 
   useEffect(() => {
     if (selectedEmployee || isOtherHost) return;
@@ -199,6 +196,18 @@ export default function VisitorForm({
       return;
     }
 
+    if (step === 1 && returningVisitorFound && !returningProfileConfirmed) {
+      toast.error("Confirm that the saved visitor profile belongs to you before continuing.");
+      return;
+    }
+
+    // Company is the only required profile field after email verification.
+    // Skip that page when a verified returning profile already has it.
+    if (step === 1 && returningVisitorFound && !updateReturningProfile && getValues("company").trim()) {
+      setStep(3);
+      return;
+    }
+
     setStep((p) => p + 1);
   };
 
@@ -206,9 +215,20 @@ export default function VisitorForm({
 
   // ── Submit — invoked ONLY by the final button's onClick ───────────────────
   const onSubmit = async (data: VisitorFormValues) => {
+    if (submitLock.current || isCheckingIn) return;
+    if (!visitorEmailVerified) {
+      toast.error("Verify the visitor’s email before completing check-in.");
+      return;
+    }
+    if (!capturedFile) {
+      toast.error("A visitor photo is required. Capture or choose a photo to continue.");
+      setPhase("camera");
+      return;
+    }
+    submitLock.current = true;
     try {
       if (!slug) {
-        console.error("Organization slug is required for check-in");
+        toast.error("This organization check-in link is unavailable. Ask reception for help.");
         return;
       }
 
@@ -249,9 +269,7 @@ export default function VisitorForm({
       }
 
       // Photo file
-      if (capturedFile) {
-        formData.append("visitor_photo", capturedFile);
-      }
+      formData.append("visitor_photo", capturedFile);
 
       // ── Laptop Logic ─────────────────────────────
       const hasLaptopDetails =
@@ -280,18 +298,25 @@ export default function VisitorForm({
         formData.append("vehicle_no", "");
       }
 
-      await checkInVisitor({ slug, formData }).unwrap();
+      formData.append("update_visitor_profile", String(returningVisitorFound && updateReturningProfile));
+      const result = await checkInVisitor({ slug, formData }).unwrap();
+      const profileUpdated = Boolean(
+        (result.data as { visitor_profile_updated?: boolean } | undefined)?.visitor_profile_updated,
+      );
+      if (profileUpdated) toast.success("Your saved visitor profile was updated.");
 
       reset();
       setStep(0);
       setPhase("done");
-    } catch (error) {
-      console.error(error);
+    } catch {
+      toast.error("Unable to complete check-in. Verify the details and try again.");
+    } finally {
+      submitLock.current = false;
     }
   };
 
   const handleSendVisitorOtp = async () => {
-    const email = watch("email");
+    const email = getValues("email");
 
     if (!email) return;
 
@@ -303,13 +328,14 @@ export default function VisitorForm({
 
       setVisitorOtpSent(true);
       setVisitorResendTimer(30);
-    } catch (error) {
-      console.log(error);
+      toast.success("Verification code sent. Check your inbox and spam folder.");
+    } catch {
+      toast.error("Could not send a verification code. Check your email address and try again.");
     }
   };
 
   const handleVerifyVisitorOtp = async () => {
-    const email = watch("email");
+    const email = getValues("email");
 
     if (!email) return;
 
@@ -322,22 +348,28 @@ export default function VisitorForm({
         setValue("phone", saved.phone, { shouldValidate: true });
         setValue("position", saved.position || "", { shouldValidate: true });
         setValue("company", saved.company || "", { shouldValidate: true });
-        setValue("is_laptop", saved.is_laptop, { shouldValidate: true });
-        setValue("make", saved.laptop_make || "", { shouldValidate: true });
-        setValue("model", saved.laptop_model || "", { shouldValidate: true });
-        setValue("serial_no", saved.laptop_serial_no || "", { shouldValidate: true });
-        setValue("is_vehicle", saved.is_vehicle, { shouldValidate: true });
-        setValue("vehicle_no", saved.vehicle_no || "", { shouldValidate: true });
       }
+      // Equipment and vehicle declarations apply to this visit; a previous
+      // check-in's choices must never silently carry over.
+      setValue("is_laptop", false);
+      setValue("make", "");
+      setValue("model", "");
+      setValue("serial_no", "");
+      setValue("is_vehicle", false);
+      setValue("vehicle_no", "");
+      setExistingVisitor(saved || null);
+      setReturningProfileConfirmed(false);
+      setUpdateReturningProfile(false);
       setReturningVisitorFound(Boolean(saved));
       setVisitorEmailVerified(true);
-    } catch (error) {
-      console.log(error);
+      toast.success(saved ? "Email verified. Your saved visitor details are ready." : "Email verified.");
+    } catch {
+      toast.error("The code is invalid or expired. Check it or request a new code.");
     }
   };
 
   const handleResendVisitorOtp = async () => {
-    const email = watch("email");
+    const email = getValues("email");
 
     if (!email) return;
 
@@ -351,12 +383,13 @@ export default function VisitorForm({
 
       setVisitorOtp(["", "", "", "", "", ""]);
       setVisitorResendTimer(30);
+      toast.success("A new verification code has been sent.");
 
       // const firstInput = document.getElementById("otp-0") as HTMLInputElement;
 
       // firstInput?.focus();
-    } catch (error) {
-      console.log(error);
+    } catch {
+      toast.error("Could not resend the code. Please try again.");
     } finally {
       setVisitorResendLoading(false);
     }
@@ -395,8 +428,7 @@ export default function VisitorForm({
                 className="
     w-full
     min-h-[250px]
-    rounded-xl border border-[#8b1a30]/10
-    bg-linear-to-br from-[#8b1a30]/5 to-[#6b1223]/5
+    rounded-xl border bg-card
     p-4 md:p-6
     shadow-sm
 "
@@ -445,6 +477,7 @@ export default function VisitorForm({
                       placeholder="Enter their email address"
                       type="email"
                       control={control}
+                      required={false}
                       rules={{
                         pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email address." },
                       }}
@@ -458,6 +491,7 @@ export default function VisitorForm({
                     label="Purpose of visit"
                     placeholder="Meeting with local clients"
                     control={control}
+                    required={false}
                   />
                 </div>
               </motion.div>
@@ -474,8 +508,7 @@ export default function VisitorForm({
                 className="
     w-full
     min-h-[250px]
-    rounded-xl border border-[#8b1a30]/10
-    bg-linear-to-br from-[#8b1a30]/5 to-[#6b1223]/5
+    rounded-xl border bg-card
     p-4 md:p-6
     shadow-sm
 "
@@ -492,12 +525,14 @@ export default function VisitorForm({
                     label="First Name"
                     placeholder="Rahul"
                     control={control}
+                    disabled={returningVisitorFound && !updateReturningProfile}
                   />
                   <CustomInputField<VisitorFormValues>
                     name="last_name"
                     label="Last Name"
                     placeholder="Sharma"
                     control={control}
+                    disabled={returningVisitorFound && !updateReturningProfile}
                   />
                 </div>
                 <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -506,6 +541,7 @@ export default function VisitorForm({
                     label="Phone Number"
                     placeholder="+91 9876543210"
                     control={control}
+                    disabled={returningVisitorFound && !updateReturningProfile}
                   />
                   <CustomInputField<VisitorFormValues>
                     name="email"
@@ -513,6 +549,23 @@ export default function VisitorForm({
                     label="Email Address"
                     placeholder="rahul@gmail.com"
                     control={control}
+                    onChange={() => {
+                      setVisitorOtp(["", "", "", "", "", ""]);
+                      setVisitorOtpSent(false);
+                      setVisitorEmailVerified(false);
+                      if (returningVisitorFound) {
+                        setValue("first_name", "");
+                        setValue("last_name", "");
+                        setValue("phone", "");
+                        setValue("company", "");
+                        setValue("position", "");
+                        setExistingVisitor(null);
+                      }
+                      setReturningProfileConfirmed(false);
+                      setUpdateReturningProfile(false);
+                      setReturningVisitorFound(false);
+                      setVisitorResendTimer(30);
+                    }}
                   />
 
                   <div className="mt-4">
@@ -521,7 +574,7 @@ export default function VisitorForm({
                         type="button"
                         onClick={handleSendVisitorOtp}
                         disabled={
-                          !watch("email") ||
+                          !visitorEmail ||
                           !!errors.email ||
                           sendVisitorOtpLoading
                         }
@@ -532,12 +585,40 @@ export default function VisitorForm({
                           : "Verify Email"}
                       </Button>
                     ) : visitorEmailVerified ? (
-                      <div className="text-sm font-medium text-green-600">
+                      <div role="status" className="text-sm font-medium text-success">
                         ✓ Email verified{returningVisitorFound ? " · Saved details filled in" : ""}
                       </div>
                     ) : null}
                   </div>
                 </div>
+
+                {returningVisitorFound && existingVisitor && (
+                  <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3" aria-label="Saved visitor profile">
+                    <p className="text-sm font-semibold text-blue-950">Returning visitor profile found</p>
+                    <p className="mt-1 text-sm text-blue-900">
+                      {existingVisitor.first_name} {existingVisitor.last_name} · {existingVisitor.phone.replace(/\d(?=\d{4})/g, "•")}
+                    </p>
+                    <p className="mt-1 text-xs text-blue-800">Your saved name and phone are reused. Equipment details are specific to this visit. Select the update option only if you want verified profile details changed.</p>
+                    <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-blue-950">
+                      <input
+                        type="checkbox"
+                        checked={returningProfileConfirmed}
+                        onChange={(event) => setReturningProfileConfirmed(event.target.checked)}
+                        className="mt-1 size-4 accent-primary"
+                      />
+                      <span>I confirm this saved visitor profile is mine.</span>
+                    </label>
+                    <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm text-blue-950">
+                      <input
+                        type="checkbox"
+                        checked={updateReturningProfile}
+                        onChange={(event) => setUpdateReturningProfile(event.target.checked)}
+                        className="mt-1 size-4 accent-primary"
+                      />
+                      <span>Update my saved name, phone, company and position with the details I submit.</span>
+                    </label>
+                  </div>
+                )}
 
                 {visitorOtpSent && !visitorEmailVerified && (
                   <div className=" rounded-2xl border bg-white p-5 space-y-5">
@@ -547,7 +628,7 @@ export default function VisitorForm({
                       </h3>
 
                       <p className="text-center sm:text-start text-sm text-muted-foreground">
-                        Enter the OTP sent to your email
+                        Enter the six-digit code sent to your email. Check your spam folder if it is missing.
                       </p>
                     </div>
 
@@ -576,8 +657,7 @@ export default function VisitorForm({
                 className="
     w-full
     min-h-[250px]
-    rounded-xl border border-[#8b1a30]/10
-    bg-linear-to-br from-[#8b1a30]/5 to-[#6b1223]/5
+    rounded-xl border bg-card
     p-4 md:p-6
     shadow-sm
 "
@@ -623,8 +703,7 @@ export default function VisitorForm({
                   className="
     w-full
     min-h-[250px]
-    rounded-xl border border-[#8b1a30]/10
-    bg-linear-to-br from-[#8b1a30]/5 to-[#6b1223]/5
+    rounded-xl border bg-card
     p-4 md:p-6
     shadow-sm
 "
@@ -651,7 +730,7 @@ export default function VisitorForm({
                             setValue("serial_no", "");
                           }
                         }}
-                        className="h-4 w-4 rounded border-gray-300 text-[#8b1a30]"
+                        className="size-4 rounded border-input accent-primary"
                       />
                       <div className="flex flex-1 items-center gap-3">
                         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-purple-100 transition-colors group-hover:bg-purple-200">
@@ -716,7 +795,7 @@ export default function VisitorForm({
                           setValue("is_vehicle", checked);
                           if (!checked) setValue("vehicle_no", "");
                         }}
-                        className="h-4 w-4 rounded border-gray-300 text-[#8b1a30]"
+                        className="size-4 rounded border-input accent-primary"
                       />
                       <div className="flex flex-1 items-center gap-3">
                         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 transition-colors group-hover:bg-blue-200">
@@ -766,7 +845,7 @@ export default function VisitorForm({
               type="button"
               variant="outline"
               onClick={() => setPhase("qr")}
-              className="rounded-md text-sm border-gray-300 px-5 text-gray-700 hover:bg-gray-50"
+              className="min-h-10 rounded-lg border-border px-4 text-foreground hover:bg-muted"
             >
               <ArrowLeft className="h-4 w-4" />
               Scan
@@ -778,9 +857,10 @@ export default function VisitorForm({
               type="button"
               variant="outline"
               onClick={prevStep}
-              className="h-10 w-10 rounded-full border-gray-300"
+              className="min-h-10 border-gray-300"
             >
               <ArrowLeft className="h-4 w-4" />
+              Back
             </Button>
           )}
 
@@ -789,13 +869,11 @@ export default function VisitorForm({
             <Button
               type="button"
               onClick={nextStep}
-              disabled={step === 1 && !visitorEmailVerified}
-              className="h-10 w-10 rounded-full text-white shadow-lg transition-all hover:scale-[1.02]"
-              style={{
-                background: "linear-gradient(135deg, #8b1a30 0%, #6b1223 100%)",
-              }}
+              disabled={step === 1 && (!visitorEmailVerified || (returningVisitorFound && !returningProfileConfirmed))}
+              className="min-h-10 bg-maroon text-white shadow-sm hover:bg-maroon-dark"
             >
               <ArrowRight className="h-4 w-4" />
+              Continue
             </Button>
           ) : (
             /*
@@ -805,27 +883,17 @@ export default function VisitorForm({
                         */
             <Button
               type="button"
-              disabled={isSubmitting}
-              onClick={handleSubmit(onSubmit)}
-              className="h-10 w-10 rounded-full text-white shadow-xl transition-all hover:scale-[1.02] disabled:opacity-60"
-              style={{
-                background: "linear-gradient(135deg, #8b1a30 0%, #6b1223 100%)",
-              }}
+              disabled={isSubmitting || isCheckingIn}
+              onClick={() => { void handleSubmit(onSubmit)(); }}
+              className="min-h-10 bg-maroon px-5 text-white shadow-sm hover:bg-maroon-dark disabled:opacity-60"
             >
-              {
-                isSubmitting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Check className="w-4 h-4" />
-                )
-                // "Complete Registration"
-              }
-              {/* {!isSubmitting && <ArrowRight className="ml-2 h-4 w-4" />} */}
+              {isSubmitting || isCheckingIn ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
+              {isSubmitting || isCheckingIn ? "Submitting…" : "Complete check-in"}
             </Button>
           )}
         </div>
 
-        <p className="mt-5 text-center text-xs text-gray-500">
+        <p className="mt-5 text-center text-xs text-muted-foreground">
           By continuing, you agree to visitor security policies and check-in
           protocols.
         </p>

@@ -120,6 +120,7 @@ export default function ManageTeam() {
         onCreate={handleAddEmployee}
         onAddDept={handleAddDepartment}
         onAddOrgAdmin={() => setOrgAdminModalOpen(true)}
+        canManageOrganizationSettings={user?.role === "admin"}
       />
 
       <TeamTable
@@ -140,13 +141,13 @@ export default function ManageTeam() {
         setEditAdminOpen={setEditAdminModalOpen}
       />
 
-      <EmployeeForm
+      {employeeSheetOpen && <EmployeeForm
         open={employeeSheetOpen}
         onClose={setEmployeeSheetOpen}
         employee={selectedEmployee}
         departments={departments || []}
         mode={sheetMode}
-      />
+      />}
       <DepartmentForm
         open={departmentSheetOpen}
         onClose={setDepartmentSheetOpen}

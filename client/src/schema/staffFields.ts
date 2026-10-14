@@ -1,0 +1,27 @@
+import { z } from "zod";
+
+const personNamePattern = /^[\p{L}][\p{L}\p{M}]*(?:[ '\u2019.-][\p{L}\p{M}]+)*$/u;
+
+export const personNameSchema = (label: string) => z.string()
+  .trim()
+  .min(2, `${label} must be at least 2 characters`)
+  .max(100, `${label} must be 100 characters or fewer`)
+  .transform((value) => value.replace(/\s+/g, " "))
+  .refine((value) => personNamePattern.test(value), `${label} can contain letters, spaces, apostrophes, periods and hyphens only`);
+
+export const normalizePhoneInput = (value: string) => {
+  let digits = value.trim().replace(/[\s().-]/g, "");
+  if (digits.startsWith("+91")) digits = digits.slice(3);
+  else if (digits.startsWith("91") && digits.length === 12) digits = digits.slice(2);
+  return digits;
+};
+
+export const indianPhoneSchema = z.string()
+  .trim()
+  .refine((value) => /^[6-9]\d{9}$/.test(normalizePhoneInput(value)), "Enter a valid 10-digit Indian mobile number")
+  .transform(normalizePhoneInput);
+
+export const employeeVehicleNumberSchema = z.string()
+  .trim()
+  .max(64, "Vehicle registration must be 64 characters or fewer")
+  .regex(/^(?:[A-Z]{2}\s?\d{1,2}\s?[A-Z]{0,3}\s?\d{1,4}|\d{2}\s?BH\s?\d{4}\s?[A-Z]{1,2})$/i, "Enter a valid Indian registration, for example KA01AB1234");

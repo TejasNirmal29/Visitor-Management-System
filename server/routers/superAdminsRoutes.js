@@ -14,6 +14,7 @@ import { addOrganization,
     getAllOrganizations,
     getOrganization,
     getAllSuperAdmins,
+    getSuperAdminById,
     getPlatformOverview,
     deleteOrgAdmin
  } from "../contollers/superAdminController.js";
@@ -37,6 +38,7 @@ router.post("/add-org", protect, authorize("super_admin"), addOrganizationValida
 router.post("/add-orgadmin", protect, authorize("super_admin"), addOrgAdminValidator, validate, addOrgAdmin)
 router.put("/update-admin/:id", protect, authorize("super_admin"), updateOrgAdminValidator, validate, updateOrgAdmin)
 router.delete("/delete-admin/:id", protect, authorize("super_admin"), deleteOrgAdmin)
+router.get("/get-super-admin/:id", protect, authorize("super_admin"), getSuperAdminById)
 
 router.get("/get-plan/:id", protect, authorize("super_admin"), getPlanValidator, validate, getPlan)
 router.get("/all-plans", protect, authorize("super_admin"),getAllPlans)

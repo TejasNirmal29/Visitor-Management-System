@@ -1,5 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -7,18 +8,13 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Pencil, Clock } from "lucide-react";
+import { Clock } from "lucide-react";
 import { format, parseISO, formatDistanceToNow } from "date-fns";
 import { getNameInitials } from "@/lib/utils/helperFunctions";
-import {
-  useDeleteEmployeeMutation,
-  type Employee,
-} from "@/lib/features/employee/employeeApi";
-import { useDeleteOrgAdminMutation } from "@/lib/features/platform/platformApi";
-// import { useUpdateAdminMutation } from "@/lib/features/platform/platformApi";
-import DeleteModal from "@/components/DeleteModal";
-import { useSelector } from "react-redux";
-import { selectUser } from "@/lib/features/auth/authSlice";
+import { type Employee } from "@/lib/features/employee/employeeApi";
+import TeamActionsCell from "./TeamActionsCell";
+
+type TeamTableMeta = { departments?: { id: string; name: string }[] };
 
 const ROLE_LABELS: Record<string, string> = {
   admin: "Admin",
@@ -31,102 +27,15 @@ function roleLabel(role?: string) {
   return ROLE_LABELS[role] ?? role;
 }
 
-// ── Actions cell ──────────────────────────────────────────────────────────────
-function ActionsCell({ row, table }: { row: any; table: any }) {
-  const member: Employee = row.original;
-  const currentUser = useSelector(selectUser);
-
-  const isAdmin = member.role === "admin";
-  const adminId = member.user_id || member.id;
-
-  const {
-    setEditMember,
-    setEditOpen,
-    setSheetMode,
-    setEditAdmin,
-    setEditAdminOpen,
-  } = table.options.meta || {};
-
-  const [deleteEmployee, { isLoading: isDeletingEmployee }] =
-    useDeleteEmployeeMutation();
-
-  const [deleteOrgAdmin, { isLoading: isDeletingAdmin }] =
-    useDeleteOrgAdminMutation();
-
-  const handleEdit = () => {
-    if (isAdmin) {
-      setEditAdmin?.(member);
-      setEditAdminOpen?.(true);
-      return;
-    }
-
-    setSheetMode?.("edit");
-    setEditMember?.(member);
-    setEditOpen?.(true);
-  };
-
-  const handleDelete = async () => {
-    try {
-      // Prevent admin from deleting himself
-      if (isAdmin && currentUser?.id === adminId) {
-        return;
-      }
-
-      if (isAdmin) {
-        await deleteOrgAdmin(adminId).unwrap();
-        return;
-      }
-
-      await deleteEmployee(member.id).unwrap();
-    } catch (error) {
-      console.error(
-        isAdmin ? "Failed to delete admin" : "Failed to delete employee",
-        error,
-      );
-    }
-  };
-
-  const isOwnAdmin = isAdmin && currentUser?.id === adminId;
-
-  return (
-    <div className="flex items-center gap-2 justify-end">
-      {/* Edit */}
-      <Button
-        variant="outline"
-        size="xs"
-        className="hover:bg-maroon hover:text-white cursor-pointer"
-        onClick={handleEdit}
-      >
-        <Pencil size={14} />
-      </Button>
-
-      {/* Delete */}
-      {!isOwnAdmin && (
-        <DeleteModal
-          who={member.full_name}
-          m1active={
-            isAdmin
-              ? "This admin will be permanently deleted and will no longer be able to sign in."
-              : "Employee will not be assignable for visitor appointments."
-          }
-          onConfirm={handleDelete}
-          isLoading={isDeletingEmployee || isDeletingAdmin}
-          isCancel={false}
-        />
-      )}
-    </div>
-  );
-}
-
 // ════════════════════════════════════════════════════════════════════════════
 // COLUMNS
 // ════════════════════════════════════════════════════════════════════════════
-export const teamColumns = [
+export const teamColumns: ColumnDef<Employee, unknown>[] = [
   // ── Employee name + email ──────────────────────────────────────────────────
   {
     accessorKey: "full_name",
     header: "Employee",
-    cell: ({ row }: any) => {
+    cell: ({ row }) => {
       const member: Employee = row.original;
       return (
         <div className="flex items-center gap-3">
@@ -156,7 +65,7 @@ export const teamColumns = [
   // ── Role (with filter) ─────────────────────────────────────────────────────
   {
     accessorKey: "role",
-    header: ({ column }: any) => {
+    header: ({ column }) => {
       const current = (column.getFilterValue() as string) || "all";
 
       return (
@@ -197,7 +106,7 @@ export const teamColumns = [
         </div>
       );
     },
-    cell: ({ row }: any) => {
+    cell: ({ row }) => {
       const member: Employee = row.original;
       const role = member.role || "";
       const tone =
@@ -226,7 +135,7 @@ export const teamColumns = [
   {
     accessorKey: "position",
     header: "Position",
-    cell: ({ row }: any) => {
+    cell: ({ row }) => {
       const member: Employee = row.original;
       return (
         <div className="-space-y-0.5">
@@ -241,10 +150,10 @@ export const teamColumns = [
   {
     accessorKey: "department_name",
 
-    header: ({ column, table }: any) => {
+    header: ({ column, table }) => {
       const current = (column.getFilterValue() as string) || "all";
 
-      const departments = table.options.meta?.departments || [];
+      const departments = (table.options.meta as TeamTableMeta | undefined)?.departments || [];
 
       return (
         <div className="flex items-center gap-2">
@@ -272,7 +181,7 @@ export const teamColumns = [
                   All departments
                 </DropdownMenuRadioItem>
 
-                {departments.map((d: any) => (
+                {departments.map((d) => (
                   <DropdownMenuRadioItem
                     key={d.id}
                     value={d.name}
@@ -288,7 +197,7 @@ export const teamColumns = [
       );
     },
 
-    cell: ({ row }: any) => {
+    cell: ({ row }) => {
       const member = row.original;
 
       return (
@@ -298,7 +207,7 @@ export const teamColumns = [
       );
     },
 
-    filterFn: (row: any, _id: string, value: string) => {
+    filterFn: (row, _id, value) => {
       if (!value) return true;
 
       return row.original.department_name === value;
@@ -309,7 +218,7 @@ export const teamColumns = [
   {
     accessorKey: "created_at",
     header: "Since",
-    cell: ({ row }: any) => {
+    cell: ({ row }) => {
       const { created_at } = row.original as Employee;
       return (
         <span className="text-sm text-gray-500">
@@ -323,7 +232,7 @@ export const teamColumns = [
   {
     accessorKey: "last_login",
     header: "Last active",
-    cell: ({ row }: any) => {
+    cell: ({ row }) => {
       const { last_login } = row.original as Employee;
       if (!last_login)
         return <span className="text-gray-300 text-xs">Never logged in</span>;
@@ -341,6 +250,6 @@ export const teamColumns = [
   // ── Actions ────────────────────────────────────────────────────────────────
   {
     id: "actions",
-    cell: ({ row, table }: any) => <ActionsCell row={row} table={table} />,
+    cell: (context) => <TeamActionsCell {...context} />,
   },
 ];

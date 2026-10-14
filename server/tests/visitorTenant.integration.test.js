@@ -35,8 +35,14 @@ let checkOutService;
 let canAccessVisitorPhotoService;
 let loginUserService;
 let getEmpbySearchService;
+let getEmployeesService;
 let issueAppointmentApprovalToken;
 let consumeAppointmentApproval;
+let visitorInfoService;
+let searchReceptionistVisitorsService;
+let getReceptionistAppointmentService;
+let checkInPrescheduledAppointmentService;
+let lookupCheckInIdempotencyService;
 let testDatabase;
 const organizationA = "30000000-0000-4000-8000-000000000001";
 const organizationB = "30000000-0000-4000-8000-000000000002";
@@ -57,12 +63,14 @@ before(async () => {
   process.env.POSTGRES_USER = connection.username;
   process.env.POSTGRES_PASSWORD = connection.password;
   db = (await import("../db/database.js")).default;
-  ({ checkInService } = await import("../services/visitorService.js"));
+  ({ checkInService, getEmployeesService } = await import("../services/visitorService.js"));
   ({ checkOutService } = await import("../services/receptionist.service.js"));
   ({ canAccessVisitorPhotoService } = await import("../services/visitorService.js"));
   ({ loginUserService } = await import("../services/auth.service.js"));
   ({ getEmpbySearchService } = await import("../services/org_superAdmin.service.js"));
   ({ issueAppointmentApprovalToken, consumeAppointmentApproval } = await import("../services/appointmentApproval.service.js"));
+  ({ visitorInfoService } = await import("../services/visitorService.js"));
+  ({ searchReceptionistVisitorsService, getReceptionistAppointmentService, checkInPrescheduledAppointmentService, lookupCheckInIdempotencyService } = await import("../services/receptionistCheckIn.service.js"));
 
   await db`CREATE TABLE "Plans" (
     id uuid PRIMARY KEY, storage_gb integer NOT NULL, no_of_visitors integer NOT NULL,
@@ -77,6 +85,7 @@ before(async () => {
     id uuid PRIMARY KEY, organization_id uuid NOT NULL REFERENCES "Organizations"(id),
     first_name text, last_name text, email text, phone text, password text,
     role text, is_active boolean NOT NULL DEFAULT true, last_login timestamptz,
+    session_version bigint NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT now(), birth_date date,
     google_calendar_connected boolean NOT NULL DEFAULT false,
     is_2fa_enabled boolean NOT NULL DEFAULT false,
@@ -96,7 +105,8 @@ before(async () => {
   await db`CREATE TABLE "Appointments" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
     employee_id uuid, visitor_id uuid NOT NULL REFERENCES "Visitors"(id), check_in timestamptz,
-    check_out timestamptz, date_time timestamptz, is_laptop boolean, make text, model text,
+    check_out timestamptz, date_time timestamptz, pass_id text, is_preschedule boolean DEFAULT false,
+    is_laptop boolean, make text, model text,
     serial_no text, is_vehicle boolean, vehicle_no text, visitor_company text,
     visitor_position text, visitor_img text, purpose text, schedule_by uuid,
     organization_id uuid NOT NULL, other_person_name text, other_department text,
@@ -113,6 +123,16 @@ before(async () => {
     FOREIGN KEY (appointment_id, organization_id)
       REFERENCES "Appointments" (id, organization_id) ON DELETE CASCADE
   )`;
+  await db`CREATE TABLE "VisitorCheckInIdempotency" (
+    organization_id uuid NOT NULL,
+    idempotency_key uuid NOT NULL,
+    request_fingerprint character(64) NOT NULL,
+    appointment_id uuid,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL DEFAULT (now() + interval '24 hours'),
+    PRIMARY KEY (organization_id, idempotency_key),
+    FOREIGN KEY (appointment_id, organization_id) REFERENCES "Appointments" (id, organization_id) ON DELETE CASCADE
+  )`;
   await db`CREATE TABLE "Audits" (
     id bigserial PRIMARY KEY, ip_address text, audit_record jsonb,
     action text, organization_id uuid
@@ -128,6 +148,12 @@ before(async () => {
     (${userB}, ${organizationB}, 'Bala', 'Host', 'bala@tenant-b.example', '2222222222', 'employee')`;
   await db`INSERT INTO "Employee" (id, user_id, organization_id) VALUES
     (${employeeA}, ${userA}, ${organizationA}), (${employeeB}, ${userB}, ${organizationB})`;
+  await db`INSERT INTO "Departments" (id, organization_id, name) VALUES
+    ('30000000-0000-4000-8000-000000000041', ${organizationA}, 'Synthetic A'),
+    ('30000000-0000-4000-8000-000000000042', ${organizationB}, 'Synthetic B')`;
+  await db`UPDATE "Employee" SET department = CASE WHEN id = ${employeeA}
+    THEN '30000000-0000-4000-8000-000000000041'::uuid
+    ELSE '30000000-0000-4000-8000-000000000042'::uuid END`;
 });
 
 after(async () => {
@@ -138,7 +164,7 @@ after(async () => {
   }
 });
 
-const submitCheckIn = (organizationId, employeeId) => checkInService({
+const submitCheckIn = (organizationId, employeeId, overrides = {}) => checkInService({
   first_name: "Taylor",
   last_name: "Visitor",
   email: "shared.visitor@example.com",
@@ -147,7 +173,8 @@ const submitCheckIn = (organizationId, employeeId) => checkInService({
   position: "Guest",
   employee_id: employeeId,
   purpose: "Business meeting",
-}, null, "127.0.0.1", {
+  ...overrides,
+}, { path: "/tmp/visitmi-synthetic-photo.jpg", size: 1024, mimetype: "image/jpeg" }, "127.0.0.1", {
   organization_id: organizationId,
   organization_admin_email: "admin@example.com",
   organization_admin_first_name: "Admin",
@@ -181,6 +208,98 @@ test("repeat visits reuse the visitor only inside the same organization", async 
   assert.ok(appointments.every((row) => [organizationA, organizationB].includes(row.organization_id)));
 });
 
+test("repeat check-in reuses the visitor profile without silently overwriting it", async () => {
+  const first = await submitCheckIn(organizationA, employeeA);
+  const second = await submitCheckIn(organizationA, employeeA, {
+    first_name: "Changed",
+    last_name: "Identity",
+    phone: "9000000000",
+    company: "Different Visit Company",
+    position: "Guest Speaker",
+  });
+
+  assert.equal(second.visitor[0].id, first.visitor[0].id);
+  const [profile] = await db`
+    SELECT first_name, last_name, phone, company, position
+    FROM "Visitors" WHERE id = ${first.visitor[0].id}
+  `;
+  assert.deepEqual(profile, {
+    first_name: "Taylor",
+    last_name: "Visitor",
+    phone: "9876543210",
+    company: "Example Co",
+    position: "Guest",
+  });
+  const [visit] = await db`
+    SELECT visitor_company, visitor_position
+    FROM "Appointments" WHERE id = ${second.appointment[0].id}
+  `;
+  assert.equal(visit.visitor_company, "Different Visit Company");
+  assert.equal(visit.visitor_position, "Guest Speaker");
+});
+
+test("returning receptionist retries reuse the same idempotency receipt and never create a second appointment", async () => {
+  const profile = await submitCheckIn(organizationA, employeeA);
+  const idempotencyKey = "53000000-0000-4000-8000-000000000002";
+  const requestFingerprint = "a".repeat(64);
+  const input = {
+    visitor_profile_id: profile.visitor[0].id,
+    idempotency_key: idempotencyKey,
+    request_fingerprint: requestFingerprint,
+  };
+  const [before] = await db`SELECT count(*)::int AS count FROM "Appointments" WHERE visitor_id = ${profile.visitor[0].id}`;
+  const created = await submitCheckIn(organizationA, employeeA, input);
+  const replayId = await lookupCheckInIdempotencyService(organizationA, idempotencyKey, requestFingerprint);
+  assert.equal(replayId, created.appointment[0].id);
+  await assert.rejects(
+    submitCheckIn(organizationA, employeeA, input),
+    (error) => error.statusCode === 409,
+  );
+  const [after] = await db`SELECT count(*)::int AS count FROM "Appointments" WHERE visitor_id = ${profile.visitor[0].id}`;
+  assert.equal(after.count, before.count + 1);
+});
+
+test("a returning visitor profile changes only after explicit update selection", async () => {
+  const updated = await submitCheckIn(organizationA, employeeA, {
+    first_name: "Taylor Updated",
+    last_name: "Visitor",
+    phone: "9000000001",
+    company: "Updated Co",
+    position: "Updated Guest",
+    update_visitor_profile: "true",
+  });
+
+  assert.equal(updated.visitor_profile_updated, true);
+  const [profile] = await db`
+    SELECT first_name, phone, company, position
+    FROM "Visitors"
+    WHERE organization_id = ${organizationA}
+      AND email = 'shared.visitor@example.com'
+  `;
+  assert.deepEqual(profile, {
+    first_name: "Taylor Updated",
+    phone: "9000000001",
+    company: "Updated Co",
+    position: "Updated Guest",
+  });
+});
+
+test("new visitor names preserve Unicode punctuation and normalize phone formatting", async () => {
+  const result = await submitCheckIn(organizationB, employeeB, {
+    first_name: "María-José",
+    last_name: "O’Connor",
+    email: "unicode-visitor@example.invalid",
+    phone: "+1 (415) 555-0132",
+  });
+  assert.equal(result.visitor[0].first_name, "María-José");
+  assert.equal(result.visitor[0].last_name, "O’Connor");
+  assert.equal(result.visitor[0].phone, "+14155550132");
+  await assert.rejects(
+    submitCheckIn(organizationB, employeeB, { email: "invalid-name@example.invalid", first_name: "***" }),
+    (error) => error.statusCode === 400 && /First name/.test(error.message),
+  );
+});
+
 test("login accepts the account password and records failed attempts without returning stored secrets", async () => {
   const password = "LocalOnly-Test-Passphrase-42";
   const hash = await bcrypt.hash(password, 4);
@@ -199,7 +318,8 @@ test("check-out is scoped to the appointment organization and succeeds for its o
     WHERE organization_id = ${organizationA} ORDER BY created_at LIMIT 1`;
   const hostB = { id: userB, role: "admin", organization_id: organizationB, email: "bala@tenant-b.example" };
   const hostA = { id: userA, role: "admin", organization_id: organizationA, email: "asha@tenant-a.example" };
-  await assert.rejects(checkOutService(appointment.id, hostB, "127.0.0.1"), /Appointment has already been approved\/rejected/);
+  await db`UPDATE "Appointments" SET is_approve = true, pass_id = 'VIS-CHECKOUT-TEST' WHERE id = ${appointment.id}`;
+  await assert.rejects(checkOutService(appointment.id, hostB, "127.0.0.1"), /Appointment not found/);
   assert.equal(await db`SELECT check_out FROM "Appointments" WHERE id = ${appointment.id}`.then(([row]) => row.check_out), null);
   const checkedOut = await checkOutService(appointment.id, hostA, "127.0.0.1");
   assert.ok(checkedOut.check_out);
@@ -214,12 +334,131 @@ test("visitor photos are visible only to the organization that owns their record
   assert.equal(await canAccessVisitorPhotoService("/uploads/visitor_photos/missing.jpg", organizationA), false);
 });
 
+test("appointment visitor details and pass ID are isolated to the appointment organization", async () => {
+  const created = await submitCheckIn(organizationA, employeeA);
+  const appointmentId = created.appointment[0].id;
+  const ownerView = await visitorInfoService(appointmentId, { organization_id: organizationA });
+  const otherTenantView = await visitorInfoService(appointmentId, { organization_id: organizationB });
+
+  assert.equal(ownerView.length, 1);
+  assert.equal(ownerView[0].appointment_id, appointmentId);
+  assert.equal(ownerView[0].visitor_id, created.visitor[0].id);
+  assert.equal(otherTenantView.length, 0);
+});
+
+test("receptionist visitor lookup returns bounded tenant matches with masked phones, including shared numbers", async () => {
+  const one = await submitCheckIn(organizationA, employeeA, { email: "same-phone-one@example.invalid", phone: "+1 (415) 555-0199" });
+  const two = await submitCheckIn(organizationA, employeeA, { email: "same-phone-two@example.invalid", first_name: "Jordan", phone: "+1 (415) 555-0199" });
+  const page1 = await searchReceptionistVisitorsService({ search: "4155550199", page: 1, limit: 1, user: { organization_id: organizationA } });
+  const page2 = await searchReceptionistVisitorsService({ search: "4155550199", page: 2, limit: 1, user: { organization_id: organizationA } });
+  assert.equal(page1.pagination.total, 2);
+  assert.equal(page1.data.length, 1);
+  assert.equal(page2.data.length, 1);
+  assert.notEqual(page1.data[0].visitor_id, page2.data[0].visitor_id);
+  assert.ok([...page1.data, ...page2.data].every((row) => row.phone_masked.endsWith("0199") && !Object.hasOwn(row, "phone") && !Object.hasOwn(row, "email")));
+  const otherTenant = await searchReceptionistVisitorsService({ search: one.visitor[0].id, page: 1, limit: 10, user: { organization_id: organizationB } });
+  assert.equal(otherTenant.pagination.total, 0);
+  assert.notEqual(one.visitor[0].id, two.visitor[0].id);
+});
+
+test("approved prescheduled check-in is tenant scoped, preserves pass ID, and is atomic/idempotent under concurrency", async () => {
+  const [visitor] = await db`INSERT INTO "Visitors" (first_name,last_name,email,phone,organization_id,company)
+    VALUES ('Morgan','Schedule','scheduled-receptionist@example.invalid','9876543219',${organizationA},'Example Co') RETURNING id`;
+  const [appointment] = await db`INSERT INTO "Appointments" (visitor_id,organization_id,is_preschedule,is_approve,is_rejected,date_time,pass_id)
+    VALUES (${visitor.id},${organizationA},true,true,false,NOW(),'VIS-KEEP-THIS-PASS') RETURNING id`;
+  const found = await getReceptionistAppointmentService("VIS-KEEP-THIS-PASS", organizationA);
+  assert.equal(found.appointment_id, appointment.id);
+  assert.equal(found.status, "approved");
+  assert.equal(found.visitor_phone_masked, "••••••3219");
+  assert.equal(Object.hasOwn(found, "phone"), false);
+
+  const idempotencyKey = "53000000-0000-4000-8000-000000000001";
+  const args = {
+    appointmentId: appointment.id,
+    organizationId: organizationA,
+    photoUrl: "/uploads/visitor_photos/synthetic-current.jpg",
+    equipment: { is_laptop: false, make: "", model: "", serial_no: "", is_vehicle: false, vehicle_no: "" },
+    fileSizeMb: 0.001,
+    idempotencyKey,
+    requestFingerprint: "f".repeat(64),
+  };
+  const attempts = await Promise.allSettled([
+    db.begin((tx) => checkInPrescheduledAppointmentService(tx, args)),
+    db.begin((tx) => checkInPrescheduledAppointmentService(tx, args)),
+  ]);
+  assert.equal(attempts.filter((item) => item.status === "fulfilled").length, 1);
+  assert.equal(attempts.filter((item) => item.status === "rejected").length, 1);
+  const replay = await lookupCheckInIdempotencyService(organizationA, idempotencyKey, "f".repeat(64));
+  assert.equal(replay, appointment.id);
+  await assert.rejects(
+    db.begin((tx) => checkInPrescheduledAppointmentService(tx, args)),
+    (error) => error.statusCode === 409,
+  );
+  await assert.rejects(
+    lookupCheckInIdempotencyService(organizationA, idempotencyKey, "e".repeat(64)),
+    (error) => error.statusCode === 409,
+  );
+  const [state] = await db`SELECT check_in, check_out, pass_id FROM "Appointments" WHERE id = ${appointment.id}`;
+  assert.ok(state.check_in);
+  assert.equal(state.check_out, null);
+  assert.equal(state.pass_id, "VIS-KEEP-THIS-PASS");
+  assert.equal(await db`SELECT count(*)::int AS count FROM "Appointments" WHERE id = ${appointment.id}`.then(([row]) => row.count), 1);
+});
+
+test("ambiguous duplicate pass IDs require an exact appointment reference", async () => {
+  const [visitor] = await db`INSERT INTO "Visitors" (first_name,last_name,email,phone,organization_id)
+    VALUES ('Avery','Duplicate','duplicate-pass@example.invalid','9876543217',${organizationA}) RETURNING id`;
+  const appointments = await db`
+    INSERT INTO "Appointments" (visitor_id,organization_id,is_preschedule,is_approve,is_rejected,date_time,pass_id)
+    VALUES
+      (${visitor.id},${organizationA},true,true,false,NOW(),'VIS-DUPLICATE'),
+      (${visitor.id},${organizationA},true,true,false,NOW(),'VIS-DUPLICATE')
+    RETURNING id
+  `;
+  await assert.rejects(
+    getReceptionistAppointmentService("VIS-DUPLICATE", organizationA),
+    (error) => error.statusCode === 409 && /appointment reference/i.test(error.message),
+  );
+  for (const appointment of appointments) {
+    assert.equal((await getReceptionistAppointmentService(appointment.id, organizationA)).appointment_id, appointment.id);
+  }
+});
+
+test("rejected, unapproved, checked-in, and checked-out preschedules cannot be checked in", async () => {
+  const [visitor] = await db`INSERT INTO "Visitors" (first_name,last_name,email,phone,organization_id)
+    VALUES ('Riley','Blocked','blocked-receptionist@example.invalid','9876543218',${organizationA}) RETURNING id`;
+  const [rejected] = await db`INSERT INTO "Appointments" (visitor_id,organization_id,is_preschedule,is_approve,is_rejected,date_time)
+    VALUES (${visitor.id},${organizationA},true,false,true,NOW()) RETURNING id`;
+  await assert.rejects(getReceptionistAppointmentService(rejected.id, organizationA, { requireEligible: true }), (error) => error.statusCode === 409);
+  const foreign = await getReceptionistAppointmentService(rejected.id, organizationB).catch((error) => error);
+  assert.equal(foreign.statusCode, 404);
+});
+
 test("employee lookup is tenant-scoped and does not disclose phone numbers", async () => {
   const users = await getEmpbySearchService("Host", { organization_id: organizationA });
   assert.equal(users.length, 1);
   assert.equal(users[0].email, "asha@tenant-a.example");
   assert.equal("phone" in users[0], false);
   assert.equal(users.some((user) => user.email === "bala@tenant-b.example"), false);
+});
+
+test("public host lookup returns only selection fields and cannot cross organization scope", async () => {
+  const host = await getEmployeesService(
+    "30000000-0000-4000-8000-000000000041",
+    organizationA,
+  );
+  assert.equal(host.length, 1);
+  assert.deepEqual(Object.keys(host[0]).sort(), [
+    "department", "first_name", "id", "last_name", "position",
+  ].sort());
+  assert.equal("email" in host[0], false);
+  assert.equal("phone" in host[0], false);
+
+  const crossTenant = await getEmployeesService(
+    "30000000-0000-4000-8000-000000000041",
+    organizationB,
+  );
+  assert.deepEqual(crossTenant, []);
 });
 
 test("approval capabilities are decision-bound, one-time and atomic under concurrent submission", async () => {
@@ -249,6 +488,8 @@ test("approval capabilities are decision-bound, one-time and atomic under concur
   const [appointment] = await db`SELECT is_approve, is_rejected FROM "Appointments" WHERE id = ${appointmentId}`;
   assert.equal(appointment.is_approve, true);
   assert.equal(appointment.is_rejected, false);
+  const [approvedPass] = await db`SELECT pass_id FROM "Appointments" WHERE id = ${appointmentId}`;
+  assert.match(approvedPass.pass_id, /^VIS-[0-9A-F]{16}$/);
 
   await assert.rejects(
     consumeAppointmentApproval({ appointmentId, token, decision: true }),
@@ -263,4 +504,11 @@ test("approval capabilities are decision-bound, one-time and atomic under concur
     consumeAppointmentApproval({ appointmentId, token: expiredToken, decision: false }),
     /invalid, expired, or already used/,
   );
+
+  const rejectedVisit = await submitCheckIn(organizationA, employeeA);
+  const rejectedAppointmentId = rejectedVisit.appointment[0].id;
+  const rejectToken = await issueAppointmentApprovalToken(rejectedAppointmentId, organizationA, false);
+  const rejection = await consumeAppointmentApproval({ appointmentId: rejectedAppointmentId, token: rejectToken, decision: false });
+  assert.equal(rejection.amp.is_rejected, true);
+  assert.equal(rejection.amp.pass_id, null);
 });

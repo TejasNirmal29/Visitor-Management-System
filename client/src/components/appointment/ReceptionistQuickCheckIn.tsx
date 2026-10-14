@@ -1,0 +1,296 @@
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import OTPVerification from "@/components/OTPVerification";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useSearchEmployeesQuery } from "@/lib/features/employee/employeeApi";
+import {
+  useCheckInPrescheduledAppointmentMutation,
+  useLazySearchReceptionistVisitorsQuery,
+  useLookupPrescheduledCheckInMutation,
+  useReceptionistVisitorCheckInMutation,
+  useSendPrescheduledCheckInOtpMutation,
+  useSendReceptionistVisitorOtpMutation,
+  useVerifyPrescheduledCheckInOtpMutation,
+  useVerifyReceptionistVisitorOtpMutation,
+  type PrescheduledCheckInMatch,
+  type ReceptionistVisitorMatch,
+} from "@/lib/features/visitor-check-in/visitorApi";
+import { notify } from "@/lib/utils/toasts";
+import { selectUser } from "@/lib/features/auth/authSlice";
+import { useSelector } from "react-redux";
+import { Car, Laptop, Search, UserRoundCheck } from "lucide-react";
+
+const FaceCapture = lazy(() => import("@/components/visitor/FaceCapture"));
+
+type Mode = "returning" | "prescheduled";
+
+const errorMessage = (error: unknown, fallback: string) => {
+  if (error && typeof error === "object" && "data" in error) {
+    const data = (error as { data?: { message?: string } }).data;
+    if (data?.message) return data.message;
+  }
+  return fallback;
+};
+
+const photoSrc = (photo: string | null | undefined) => {
+  const filename = photo?.split("/").pop();
+  return filename ? `/api/v1/visitors/files/visitor-photos/${encodeURIComponent(filename)}` : null;
+};
+
+function OtpPanel({
+  otp, setOtp, onVerify, onResend, verifying, sending, verified, sent,
+}: {
+  otp: string[]; setOtp: React.Dispatch<React.SetStateAction<string[]>>;
+  onVerify: () => void; onResend: () => void; verifying: boolean; sending: boolean; verified: boolean; sent: boolean;
+}) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (seconds <= 0) return;
+    const timer = window.setTimeout(() => setSeconds((value) => value - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [seconds]);
+  return (
+    <section className="rounded-xl border bg-white p-4 space-y-3" aria-labelledby="checkin-otp-title">
+      <div>
+        <h3 id="checkin-otp-title" className="font-semibold">Visitor email verification</h3>
+        <p className="text-sm text-muted-foreground">Send a one-time code to the visitor’s saved email. The code is required to finish check-in.</p>
+      </div>
+      {!verified && !sent && (
+        <Button type="button" disabled={sending} onClick={() => { onResend(); setSeconds(30); }}>
+          {sending ? "Sending code…" : "Send verification code"}
+        </Button>
+      )}
+      {!verified && sent && (
+        <p role="status" className="text-sm text-muted-foreground">A code was sent to the saved email address. The address is not shown here.</p>
+      )}
+      {!verified && sent && (
+        <OTPVerification
+          otp={otp}
+          setOtp={setOtp}
+          verifyOtpLoading={verifying}
+          handleVerifyOtp={onVerify}
+          handleResendOtp={() => { onResend(); setSeconds(30); }}
+          resendTimer={seconds}
+          resendLoading={sending}
+        />
+      )}
+      {verified && <p role="status" className="text-sm font-medium text-green-800">Visitor email verified.</p>}
+    </section>
+  );
+}
+
+type CurrentVisitValues = {
+  employee_id: string; purpose: string; company: string;
+  other_person_name: string; other_person_phone: string; other_person_email: string;
+  is_laptop: boolean; make: string; model: string; serial_no: string;
+  is_vehicle: boolean; vehicle_no: string;
+};
+
+function CurrentVisitFields({ values, onChange }: { values: CurrentVisitValues; onChange: (values: CurrentVisitValues) => void }) {
+  const user = useSelector(selectUser);
+  const [hostSearch, setHostSearch] = useState("");
+  const [debouncedHost, setDebouncedHost] = useState("");
+  const [otherHost, setOtherHost] = useState(false);
+  const update = <K extends keyof CurrentVisitValues>(key: K, value: CurrentVisitValues[K]) => onChange({ ...values, [key]: value });
+  const employeesQuery = useSearchEmployeesQuery(
+    { search: debouncedHost, slug: user?.slug ?? null },
+    { skip: debouncedHost.trim().length < 2 },
+  );
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedHost(hostSearch.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [hostSearch]);
+
+  const hostOptions = employeesQuery.data?.data ?? [];
+  return (
+    <div className="space-y-4 rounded-xl border bg-white p-4">
+      <h3 className="font-semibold">This visit</h3>
+      <div className="space-y-2">
+        <label htmlFor="quick-host-search" className="text-sm font-medium">Host to meet</label>
+        <Input id="quick-host-search" value={hostSearch} onChange={(event) => { setHostSearch(event.target.value); update("employee_id", ""); setOtherHost(false); }} placeholder="Search by host name or email" autoComplete="off" />
+        {employeesQuery.isFetching && <p className="text-sm text-muted-foreground" role="status">Searching organization hosts…</p>}
+        {hostOptions.length > 0 && !values.employee_id && (
+          <div className="max-h-44 overflow-auto rounded-md border" role="listbox" aria-label="Organization hosts">
+            {hostOptions.map((employee) => (
+              <button key={employee.employee_id} type="button" role="option" aria-selected="false" className="block w-full border-b px-3 py-2 text-left hover:bg-muted" onClick={() => { update("employee_id", employee.employee_id); setHostSearch(`${employee.first_name} ${employee.last_name}`.trim()); setOtherHost(false); }}>
+                <span className="block font-medium">{employee.first_name} {employee.last_name}</span><span className="text-xs text-muted-foreground">{employee.email}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <Button type="button" variant="outline" onClick={() => { update("employee_id", "other"); setOtherHost(true); setHostSearch("Other host"); }}>Other host</Button>
+        {otherHost && <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 text-sm">Host name<Input value={values.other_person_name} onChange={(e) => update("other_person_name", e.target.value)} required /></label>
+          <label className="space-y-1 text-sm">Host phone<Input type="tel" value={values.other_person_phone} onChange={(e) => update("other_person_phone", e.target.value)} required /></label>
+          <label className="space-y-1 text-sm sm:col-span-2">Host email (optional)<Input type="email" value={values.other_person_email} onChange={(e) => update("other_person_email", e.target.value)} /></label>
+        </div>}
+        {!values.employee_id && <p className="text-xs text-amber-800">Choose a host before check-in.</p>}
+      </div>
+      <label className="block space-y-1 text-sm font-medium">Purpose of visit<Input value={values.purpose} onChange={(e) => update("purpose", e.target.value)} maxLength={500} required /></label>
+      <label className="block space-y-1 text-sm font-medium">Company {values.company.trim() ? <span className="font-normal text-muted-foreground">(saved visitor profile)</span> : <span className="text-red-700">(required)</span>}<Input value={values.company} onChange={(e) => update("company", e.target.value)} required maxLength={120} /></label>
+      <fieldset className="grid gap-3 sm:grid-cols-2">
+        <legend className="mb-2 text-sm font-medium">Current visit declarations</legend>
+        <label className="flex items-center gap-2 rounded-md border p-3 text-sm"><input type="checkbox" checked={values.is_laptop} onChange={(e) => update("is_laptop", e.target.checked)} /><Laptop className="size-4" aria-hidden="true" /> Laptop</label>
+        <label className="flex items-center gap-2 rounded-md border p-3 text-sm"><input type="checkbox" checked={values.is_vehicle} onChange={(e) => update("is_vehicle", e.target.checked)} /><Car className="size-4" aria-hidden="true" /> Vehicle</label>
+      </fieldset>
+      {values.is_laptop && <div className="grid gap-3 sm:grid-cols-3"><label className="space-y-1 text-sm">Make<Input value={values.make} onChange={(e) => update("make", e.target.value)} /></label><label className="space-y-1 text-sm">Model<Input value={values.model} onChange={(e) => update("model", e.target.value)} /></label><label className="space-y-1 text-sm">Serial number<Input value={values.serial_no} onChange={(e) => update("serial_no", e.target.value)} /></label></div>}
+      {values.is_vehicle && <label className="block space-y-1 text-sm">Vehicle registration<Input value={values.vehicle_no} onChange={(e) => update("vehicle_no", e.target.value)} required /></label>}
+    </div>
+  );
+}
+
+export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [selectedVisitor, setSelectedVisitor] = useState<ReceptionistVisitorMatch | null>(null);
+  const [visitorMatches, setVisitorMatches] = useState<ReceptionistVisitorMatch[]>([]);
+  const [visitorPage, setVisitorPage] = useState(1);
+  const [visitorTotal, setVisitorTotal] = useState(0);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [appointmentRef, setAppointmentRef] = useState("");
+  const [appointment, setAppointment] = useState<PrescheduledCheckInMatch | null>(null);
+  const [identityConfirmed, setIdentityConfirmed] = useState(false);
+  const [capturedFile, setCapturedFile] = useState<File | null>(null);
+  const [capturedImage, setCapturedImage] = useState<string | null>(null);
+  const [otp, setOtp] = useState(["", "", "", "", "", ""]);
+  const [verified, setVerified] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [isLaptop, setIsLaptop] = useState(false);
+  const [make, setMake] = useState("");
+  const [model, setModel] = useState("");
+  const [serial, setSerial] = useState("");
+  const [isVehicle, setIsVehicle] = useState(false);
+  const [vehicleNo, setVehicleNo] = useState("");
+  const [visitFields, setVisitFields] = useState<CurrentVisitValues>({ employee_id: "", purpose: "", company: "", other_person_name: "", other_person_phone: "", other_person_email: "", is_laptop: false, make: "", model: "", serial_no: "", is_vehicle: false, vehicle_no: "" });
+  const lock = useRef(false);
+  const idempotencyKey = useRef(crypto.randomUUID());
+  const [searchVisitors, searchState] = useLazySearchReceptionistVisitorsQuery();
+  const [lookupAppointment, lookupState] = useLookupPrescheduledCheckInMutation();
+  const [sendVisitorOtp, sendVisitorState] = useSendReceptionistVisitorOtpMutation();
+  const [verifyVisitorOtp, verifyVisitorState] = useVerifyReceptionistVisitorOtpMutation();
+  const [submitVisitorCheckIn, visitorSubmitState] = useReceptionistVisitorCheckInMutation();
+  const [sendAppointmentOtp, sendAppointmentState] = useSendPrescheduledCheckInOtpMutation();
+  const [verifyAppointmentOtp, verifyAppointmentState] = useVerifyPrescheduledCheckInOtpMutation();
+  const [submitAppointmentCheckIn, appointmentSubmitState] = useCheckInPrescheduledAppointmentMutation();
+  const busy = visitorSubmitState.isLoading || appointmentSubmitState.isLoading;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const doVisitorSearch = async (page = 1) => {
+    try {
+      const result = await searchVisitors({ search: debouncedSearch || search, page, limit: 10 }).unwrap();
+      setVisitorMatches((current) => page === 1 ? result.data.data : [...current, ...result.data.data]);
+      setVisitorTotal(result.data.pagination.total);
+      setVisitorPage(page);
+      setHasSearched(true);
+    }
+    catch (error) { notify.error(errorMessage(error, "Visitor search failed. Try again.")); }
+  };
+  const selectVisitor = (visitor: ReceptionistVisitorMatch) => {
+    idempotencyKey.current = crypto.randomUUID();
+    setSelectedVisitor(visitor); setIdentityConfirmed(false); setVerified(false); setOtpSent(false); setOtp(["", "", "", "", "", ""]);
+    setSearch("");
+    setVisitFields((values) => ({ ...values, company: visitor.company ?? "", employee_id: "", purpose: "", is_laptop: false, is_vehicle: false, make: "", model: "", serial_no: "", vehicle_no: "" })); setCapturedFile(null); setCapturedImage(null);
+  };
+  const lookupPrescheduled = async () => {
+    try {
+      const result = await lookupAppointment({ reference: appointmentRef.trim() }).unwrap();
+      idempotencyKey.current = crypto.randomUUID();
+      setAppointment(result.data); setIdentityConfirmed(false); setVerified(false); setOtpSent(false); setOtp(["", "", "", "", "", ""]); setCapturedFile(null); setCapturedImage(null);
+      setIsLaptop(false); setMake(""); setModel(""); setSerial(""); setIsVehicle(false); setVehicleNo("");
+    } catch (error) { setAppointment(null); notify.error(errorMessage(error, "No matching appointment was found.")); }
+  };
+
+  const sendCode = async () => {
+    try {
+      if (mode === "returning" && selectedVisitor) await sendVisitorOtp({ visitorId: selectedVisitor.visitor_id }).unwrap();
+      else if (mode === "prescheduled" && appointment) await sendAppointmentOtp({ appointmentId: appointment.appointment_id }).unwrap();
+      else return;
+      setOtpSent(true); setOtp(["", "", "", "", "", ""]); setVerified(false);
+      notify.success("Verification code sent to the visitor’s saved email.");
+    } catch (error) { notify.error(errorMessage(error, "Could not send the verification code.")); }
+  };
+  const verifyCode = async () => {
+    try {
+      if (mode === "returning" && selectedVisitor) await verifyVisitorOtp({ visitorId: selectedVisitor.visitor_id, otp: otp.join("") }).unwrap();
+      else if (mode === "prescheduled" && appointment) await verifyAppointmentOtp({ appointmentId: appointment.appointment_id, otp: otp.join("") }).unwrap();
+      else return;
+      setVerified(true); notify.success("Visitor email verified.");
+    } catch (error) { notify.error(errorMessage(error, "Verification code could not be accepted.")); }
+  };
+  const getCurrentVisitValues = () => {
+    return visitFields;
+  };
+  const submit = async () => {
+    if (lock.current || busy) return;
+    if (!identityConfirmed || !verified || !capturedFile) {
+      notify.error("Confirm the visitor, verify their email, and capture a current photo before check-in."); return;
+    }
+    if (mode === "returning" && (!visitFields.employee_id || (visitFields.employee_id === "other" && !(visitFields.other_person_name.trim() && visitFields.other_person_phone.trim())) || !visitFields.company.trim() || !visitFields.purpose.trim())) {
+      notify.error("Choose a host and enter required host details."); return;
+    }
+    lock.current = true;
+    const formData = new FormData();
+    formData.append("visitor_otp", otp.join("")); formData.append("visitor_photo", capturedFile);
+    if (mode === "returning") {
+      const visit = getCurrentVisitValues();
+      Object.entries(visit).forEach(([key, value]) => formData.append(key, String(value)));
+    } else {
+      Object.entries({ is_laptop: isLaptop, make, model, serial_no: serial, is_vehicle: isVehicle, vehicle_no: vehicleNo }).forEach(([key, value]) => formData.append(key, String(value)));
+    }
+    try {
+      if (mode === "returning" && selectedVisitor) await submitVisitorCheckIn({ visitorId: selectedVisitor.visitor_id, formData, idempotencyKey: idempotencyKey.current }).unwrap();
+      else if (mode === "prescheduled" && appointment) await submitAppointmentCheckIn({ appointmentId: appointment.appointment_id, formData, idempotencyKey: idempotencyKey.current }).unwrap();
+      notify.success(mode === "returning" ? "Returning visitor checked in." : "Prescheduled visitor checked in.");
+      setSelectedVisitor(null); setAppointment(null); setVerified(false); setOtpSent(false); setIdentityConfirmed(false); setCapturedFile(null); setCapturedImage(null); setOtp(["", "", "", "", "", ""]);
+      idempotencyKey.current = crypto.randomUUID();
+    } catch (error) { notify.error(errorMessage(error, "Check-in failed. Refresh and verify the appointment status.")); }
+    finally { lock.current = false; }
+  };
+
+  const visitorData = visitorMatches;
+  const identity = mode === "returning" && selectedVisitor ? selectedVisitor : null;
+  const scheduledIdentity = mode === "prescheduled" && appointment ? appointment : null;
+  const photo = identity?.photo ?? scheduledIdentity?.visitor_photo;
+  const appointmentEligible = mode !== "prescheduled" || scheduledIdentity?.check_in_eligible === true;
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-5 rounded-xl border bg-muted/20 p-4 sm:p-6">
+      {mode === "returning" ? <>
+        <header><h2 className="text-xl font-semibold">Returning visitor</h2><p className="text-sm text-muted-foreground">Search this organization’s saved profiles. Phone/name search only helps locate a profile; email OTP is still required.</p></header>
+        <div className="flex gap-2"><label className="sr-only" htmlFor="visitor-search">Search by visitor name, phone, or visitor ID</label><Input id="visitor-search" value={search} onChange={(event) => { setSearch(event.target.value); setVisitorMatches([]); setVisitorTotal(0); setSelectedVisitor(null); setHasSearched(false); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void doVisitorSearch(1); } }} placeholder="Name, phone (7+ digits), or visitor ID" /><Button type="button" onClick={() => void doVisitorSearch(1)} disabled={searchState.isLoading}><Search className="mr-2 size-4" aria-hidden="true" />Search</Button></div>
+        {searchState.isLoading && <p role="status">Searching organization visitors…</p>}
+        {searchState.isError && <p role="alert" className="text-sm text-red-800">Could not load matches. Search again.</p>}
+        {visitorData.length > 0 && !selectedVisitor && <div className="space-y-2" aria-label="Visitor matches">{visitorData.map((visitor) => <button key={visitor.visitor_id} type="button" onClick={() => selectVisitor(visitor)} className="flex w-full items-center gap-3 rounded-lg border bg-white p-3 text-left hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {photoSrc(visitor.photo) ? <img className="size-12 rounded-full object-cover" src={photoSrc(visitor.photo)!} alt="" /> : <span className="grid size-12 place-items-center rounded-full bg-muted"><UserRoundCheck aria-hidden="true" /></span>}
+          <span className="min-w-0 flex-1"><strong className="block">{visitor.first_name} {visitor.last_name}</strong><span className="block text-sm text-muted-foreground">Phone {visitor.phone_masked} · {visitor.last_appointment_status.replaceAll("_", " ")}</span>{visitor.last_visit_at && <span className="text-xs text-muted-foreground">Last visit {new Date(visitor.last_visit_at).toLocaleString()}</span>}</span>
+          <span className="text-sm text-primary">Select</span>
+        </button>)}{visitorMatches.length < visitorTotal && <Button type="button" variant="outline" disabled={searchState.isLoading} onClick={() => void doVisitorSearch(visitorPage + 1)}>Load more matches ({visitorMatches.length} of {visitorTotal})</Button>}</div>}
+        {hasSearched && visitorData.length === 0 && !selectedVisitor && <p className="rounded-lg border bg-white p-4 text-sm">No visitor profiles matched this organization search.</p>}
+      </> : <>
+        <header><h2 className="text-xl font-semibold">Prescheduled visitor</h2><p className="text-sm text-muted-foreground">Find an existing appointment by appointment reference or visit pass ID. The appointment must be approved and not already checked in or out.</p></header>
+        <div className="flex gap-2"><label className="sr-only" htmlFor="appointment-reference">Appointment reference or visit pass ID</label><Input id="appointment-reference" value={appointmentRef} onChange={(e) => { setAppointmentRef(e.target.value); setAppointment(null); setIdentityConfirmed(false); setVerified(false); setOtpSent(false); setOtp(["", "", "", "", "", ""]); setCapturedFile(null); setCapturedImage(null); idempotencyKey.current = crypto.randomUUID(); }} placeholder="Appointment reference or VIS-…" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void lookupPrescheduled(); } }} /><Button type="button" onClick={() => void lookupPrescheduled()} disabled={lookupState.isLoading || !appointmentRef.trim()}><Search className="mr-2 size-4" aria-hidden="true" />{lookupState.isLoading ? "Searching…" : "Find appointment"}</Button></div>
+        {lookupState.isError && <p role="alert" className="text-sm text-red-800">Appointment not found or unavailable. Confirm the reference and organization.</p>}
+      </>}
+
+      {(identity || scheduledIdentity) && <>
+        <section className="flex items-center gap-4 rounded-lg border bg-white p-4">
+          {photoSrc(photo) ? <img className="size-16 rounded-full object-cover" src={photoSrc(photo)!} alt="Saved visitor profile" /> : <span className="grid size-16 place-items-center rounded-full bg-muted"><UserRoundCheck aria-hidden="true" /></span>}
+          <div className="min-w-0 flex-1"><h3 className="font-semibold">{identity?.first_name ?? scheduledIdentity?.visitor_first_name} {identity?.last_name ?? scheduledIdentity?.visitor_last_name}</h3><p className="text-sm text-muted-foreground">Phone {identity?.phone_masked ?? scheduledIdentity?.visitor_phone_masked}</p>{identity?.last_visit_at && <p className="text-sm text-muted-foreground">Last visit: {new Date(identity.last_visit_at).toLocaleString()} · {identity.last_appointment_status.replaceAll("_", " ")}</p>}{scheduledIdentity && <p className="text-sm text-muted-foreground">Appointment: {new Date(scheduledIdentity.date_time).toLocaleString()} · {scheduledIdentity.status.replaceAll("_", " ")} · Pass {scheduledIdentity.pass_id || "not assigned"}</p>}</div>
+          {identity && <Button type="button" variant="outline" onClick={() => setSelectedVisitor(null)}>Choose another</Button>}
+          {scheduledIdentity && <Button type="button" variant="outline" onClick={() => setAppointment(null)}>Clear</Button>}
+        </section>
+        {!appointmentEligible && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">This appointment cannot be checked in. It must be approved and not already checked in or checked out.</p>}
+        {appointmentEligible && <label className="flex items-start gap-3 rounded-lg border bg-white p-4 text-sm"><input className="mt-1" type="checkbox" checked={identityConfirmed} onChange={(event) => setIdentityConfirmed(event.target.checked)} /><span>I confirm the visitor in front of me matches this saved profile/appointment. The email code will still be required.</span></label>}
+        {appointmentEligible && identityConfirmed && <OtpPanel otp={otp} setOtp={setOtp} onVerify={() => void verifyCode()} onResend={() => void sendCode()} verifying={verifyVisitorState.isLoading || verifyAppointmentState.isLoading} sending={sendVisitorState.isLoading || sendAppointmentState.isLoading} verified={verified} sent={otpSent} />}
+        {appointmentEligible && identityConfirmed && <section className="space-y-3 rounded-xl border bg-white p-4"><h3 className="font-semibold">Current visitor photo (required)</h3>{capturedImage && <img className="size-32 rounded-lg object-cover" src={capturedImage} alt="Current visitor check-in photo" />}<Suspense fallback={<p role="status">Loading camera controls…</p>}><FaceCapture onComplete={(file, preview) => { setCapturedFile(file); setCapturedImage(preview); idempotencyKey.current = crypto.randomUUID(); }} /></Suspense></section>}
+        {mode === "returning" && identityConfirmed && verified && <CurrentVisitFields values={visitFields} onChange={(values) => { setVisitFields(values); idempotencyKey.current = crypto.randomUUID(); }} />}
+        {mode === "prescheduled" && appointmentEligible && identityConfirmed && verified && <section className="space-y-3 rounded-xl border bg-white p-4"><h3 className="font-semibold">Current visit declarations</h3><label className="flex gap-2"><input type="checkbox" checked={isLaptop} onChange={(e) => { setIsLaptop(e.target.checked); idempotencyKey.current = crypto.randomUUID(); }} /><Laptop aria-hidden="true" /> Laptop</label>{isLaptop && <div className="grid gap-2 sm:grid-cols-3"><Input aria-label="Laptop make" placeholder="Make" value={make} onChange={(e) => { setMake(e.target.value); idempotencyKey.current = crypto.randomUUID(); }} /><Input aria-label="Laptop model" placeholder="Model" value={model} onChange={(e) => { setModel(e.target.value); idempotencyKey.current = crypto.randomUUID(); }} /><Input aria-label="Laptop serial number" placeholder="Serial number" value={serial} onChange={(e) => { setSerial(e.target.value); idempotencyKey.current = crypto.randomUUID(); }} /></div>}<label className="flex gap-2"><input type="checkbox" checked={isVehicle} onChange={(e) => { setIsVehicle(e.target.checked); idempotencyKey.current = crypto.randomUUID(); }} /><Car aria-hidden="true" /> Vehicle</label>{isVehicle && <Input aria-label="Vehicle registration number" placeholder="Vehicle registration" value={vehicleNo} onChange={(e) => { setVehicleNo(e.target.value); idempotencyKey.current = crypto.randomUUID(); }} />}</section>}
+        <Button type="button" onClick={() => void submit()} disabled={busy || !identityConfirmed || !verified || !capturedFile || (mode === "prescheduled" && !appointment?.check_in_eligible)}>{busy ? "Checking in…" : "Complete check-in"}</Button>
+      </>}
+    </div>
+  );
+}

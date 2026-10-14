@@ -40,6 +40,10 @@ export default function FaceCapture({
     const [capturedFile, setCapturedFile] = useState<File | null>(null);
 
     const [isDetecting, setIsDetecting] = useState(false);
+    const [cameraError, setCameraError] = useState<string | null>(null);
+    const [modelError, setModelError] = useState<string | null>(null);
+    const [cameraAttempt, setCameraAttempt] = useState(0);
+    const [modelAttempt, setModelAttempt] = useState(0);
 
     // Load face-api model
     useEffect(() => {
@@ -51,13 +55,13 @@ export default function FaceCapture({
                 await faceapi.nets.tinyFaceDetector.loadFromUri("/models");
 
                 setModelsLoaded(true);
-            } catch (error) {
-                console.error("Error loading face-api models:", error);
+            } catch {
+                setModelError("Photo guidance could not load. You can retry or choose a photo file instead.");
             }
         };
 
         loadModels();
-    }, []);
+    }, [modelAttempt]);
 
     // Face detection loop
     useEffect(() => {
@@ -108,8 +112,8 @@ export default function FaceCapture({
                     centerY < guideBottom;
 
                 setFaceInside(inside);
-            } catch (error) {
-                console.error(error);
+            } catch {
+                setCameraError("The camera could not read the video. Choose a photo file or try the camera again.");
             } finally {
                 setIsDetecting(false);
             }
@@ -143,9 +147,32 @@ export default function FaceCapture({
 
             setCapturedFile(file);
 
-        } catch (error) {
-            console.error(error);
+        } catch {
+            setCameraError("The photo could not be prepared. Please try again or choose a photo file.");
         }
+    };
+
+    const handlePhotoFile = (event: React.ChangeEvent<HTMLInputElement>) => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        if (!file) return;
+        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+            setCameraError("Choose a JPG, PNG or WebP photo.");
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            setCameraError("Choose a photo smaller than 5 MB.");
+            return;
+        }
+        const reader = new FileReader();
+        reader.onerror = () => setCameraError("The selected photo could not be opened. Choose another file.");
+        reader.onload = () => {
+            if (typeof reader.result !== "string") return;
+            setCapturedFile(file);
+            setCapturedImage(reader.result);
+            setCameraError(null);
+        };
+        reader.readAsDataURL(file);
     };
 
     const recapture = () => {
@@ -190,7 +217,7 @@ export default function FaceCapture({
                 </h2>
 
                 <p className="mt-1 text-sm text-gray-500">
-                    Position your face inside the frame
+                    Take a clear photo for the visitor record.
                 </p>
             </div>
 
@@ -209,6 +236,7 @@ export default function FaceCapture({
     `}
                     >
                         <Webcam
+                            key={cameraAttempt}
                             ref={webcamRef}
                             screenshotFormat="image/jpeg"
                             mirrored
@@ -220,6 +248,8 @@ export default function FaceCapture({
                             videoConstraints={{
                                 facingMode: "user",
                             }}
+                            onUserMedia={() => setCameraError(null)}
+                            onUserMediaError={() => setCameraError("Camera access was blocked or is unavailable. Allow camera access, try again, or choose a photo file.")}
                         />
 
                         {/* Dark overlay */}
@@ -259,20 +289,27 @@ export default function FaceCapture({
                         </div>
 
                         {/* Loading */}
-                        {!modelsLoaded && (
+                        {!modelsLoaded && !modelError && (
                             <div className="absolute inset-0 flex items-center justify-center bg-black/70">
                                 <div className="flex items-center gap-2 text-white">
                                     <Loader2 className="h-5 w-5 animate-spin" />
-                                    Loading camera...
+                                    Loading photo capture…
                                 </div>
                             </div>
                         )}
                     </div>
 
+                    {(cameraError || modelError) && (
+                        <div role="alert" className="w-full max-w-md rounded-lg border border-amber-300 bg-amber-50 p-3 text-left text-sm text-amber-950">
+                            <p>{cameraError || modelError}</p>
+                            {modelError && <Button type="button" variant="link" className="mt-1 h-auto px-0 text-maroon" onClick={() => { setModelError(null); setModelAttempt((value) => value + 1); }}>Retry photo guidance</Button>}
+                        </div>
+                    )}
+
                     {/* Actions */}
                     <div
                         className={`
-        flex items-center gap-3
+        flex flex-wrap items-center gap-3
         ${centered ? "justify-center" : ""}
     `}
                     >
@@ -301,7 +338,15 @@ export default function FaceCapture({
                             <Camera className="mr-0.5 h-4 w-4" />
                             Capture
                         </Button>
+                        <Button type="button" variant="outline" onClick={() => { setCameraError(null); setCameraAttempt((value) => value + 1); }}>
+                            Try camera again
+                        </Button>
+                        <label className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-lg border bg-white px-4 text-sm font-medium text-foreground hover:bg-muted focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
+                            Choose a photo
+                            <input type="file" accept="image/jpeg,image/png,image/webp" capture="user" onChange={handlePhotoFile} className="sr-only" aria-label="Choose a visitor photo" />
+                        </label>
                     </div>
+                    <p className="max-w-md text-xs text-muted-foreground">A visitor photo is required. If the camera is unavailable, choose a clear JPG, PNG or WebP photo (up to 5 MB).</p>
                 </div>
             ) : (
                 <div className="space-y-4">
@@ -319,10 +364,10 @@ export default function FaceCapture({
                             type="button"
                             variant="outline"
                             onClick={recapture}
-                            className="rounded-full w-10 h-10 bg-gray-200"
+                            className="rounded-lg"
                         >
                             <RefreshCcw className="mr-0.5 h-4 w-4" />
-                            {/* Re-capture */}
+                            Retake photo
                         </Button>
 
                         <Button
@@ -338,13 +383,10 @@ export default function FaceCapture({
                                     );
                                 }
                             }}
-                            className="
-                                rounded-full bg-maroon
-                                hover:bg-maroon-dark w-10 h-10
-                            "
+                            className="bg-maroon text-white hover:bg-maroon-dark"
                         >
                             <Check className="mr-0.5 h-4 w-4" />
-                            {/* Continue */}
+                            Use this photo
                         </Button>
                     </div>
                 </div>

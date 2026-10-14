@@ -49,3 +49,7 @@ README.md
 *.sql.gz
 *.sql.gz.enc
 *.hmac
+uploads/
+**/uploads/**
+data/uploads/
+**/data/uploads/**

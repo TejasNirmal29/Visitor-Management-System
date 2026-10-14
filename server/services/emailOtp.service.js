@@ -3,6 +3,7 @@ import sql from "../db/database.js";
 import { authenticator } from "@otplib/preset-default";
 import { decryptSecret } from "../utils/cryptoSecrets.js";
 import ApiError from "../utils/ApiError.js";
+import { logSafeError } from "../utils/safeLogger.js";
 
 const OTP_TTL_SECONDS = 5 * 60;
 const OTP_RESEND_SECONDS = 30;
@@ -31,7 +32,9 @@ const hashOtp = (otp) =>
 
 const validateScope = (email, purpose) => {
   const normalizedEmail = normalizeEmail(email);
-  if (!normalizedEmail || !PURPOSES.has(purpose)) {
+  const receptionistPurpose = typeof purpose === "string" &&
+    /^receptionist_(visitor|appointment)_check_in:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(purpose);
+  if (!normalizedEmail || (!PURPOSES.has(purpose) && !receptionistPurpose)) {
     throw new ApiError(400, "Valid email and verification purpose are required");
   }
   return normalizedEmail;
@@ -65,10 +68,33 @@ export const issueEmailOtp = async (email, otp, organizationId = null, purpose) 
       cooldown_until = EXCLUDED.cooldown_until,
       verified_at = NULL
     WHERE "EmailOtp".cooldown_until <= NOW()
-    RETURNING id
+    RETURNING id, otp_hash, expires_at::text AS issue_expires_at
   `;
   if (!record) throw new ApiError(429, "Please wait before requesting another code");
   return record;
+};
+
+/**
+ * Release a resend reservation only when it still belongs to the code whose
+ * email delivery failed. A newer resend may have replaced the row meanwhile.
+ */
+export const releaseUndeliveredEmailOtp = async (record) => {
+  if (!record?.id || !record?.otp_hash || !record?.issue_expires_at) return false;
+  try {
+    const deleted = await sql`
+      DELETE FROM "EmailOtp"
+      WHERE id = ${record.id}
+        AND otp_hash = ${record.otp_hash}
+        AND expires_at::text = ${record.issue_expires_at}
+      RETURNING id
+    `;
+    return deleted.length > 0;
+  } catch (error) {
+    logSafeError("email_otp_delivery_cleanup_failed", error, {
+      operation: "release_undelivered_otp",
+    });
+    return false;
+  }
 };
 
 /**
@@ -147,7 +173,7 @@ export const consumeEmailOtp = (email, otp, organizationId = null, purpose, onCo
 export const extendEmailOtp = (email, otp, organizationId = null, purpose) =>
   verifyEmailOtp(email, otp, organizationId, purpose);
 
-const TOTP_PURPOSES = new Set(["totp_login", "totp_setup", "totp_disable"]);
+const TOTP_PURPOSES = new Set(["totp_login", "totp_setup", "totp_disable", "totp_revoke"]);
 const TOTP_MAX_ATTEMPTS = 5;
 const TOTP_LOCK_SECONDS = 5 * 60;
 const TOTP_STEP_SECONDS = 30;
@@ -164,7 +190,8 @@ export const verifyAuthenticatorOtp = async (userId, enteredOtp, purpose, onVeri
 
   const result = await sql.begin(async (tx) => {
     const [user] = await tx`
-      SELECT id, organization_id, is_2fa_enabled, totp_secret, totp_secret_enc,
+      SELECT id, organization_id, session_version, is_2fa_enabled, totp_secret, totp_secret_enc,
+             totp_pending_secret_enc, totp_pending_expires_at,
              totp_attempts, totp_locked_until, totp_last_verified_step
       FROM "Users"
       WHERE id = ${userId}
@@ -174,15 +201,21 @@ export const verifyAuthenticatorOtp = async (userId, enteredOtp, purpose, onVeri
     if (user.totp_locked_until && new Date(user.totp_locked_until) > new Date()) {
       return { status: "LOCKED" };
     }
-    if ((purpose === "totp_login" || purpose === "totp_disable") && !user.is_2fa_enabled) {
+    if ((purpose === "totp_login" || purpose === "totp_disable" || purpose === "totp_revoke") && !user.is_2fa_enabled) {
       return { status: "NOT_ENABLED" };
     }
     if (purpose === "totp_setup" && user.is_2fa_enabled) {
       return { status: "ALREADY_ENABLED" };
     }
 
-    const secret = user.totp_secret_enc
-      ? decryptSecret(user.totp_secret_enc, user.id)
+    if (purpose === "totp_setup" && (!user.totp_pending_secret_enc ||
+        !user.totp_pending_expires_at || new Date(user.totp_pending_expires_at) <= new Date())) {
+      return { status: "SETUP_EXPIRED" };
+    }
+
+    const secretEnc = purpose === "totp_setup" ? user.totp_pending_secret_enc : user.totp_secret_enc;
+    const secret = secretEnc
+      ? decryptSecret(secretEnc, user.id)
       : user.totp_secret;
     const delta = secret ? authenticator.checkDelta(token, secret) : null;
     if (delta === null) {
@@ -220,6 +253,7 @@ export const verifyAuthenticatorOtp = async (userId, enteredOtp, purpose, onVeri
   if (result.status === "LOCKED") throw new ApiError(403, "Too many authenticator attempts. Wait five minutes and try again.");
   if (result.status === "NOT_ENABLED") throw new ApiError(401, "Authenticator is not enabled for this account");
   if (result.status === "ALREADY_ENABLED") throw new ApiError(409, "Authenticator is already enabled");
+  if (result.status === "SETUP_EXPIRED") throw new ApiError(401, "Authenticator setup expired. Start setup again.");
   if (result.status === "REPLAY") throw new ApiError(409, "Authenticator code has already been used");
   if (result.status === "INVALID") throw new ApiError(401, `Invalid authenticator code. ${result.remaining} attempt(s) remaining.`);
   return { userId: result.userId, organizationId: result.organizationId, value: result.value, verified: true };

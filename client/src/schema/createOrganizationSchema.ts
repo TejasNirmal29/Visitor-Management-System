@@ -1,4 +1,5 @@
 import z from "zod";
+import { strongPasswordSchema } from "./passwordSchema";
 
 export const createOrganizationSchema = z.object({
   name: z.string().min(2, "Organization name is required"),
@@ -32,13 +33,7 @@ export const createOrganizationSchema = z.object({
     .string()
     .min(10, "Phone must be at least 10 digits")
     .max(15, "Phone number is too long"),
-  admin_password: z
-    .string()
-    .min(6, "Password must be at least 6 characters")
-    .regex(
-      /^(?=.*[A-Z])(?=.*[!@#$%^&*])/,
-      "Password must contain at least one uppercase letter and one special character (!@#$%^&*)",
-    ),
+  admin_password: strongPasswordSchema,
 });
 
 /** Super-admin edit: org fields only (no slug change, no org admin, no is_active). */

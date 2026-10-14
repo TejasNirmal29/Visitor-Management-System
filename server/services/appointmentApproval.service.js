@@ -4,9 +4,9 @@ import ApiError from "../utils/ApiError.js";
 
 const hashToken = (token) => createHash("sha256").update(token).digest("hex");
 
-export const issueAppointmentApprovalToken = async (appointmentId, organizationId, decision) => {
+export const issueAppointmentApprovalToken = async (appointmentId, organizationId, decision, db = sql) => {
   const token = randomBytes(32).toString("base64url");
-  await sql`
+  await db`
     INSERT INTO "AppointmentApprovalTokens"
       (token_hash, appointment_id, organization_id, decision, expires_at)
     VALUES
@@ -49,7 +49,12 @@ export const consumeAppointmentApproval = async ({ appointmentId, token, decisio
 
     const [appointment] = await tx`
       UPDATE "Appointments"
-      SET is_approve = ${decision}, is_rejected = ${!decision}
+      SET is_approve = ${decision},
+          is_rejected = ${!decision},
+          pass_id = CASE
+            WHEN ${decision} THEN COALESCE(NULLIF(BTRIM(pass_id), ''), 'VIS-' || UPPER(SUBSTRING(REPLACE(gen_random_uuid()::text, '-', '') FROM 1 FOR 16)))
+            ELSE pass_id
+          END
       WHERE id = ${appointmentId}
         AND organization_id = ${approval.organization_id}
         AND COALESCE(is_approve, false) = false

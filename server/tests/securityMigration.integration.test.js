@@ -76,9 +76,11 @@ before(async () => {
   runtimeClient = postgres({ ...conn, database: testDatabase, username: runtimeRoleName, password: runtimeRolePassword, max: 1 });
   auditAdmin = postgres({ ...conn, database: testDatabase, max: 1 });
   await migrator`CREATE TABLE "SchemaMigrations" (id text PRIMARY KEY, applied_at timestamptz DEFAULT now())`;
-  await migrator`CREATE TABLE "Organizations" (id uuid PRIMARY KEY)`;
+  await migrator`CREATE TABLE "Organizations" (id uuid PRIMARY KEY, org_admin_id uuid)`;
   await migrator`CREATE TABLE "Users" (
-    id uuid PRIMARY KEY, organization_id uuid, totp_secret text,
+    id uuid PRIMARY KEY, organization_id uuid, role text, phone bigint,
+    first_name text, last_name text, email text, birth_date date, is_active boolean DEFAULT true,
+    totp_secret text, is_2fa_enabled boolean NOT NULL DEFAULT false,
     google_access_token text, google_refresh_token text
   )`;
   await migrator`CREATE TABLE "Departments" (id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text)`;
@@ -100,9 +102,11 @@ before(async () => {
 
   // Synthetic legacy rows exercise the ordered backfill and OTP invalidation
   // without importing any production records.
-  await migrator`INSERT INTO "Organizations" (id) VALUES ('41000000-0000-4000-8000-000000000001')`;
-  await migrator`INSERT INTO "Users" (id, organization_id) VALUES
-    ('41000000-0000-4000-8000-000000000011', '41000000-0000-4000-8000-000000000001')`;
+  await migrator`INSERT INTO "Organizations" (id) VALUES
+    ('41000000-0000-4000-8000-000000000001'),
+    ('41000000-0000-4000-8000-000000000002')`;
+  await migrator`INSERT INTO "Users" (id, organization_id, role, phone) VALUES
+    ('41000000-0000-4000-8000-000000000011', '41000000-0000-4000-8000-000000000001', 'employee', 9876543210)`;
   await migrator`INSERT INTO "Employee" (id, user_id, organization_id) VALUES
     ('41000000-0000-4000-8000-000000000021', '41000000-0000-4000-8000-000000000011', NULL)`;
   await migrator`INSERT INTO "Visitors" (id, organization_id) VALUES
@@ -133,6 +137,7 @@ before(async () => {
   const appointmentValidationSql = await fs.readFile(path.resolve("db/migrations/005_validate_appointment_constraints.sql"), "utf8");
   const approvalTokenSql = await fs.readFile(path.resolve("db/migrations/006_appointment_approval_tokens.sql"), "utf8");
   const tenantRelationshipsSql = await fs.readFile(path.resolve("db/migrations/007_tenant_relationship_constraints.sql"), "utf8");
+  const staffPhoneSql = await fs.readFile(path.resolve("db/migrations/008_tenant_staff_phone_uniqueness.sql"), "utf8");
   const employeeVehiclesSql = await fs.readFile(path.resolve("db/migrations/003_employee_vehicles.sql"), "utf8");
   const employeeTenantSql = await fs.readFile(path.resolve("db/migrations/004_employee_tenant_backfill.sql"), "utf8");
   await migrationClient.query(employeeVehiclesSql);
@@ -145,6 +150,30 @@ before(async () => {
   await migrationClient.query(approvalTokenSql);
   await migrationClient.query(tenantRelationshipsSql);
   await migrationClient.query(tenantRelationshipsSql);
+  await migrationClient.query(staffPhoneSql);
+  await migrationClient.query(staffPhoneSql);
+  const mfaSessionSql = await fs.readFile(path.resolve("db/migrations/009_mfa_session_hardening.sql"), "utf8");
+  await migrator`UPDATE "Users" SET totp_secret_enc = 'synthetic-pending-ciphertext'
+    WHERE id = '41000000-0000-4000-8000-000000000011'`;
+  await migrationClient.query(mfaSessionSql);
+  await migrationClient.query(mfaSessionSql);
+  const [mfaMigrationState] = await migrator`
+    SELECT session_version, totp_secret_enc, totp_pending_secret_enc,
+           totp_pending_expires_at < NOW() AS pending_expired
+    FROM "Users" WHERE id = '41000000-0000-4000-8000-000000000011'
+  `;
+  assert.equal(mfaMigrationState.session_version, "0");
+  assert.equal(mfaMigrationState.totp_secret_enc, null);
+  assert.equal(mfaMigrationState.totp_pending_secret_enc, "synthetic-pending-ciphertext");
+  assert.equal(mfaMigrationState.pending_expired, true);
+  const [sessionMigrationLedger] = await migrator`
+    SELECT count(*)::int AS count FROM "SchemaMigrations"
+    WHERE id = '009-mfa-session-hardening-v1'
+  `;
+  assert.equal(sessionMigrationLedger.count, 1);
+  const totpChallengesSql = await fs.readFile(path.resolve("db/migrations/010_totp_login_challenges.sql"), "utf8");
+  await migrationClient.query(totpChallengesSql);
+  await migrationClient.query(totpChallengesSql);
   ({ applyConcurrentIndexes } = await import("../db/migrations/applyConcurrentIndexes.js"));
   await applyConcurrentIndexes(migrationClient);
   await applyConcurrentIndexes(migrationClient);
@@ -152,8 +181,6 @@ before(async () => {
   [concurrentIndexDriftGuard] = concurrentMigrationSql.match(/DO \$\$[\s\S]*?END \$\$;/) ?? [];
   assert.ok(concurrentIndexDriftGuard, "migration 002 must include its catalog drift guard");
   await migrationClient.query(concurrentIndexDriftGuard);
-  await migrationClient.end();
-  migrationClient = null;
 });
 
 after(async () => {
@@ -258,6 +285,68 @@ test("ordered migrations preserve synthetic legacy rows and validate required co
   assert.equal(constraints.count, 4);
 });
 
+test("staff phone uniqueness is tenant scoped and leaves other tenant phone use valid", async () => {
+  await assert.rejects(
+    migrator`INSERT INTO "Users" (id, organization_id, role, phone)
+      VALUES ('41000000-0000-4000-8000-000000000012', '41000000-0000-4000-8000-000000000001', 'admin', 9876543210)`,
+    (error) => error.code === "23505" && (error.constraint_name || error.constraint) === "Users_org_staff_phone_key",
+  );
+  await migrator`INSERT INTO "Users" (id, organization_id, role, phone)
+    VALUES ('41000000-0000-4000-8000-000000000013', '41000000-0000-4000-8000-000000000002', 'employee', 9876543210)`;
+  const [index] = await migrator`
+    SELECT i.indisvalid
+    FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+    WHERE c.relname = 'Users_org_staff_phone_key'
+  `;
+  assert.equal(index.indisvalid, true);
+});
+
+test("migration 008 preserves and rejects a valid mismatched index, then repairs an interrupted invalid index", async () => {
+  const migrationSql = await fs.readFile(path.resolve("db/migrations/008_tenant_staff_phone_uniqueness.sql"), "utf8");
+
+  await migrationClient.query('DROP INDEX CONCURRENTLY public."Users_org_staff_phone_key"');
+  await migrationClient.query('CREATE UNIQUE INDEX CONCURRENTLY "Users_org_staff_phone_key" ON public."Users" (email) WHERE email IS NOT NULL');
+  await assert.rejects(migrationClient.query(migrationSql), /Valid public\.Users_org_staff_phone_key has drifted/);
+  await migrationClient.query("ROLLBACK");
+  const [preservedMismatch] = await migrationClient.query(`
+    SELECT i.indisvalid, i.indisunique, pg_get_indexdef(i.indexrelid) AS definition
+    FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+    WHERE c.relname = 'Users_org_staff_phone_key'
+  `).then(({ rows }) => rows);
+  assert.equal(preservedMismatch.indisvalid, true);
+  assert.equal(preservedMismatch.indisunique, true);
+  assert.match(preservedMismatch.definition, /\(email\)/);
+
+  await migrationClient.query('DROP INDEX CONCURRENTLY public."Users_org_staff_phone_key"');
+  await migrationClient.query(`CREATE UNIQUE INDEX CONCURRENTLY "Users_org_staff_phone_key" ON public."Users" (organization_id, phone) WHERE organization_id IS NOT NULL AND phone IS NOT NULL AND role IN ('admin', 'employee', 'user', 'receptionist')`);
+  const [validAfterRetry] = await migrationClient.query(`
+    SELECT i.indisvalid, pg_get_indexdef(i.indexrelid) AS definition
+    FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+    WHERE c.relname = 'Users_org_staff_phone_key'
+  `).then(({ rows }) => rows);
+  assert.equal(validAfterRetry.indisvalid, true);
+  assert.match(validAfterRetry.definition, /organization_id, phone/);
+
+  await migrationClient.query('DROP INDEX CONCURRENTLY public."Users_org_staff_phone_key"');
+  await migrationClient.query(`INSERT INTO public."Users" (id, organization_id, role, phone) VALUES ('41000000-0000-4000-8000-000000000015', '41000000-0000-4000-8000-000000000001', 'employee', 9876543210)`);
+  await assert.rejects(
+    migrationClient.query(`CREATE UNIQUE INDEX CONCURRENTLY "Users_org_staff_phone_key" ON public."Users" (organization_id, phone) WHERE organization_id IS NOT NULL AND phone IS NOT NULL AND role IN ('admin', 'employee', 'user', 'receptionist')`),
+    (error) => error.code === "23505",
+  );
+  await migrationClient.query(`DELETE FROM public."Users" WHERE id = '41000000-0000-4000-8000-000000000015'`);
+  const [invalidIndex] = await migrationClient.query(`
+    SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+    WHERE c.relname = 'Users_org_staff_phone_key'
+  `).then(({ rows }) => rows);
+  assert.equal(invalidIndex.indisvalid, false);
+  await migrationClient.query(migrationSql);
+  const [repairedIndex] = await migrationClient.query(`
+    SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+    WHERE c.relname = 'Users_org_staff_phone_key'
+  `).then(({ rows }) => rows);
+  assert.equal(repairedIndex.indisvalid, true);
+});
+
 test("security migration adds the replay and lockout state for authenticator OTPs", async () => {
   const [columns] = await auditAdmin`
     SELECT count(*)::int AS count
@@ -273,6 +362,7 @@ test("security migration adds the replay and lockout state for authenticator OTP
 });
 
 test("retention function removes only audit rows older than 365 days", async () => {
+  const [before] = await auditAdmin`SELECT count(*)::int AS count FROM "Audits"`;
   await auditAdmin`INSERT INTO "Audits" (created_at, audit_record)
     VALUES (now() - interval '366 days', '{}'), (now(), '{}')`;
   await migrator`SET ROLE visitmi_audit_maintenance`;
@@ -280,7 +370,7 @@ test("retention function removes only audit rows older than 365 days", async () 
   await migrator`RESET ROLE`;
   assert.equal(Number(pruned.count), 1);
   const [remaining] = await auditAdmin`SELECT count(*)::int AS count FROM "Audits"`;
-  assert.equal(remaining.count, 2);
+  assert.equal(remaining.count, before.count + 1);
   const [oldRows] = await auditAdmin`SELECT count(*)::int AS count FROM "Audits" WHERE created_at < now() - interval '365 days'`;
   assert.equal(oldRows.count, 0);
 });
@@ -342,7 +432,8 @@ test("encrypted-secret backfill encrypts synthetic legacy credentials and is ide
   };
   await migrator`
     UPDATE "Users"
-    SET totp_secret = ${credentials.totp},
+    SET is_2fa_enabled = true,
+        totp_secret = ${credentials.totp},
         google_access_token = ${credentials.userAccess},
         google_refresh_token = ${credentials.userRefresh}
     WHERE id = ${userId}
@@ -436,12 +527,12 @@ test("encrypted-secret backfill encrypts synthetic legacy credentials and is ide
 test("tenant composite constraints reject cross-organization employee and visitor links", async () => {
   const orgA = "41000000-0000-4000-8000-000000000001";
   const orgB = "41000000-0000-4000-8000-000000000002";
-  const userA = "41000000-0000-4000-8000-000000000011";
-  const employeeA = "41000000-0000-4000-8000-000000000021";
+  const userA = "41000000-0000-4000-8000-000000000014";
+  const employeeA = "41000000-0000-4000-8000-000000000022";
   const departmentA = "41000000-0000-4000-8000-000000000031";
-  const visitorB = "41000000-0000-4000-8000-000000000041";
+  const visitorB = "41000000-0000-4000-8000-000000000042";
 
-  await migrator`INSERT INTO "Organizations" (id) VALUES (${orgA}), (${orgB})`;
+  // Both organizations were already created as synthetic fixtures above.
   await migrator`INSERT INTO "Users" (id, organization_id) VALUES (${userA}, ${orgA})`;
   await migrator`INSERT INTO "Departments" (id, organization_id) VALUES (${departmentA}, ${orgA})`;
   await migrator`INSERT INTO "Employee" (id, user_id, organization_id, department)
@@ -450,12 +541,12 @@ test("tenant composite constraints reject cross-organization employee and visito
 
   await assert.rejects(
     migrator`INSERT INTO "Employee" (id, user_id, organization_id)
-      VALUES ('41000000-0000-4000-8000-000000000022', ${userA}, ${orgB})`,
+      VALUES ('41000000-0000-4000-8000-000000000023', ${userA}, ${orgB})`,
     (error) => error.code === "23503",
   );
   await assert.rejects(
     migrator`INSERT INTO "Appointments" (id, visitor_id, organization_id)
-      VALUES ('41000000-0000-4000-8000-000000000051', ${visitorB}, ${orgA})`,
+      VALUES ('41000000-0000-4000-8000-000000000052', ${visitorB}, ${orgA})`,
     (error) => error.code === "23503",
   );
 

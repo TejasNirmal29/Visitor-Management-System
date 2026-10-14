@@ -7,6 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useSelector } from "react-redux";
+import { notify as toast } from "@/lib/utils/toasts";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { homePathForRole } from "@/contants";
 import {
@@ -14,11 +15,13 @@ import {
   useArchiveEmployeeVehicleMutation,
   useGetAllEmployeesQuery,
   useGetEmployeeVehiclesQuery,
+  useLazyGetEmployeeVehiclesQuery,
   useGetVisitorVehiclesQuery,
   type VehiclePayload,
   type EmployeeVehicle,
   type VisitorVehicle,
 } from "@/lib/features/employee/employeeApi";
+import { employeeVehicleNumberSchema } from "@/schema/staffFields";
 
 const dateLabel = (value?: string | null) => value ? new Date(value).toLocaleString() : "—";
 
@@ -38,6 +41,8 @@ export default function VehicleManagement() {
   const [debouncedEmployeeSearch, setDebouncedEmployeeSearch] = useState("");
   const [employeeSearchPage, setEmployeeSearchPage] = useState(1);
   const [savedVehicleNumber, setSavedVehicleNumber] = useState("");
+  const [vehicleError, setVehicleError] = useState("");
+  const [isCheckingVehicle, setIsCheckingVehicle] = useState(false);
   const [vehicle, setVehicle] = useState<VehiclePayload>({ vehicle_type: "car", vehicle_number: "" });
   const globalSearch = Boolean(search.trim());
   const { data: employeeVehicleResponse, isLoading: employeeLoading, isFetching: employeeFetching } = useGetEmployeeVehiclesQuery({ search, page: globalSearch ? employeeVehiclePage : page }, { skip: !globalSearch && tab !== "employees" });
@@ -48,6 +53,7 @@ export default function VehicleManagement() {
   );
   const [addVehicle, { isLoading: isAdding }] = useAddEmployeeVehicleMutation();
   const [archiveVehicle] = useArchiveEmployeeVehicleMutation();
+  const [checkEmployeeVehicles] = useLazyGetEmployeeVehiclesQuery();
   const employeeVehicles = employeeVehicleResponse?.data?.data || [];
   const visitorVehicles = visitorVehicleResponse?.data?.data || [];
   const employees = employeesResponse?.data?.data || [];
@@ -63,20 +69,59 @@ export default function VehicleManagement() {
     return () => window.clearTimeout(timer);
   }, [employeeSearch]);
 
+  const resetVehicleDialog = () => {
+    setSelectedEmployee(null);
+    setEmployeePickerOpen(false);
+    setEmployeeSearch("");
+    setDebouncedEmployeeSearch("");
+    setEmployeeSearchPage(1);
+    setSavedVehicleNumber("");
+    setVehicleError("");
+    setVehicle({ vehicle_type: "car", vehicle_number: "" });
+  };
+  const handleVehicleDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && (isCheckingVehicle || isAdding)) return;
+    setDialogOpen(nextOpen);
+    if (!nextOpen) resetVehicleDialog();
+  };
   const openAddDialog = () => {
+    resetVehicleDialog();
     setSavedVehicleNumber("");
     setDialogOpen(true);
   };
-  const submitVehicle = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submitVehicle = async (closeAfterSave: boolean) => {
     if (!selectedEmployee || !vehicle.vehicle_number.trim()) return;
-    await addVehicle({ userId: selectedEmployee.id, vehicle: { ...vehicle, vehicle_number: vehicle.vehicle_number.trim().toUpperCase() } }).unwrap();
-    setSavedVehicleNumber(vehicle.vehicle_number.trim().toUpperCase());
-    setVehicle({ vehicle_type: "car", vehicle_number: "" });
+    const parsed = employeeVehicleNumberSchema.safeParse(vehicle.vehicle_number);
+    if (!parsed.success) {
+      setVehicleError(parsed.error.issues[0]?.message || "Enter a valid vehicle registration number");
+      return;
+    }
+    const vehicleNumber = parsed.data.toUpperCase().replace(/\s/g, "");
+    try {
+      setIsCheckingVehicle(true);
+      const matches = await checkEmployeeVehicles({ search: vehicleNumber, page: 1, limit: 20 }).unwrap();
+      if (matches.data?.data?.some((item) => item.vehicle_number.trim().toUpperCase().replace(/\s/g, "") === vehicleNumber)) {
+        setVehicleError("This registration number is already active in your organization");
+        return;
+      }
+      await addVehicle({ userId: selectedEmployee.id, vehicle: { ...vehicle, vehicle_number: vehicleNumber } }).unwrap();
+      setSavedVehicleNumber(vehicleNumber);
+      setVehicleError("");
+      toast.success(`${vehicleNumber} added for ${selectedEmployee.name}`);
+      setVehicle({ vehicle_type: "car", vehicle_number: "" });
+      if (closeAfterSave) handleVehicleDialogOpenChange(false);
+    } catch (error) {
+      const message = (error as { data?: { message?: string } })?.data?.message || "Could not save this vehicle. Please try again.";
+      setVehicleError(message);
+      toast.error(message);
+    } finally {
+      setIsCheckingVehicle(false);
+    }
   };
 
-  return <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+  return <>
     <AdminSubHeader showBack to={currentPath} heading="Vehicle Management" subh="Track employee fleet records and visitor vehicle history separately." />
+    <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
     <section className="rounded-2xl border bg-white p-4 shadow-sm sm:p-6">
       <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div><h2 className="text-xl font-semibold text-slate-900">Vehicles</h2><p className="mt-1 text-sm text-slate-500">Search by vehicle number or person name.</p></div>
@@ -100,10 +145,10 @@ export default function VehicleManagement() {
       </Tabs>}
     </section>
 
-    <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+    <Dialog open={dialogOpen} onOpenChange={handleVehicleDialogOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader><DialogTitle>Add employee vehicle</DialogTitle><DialogDescription>Employee fleet information stays separate from visitor visit records.</DialogDescription></DialogHeader>
-        <form onSubmit={submitVehicle} className="space-y-4">
+        <form onSubmit={(event) => { event.preventDefault(); void submitVehicle(true); }} className="space-y-4">
           <div className="space-y-1 text-sm font-medium">Employee *
             <Popover open={employeePickerOpen} onOpenChange={setEmployeePickerOpen}>
               <PopoverTrigger asChild><Button type="button" variant="outline" role="combobox" aria-expanded={employeePickerOpen} className="h-10 w-full justify-between font-normal">
@@ -122,14 +167,18 @@ export default function VehicleManagement() {
           {selectedEmployee && <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs"><span className="text-slate-600">Adding for <strong className="text-slate-900">{selectedEmployee.name}</strong></span><button type="button" className="font-medium text-maroon hover:underline" onClick={() => setEmployeePickerOpen(true)}>Change employee</button></div>}
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-1 text-sm font-medium">Type<select className="h-10 w-full rounded-md border bg-white px-3 font-normal" value={vehicle.vehicle_type} onChange={(event) => setVehicle((item) => ({ ...item, vehicle_type: event.target.value }))}>{["car", "motorcycle", "scooter", "van", "truck", "other"].map((type) => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}</select></label>
-            <label className="block space-y-1 text-sm font-medium">Vehicle number *<Input required maxLength={64} className="uppercase" value={vehicle.vehicle_number} onChange={(event) => setVehicle((item) => ({ ...item, vehicle_number: event.target.value.toUpperCase() }))} /></label>
+            <label className="block space-y-1 text-sm font-medium">Vehicle registration number *<Input required maxLength={64} aria-invalid={Boolean(vehicleError)} className={`uppercase ${vehicleError ? "border-red-500" : ""}`} value={vehicle.vehicle_number} onChange={(event) => { setVehicleError(""); setVehicle((item) => ({ ...item, vehicle_number: event.target.value.toUpperCase() })); }} />{vehicleError && <span role="alert" className="block text-xs font-normal text-red-600">{vehicleError}</span>}</label>
             <label className="block space-y-1 text-sm font-medium">Make<Input maxLength={100} value={vehicle.make || ""} onChange={(event) => setVehicle((item) => ({ ...item, make: event.target.value }))} /></label>
             <label className="block space-y-1 text-sm font-medium">Model<Input maxLength={100} value={vehicle.model || ""} onChange={(event) => setVehicle((item) => ({ ...item, model: event.target.value }))} /></label>
             <label className="block space-y-1 text-sm font-medium">Color<Input maxLength={50} value={vehicle.color || ""} onChange={(event) => setVehicle((item) => ({ ...item, color: event.target.value }))} /></label>
             <label className="block space-y-1 text-sm font-medium sm:col-span-2">Notes<textarea maxLength={500} rows={2} className="w-full rounded-md border px-3 py-2 font-normal" value={vehicle.notes || ""} onChange={(event) => setVehicle((item) => ({ ...item, notes: event.target.value }))} /></label>
           </div>
           {savedVehicleNumber && <p className="text-sm font-medium text-emerald-700">{savedVehicleNumber} saved. Add another vehicle or change the employee.</p>}
-          <DialogFooter><Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Done</Button><Button type="submit" disabled={!selectedEmployee || !vehicle.vehicle_number.trim() || isAdding} className="bg-maroon hover:bg-maroon-dark">{isAdding ? "Saving…" : "Save & add another"}</Button></DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={isAdding || isCheckingVehicle} onClick={() => handleVehicleDialogOpenChange(false)}>Cancel</Button>
+            <Button type="button" variant="outline" disabled={!selectedEmployee || !vehicle.vehicle_number.trim() || isAdding || isCheckingVehicle} onClick={() => void submitVehicle(true)}>{isAdding || isCheckingVehicle ? "Checking…" : "Save"}</Button>
+            <Button type="button" disabled={!selectedEmployee || !vehicle.vehicle_number.trim() || isAdding || isCheckingVehicle} className="bg-maroon hover:bg-maroon-dark" onClick={() => void submitVehicle(false)}>{isAdding || isCheckingVehicle ? "Checking…" : "Save & Add Another"}</Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -167,7 +216,8 @@ export default function VehicleManagement() {
         </>}
       </DialogContent>
     </Dialog>
-  </main>;
+    </main>
+  </>;
 }
 
 function EmployeeVehicleResults({ vehicles, loading, isAdmin, page, totalPages, total, onPageChange, onView, onArchive }: { vehicles: EmployeeVehicle[]; loading: boolean; isAdmin: boolean; page: number; totalPages: number; total: number; onPageChange: (page: number) => void; onView: (vehicle: EmployeeVehicle) => void; onArchive: (id: string) => void }) {

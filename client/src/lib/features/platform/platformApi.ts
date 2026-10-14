@@ -5,7 +5,7 @@ import type {
   PlatformAdmin,
   SupportLevel,
 } from "@/data/saasModels";
-import type { CreateOrganizationFormValues, EditOrganizationFormValues } from "@/schema/createOrganizationSchema";
+import type { CreateOrganizationFormValues, EditOrganizationFormValues, OrgSelfSettingsFormValues } from "@/schema/createOrganizationSchema";
 import type { PlanFormParsed } from "@/schema/planSchema";
 import type { Organization } from "@/data/saasModels";
 
@@ -780,6 +780,15 @@ export const platformApi = api.injectEndpoints({
       extraOptions: { skipToast: true },
     }),
 
+    updateMyOrganization: builder.mutation<UpdateOrganizationResponse, Omit<OrgSelfSettingsFormValues, "slug">>({
+      query: (body) => ({ url: "/api/v1/admin/my-organization", method: "PUT", body }),
+      invalidatesTags: (result) => [
+        "Organizations",
+        ...(result?.data?.id ? [{ type: "Organizations" as const, id: result.data.id }] : []),
+      ],
+      extraOptions: { skipToast: true },
+    }),
+
     updateOrganization: builder.mutation<
       UpdateOrganizationResponse,
       UpdateOrganizationPayload
@@ -830,23 +839,12 @@ export const platformApi = api.injectEndpoints({
     }),
 
     getSuperAdminById: builder.query<PlatformAdmin, string>({
-      query: () => ({
-        url: "/api/v1/super-admin/all-super-admins",
+      query: (id) => ({
+        url: `/api/v1/super-admin/get-super-admin/${id}`,
         method: "GET",
-        params: { page: 1, limit: 500 },
       }),
-      transformResponse: (
-        response: GetSuperAdminsPaginatedResponse,
-        _meta,
-        id,
-      ) => {
-        const { admins } = parseSuperAdminsPaginatedResponse(response);
-        const admin = admins.find((a) => a.id === id);
-        if (!admin) {
-          throw new Error("Admin not found");
-        }
-        return admin;
-      },
+      transformResponse: (response: { data: ApiSuperAdmin }) =>
+        mapApiSuperAdminToFrontend(response.data),
       providesTags: (_result, _error, id) => [{ type: "PlatformAdmins", id }],
       extraOptions: {
         skipToast: true,
@@ -867,6 +865,7 @@ export const platformApi = api.injectEndpoints({
         "PlatformAdmins",
         "Employees",
       ],
+      extraOptions: { skipToast: true },
     }),
 
     addOrgAdmin: builder.mutation<AddOrgAdminResponse, AddOrgAdminBody>({
@@ -902,6 +901,7 @@ export const {
   useGetOrganizationByIdQuery,
   useGetMyOrganizationQuery,
   useUpdateOrganizationMutation,
+  useUpdateMyOrganizationMutation,
   useGetOrganizationsPaginatedQuery,
   useGetSuperAdminsPaginatedQuery,
   useGetSuperAdminByIdQuery,

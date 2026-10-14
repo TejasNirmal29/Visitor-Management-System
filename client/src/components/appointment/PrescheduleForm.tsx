@@ -30,16 +30,17 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { FormLabel } from "@/components/form/FormFields";
-import { visitorSchema } from "@/schema/visitorSchema";
+import { visitorFieldsSchema } from "@/schema/visitorSchema";
+import { indianPhoneSchema, personNameSchema } from "@/schema/staffFields";
 import EmployeeSearchSelect from "@/components/EmployeeSearchSelect";
 import { useSearchEmployeesQuery, type SearchEmployee } from "@/lib/features/employee/employeeApi";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import VisitorCard from "@/pages/employee/VisitorCard";
-import { toast } from "sonner";
+import { notify as toast } from "@/lib/utils/toasts";
 import OTPVerification from "@/components/OTPVerification";
 
-const singleVisitorSchema = visitorSchema.pick({
+const singleVisitorSchema = visitorFieldsSchema.pick({
     first_name: true,
     last_name: true,
     phone: true,
@@ -51,6 +52,8 @@ const singleVisitorSchema = visitorSchema.pick({
 const formSchema = z.object({
     visitors: z.array(singleVisitorSchema),
 });
+
+const otherHostNameSchema = personNameSchema("Person to meet");
 
 export type FormValues = z.infer<typeof formSchema>;
 
@@ -68,6 +71,8 @@ export default function PreScheduleForm() {
     const [selectedEmployee, setSelectedEmployee] = useState<SearchEmployee | null>(null);
     const [isOtherHost, setIsOtherHost] = useState(false);
     const [otherHost, setOtherHost] = useState({ name: "", phone: "", email: "" });
+    const [otherHostErrors, setOtherHostErrors] = useState<{ name?: string; phone?: string; email?: string }>({});
+    const [otherHostTouched, setOtherHostTouched] = useState<{ name: boolean; phone: boolean; email: boolean }>({ name: false, phone: false, email: false });
     const [otp, setOtp] = useState(["", "", "", "", "", ""]);
     const [otpSent, setOtpSent] = useState(false);
     const [otpVerified, setOtpVerified] = useState(false);
@@ -153,6 +158,39 @@ export default function PreScheduleForm() {
     const handleOtherHostSelection = (selected: boolean) => {
         if (selected !== isOtherHost) resetOtpState();
         setIsOtherHost(selected);
+        if (!selected) {
+            setOtherHostErrors({});
+            setOtherHostTouched({ name: false, phone: false, email: false });
+        }
+    };
+
+    const validateOtherHostField = (field: "name" | "phone" | "email", value: string) => {
+        const result = field === "name"
+            ? otherHostNameSchema.safeParse(value)
+            : field === "phone"
+                ? indianPhoneSchema.safeParse(value)
+                : (!value.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()))
+                    ? { success: true as const, data: value.trim() }
+                    : { success: false as const, error: { issues: [{ message: "Enter a valid email address." }] } };
+        setOtherHostErrors((previous) => ({
+            ...previous,
+            [field]: result.success ? undefined : result.error.issues[0]?.message,
+        }));
+        if (result.success && field !== "email") {
+            setOtherHost((previous) => ({ ...previous, [field]: result.data }));
+        }
+        return result.success;
+    };
+
+    const handleOtherHostBlur = (field: "name" | "phone" | "email") => {
+        setOtherHostTouched((previous) => ({ ...previous, [field]: true }));
+        validateOtherHostField(field, otherHost[field]);
+    };
+
+    const updateOtherHostField = (field: "name" | "phone" | "email", value: string) => {
+        if (field === "email" && value.trim() !== otherHost.email.trim()) resetOtpState();
+        setOtherHost((previous) => ({ ...previous, [field]: value }));
+        if (otherHostTouched[field]) validateOtherHostField(field, value);
     };
 
     useEffect(() => {
@@ -212,9 +250,12 @@ export default function PreScheduleForm() {
     // Form submission
     const onSubmit = async (data: FormValues) => {
         if (!date || !time || (!isOtherHost && !selectedEmployee?.email)) return;
-        if (isOtherHost && (!otherHost.name.trim() || !otherHost.phone.trim() || (otherHost.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otherHost.email.trim())))) {
-            toast.error("Enter the other host’s name and phone, and a valid email if provided.");
-            return;
+        if (isOtherHost) {
+            setOtherHostTouched({ name: true, phone: true, email: true });
+            const isNameValid = validateOtherHostField("name", otherHost.name);
+            const isPhoneValid = validateOtherHostField("phone", otherHost.phone);
+            const isEmailValid = validateOtherHostField("email", otherHost.email);
+            if (!isNameValid || !isPhoneValid || !isEmailValid) return;
         }
         if (!otpVerified) {
             toast.error("Verify the selected host email before scheduling.");
@@ -237,8 +278,8 @@ export default function PreScheduleForm() {
                 visitors: data.visitors,
                 ...(isOtherHost ? {
                     other_host: {
-                        name: otherHost.name.trim(),
-                        phone: otherHost.phone.trim(),
+                        name: otherHost.name.trim().replace(/\s+/g, " "),
+                        phone: indianPhoneSchema.parse(otherHost.phone),
                         email: otherHost.email.trim() || null,
                     },
                 } : {}),
@@ -280,7 +321,11 @@ export default function PreScheduleForm() {
     const isStep2Complete = isEmployeeSelected;
 
     const isStep3Complete = isValid;
-    const isOtherHostValid = !isOtherHost || (!!otherHost.name.trim() && !!otherHost.phone.trim() && (!otherHost.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otherHost.email.trim())));
+    const isOtherHostValid = !isOtherHost || (
+        otherHostNameSchema.safeParse(otherHost.name).success &&
+        indianPhoneSchema.safeParse(otherHost.phone).success &&
+        (!otherHost.email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(otherHost.email.trim()))
+    );
 
     const canScheduleBase =
         isStep1Complete &&
@@ -390,18 +435,18 @@ export default function PreScheduleForm() {
                         <div className="grid grid-cols-1 gap-4 rounded-xl border bg-white p-4 sm:grid-cols-2">
                             <label className="space-y-2 text-sm font-medium">
                                 <span>Person to meet</span>
-                                <Input value={otherHost.name} onChange={(event) => setOtherHost({ ...otherHost, name: event.target.value })} placeholder="Enter the person's name" required />
+                                <Input value={otherHost.name} onChange={(event) => updateOtherHostField("name", event.target.value)} onBlur={() => handleOtherHostBlur("name")} aria-invalid={Boolean(otherHostErrors.name)} aria-describedby={otherHostErrors.name ? "other-host-name-error" : undefined} placeholder="Enter the person's name" required />
+                                {otherHostTouched.name && otherHostErrors.name && <span id="other-host-name-error" className="text-xs text-red-600" role="alert">{otherHostErrors.name}</span>}
                             </label>
                             <label className="space-y-2 text-sm font-medium">
                                 <span>Phone</span>
-                                <Input type="tel" value={otherHost.phone} onChange={(event) => setOtherHost({ ...otherHost, phone: event.target.value })} placeholder="Enter their phone number" required />
+                                <Input type="tel" inputMode="tel" value={otherHost.phone} onChange={(event) => updateOtherHostField("phone", event.target.value)} onBlur={() => handleOtherHostBlur("phone")} aria-invalid={Boolean(otherHostErrors.phone)} aria-describedby={otherHostErrors.phone ? "other-host-phone-error" : undefined} placeholder="Enter their phone number" required />
+                                {otherHostTouched.phone && otherHostErrors.phone && <span id="other-host-phone-error" className="text-xs text-red-600" role="alert">{otherHostErrors.phone}</span>}
                             </label>
                             <label className="space-y-2 text-sm font-medium">
                                 <span>Email</span>
-                                <Input type="email" value={otherHost.email} onChange={(event) => {
-                                    if (event.target.value.trim() !== otherHost.email.trim()) resetOtpState();
-                                    setOtherHost({ ...otherHost, email: event.target.value });
-                                }} placeholder="Enter their email address" />
+                                <Input type="email" value={otherHost.email} onChange={(event) => updateOtherHostField("email", event.target.value)} onBlur={() => handleOtherHostBlur("email")} aria-invalid={Boolean(otherHostErrors.email)} aria-describedby={otherHostErrors.email ? "other-host-email-error" : undefined} placeholder="Enter their email address" />
+                                {otherHostTouched.email && otherHostErrors.email && <span id="other-host-email-error" className="text-xs text-red-600" role="alert">{otherHostErrors.email}</span>}
                             </label>
                         </div>
                     )}

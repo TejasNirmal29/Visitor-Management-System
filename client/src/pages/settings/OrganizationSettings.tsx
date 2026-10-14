@@ -3,6 +3,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useSelector } from "react-redux";
 import { Building2, Loader2, Save } from "lucide-react";
+import { notify as toast } from "@/lib/utils/toasts";
 import { Button } from "@/components/ui/button";
 import { CustomInputField } from "@/components/form/FormFields";
 import {
@@ -16,7 +17,7 @@ import OrgPublicLinks from "@/components/saas/OrgPublicLinks";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import {
   useGetMyOrganizationQuery,
-  useUpdateOrganizationMutation,
+  useUpdateMyOrganizationMutation,
   type ApiOrganization,
 } from "@/lib/features/platform/platformApi";
 import {
@@ -63,7 +64,7 @@ export default function OrganizationSettings() {
   });
 
   const [updateOrganization, { isLoading: isUpdating }] =
-    useUpdateOrganizationMutation();
+    useUpdateMyOrganizationMutation();
 
   const { control, handleSubmit, reset } = useForm<OrgSelfSettingsFormValues>({
     resolver: zodResolver(orgSelfSettingsSchema),
@@ -105,12 +106,23 @@ export default function OrganizationSettings() {
   );
 
   const onSubmit = async (data: OrgSelfSettingsFormValues) => {
-    const { slug, ...body } = data;
-    void slug;
+    const body = {
+      name: data.name,
+      email: data.email,
+      phone: data.phone,
+      address: data.address,
+      city: data.city,
+      state: data.state,
+      country: data.country,
+      pincode: data.pincode,
+      gstin: data.gstin,
+    };
     try {
-      await updateOrganization({ id: org.id, body }).unwrap();
+      await updateOrganization(body).unwrap();
+      toast.success("Organization settings updated.");
     } catch (error) {
-      console.error("Could not update organization", error);
+      const message = (error as { data?: { message?: string } })?.data?.message;
+      toast.error(message || "Could not update organization settings.");
     }
   };
 

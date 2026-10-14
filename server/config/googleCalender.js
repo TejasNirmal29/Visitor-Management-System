@@ -1,6 +1,7 @@
 import {google} from 'googleapis'
 import sql from '../db/database.js';
 import { encryptSecret, decryptSecret } from '../utils/cryptoSecrets.js';
+import { logSafeError } from '../utils/safeLogger.js';
 
 
 export const createOAuth2Client = () => new google.auth.OAuth2(
@@ -78,7 +79,7 @@ export const scheduleEvent = async ({summary,
           `;
         });
       } catch (err) {
-        console.error("Failed to persist refreshed OAuth tokens:", err.message);
+        logSafeError("oauth_refresh_persistence_failed", err, { operation: "persist_refreshed_tokens" });
       }
     });
 

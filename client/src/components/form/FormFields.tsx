@@ -35,6 +35,7 @@ export function CustomInputField<T extends FieldValues>({
   className = "",
   inputClassName = "",
   rightElement,
+  onChange,
 }: InputFieldProps<T>) {
   return (
     <div className={`space-y-2 ${className}`}>
@@ -56,6 +57,10 @@ export function CustomInputField<T extends FieldValues>({
 
               <Input
                 {...field}
+                onChange={(event) => {
+                  field.onChange(event);
+                  onChange?.(event.target.value);
+                }}
                 id={name}
                 type={type}
                 placeholder={placeholder}

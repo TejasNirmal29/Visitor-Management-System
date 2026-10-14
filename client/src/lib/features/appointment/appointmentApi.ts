@@ -16,6 +16,12 @@ interface AppointmentResponse {
   };
 }
 
+interface AppointmentDetailsResponse {
+  success: boolean;
+  data: AppointmentRow;
+  message?: string;
+}
+
 export interface GetAppointmentsParams {
   type: "walkin" | "prescheduled" | "past";
 
@@ -48,8 +54,22 @@ export interface DownloadAppointmentsResponse {
     success: boolean;
 }
 
+interface AppointmentActionResponse {
+  success: boolean;
+  message: string;
+  data: { appointment_id: string };
+}
+
 export const appointmentApi = api.injectEndpoints({
   endpoints: (builder) => ({
+
+    getAppointmentById: builder.query<AppointmentDetailsResponse, string>({
+      query: (appointmentId) => ({
+        url: `/api/v1/appointments/appointments/${appointmentId}`,
+        method: "GET",
+      }),
+      providesTags: ["Appointments"],
+    }),
 
     // ─────────────────────────────────────
     // GET APPOINTMENTS
@@ -111,7 +131,11 @@ export const appointmentApi = api.injectEndpoints({
         body: { pass_id },
       }),
 
-      invalidatesTags: ["Appointments"],
+      // Also refresh after 409: another tab/operator may have assigned the ID.
+      invalidatesTags: (result, error) => {
+        if (!result && !error) return [];
+        return ["Appointments"];
+      },
     }),
 
     // ─────────────────────────────────────
@@ -124,6 +148,7 @@ export const appointmentApi = api.injectEndpoints({
       }),
 
       invalidatesTags: ["Appointments"],
+      extraOptions: { skipToast: true },
     }),
 
     // ─────────────────────────────────────
@@ -131,7 +156,7 @@ export const appointmentApi = api.injectEndpoints({
     // ─────────────────────────────────────
 
     approveAppointment: builder.mutation<
-      any,
+      AppointmentActionResponse,
       {
         appointment_id: string;
         is_approve: boolean;
@@ -160,6 +185,7 @@ export const appointmentApi = api.injectEndpoints({
       }),
 
       invalidatesTags: ["Appointments"],
+      extraOptions: { skipToast: true },
     }),
 
 
@@ -183,6 +209,7 @@ export const appointmentApi = api.injectEndpoints({
 });
 
 export const {
+  useGetAppointmentByIdQuery,
   useGetAppointmentsQuery,
   // useGetWalkInAppointmentsQuery,
   // useGetPreScheduledAppointmentsQuery,

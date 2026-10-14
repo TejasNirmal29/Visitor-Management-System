@@ -9,15 +9,15 @@ import {
   preScheduleService,
   allSuperAdminService,
   employeeEsistService,
-  getGoogleCalendarStatusService,
 } from "../services/employeeServices.js";
 import { emitToOrganization } from "../config/socket.js";
-import { sendEmail } from "../utils/mailer.js";
+import { sendEmail, sendVerificationCodeEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { auditService } from "../services/audit.service.js";
 import { getPlanDetailsBySlugService, requirePlanFeature } from "../services/token.service.js";
-import { issueEmailOtp, extendEmailOtp, consumeEmailOtp, generateEmailOtp } from "../services/emailOtp.service.js";
+import { issueEmailOtp, releaseUndeliveredEmailOtp, extendEmailOtp, consumeEmailOtp, generateEmailOtp } from "../services/emailOtp.service.js";
 import { sendAppointmentDecisionEmails } from "../services/appointmentDecisionEmail.service.js";
+import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
 import {
   consumeAppointmentApproval,
   isAppointmentApprovalTokenValid,
@@ -106,41 +106,17 @@ const sendOtp = asyncHandler(async (req, res) => {
 
   if (userExist) {
     const otp = generateEmailOtp();
-    await issueEmailOtp(employee_email, otp, plan.organization_id, "employee_preschedule");
+    const otpIssue = await issueEmailOtp(employee_email, otp, plan.organization_id, "employee_preschedule");
 
-    const emailResult = await sendEmail({
+    const emailResult = await sendVerificationCodeEmail({
       to: employee_email,
-      subject: "OTP for prescheduling appointment",
-      html: `
-                <div style="
-                    font-family: Arial;
-                    max-width:500px;
-                    margin:auto;
-                    padding:30px;
-                    text-align:center;
-                    border:1px solid #ddd;
-                    border-radius:10px;
-                ">
-
-                    <h2>Email Verification</h2>
-
-                    <p>Your OTP is:</p>
-
-                    <h1 style="
-                        letter-spacing:5px;
-                        color:#2563eb;
-                    ">
-                        ${otp}
-                    </h1>
-
-                    <p>
-                        Valid for 5 minutes
-                    </p>
-
-                </div>
-            `,
+      code: otp,
+      purpose: "employee_preschedule",
     });
-    if (!emailResult.success) throw new ApiError(503, "Could not send a verification code. Please try again.");
+    if (!emailResult.success) {
+      await releaseUndeliveredEmailOtp(otpIssue);
+      throw new ApiError(503, "Could not send a verification code. Please try again.");
+    }
 
     sendResponse(res, 200, [], "OTP sent successfully");
   } else {
@@ -255,13 +231,16 @@ const sendPortalPreScheduleOtp = asyncHandler(async (req, res) => {
     email = host.email.trim().toLowerCase();
   }
   const otp = generateEmailOtp();
-  await issueEmailOtp(email, otp, plan.organization_id, "employee_preschedule");
-  const result = await sendEmail({
+  const otpIssue = await issueEmailOtp(email, otp, plan.organization_id, "employee_preschedule");
+  const result = await sendVerificationCodeEmail({
     to: email,
-    subject: "OTP to schedule a visitor appointment",
-    html: `<p>Your verification code is <strong>${otp}</strong>. It expires in 5 minutes.</p>`,
+    code: otp,
+    purpose: "employee_preschedule",
   });
-  if (!result.success) throw new ApiError(503, "Could not send a verification code. Please try again.");
+  if (!result.success) {
+    await releaseUndeliveredEmailOtp(otpIssue);
+    throw new ApiError(503, "Could not send a verification code. Please try again.");
+  }
   return sendResponse(res, 200, [], "OTP sent successfully");
 });
 
@@ -295,16 +274,15 @@ const preScheduleFromPortal = asyncHandler(async (req, res) => {
   const scheduleData = { ...req.body };
   if (scheduleData.other_host) {
     const { name, phone, email } = scheduleData.other_host;
-    if (![name, phone].every((value) => typeof value === "string" && value.trim())) {
-      throw new ApiError(400, "Other host name and phone are required");
-    }
+    const normalizedName = normalizePersonName(name, "Person to meet");
+    const normalizedPhone = normalizeIndianPhone(phone);
     if (email && (typeof email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))) {
       throw new ApiError(400, "Enter a valid other host email address");
     }
     scheduleData.other_host = {
-      name: name.trim(),
-      phone: phone.trim(),
-      email: email?.trim() || null,
+      name: normalizedName,
+      phone: normalizedPhone,
+      email: email?.trim().toLowerCase() || null,
     };
   } else if (typeof scheduleData.employee_email !== "string" || !scheduleData.employee_email.trim()) {
     throw new ApiError(400, "Select an employee to meet");
@@ -347,46 +325,22 @@ const preScheduleFromPortal = asyncHandler(async (req, res) => {
 });
 
 export const getGoogleCalendarStatus = async (req, res) => {
-  try {
-    const email = req.query.email;
-
-    if (!email) {
-      return res.status(400).json({
-        success: false,
-        message: "Host email is required",
-      });
-    }
-
-    const slug = String(req.query.slug || "").trim().toLowerCase();
-    if (!slug) {
-      return res.status(400).json({ success: false, message: "Organization is required" });
-    }
-    const plan = await getPlanDetailsBySlugService(slug);
-    if (!plan || !plan.organization_is_active || !plan.plan_is_active) {
-      return res.status(404).json({ success: false, message: "Organization is unavailable" });
-    }
-    requirePlanFeature(plan, "pre_schedule_check_in");
-    const employee = await getGoogleCalendarStatusService(email, plan.organization_id);
-
-    // console.log(employee);
-
-    if (!employee) {
-      return res.status(404).json({
-        success: false,
-        message: "Host account not found",
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      data: employee,
-    });
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Internal server error",
-    });
+  const slug = String(req.query.slug || "").trim().toLowerCase();
+  if (!slug) throw new ApiError(400, "Organization is required");
+  const plan = await getPlanDetailsBySlugService(slug);
+  if (!plan || !plan.organization_is_active || !plan.plan_is_active) {
+    throw new ApiError(404, "Organization is unavailable");
   }
+  requirePlanFeature(plan, "pre_schedule_check_in");
+
+  // Preserve the response shape for older clients without exposing whether a
+  // supplied email belongs to a host or whether that host connected OAuth.
+  // Null communicates "not disclosed" without claiming the calendar is off.
+  // Host verification is performed by the OTP and preschedule endpoints.
+  return res.status(200).json({
+    success: true,
+    data: { google_calendar_connected: null },
+  });
 };
 
 export { chekIsApprove, submitApproval, preSchedule, preScheduleFromPortal, sendOtp, verifyOtp, sendPortalPreScheduleOtp, verifyPortalPreScheduleOtp };

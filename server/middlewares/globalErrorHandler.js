@@ -1,4 +1,6 @@
 
+import { logSafeError } from "../utils/safeLogger.js";
+
 export const globalErrorHandler = (err, req, res, next) => {
   err.statusCode = err.statusCode || 500;
   err.status = err.status || 'error';
@@ -20,12 +22,10 @@ export const globalErrorHandler = (err, req, res, next) => {
       });
     } else {
       // Non-operational: Don't leak implementation details
-      console.error('API request failed', {
-        name: err.name,
-        code: err.code,
-        statusCode: err.statusCode,
+      logSafeError("api_request_failed", err, {
         method: req.method,
-        path: req.originalUrl,
+        route: req.route?.path || req.baseUrl || "unmatched_route",
+        statusCode: err.statusCode,
       });
       res.status(500).json({
         status: 'error',

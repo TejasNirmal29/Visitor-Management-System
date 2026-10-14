@@ -7,6 +7,57 @@ import { getBackendUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { issueAppointmentApprovalToken } from "./appointmentApproval.service.js";
 import { auditService } from "./audit.service.js";
+import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
+import { logSafeError } from "../utils/safeLogger.js";
+import { completeCheckInIdempotency, reserveCheckInIdempotency } from "./receptionistCheckIn.service.js";
+
+export const sendCheckInApprovalNotification = async ({
+  created,
+  input,
+  org_plan,
+  sendApprovalNotification = sendEmail,
+}) => {
+  try {
+    const isOtherPerson = input.employee_id === "other";
+    const approvalRecipient = isOtherPerson ? org_plan.organization_admin_email : created.employee.email;
+    const appointmentId = created.appointment[0].id;
+
+    // The appointment must be committed before token insertion because token
+    // rows have a composite foreign key to (Appointments.id, organization_id).
+    const tokens = await sql.begin(async (tx) => {
+      const approveToken = await issueAppointmentApprovalToken(appointmentId, org_plan.organization_id, true, tx);
+      const rejectToken = await issueAppointmentApprovalToken(appointmentId, org_plan.organization_id, false, tx);
+      return { approveToken, rejectToken };
+    });
+
+    const approveUrl = new URL(`/api/v1/employee/is-approve/${appointmentId}`, getBackendUrl());
+    approveUrl.searchParams.set("is_approve", "true");
+    approveUrl.searchParams.set("token", tokens.approveToken);
+    const rejectUrl = new URL(`/api/v1/employee/is-approve/${appointmentId}`, getBackendUrl());
+    rejectUrl.searchParams.set("is_approve", "false");
+    rejectUrl.searchParams.set("token", tokens.rejectToken);
+
+    const html = `
+      <p>Hi ${escapeHtml(isOtherPerson ? org_plan.organization_admin_first_name || "Admin" : created.employee.first_name)}${isOtherPerson ? "" : ` ${escapeHtml(created.employee.last_name)}`}</p>
+      <p>${escapeHtml(input.first_name)} ${escapeHtml(input.last_name)} (${escapeHtml(input.company)}) wants to meet ${isOtherPerson ? "a person not listed as an employee" : "you"}.</p>
+      ${isOtherPerson ? `<p><strong>Person to meet:</strong> ${escapeHtml(input.other_person_name.trim())}${input.other_person_email?.trim() ? `<br><strong>Email:</strong> ${escapeHtml(input.other_person_email.trim())}` : ""}<br><strong>Phone:</strong> ${escapeHtml(input.other_person_phone.trim())}</p>` : ""}
+      <p><strong>Name:</strong> ${escapeHtml(input.first_name)} ${escapeHtml(input.last_name)}</p>
+      <p><strong>Company:</strong> ${escapeHtml(input.company)}</p>
+      <p><strong>Email:</strong> ${escapeHtml(input.email)}</p>
+      <p><strong>Phone:</strong> ${escapeHtml(input.phone)}</p>
+      <div style="text-align:center; margin-top:25px;">
+        <a href="${escapeHtml(approveUrl.toString())}" style="background:#10b981;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;margin-right:10px;display:inline-block;font-weight:bold;">Approve</a>
+        <a href="${escapeHtml(rejectUrl.toString())}" style="background:#ef4444;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:bold;">Deny</a>
+      </div>
+    `;
+    const result = await sendApprovalNotification({ to: approvalRecipient, subject: "Appointment Check-In", html });
+    if (!result.success) logSafeError("checkin_approval_notification_failed", null, { operation: "send_checkin_approval" });
+    return { success: result.success };
+  } catch (error) {
+    logSafeError("checkin_approval_notification_setup_failed", error, { operation: "setup_checkin_approval" });
+    return { success: false };
+  }
+};
 
 
 const updateStorageUsedSize = async (file_size, organizationId, db = sql) => {
@@ -47,16 +98,29 @@ const checkInService = async (
     other_person_phone,
     other_person_email,
     visitor_otp,
+    visitor_profile_id = null,
+    idempotency_key = null,
+    request_fingerprint = null,
+    update_visitor_profile = "false",
     purpose = null,
     loggedin_user,
   },
   file,
   ip, org_plan, transaction = null, sendApprovalNotification = sendEmail
 ) => {
+  if (!file?.path || !Number.isFinite(file.size) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
+    throw new ApiError(400, "A valid visitor photo of 5 MB or smaller is required to check in");
+  }
   const loggedInUserId = loggedin_user?.id ?? null;
   const checkin_by = loggedin_user ?? { first_name, last_name, email, phone };
   is_laptop = is_laptop === "true";
   is_vehicle = is_vehicle === "true";
+  first_name = normalizePersonName(first_name, "First name");
+  last_name = normalizePersonName(last_name, "Last name");
+  const normalizedVisitorPhone = String(phone ?? "").trim().replace(/[\s().-]/g, "");
+  if (!/^\+?[0-9]{10,15}$/.test(normalizedVisitorPhone)) {
+    throw new ApiError(400, "Enter a valid phone number");
+  }
 
 
   let photo_url = null;
@@ -69,14 +133,17 @@ const checkInService = async (
 
 
   const normalizedEmail = String(email).trim().toLowerCase();
+  if (visitor_profile_id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(visitor_profile_id))) {
+    throw new ApiError(400, "A valid visitor profile reference is required");
+  }
   const date_time = new Date();
-  const backendUrl = getBackendUrl();
   const isOtherPerson = employee_id === "other";
+  let normalizedOtherPersonName = other_person_name;
+  let normalizedOtherPersonPhone = other_person_phone;
   let employee
   if (isOtherPerson) {
-    if (!other_person_name?.trim() || !other_person_phone?.trim()) {
-      throw new ApiError(400, "Name and phone are required for Other");
-    }
+    normalizedOtherPersonName = normalizePersonName(other_person_name, "Person to meet");
+    normalizedOtherPersonPhone = normalizeIndianPhone(other_person_phone);
     if (other_person_email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(other_person_email.trim())) {
       throw new ApiError(400, "Enter a valid email address for the person you are meeting");
     }
@@ -85,10 +152,10 @@ const checkInService = async (
     }
     employee = {
       employee_id: null,
-      first_name: other_person_name.trim(),
+      first_name: normalizedOtherPersonName,
       last_name: "",
       email: other_person_email?.trim() || null,
-      phone: other_person_phone.trim(),
+      phone: normalizedOtherPersonPhone,
     };
   } else {
   [employee] = await sql`
@@ -137,51 +204,28 @@ const checkInService = async (
   }
 
   const isUserOnlyHost = !isOtherPerson && !employee.employee_id;
-  const approvalRecipient = isOtherPerson
-    ? org_plan.organization_admin_email
-    : employee.email;
-
-  const approvalEmailHtml = async (appointmentId) => {
-    const approveToken = await issueAppointmentApprovalToken(appointmentId, org_plan.organization_id, true);
-    const rejectToken = await issueAppointmentApprovalToken(appointmentId, org_plan.organization_id, false);
-    const approveUrl = new URL(`/api/v1/employee/is-approve/${appointmentId}`, backendUrl);
-    approveUrl.searchParams.set("is_approve", "true");
-    approveUrl.searchParams.set("token", approveToken);
-    const rejectUrl = new URL(`/api/v1/employee/is-approve/${appointmentId}`, backendUrl);
-    rejectUrl.searchParams.set("is_approve", "false");
-    rejectUrl.searchParams.set("token", rejectToken);
-    return `
-    <p>Hi ${escapeHtml(isOtherPerson ? org_plan.organization_admin_first_name || "Admin" : employee.first_name)}${isOtherPerson ? "" : ` ${escapeHtml(employee.last_name)}`}</p>
-    <p>${escapeHtml(first_name)} ${escapeHtml(last_name)} (${escapeHtml(company)}) wants to meet ${isOtherPerson ? "a person not listed as an employee" : "you"}.</p>
-    ${isOtherPerson ? `<p><strong>Person to meet:</strong> ${escapeHtml(other_person_name.trim())}${other_person_email?.trim() ? `<br><strong>Email:</strong> ${escapeHtml(other_person_email.trim())}` : ""}<br><strong>Phone:</strong> ${escapeHtml(other_person_phone.trim())}</p>` : ""}
-    <p><strong>Name:</strong> ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p>
-    <p><strong>Company:</strong> ${escapeHtml(company)}</p>
-    <p><strong>Email:</strong> ${escapeHtml(email)}</p>
-    <p><strong>Phone:</strong> ${escapeHtml(phone)}</p>
-    <div style="text-align:center; margin-top:25px;">
-      <a href="${escapeHtml(approveUrl.toString())}"
-        style="background:#10b981;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;margin-right:10px;display:inline-block;font-weight:bold;">
-        Approve
-      </a>
-      <a href="${escapeHtml(rejectUrl.toString())}"
-        style="background:#ef4444;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:bold;">
-        Deny
-      </a>
-    </div>
-    `;
-  };
 
   const createAppointment = async (tx) => {
+    await reserveCheckInIdempotency(tx, {
+      organizationId: org_plan.organization_id,
+      key: idempotency_key,
+      fingerprint: request_fingerprint,
+    });
     // Serialize first-time profile creation for this tenant/email across app replicas.
     await tx`SELECT pg_advisory_xact_lock(hashtext(${org_plan.organization_id}::text), hashtext(${normalizedEmail}))`;
 
     const [visitorexist] = await tx`
       SELECT * FROM "Visitors"
       WHERE organization_id = ${org_plan.organization_id}
-        AND LOWER(email) = ${normalizedEmail}
+        AND (
+          (${visitor_profile_id}::uuid IS NOT NULL AND id = ${visitor_profile_id}::uuid AND LOWER(email) = ${normalizedEmail})
+          OR (${visitor_profile_id}::uuid IS NULL AND LOWER(email) = ${normalizedEmail})
+        )
       ORDER BY created_at, id
       LIMIT 1
     `;
+
+    if (visitor_profile_id && !visitorexist) throw new ApiError(404, "Visitor not found in this organization");
 
     if (!visitorexist) {
       await tx`
@@ -209,7 +253,7 @@ const checkInService = async (
         "is_laptop", "laptop_make", "laptop_model", "laptop_serial_no",
         "is_vehicle", "vehicle_no", "position", "company", "photo"
       ) VALUES (
-        ${first_name}, ${last_name}, ${normalizedEmail}, ${String(phone)}, ${org_plan.organization_id},
+        ${first_name}, ${last_name}, ${normalizedEmail}, ${normalizedVisitorPhone}, ${org_plan.organization_id},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
         ${is_vehicle}, ${vehicle_no}, ${position}, ${company}, ${photo_url}
       )
@@ -217,16 +261,20 @@ const checkInService = async (
       `;
     }
 
-    if (visitorexist) {
-      await tx`
+    let visitorProfileUpdated = false;
+    if (visitorexist && String(update_visitor_profile).toLowerCase() === "true") {
+      const [updatedProfile] = await tx`
         UPDATE "Visitors"
-        SET first_name = ${first_name}, last_name = ${last_name}, phone = ${String(phone)},
-            "is_laptop" = ${is_laptop}, "laptop_make" = ${make}, "laptop_model" = ${model},
-            "laptop_serial_no" = ${serial_no}, "is_vehicle" = ${is_vehicle},
-            "vehicle_no" = ${vehicle_no}, "position" = ${position}, "company" = ${company},
-            "photo" = ${photo_url}
-        WHERE id = ${visitor.id} AND organization_id = ${org_plan.organization_id}
+        SET first_name = ${first_name}, last_name = ${last_name}, phone = ${normalizedVisitorPhone},
+            "position" = ${position}, "company" = ${company}
+        WHERE id = ${visitor.id}
+          AND organization_id = ${org_plan.organization_id}
+          AND LOWER(email) = ${normalizedEmail}
+        RETURNING id
       `;
+      visitorProfileUpdated = Boolean(updatedProfile);
+      if (!visitorProfileUpdated) throw new ApiError(409, "Visitor profile changed. Verify your email and try again.");
+      visitor = { ...visitor, first_name, last_name, phone: normalizedVisitorPhone, position, company };
     }
 
     const [appointment] = await tx`
@@ -241,11 +289,18 @@ const checkInService = async (
         ${is_laptop}, ${make}, ${model}, ${serial_no},
         ${is_vehicle}, ${vehicle_no}, ${company}, ${position},
         ${photo_url}, ${purpose}, ${loggedInUserId}, ${org_plan.organization_id},
-        ${isOtherPerson ? other_person_name.trim() : isUserOnlyHost ? `${employee.first_name} ${employee.last_name}`.trim() : null}, ${null},
-        ${isOtherPerson ? other_person_phone.trim() : isUserOnlyHost ? String(employee.phone ?? "") : null}, ${isOtherPerson ? (other_person_email?.trim() || null) : isUserOnlyHost ? employee.email : null}
+        ${isOtherPerson ? normalizedOtherPersonName : isUserOnlyHost ? `${employee.first_name} ${employee.last_name}`.trim() : null}, ${null},
+        ${isOtherPerson ? normalizedOtherPersonPhone : isUserOnlyHost ? String(employee.phone ?? "") : null}, ${isOtherPerson ? (other_person_email?.trim() || null) : isUserOnlyHost ? employee.email : null}
       )
       RETURNING *
     `;
+
+    await completeCheckInIdempotency(tx, {
+      organizationId: org_plan.organization_id,
+      key: idempotency_key,
+      fingerprint: request_fingerprint,
+      appointmentId: appointment.id,
+    });
 
     if (fileSizeMB) {
       await updateStorageUsedSize(fileSizeMB, org_plan.organization_id, tx);
@@ -255,23 +310,23 @@ const checkInService = async (
       visitorexist,
       visitor: [visitor],
       appointment: [appointment],
+      visitor_profile_updated: visitorProfileUpdated,
     };
   };
   const created = transaction
     ? await createAppointment(transaction)
     : await sql.begin(createAppointment);
 
-  const notificationResult = await sendApprovalNotification({
-      to: approvalRecipient,
-      subject: "Appointment Check-In",
-      html: await approvalEmailHtml(created.appointment[0].id),
-    });
-  const emailNotificationSent = notificationResult.success;
-  if (!emailNotificationSent) {
-    console.error("Check-in saved, but the approval email could not be sent:", notificationResult.error);
-  }
+  const notificationResult = transaction
+    ? { success: null }
+    : await sendCheckInApprovalNotification({
+        created: { ...created, employee },
+        input: { first_name, last_name, email, phone, company, employee_id, other_person_name, other_person_phone, other_person_email },
+        org_plan,
+        sendApprovalNotification,
+      });
 
-  return { ...created, employee, email_notification_sent: emailNotificationSent };
+  return { ...created, employee, email_notification_sent: notificationResult.success };
 };
 
 const getOrganizationDepartmentsService = async (organizationId) => {
@@ -317,7 +372,7 @@ const getEmployeesService = async (dept_id, organizationId) => {
   return await sql`
     SELECT
       e.id, e.position, e.department,
-      u.first_name, u.last_name, u.email, u.phone
+      u.first_name, u.last_name
     FROM "Employee" e
     JOIN "Users" u ON u.id = e.user_id
     JOIN "Departments" d ON d.id = e.department AND d.organization_id = ${organizationId}
@@ -343,7 +398,7 @@ const visitorInfoService = async (appointment_id, login_user) => {
       COALESCE(v.email, u.email) AS visitor_email,
       COALESCE(v.phone, u.phone::text) AS visitor_phone
     FROM "Appointments" a
-    JOIN "Visitors" v ON v.id = a.visitor_id
+    JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
     LEFT JOIN "Users" u ON u.id = v.user_id AND u.organization_id = a.organization_id
     WHERE a.id = ${appointment_id} AND a.organization_id = ${login_user.organization_id}
   `;

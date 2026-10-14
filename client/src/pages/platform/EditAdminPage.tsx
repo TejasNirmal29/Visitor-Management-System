@@ -15,6 +15,7 @@ import {
   type EditPlatformAdminFormValues,
 } from "@/schema/platformAdminSchema";
 import type { PlatformAdmin } from "@/data/saasModels";
+import { notify } from "@/lib/utils/toasts";
 
 function adminToFormValues(admin: PlatformAdmin): EditPlatformAdminFormValues {
   return {
@@ -30,7 +31,7 @@ function EditAdminForm({ admin }: { admin: PlatformAdmin }) {
   const navigate = useNavigate();
   const [updateAdmin, { isLoading }] = useUpdateAdminMutation();
 
-  const { control, handleSubmit, reset } = useForm<EditPlatformAdminFormValues>({
+  const { control, handleSubmit, reset, setError } = useForm<EditPlatformAdminFormValues>({
     resolver: zodResolver(editPlatformAdminSchema),
     defaultValues: adminToFormValues(admin),
   });
@@ -51,9 +52,26 @@ function EditAdminForm({ admin }: { admin: PlatformAdmin }) {
           birth_date: data.birth_date?.trim() || null,
         },
       }).unwrap();
+      notify.success("Admin updated successfully.");
       navigate("/admin/admins");
     } catch (error) {
       console.error("Could not update platform admin", error);
+      const failure = error as { status?: unknown; data?: { message?: unknown } };
+      const message = typeof failure.data?.message === "string" ? failure.data.message : "";
+      if (failure.status === 409) {
+        setError("email", { type: "server", message: "This email or phone number is already in use." });
+        setError("phone", { type: "server", message: "This email or phone number is already in use." });
+      } else if (failure.status === 400 && /first name/i.test(message)) {
+        setError("first_name", { type: "server", message });
+      } else if (failure.status === 400 && /last name/i.test(message)) {
+        setError("last_name", { type: "server", message });
+      } else if (failure.status === 400 && /phone/i.test(message)) {
+        setError("phone", { type: "server", message });
+      } else if (failure.status === 400 && /email/i.test(message)) {
+        setError("email", { type: "server", message });
+      } else {
+        notify.error("Could not update admin. Please try again.");
+      }
     }
   };
 

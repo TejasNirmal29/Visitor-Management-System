@@ -4,7 +4,7 @@ import {
   type FetchBaseQueryError,
   fetchBaseQuery,
 } from "@reduxjs/toolkit/query/react";
-import { showErrorToast, showSuccessToast } from "../utils/toasts";
+import { showErrorToast } from "../utils/toasts";
 import { getApiUrl } from "../utils/urlConfig";
 
 const baseQuery = fetchBaseQuery({
@@ -16,11 +16,6 @@ type CustomExtraOptions = {
   skipToast?: boolean;
 };
 
-interface SuccessResponse {
-  message?: string;
-  description?: string;
-}
-
 export const baseQueryWithToast: BaseQueryFn<
   string | FetchArgs,
   unknown,
@@ -30,19 +25,10 @@ export const baseQueryWithToast: BaseQueryFn<
   const result = await baseQuery(args, api, extraOptions);
   const skipToast = extraOptions?.skipToast;
 
-  if (result.error) {
-    if (!skipToast) {
-      showErrorToast(result.error);
-    }
-  } else {
-    const data = result.data as SuccessResponse;
-
-    if (!skipToast && data?.message) {
-      showSuccessToast({
-        message: data.message,
-        description: data.description,
-      });
-    }
+  // Queries can run on mount, refetch or focus and should never emit global
+  // notifications. Success feedback belongs to the initiating feature UI.
+  if (result.error && api.type === "mutation" && !skipToast) {
+    showErrorToast(result.error);
   }
 
   return result;

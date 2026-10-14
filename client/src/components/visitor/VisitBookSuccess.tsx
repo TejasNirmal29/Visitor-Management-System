@@ -75,7 +75,7 @@ export default function VisitBookSuccess({
                 className="mt-8"
             >
                 <p className="text-xs font-semibold uppercase tracking-wider text-emerald-600">
-                    Registration Successful
+                    Check-in request submitted
                 </p>
 
                 <h2
@@ -84,12 +84,11 @@ export default function VisitBookSuccess({
                         text-gray-900
                     "
                 >
-                    Your host has been notified
+                    Your visit request has been sent for approval
                 </h2>
 
                 <p className="mx-auto mt-3 max-w-md text-sm leading-5 text-gray-500">
-                    Your visitor pass has been created successfully.
-                    Please wait for approval or proceed as instructed by reception.
+                    A visit pass is available after approval. Please follow the instructions from reception while your request is reviewed.
                 </p>
             </motion.div>
 
@@ -115,7 +114,7 @@ export default function VisitBookSuccess({
 
                     <div className="text-left">
                         <p className="text-sm font-semibold text-gray-900">
-                            Check-in completed
+                            Request submitted
                         </p>
 
                         <p className="text-xs text-gray-600">

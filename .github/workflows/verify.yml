@@ -104,16 +104,52 @@ jobs:
 
           # psql does not treat a returned false value as an error, so every
           # catalog result is captured and asserted by the shell.
+          EXPECTED_MIGRATIONS=(
+            tenant-default-departments-v1
+            001-security-hardening-v1
+            002-concurrent-indexes-v1
+            003-employee-vehicles-v1
+            004-employee-tenant-backfill-v1
+            005-validate-appointment-constraints-v1
+            006-appointment-approval-tokens-v1
+            007-tenant-relationship-constraints-v1
+            008-tenant-staff-phone-uniqueness-v1
+            009-mfa-session-hardening-v1
+            010-totp-login-challenges-v1
+            011-organization-admin-audit-actions-v1
+            012-checkin-idempotency-v1
+          )
+          expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
+          expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"
+          expected_migration_ids_sql="${expected_migration_ids_sql%,}"
           valid_constraints="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM pg_constraint WHERE conname = ANY(ARRAY['Appointments_employee_org_fkey','chk_appointment_approve_reject_conflict','chk_appointment_checkin_checkout_order','Employee_user_tenant_fkey','Employee_department_tenant_fkey','appointments_visitor_tenant_fkey']) AND convalidated")"
           test "$valid_constraints" = 6
           valid_indexes="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE c.relname = ANY(ARRAY['Appointments_active_walkins_idx','Appointments_pending_review_idx','FileAssets_org_active_bytes_idx','EmailOtp_email_purpose_lookup_idx']) AND i.indisvalid")"
           test "$valid_indexes" = 4
-          applied_migrations="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM public.\"SchemaMigrations\" WHERE id = ANY(ARRAY['tenant-default-departments-v1','001-security-hardening-v1','002-concurrent-indexes-v1','003-employee-vehicles-v1','004-employee-tenant-backfill-v1','005-validate-appointment-constraints-v1','006-appointment-approval-tokens-v1','007-tenant-relationship-constraints-v1'])")"
-          test "$applied_migrations" = 8
+          applied_migrations="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM public.\"SchemaMigrations\" WHERE id = ANY(ARRAY[$expected_migration_ids_sql])")"
+          test "$applied_migrations" = "$expected_migration_count"
+          ledger_entries="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c 'SELECT count(*) FROM public."SchemaMigrations"')"
+          test "$ledger_entries" = "$expected_migration_count"
+          mfa_columns="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='Users' AND column_name = ANY(ARRAY['session_version','totp_pending_secret_enc','totp_pending_expires_at'])")"
+          test "$mfa_columns" = 3
+          challenge_columns="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='TotpLoginChallenges' AND column_name = ANY(ARRAY['challenge_hash','user_id','purpose','session_version','expires_at','consumed_at'])")"
+          test "$challenge_columns" = 6
+          idempotency_table="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT to_regclass('public.\"VisitorCheckInIdempotency\"') IS NOT NULL")"
+          test "$idempotency_table" = t
+          required_indexes="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE c.relname = ANY(ARRAY['Users_org_staff_phone_key','TotpLoginChallenges_expiry_idx']) AND i.indisvalid")"
+          test "$required_indexes" = 2
 
           # Verify runtime privileges with the actual non-superuser login.
           PGPASSWORD="$RUNTIME_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" \
             --username=visitmi_runtime --dbname="$FRESH_DB" -c "SELECT NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole AND NOT rolbypassrls FROM pg_roles WHERE rolname=current_user" | grep -qx t
+          PGPASSWORD="$RUNTIME_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" \
+            --username=visitmi_runtime --dbname="$FRESH_DB" \
+            -c "SELECT has_table_privilege(current_user, 'public.\"TotpLoginChallenges\"', 'SELECT') AND has_table_privilege(current_user, 'public.\"TotpLoginChallenges\"', 'INSERT') AND has_table_privilege(current_user, 'public.\"TotpLoginChallenges\"', 'UPDATE')" | grep -qx t
+          PGPASSWORD="$RUNTIME_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" \
+            --username=visitmi_runtime --dbname="$FRESH_DB" -c 'SELECT challenge_hash FROM public."TotpLoginChallenges" LIMIT 0' >/dev/null
+          PGPASSWORD="$RUNTIME_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" \
+            --username=visitmi_runtime --dbname="$FRESH_DB" \
+            -c "SELECT has_table_privilege(current_user, 'public.\"VisitorCheckInIdempotency\"', 'SELECT') AND has_table_privilege(current_user, 'public.\"VisitorCheckInIdempotency\"', 'INSERT') AND has_table_privilege(current_user, 'public.\"VisitorCheckInIdempotency\"', 'DELETE')" | grep -qx t
           PGPASSWORD="$RUNTIME_PASSWORD" psql -X --host="$PGHOST" --port="$PGPORT" \
             --username=visitmi_runtime --dbname="$FRESH_DB" -v ON_ERROR_STOP=1 <<'SQL'
           INSERT INTO public."Audits" (audit_record) VALUES ('{"source":"synthetic-ci"}');

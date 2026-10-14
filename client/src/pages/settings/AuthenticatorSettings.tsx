@@ -16,6 +16,8 @@ import {
   useDisableMFAMutation,
   useEnableAuthenticatorMutation,
   useSetupAuthenticatorMutation,
+  useReauthenticateMfaSetupMutation,
+  useCancelAuthenticatorSetupMutation,
 } from "@/lib/features/auth/authApi";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -52,6 +54,9 @@ export default function AuthenticatorSettings() {
   const [disablePassword, setDisablePassword] = useState("");
   const [disableOtp, setDisableOtp] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [reauthOpen, setReauthOpen] = useState(false);
+  const [reauthPassword, setReauthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
 
   // Keep user-driven edits locally while the server remains the initial source.
   const [mfaCheckedOverride, setMfaCheckedOverride] = useState<boolean | null>(null);
@@ -61,14 +66,15 @@ export default function AuthenticatorSettings() {
 
   const [setupAuthenticator, { isLoading: isStarting }] =
     useSetupAuthenticatorMutation();
+  const [reauthenticateMfaSetup, { isLoading: isReauthenticating }] = useReauthenticateMfaSetupMutation();
+  const [cancelAuthenticatorSetup] = useCancelAuthenticatorSetupMutation();
   const [enableAuthenticator, { isLoading: isEnabling }] =
     useEnableAuthenticatorMutation();
   const [disableMFA, { isLoading: isDisabling }] = useDisableMFAMutation();
   const [setAuthWays, { isLoading: issettigAuth }] = useSetAuthWaysMutation();
 
   const isEnabled = Boolean(user?.is_2fa_enabled || enabledThisSession);
-  const mfaAllowed = user?.role === "super_admin" || !user?.organization_id ||
-    user?.features?.mfa_security === true;
+  const mfaAllowed = user?.role === "super_admin" || user?.features?.mfa_security === true;
 
   const handleMfaToggle = () => {
     if (!mfaAllowed && !isEnabled) return;
@@ -118,13 +124,33 @@ export default function AuthenticatorSettings() {
     }
   };
 
-  const beginSetup = async () => {
+  const beginSetup = () => {
+    setAuthError("");
+    setReauthPassword("");
+    setReauthOpen(true);
+  };
+
+  const confirmReauthentication = async () => {
     try {
-      const response = await setupAuthenticator().unwrap();
+      const proof = await reauthenticateMfaSetup({ password: reauthPassword }).unwrap();
+      const response = await setupAuthenticator({ reauthToken: proof.data.reauthToken }).unwrap();
       setSetupDetails(response.data);
       setCode("");
+      setReauthOpen(false);
+      setAuthError("");
     } catch {
+      setAuthError("Could not verify your password or start setup. Check your password and try again.");
+    }
+  };
+
+  const cancelPendingSetup = async () => {
+    try {
+      await cancelAuthenticatorSetup().unwrap();
       setSetupDetails(null);
+      setCode("");
+      setAuthError("");
+    } catch {
+      setAuthError("Could not cancel authenticator setup. Try again.");
     }
   };
 
@@ -144,6 +170,7 @@ export default function AuthenticatorSettings() {
       setMfaCheckedOverride(true);
       // toast.success("Authenticator enabled");
     } catch {
+      setAuthError("That code could not be verified. Check the current code or restart setup if it expired.");
       setCode("");
     }
   };
@@ -175,6 +202,7 @@ export default function AuthenticatorSettings() {
       }
       // toast.success("Authenticator MFA disabled");
     } catch {
+      setAuthError("MFA could not be disabled. Verify your password and current authenticator code.");
       setDisableOtp("");
     }
   };
@@ -209,7 +237,7 @@ export default function AuthenticatorSettings() {
             Authentication methods
           </CardTitle>
           <CardDescription className="mt-1">
-            Select one or both methods. You can change these at any time.
+            Email codes are requested only after password verification. When authenticator MFA is enabled, its code is required for every sign-in.
           </CardDescription>
         </CardHeader>
 
@@ -274,8 +302,7 @@ export default function AuthenticatorSettings() {
                     Email OTP verification
                   </p>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Receive a one-time code on your registered email address
-                    when signing in.
+                    Receive a one-time code after your password when authenticator MFA is disabled. Email codes cannot replace your password or authenticator code.
                   </p>
                   {!mfaAllowed && !emailOtpChecked && (
                     <p className="text-xs text-amber-700 mt-1">
@@ -329,6 +356,7 @@ export default function AuthenticatorSettings() {
           </CardHeader>
 
           <CardContent className="space-y-5">
+            {authError && <p role="alert" className="text-sm text-red-700">{authError}</p>}
             {isEnabled && !setupDetails ? (
               <div className="flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 p-4">
                 <CheckCircle2 className="text-green-700 shrink-0" size={20} />
@@ -450,6 +478,7 @@ export default function AuthenticatorSettings() {
                       Enable
                     </Button>
                   </div>
+                  <Button type="button" variant="outline" onClick={cancelPendingSetup}>Cancel setup</Button>
                 </div>
               </div>
             )}
@@ -460,6 +489,24 @@ export default function AuthenticatorSettings() {
       {/* ------------------------------------------------------------------ */}
       {/* Disable MFA dialog                                                   */}
       {/* ------------------------------------------------------------------ */}
+      <Dialog open={reauthOpen} onOpenChange={setReauthOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirm your password</DialogTitle>
+            <DialogDescription>Enter your current password to start a 10-minute authenticator setup.</DialogDescription>
+          </DialogHeader>
+          <label htmlFor="mfa-reauth-password" className="text-sm font-medium">Current password</label>
+          <Input id="mfa-reauth-password" type="password" autoComplete="current-password" value={reauthPassword} onChange={(event) => setReauthPassword(event.target.value)} />
+          {authError && <p role="alert" className="text-sm text-red-700">{authError}</p>}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setReauthOpen(false)}>Cancel</Button>
+            <Button type="button" onClick={confirmReauthentication} disabled={!reauthPassword || isReauthenticating || isStarting}>
+              {(isReauthenticating || isStarting) && <Loader2 className="animate-spin" />} Continue
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog
         open={disableOpen}
         onOpenChange={(open) => {

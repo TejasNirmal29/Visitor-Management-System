@@ -7,6 +7,7 @@ dotenv.config({
 });
 
 import sql  from "./db/database.js";
+import { logSafeError } from "./utils/safeLogger.js";
 import http from "http";
 
 const PORT = Number(process.env.PORT ?? 5000);
@@ -27,7 +28,7 @@ const shutdown = async (signal) => {
       await sql.end({ timeout: 5 });
       console.log("DB connection closed");
     } catch (err) {
-      console.error("Error closing DB:", err.message);
+      logSafeError("database_close_failed", err, { operation: "shutdown" });
     }
     process.exit(0);
   });
@@ -43,17 +44,17 @@ process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT",  () => shutdown("SIGINT"));
 
 process.on("unhandledRejection", (reason) => {
-  console.error("Unhandled rejection:", reason);
+  logSafeError("unhandled_rejection", reason, { operation: "process" });
   process.exit(1);
 });
 
 process.on("uncaughtException", (err) => {
-  console.error("Uncaught exception:", err.message);
+  logSafeError("uncaught_exception", err, { operation: "process" });
   process.exit(1);
 });
 
 server.on("error", (err) => {
-  console.error("Server error:", err.message);
+  logSafeError("http_server_error", err, { operation: "listen" });
   process.exit(1);
 });
 
@@ -71,7 +72,7 @@ async function startServer() {
       });
       return;
     } catch (err) {
-      console.error(`DB connection failed (attempt ${attempt}/${maxAttempts}): ${err.message}`);
+      logSafeError("database_connection_failed", err, { operation: "startup", attempt });
 
       if (attempt < maxAttempts) {
         await new Promise((res) => setTimeout(res, delayMs));

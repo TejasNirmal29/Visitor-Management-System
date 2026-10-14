@@ -19,6 +19,7 @@ export type InputFieldProps<T extends FieldValues> = BaseFieldProps<T> & {
     icon?: LucideIcon;
     inputClassName?: string;
     rightElement?: React.ReactNode;
+    onChange?: (value: string) => void;
 }
 
 type SelectOption = {
@@ -100,6 +101,7 @@ export interface AuthInitialState {
 export interface AppointmentRow {
   // ── Appointment ─────────────────────────────
   appointment_id: string;
+  organization_id?: string;
   appointment_created_at: string;
   check_in: string | null;
   check_out: string | null;
@@ -107,7 +109,9 @@ export interface AppointmentRow {
   is_preschedule: boolean;
   is_approve: boolean;
   is_rejected: boolean;
+  /** Per-appointment visit pass identifier. API/database field name retained for compatibility. */
   pass_id: string | null;
+  organization_name?: string | null;
   // ── Employee ───────────────────────────────
   employee_id: string | null;
   employee_position: string | null;
@@ -122,6 +126,7 @@ export interface AppointmentRow {
   other_person_phone?: string | null;
   other_person_email?: string | null;
   // ── Visitor ────────────────────────────────
+  /** Organization-scoped visitor profile ID; stable across repeat visits in that organization. */
   visitor_id: string;
   visitor_position: string | null;
   company: string | null;

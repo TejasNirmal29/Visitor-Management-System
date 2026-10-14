@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 type DeactivateOrgModalProps = {
   orgName: string;
   isActive: boolean;
-  onConfirm: () => void | Promise<void>;
+  onConfirm: () => void | boolean | Promise<void | boolean>;
   /** Show text label next to icon (detail page) */
   labeled?: boolean;
   /** e.g. organization | plan */
@@ -41,7 +41,8 @@ export default function DeactivateOrgModal({
     if (isBlocked || isSubmitting) return;
     setIsSubmitting(true);
     try {
-      await onConfirm();
+      const result = await onConfirm();
+      if (result === false) return;
       setOpen(false);
     } finally {
       setIsSubmitting(false);

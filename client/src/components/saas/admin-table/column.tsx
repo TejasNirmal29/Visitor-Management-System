@@ -13,7 +13,7 @@ import { Link } from "react-router-dom";
 import { getNameInitials } from "@/lib/utils/helperFunctions";
 import type { PlatformAdmin } from "@/data/saasModels";
 import DeactivateOrgModal from "@/components/saas/DeactivateOrgModal";
-import { toast } from "sonner";
+import { notify as toast } from "@/lib/utils/toasts";
 
 export const platformAdminColumns = [
   {
@@ -181,9 +181,12 @@ export const platformAdminColumns = [
                   admin.id,
                   !admin.is_active,
                 );
-                if (result && !result.ok) {
-                  toast.error(result.reason || "Cannot update admin status");
+                if (!result || !result.ok) {
+                  toast.error(result?.reason || "Cannot update admin status");
+                  return false;
                 }
+                toast.success(admin.is_active ? "Admin deactivated successfully." : "Admin activated successfully.");
+                return true;
               }}
             />
           ) : (

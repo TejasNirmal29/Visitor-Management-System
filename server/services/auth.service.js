@@ -9,6 +9,8 @@ import { sendEmail } from "../utils/mailer.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import { encryptSecret, decryptSecret } from "../utils/cryptoSecrets.js";
 import { consumeEmailOtp, verifyAuthenticatorOtp } from "./emailOtp.service.js";
+import { logSafeError } from "../utils/safeLogger.js";
+import { assertPasswordPolicy } from "../utils/passwordPolicy.js";
 
 const getMeService = async (id) => {
   const me = await sql`
@@ -57,6 +59,7 @@ const getMeService = async (id) => {
 const registerUserService = async (userData) => {
   const { first_name, last_name, password, role, phone, birth_date } =
     userData;
+  assertPasswordPolicy(password);
   const email = String(userData.email ?? "").trim().toLowerCase();
 
   const salt = await bcrypt.genSalt(10);
@@ -86,7 +89,7 @@ const registerUserService = async (userData) => {
       `
     });
   } catch (error) {
-    console.error("Account created but welcome email failed:", error?.message || error);
+    logSafeError("account_welcome_email_failed", error, { operation: "send_welcome_email" });
   }
   return newUser;
 };
@@ -104,9 +107,6 @@ const loginUserService = async (email, password, ip) => {
         LEFT JOIN "Plans" p ON p.id = o.plan_id
         WHERE LOWER(u.email) = LOWER(${String(email ?? "").trim()})
     `;
-  if (users.length > 1) {
-    throw new ApiError(409, "This email is linked to multiple accounts. Contact support to resolve it.");
-  }
   // const users = await sql`
   //   SELECT
   //     u.*,
@@ -151,15 +151,11 @@ const loginUserService = async (email, password, ip) => {
   //   throw new ApiError(403, "Not allowed to use this app");
   // }
 
-  const user = users[0];
-
-  if (!user.is_active || (user.organization_id && (!user.organization_is_active || !user.plan_is_active))) {
-    throw new ApiError(403, "Account or organization access is unavailable");
+  const passwordMatches = [];
+  for (const candidate of users) {
+    if (await bcrypt.compare(password, candidate.password)) passwordMatches.push(candidate);
   }
-
-  const isMatch = await bcrypt.compare(password, user.password);
-
-  if (!isMatch) {
+  if (passwordMatches.length === 0) {
     const audit_data = {
       ip: ip,
       action: "signin_failed",
@@ -168,8 +164,16 @@ const loginUserService = async (email, password, ip) => {
         error: "Invalid credentials",
       },
     };
-    await auditService(audit_data, user.organization_id);
+    await auditService(audit_data);
     throw new ApiError(401, "Invalid credentials");
+  }
+
+  if (passwordMatches.length > 1) {
+    throw new ApiError(409, "Unable to select an account for these credentials. Contact support.");
+  }
+  const user = passwordMatches[0];
+  if (!user.is_active || (user.organization_id && (!user.organization_is_active || !user.plan_is_active))) {
+    throw new ApiError(403, "Account or organization access is unavailable");
   }
 
   await sql`
@@ -191,6 +195,7 @@ const loginUserService = async (email, password, ip) => {
         u.last_login,
         u.created_at,
         u.organization_id,
+        u.session_version,
         u.is_2fa_enabled,
         u.is_otp_authentication_email,
         p.features,
@@ -231,6 +236,7 @@ const userExistbyemailService = async (email) => {
 };
 
 const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
+  assertPasswordPolicy(new_pass);
   const user_ = await sql`
         SELECT password
         FROM "Users"
@@ -273,7 +279,7 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
     throw new ApiError(400, "Old password is incorrect");
   }
 
-  if (old_pass === new_pass) {
+  if (await bcrypt.compare(new_pass, user_[0].password)) {
     const audit_data = {
       ip: ip,
       action: "change_password_failed",
@@ -283,20 +289,20 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
           name: `${user.first_name} ${user.last_name}`,
           phone: user.phone,
         },
-        message: "Old and new password should not be the same",
+        message: "New password matches the current password",
       },
     };
     await auditService(audit_data, user.organization_id);
-    throw new ApiError(400, "Old and new password should not be the same");
+    throw new ApiError(400, "New password must be different from your current password");
   }
 
   const hashedPassword = await bcrypt.hash(new_pass, 10);
 
   const user__ = await sql`
         UPDATE "Users"
-        SET password = ${hashedPassword}
+        SET password = ${hashedPassword}, session_version = session_version + 1
         WHERE id = ${user.id}
-        RETURNING "first_name", "last_name", "email", "phone"
+        RETURNING "first_name", "last_name", "email", "phone", session_version
     `;
   return user__;
 };
@@ -417,18 +423,12 @@ const updateMeService = async (data, user, ip) => {
   return profile[0];
 };
 
-export const setupAuthenticatorService = async (userId, email) => {
-
-    const secret = authenticator.generateSecret();
-    const secretEnc = encryptSecret(secret, userId);
-
+export const setupAuthenticatorService = async (userId, email, secret, secretEnc) => {
     const [user] = await sql`
         UPDATE "Users"
-        SET
-          totp_secret = NULL,
-          totp_secret_enc = ${secretEnc}
-        WHERE id = ${userId}
-          AND is_2fa_enabled = false
+        SET totp_pending_secret_enc = ${secretEnc},
+            totp_pending_expires_at = NOW() + INTERVAL '10 minutes'
+        WHERE id = ${userId} AND is_2fa_enabled = false
         RETURNING id
     `;
     if (!user) throw new ApiError(409, "Disable authenticator MFA before setting up a new authenticator");
@@ -448,16 +448,26 @@ export const setupAuthenticatorService = async (userId, email) => {
 };
 
 export const verifySetupService = async (userId, otp) => {
-    await verifyAuthenticatorOtp(userId, otp, "totp_setup", async (tx, user) => {
+    const result = await verifyAuthenticatorOtp(userId, otp, "totp_setup", async (tx, user) => {
       const [enabled] = await tx`
         UPDATE "Users"
-        SET is_2fa_enabled = true
+        SET is_2fa_enabled = true,
+            totp_secret_enc = totp_pending_secret_enc,
+            totp_pending_secret_enc = NULL,
+            totp_pending_expires_at = NULL,
+            totp_secret = NULL,
+            session_version = session_version + 1
         WHERE id = ${user.id} AND is_2fa_enabled = false
-        RETURNING id
+        RETURNING id, session_version
       `;
       if (!enabled) throw new ApiError(409, "Authenticator setup is no longer available");
+      return { sessionVersion: enabled.session_version };
     });
-    return true;
+    return result.value;
+};
+
+export const cancelAuthenticatorSetupService = async (userId) => {
+  await sql`UPDATE "Users" SET totp_pending_secret_enc = NULL, totp_pending_expires_at = NULL WHERE id = ${userId} AND is_2fa_enabled = false`;
 };
 
 // const calculateDBStorageService = async (params) => {
@@ -487,20 +497,24 @@ const disableMFAService = async (userId, password, otp) => {
         throw new ApiError(401, "Invalid password");
     }
 
-    await verifyAuthenticatorOtp(userId, otp, "totp_disable", async (tx, currentUser) => {
+    const result = await verifyAuthenticatorOtp(userId, otp, "totp_disable", async (tx, currentUser) => {
       const [disabled] = await tx`
         UPDATE "Users"
         SET
             is_2fa_enabled = false,
             totp_secret = NULL,
-            totp_secret_enc = NULL
+            totp_secret_enc = NULL,
+            totp_pending_secret_enc = NULL,
+            totp_pending_expires_at = NULL,
+            session_version = session_version + 1
         WHERE id = ${currentUser.id} AND is_2fa_enabled = true
-        RETURNING id
+        RETURNING id, session_version
       `;
       if (!disabled) throw new ApiError(409, "Authenticator is already disabled");
+      return { sessionVersion: Number(disabled.session_version) };
     });
 
-    return true;
+    return result.value;
 };
 
 const askAuthenticationWaysService = async (data) => {
@@ -523,7 +537,7 @@ const askAuthenticationWaysService = async (data) => {
   const [user] = users;
 
   if (!user) {
-    throw new ApiError(404, "User not found");
+    throw new ApiError(401, "Invalid or expired password-reset verification");
   }
 
   return user
@@ -545,6 +559,7 @@ const resetPasswordService = async (data) => {
       "Email, OTP, new password and confirm password are required"
     );
   }
+  assertPasswordPolicy(newPassword);
 
   // Check password confirmation
   if (newPassword !== confirmPassword) {
@@ -575,9 +590,10 @@ const resetPasswordService = async (data) => {
     async (tx) => {
       const [updatedUser] = await tx`
       UPDATE "Users"
-      SET password = ${hashedPassword}
+      SET password = ${hashedPassword},
+          session_version = session_version + 1
       WHERE id = ${user.id}
-      RETURNING id
+      RETURNING id, session_version
     `;
       if (!updatedUser) throw new ApiError(404, "User not found");
     },

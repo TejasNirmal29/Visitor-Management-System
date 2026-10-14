@@ -1,41 +1,24 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-/* @import "@fontsource-variable/inter"; */
 
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --background: #ffff;
-  --foreground: #171717;
   --max-width: 1600px;
   --header-height: 70px;
-  --font-family: "Times New Roman", Times, serif;
-}
-
-/* root {
-  --background: #ffff;
-  --foreground: #171717;
-  --primary: #701a40;
-  --dark: #2d0a1a;
-  --gold: #f5b041;
-  --max-width: 1600px;
-  --header-height: 70px;
-  --font-family: "Times New Roman", Times, serif;
-} */
-
-
-@theme {
-  --color-maroon: #701a40;
-  --color-maroon-dark: #2d0a1a;
-  --color-gold: #f5b041;
-  --color-gold-dark: #ffab25;
 }
 
 @theme inline {
     --font-heading: var(--font-sans);
-    /* --font-sans: 'Inter Variable', sans-serif; */
-     --font-sans: "Times New Roman", sans-serif;
+    --font-sans: "Times New Roman", Times, serif;
+    --color-maroon: #701a40;
+    --color-maroon-dark: #2d0a1a;
+    --color-gold: #f5b041;
+    --color-gold-dark: #ffab25;
+    --color-success: #15803d;
+    --color-warning: #a16207;
+    --color-danger: #b91c1c;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -78,13 +61,13 @@
 
 :root {
     --background: oklch(1 0 0);
-    --foreground: oklch(0.145 0 0);
+    --foreground: #231b20;
     --card: oklch(1 0 0);
     --card-foreground: oklch(0.145 0 0);
     --popover: oklch(1 0 0);
     --popover-foreground: oklch(0.145 0 0);
-    --primary: oklch(0.205 0 0);
-    --primary-foreground: oklch(0.985 0 0);
+    --primary: #701a40;
+    --primary-foreground: #ffffff;
     --secondary: oklch(0.97 0 0);
     --secondary-foreground: oklch(0.205 0 0);
     --muted: oklch(0.97 0 0);
@@ -94,7 +77,7 @@
     --destructive: oklch(0.577 0.245 27.325);
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
-    --ring: oklch(0.708 0 0);
+    --ring: #8c4161;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
@@ -147,12 +130,107 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
     }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
     }
   html {
     @apply font-sans;
     }
+  button,
+  input,
+  optgroup,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+/* Sonner renders into a portal, so give its notifications explicit app typography. */
+[data-sonner-toaster].visitmi-toaster {
+  font-family: "Times New Roman", Times, serif;
+}
+
+[data-sonner-toaster].visitmi-toaster[data-sonner-theme="light"] {
+  --success-bg: #ffffff;
+  --success-border: #86efac;
+  --success-text: #166534;
+  --info-bg: #ffffff;
+  --info-border: #93c5fd;
+  --info-text: #1e40af;
+  --warning-bg: #ffffff;
+  --warning-border: #fcd34d;
+  --warning-text: #92400e;
+  --error-bg: #ffffff;
+  --error-border: #fca5a5;
+  --error-text: #991b1b;
+}
+
+[data-sonner-toaster].visitmi-toaster[data-sonner-theme="dark"] {
+  --success-bg: #ffffff;
+  --success-border: #86efac;
+  --success-text: #166534;
+  --info-bg: #ffffff;
+  --info-border: #93c5fd;
+  --info-text: #1e40af;
+  --warning-bg: #ffffff;
+  --warning-border: #fcd34d;
+  --warning-text: #92400e;
+  --error-bg: #ffffff;
+  --error-border: #fca5a5;
+  --error-text: #991b1b;
+}
+
+[data-sonner-toaster].visitmi-toaster [data-sonner-toast].visitmi-toast {
+  font-family: "Times New Roman", Times, serif;
+  border-radius: 0.75rem;
+  border-left-width: 4px;
+  box-shadow: 0 12px 32px rgb(24 24 27 / 12%);
+  padding: 0.875rem 1rem;
+}
+
+[data-sonner-toaster].visitmi-toaster [data-sonner-toast].visitmi-toast [data-title] {
+  font-weight: 700;
+}
+
+[data-sonner-toaster].visitmi-toaster [data-sonner-toast].visitmi-toast-loading {
+  color: #3f3f46;
+  background: #f4f4f5;
+  border-color: #d4d4d8;
+}
+
+[data-sonner-toaster].visitmi-toaster[data-sonner-theme="dark"] [data-sonner-toast].visitmi-toast-loading {
+  color: #3f3f46;
+  background: #ffffff;
+  border-color: #d4d4d8;
+}
+
+.visitmi-toast-success [data-icon] {
+  color: #16a34a;
+}
+.visitmi-toast-error [data-icon] {
+  color: #dc2626;
+}
+.visitmi-toast-warning [data-icon] {
+  color: #d97706;
+}
+.visitmi-toast-info [data-icon] {
+  color: #2563eb;
+}
+
+@media (max-width: 640px) {
+  [data-sonner-toaster].visitmi-toaster[data-x-position="right"] {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(calc(100vw - 2rem), 28rem);
+  }
+  [data-sonner-toaster].visitmi-toaster [data-sonner-toast].visitmi-toast {
+    width: 100%;
+  }
 }

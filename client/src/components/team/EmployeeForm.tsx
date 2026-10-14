@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
 import {
@@ -53,6 +53,7 @@ import {
   type VehiclePayload,
   useAddEmployeeVehicleMutation,
   useGetEmployeeVehiclesForUserQuery,
+  useLazyGetEmployeeVehiclesQuery,
 } from "@/lib/features/employee/employeeApi";
 
 import { z } from "zod";
@@ -63,6 +64,8 @@ import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import type { Department } from "@/lib/features/visitor-check-in/visitorApi";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
+import { employeeVehicleNumberSchema } from "@/schema/staffFields";
+import { notify as toast } from "@/lib/utils/toasts";
 
 
 type EmployeeFormValues =
@@ -99,24 +102,25 @@ export default function EmployeeForm({
     skip: !organizationId,
   });
   const organizationName = organization?.name?.trim() || user?.company || "";
+  const employeeNameParts = employee?.full_name?.trim().split(/\s+/) || [];
 
   const {
     control,
     handleSubmit,
-    reset,
+    setError,
   } = useForm<EmployeeFormValues>({
     resolver: zodResolver(
       employeeSchema
     ),
     defaultValues: {
-      first_name: "",
-      last_name: "",
-      birth_date: undefined,
-      email: "",
-      phone: "",
-      department: "",
-      position: "",
-      role: "employee",
+      first_name: isEdit ? employeeNameParts[0] || "" : "",
+      last_name: isEdit ? employeeNameParts.slice(1).join(" ") || "" : "",
+      birth_date: isEdit && employee?.birth_date ? new Date(employee.birth_date) : undefined,
+      email: isEdit ? employee?.email || "" : "",
+      phone: isEdit ? employee?.phone || "" : "",
+      department: isEdit ? employee?.department || "" : "",
+      position: isEdit ? employee?.position || "" : "",
+      role: isEdit ? employee?.role || "employee" : "employee",
     },
   });
 
@@ -134,68 +138,16 @@ export default function EmployeeForm({
   const [pendingVehicles, setPendingVehicles] = useState<VehiclePayload[]>([]);
   const [vehicleDraft, setVehicleDraft] = useState<VehiclePayload>({ vehicle_type: "car", vehicle_number: "" });
   const [vehicleSaveMessage, setVehicleSaveMessage] = useState("");
+  const [vehicleDraftError, setVehicleDraftError] = useState("");
+  const [isCheckingVehicle, setIsCheckingVehicle] = useState(false);
+  const [checkEmployeeVehicles] = useLazyGetEmployeeVehiclesQuery();
   const { data: existingVehiclesResponse, isLoading: areExistingVehiclesLoading } = useGetEmployeeVehiclesForUserQuery(employee?.id || "", {
     skip: !open || !isEdit || !employee?.id,
   });
   const existingVehicles = existingVehiclesResponse?.data || [];
 
   const isLoading =
-    isAdding || isUpdating || isAddingVehicle;
-
-  // ── Prefill ───────────────────────────────
-  useEffect(() => {
-    if (employee && isEdit) {
-      const names =
-        employee.full_name?.split(
-          " "
-        ) || [];
-
-      reset({
-        first_name:
-          names[0] || "",
-
-        last_name:
-          names[1] || "",
-
-        email:
-          employee.email || "",
-
-        phone:
-          employee.phone || "",
-
-        birth_date: employee.birth_date
-          ? new Date(employee.birth_date)
-          : undefined,
-
-        department:
-          employee.department || "",
-
-        position:
-          employee.position || "",
-
-        role:
-          employee.role || "employee",
-      });
-      setPendingVehicles([]);
-    } else {
-      reset({
-        first_name: "",
-        last_name: "",
-        email: "",
-        phone: "",
-        birth_date: undefined,
-        department: "",
-        position: "",
-        role: "employee",
-      });
-      setPendingVehicles([]);
-    }
-  }, [
-    employee,
-    isEdit,
-    reset,
-    open,
-  ]);
+    isAdding || isUpdating || isAddingVehicle || isCheckingVehicle;
 
   // ── Submit ───────────────────────────────
   const onSubmit = async (
@@ -237,19 +189,79 @@ export default function EmployeeForm({
         }
       }
 
-      reset();
-      setPendingVehicles([]);
-
+      toast.success(isEdit ? "Employee updated successfully" : "Employee added successfully");
       onClose(false);
     } catch (error) {
       console.error(error);
+      const message = (error as { data?: { message?: string } })?.data?.message || "Could not save employee. Please try again.";
+      if (/phone/i.test(message)) setError("phone", { type: "server", message });
+      else if (/email/i.test(message)) setError("email", { type: "server", message });
+      else toast.error(message);
     }
+  };
+
+  const handleVehicleDialogOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && (isCheckingVehicle || isAddingVehicle)) return;
+    setVehicleDialogOpen(nextOpen);
+    if (!nextOpen) {
+      setVehicleDraft({ vehicle_type: "car", vehicle_number: "" });
+      setVehicleDraftError("");
+    } else {
+      setVehicleSaveMessage("");
+      setVehicleDraftError("");
+    }
+  };
+
+  const saveVehicleDraft = async (addAnother: boolean) => {
+    const parsedNumber = employeeVehicleNumberSchema.safeParse(vehicleDraft.vehicle_number);
+    if (!parsedNumber.success) {
+      setVehicleDraftError(parsedNumber.error.issues[0]?.message || "Enter a valid vehicle registration number");
+      return;
+    }
+    const normalizedNumber = parsedNumber.data.toUpperCase().replace(/\s/g, "");
+    const duplicatePending = pendingVehicles.some((vehicle) => vehicle.vehicle_number.trim().toUpperCase().replace(/\s/g, "") === normalizedNumber);
+    const duplicateSaved = isEdit && existingVehicles.some((vehicle) => vehicle.vehicle_number.trim().toUpperCase().replace(/\s/g, "") === normalizedNumber);
+    if (duplicatePending || duplicateSaved) {
+      setVehicleDraftError("This vehicle is already listed for this employee");
+      return;
+    }
+    const nextVehicle = { ...vehicleDraft, vehicle_number: normalizedNumber };
+    try {
+      setIsCheckingVehicle(true);
+      const vehicleMatches = await checkEmployeeVehicles({ search: normalizedNumber, page: 1, limit: 20 }).unwrap();
+      const alreadyRegistered = vehicleMatches.data?.data?.some((vehicle) => vehicle.vehicle_number.trim().toUpperCase() === normalizedNumber);
+      if (alreadyRegistered) {
+        setVehicleDraftError("This registration number is already active in your organization");
+        return;
+      }
+      if (isEdit && employee) {
+        await addEmployeeVehicle({ userId: employee.id, vehicle: nextVehicle }).unwrap();
+        setVehicleSaveMessage(`${normalizedNumber} saved to this employee.`);
+      } else {
+        setPendingVehicles((items) => [...items, nextVehicle]);
+        setVehicleSaveMessage(`${normalizedNumber} is queued and will be saved with the employee.`);
+      }
+      setVehicleDraft({ vehicle_type: "car", vehicle_number: "" });
+      setVehicleDraftError("");
+      if (!addAnother) setVehicleDialogOpen(false);
+    } catch (error) {
+      const message = (error as { data?: { message?: string } })?.data?.message || "Could not save this vehicle. Please try again.";
+      setVehicleDraftError(message);
+      toast.error(message);
+    } finally {
+      setIsCheckingVehicle(false);
+    }
+  };
+
+  const handleEmployeeOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && isLoading) return;
+    onClose(nextOpen);
   };
 
   return (
     <Sheet
       open={open}
-      onOpenChange={onClose}
+      onOpenChange={handleEmployeeOpenChange}
     >
       <SheetContent className="w-full overflow-hidden bg-white p-0 sm:max-w-2xl lg:max-w-3xl">
         <form
@@ -382,7 +394,7 @@ export default function EmployeeForm({
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><CarFront className="h-4 w-4 text-maroon" />Employee vehicles</h3>
                   <p className="mt-1 text-xs text-slate-500">Register one or more vehicles assigned to this employee.</p>
                 </div>
-                <Button type="button" variant="outline" size="sm" onClick={() => { setVehicleSaveMessage(""); setVehicleDialogOpen(true); }}><Plus className="mr-1 h-4 w-4" />Add vehicle</Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => handleVehicleDialogOpenChange(true)}><Plus className="mr-1 h-4 w-4" />Add vehicle</Button>
               </div>
               {vehicleSaveMessage && <p className="mt-3 text-xs font-medium text-emerald-700">{vehicleSaveMessage}</p>}
               {isEdit && <div className="mt-3 space-y-2">
@@ -432,35 +444,22 @@ export default function EmployeeForm({
           </SheetFooter>
         </form>
       </SheetContent>
-      <Dialog open={vehicleDialogOpen} onOpenChange={setVehicleDialogOpen}>
+      <Dialog open={vehicleDialogOpen} onOpenChange={handleVehicleDialogOpenChange}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader><DialogTitle>Add employee vehicle</DialogTitle><DialogDescription>Vehicle details are stored separately from visitor vehicle history.</DialogDescription></DialogHeader>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1 text-sm font-medium">Vehicle type<select className="h-10 w-full rounded-md border px-3 font-normal" value={vehicleDraft.vehicle_type} onChange={(e) => setVehicleDraft((v) => ({ ...v, vehicle_type: e.target.value }))}>{["car", "motorcycle", "scooter", "van", "truck", "other"].map((type) => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}</select></label>
-            <label className="space-y-1 text-sm font-medium">Vehicle number *<input autoFocus maxLength={64} className="h-10 w-full rounded-md border px-3 font-normal uppercase" placeholder="e.g. KA01AB1234" value={vehicleDraft.vehicle_number} onChange={(e) => setVehicleDraft((v) => ({ ...v, vehicle_number: e.target.value.toUpperCase() }))} /></label>
-            <label className="space-y-1 text-sm font-medium">Make<input maxLength={100} className="h-10 w-full rounded-md border px-3 font-normal" placeholder="Manufacturer" value={vehicleDraft.make || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, make: e.target.value }))} /></label>
-            <label className="space-y-1 text-sm font-medium">Model<input maxLength={100} className="h-10 w-full rounded-md border px-3 font-normal" placeholder="Model" value={vehicleDraft.model || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, model: e.target.value }))} /></label>
-            <label className="space-y-1 text-sm font-medium">Color<input maxLength={50} className="h-10 w-full rounded-md border px-3 font-normal" placeholder="Color" value={vehicleDraft.color || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, color: e.target.value }))} /></label>
-            <label className="space-y-1 text-sm font-medium sm:col-span-2">Notes<textarea maxLength={500} rows={2} className="w-full rounded-md border px-3 py-2 font-normal" value={vehicleDraft.notes || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, notes: e.target.value }))} /></label>
+            <label htmlFor="employee-vehicle-type" className="space-y-1 text-sm font-medium">Vehicle type<select id="employee-vehicle-type" className="h-10 w-full rounded-md border px-3 font-normal" value={vehicleDraft.vehicle_type} onChange={(e) => setVehicleDraft((v) => ({ ...v, vehicle_type: e.target.value }))}>{["car", "motorcycle", "scooter", "van", "truck", "other"].map((type) => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}</select></label>
+            <div className="space-y-1 text-sm font-medium"><label htmlFor="employee-vehicle-number">Vehicle registration number *</label><input id="employee-vehicle-number" autoFocus maxLength={64} aria-invalid={Boolean(vehicleDraftError)} aria-describedby={vehicleDraftError ? "employee-vehicle-number-error" : undefined} className={`h-10 w-full rounded-md border px-3 font-normal uppercase ${vehicleDraftError ? "border-red-500" : ""}`} placeholder="e.g. KA01AB1234" value={vehicleDraft.vehicle_number} onChange={(e) => { setVehicleDraftError(""); setVehicleDraft((v) => ({ ...v, vehicle_number: e.target.value.toUpperCase() })); }} />{vehicleDraftError && <p id="employee-vehicle-number-error" role="alert" className="text-xs font-normal text-red-600">{vehicleDraftError}</p>}</div>
+            <label htmlFor="employee-vehicle-make" className="space-y-1 text-sm font-medium">Make<input id="employee-vehicle-make" maxLength={100} className="h-10 w-full rounded-md border px-3 font-normal" placeholder="Manufacturer" value={vehicleDraft.make || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, make: e.target.value }))} /></label>
+            <label htmlFor="employee-vehicle-model" className="space-y-1 text-sm font-medium">Model<input id="employee-vehicle-model" maxLength={100} className="h-10 w-full rounded-md border px-3 font-normal" placeholder="Model" value={vehicleDraft.model || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, model: e.target.value }))} /></label>
+            <label htmlFor="employee-vehicle-color" className="space-y-1 text-sm font-medium">Color<input id="employee-vehicle-color" maxLength={50} className="h-10 w-full rounded-md border px-3 font-normal" placeholder="Color" value={vehicleDraft.color || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, color: e.target.value }))} /></label>
+            <label htmlFor="employee-vehicle-notes" className="space-y-1 text-sm font-medium sm:col-span-2">Notes<textarea id="employee-vehicle-notes" maxLength={500} rows={2} className="w-full rounded-md border px-3 py-2 font-normal" value={vehicleDraft.notes || ""} onChange={(e) => setVehicleDraft((v) => ({ ...v, notes: e.target.value }))} /></label>
+            {vehicleSaveMessage && <p role="status" className="sm:col-span-2 text-sm text-emerald-700">{vehicleSaveMessage}</p>}
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={isAddingVehicle} onClick={() => setVehicleDialogOpen(false)}>Close</Button>
-            <Button type="button" disabled={!vehicleDraft.vehicle_number.trim() || isAddingVehicle} className="bg-maroon hover:bg-maroon-dark" onClick={async () => {
-              const nextVehicle = { ...vehicleDraft, vehicle_number: vehicleDraft.vehicle_number.trim().toUpperCase() };
-              if (isEdit && employee) {
-                try {
-                  await addEmployeeVehicle({ userId: employee.id, vehicle: nextVehicle }).unwrap();
-                  setVehicleSaveMessage(`${nextVehicle.vehicle_number} saved to this employee.`);
-                  setVehicleDraft({ vehicle_type: "car", vehicle_number: "" });
-                } catch (error) {
-                  console.error(error);
-                }
-                return;
-              }
-              setPendingVehicles((items) => [...items, nextVehicle]);
-              setVehicleDraft({ vehicle_type: "car", vehicle_number: "" });
-              setVehicleSaveMessage(`${nextVehicle.vehicle_number} will be saved when you add the employee.`);
-            }}>{isAddingVehicle ? "Saving…" : isEdit ? "Save vehicle" : "Add vehicle"}</Button>
+            <Button type="button" variant="outline" disabled={isAddingVehicle || isCheckingVehicle} onClick={() => handleVehicleDialogOpenChange(false)}>Cancel</Button>
+            <Button type="button" variant="outline" disabled={!vehicleDraft.vehicle_number.trim() || isAddingVehicle || isCheckingVehicle} onClick={() => void saveVehicleDraft(true)}>{isAddingVehicle || isCheckingVehicle ? "Checking…" : "Save & Add Another"}</Button>
+            <Button type="button" disabled={!vehicleDraft.vehicle_number.trim() || isAddingVehicle || isCheckingVehicle} className="bg-maroon hover:bg-maroon-dark" onClick={() => void saveVehicleDraft(false)}>{isAddingVehicle || isCheckingVehicle ? "Checking…" : "Save"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

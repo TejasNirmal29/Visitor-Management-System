@@ -14,12 +14,28 @@ import {
 import { emitToOrganization } from "../config/socket.js";
 import { auditService } from "../services/audit.service.js";
 import { sendAppointmentDecisionEmails } from "../services/appointmentDecisionEmail.service.js";
+import { getAppointmentByIdService } from "../services/appointmentService.js";
 
 const setPassId = asyncHandler(async (req, res) => {
   const { appointment_id } = req.params;
 
   const appointment = await setPassIdService(appointment_id, req.body, req.user);
   if (appointment) {
+    const details = await getAppointmentByIdService(appointment_id, req.user);
+    if (details) {
+      await sendAppointmentDecisionEmails({
+        appointment: details,
+        visitor: {
+          full_name: [details.visitor_first_name, details.visitor_last_name].filter(Boolean).join(" "),
+          email: details.visitor_email,
+          phone: details.visitor_phone,
+          company: details.company,
+          position: details.visitor_position,
+        },
+        organizationId: req.user.organization_id,
+        approved: true,
+      });
+    }
     emitToOrganization(req.user.organization_id, "appointment_updated", {
       type: "pass_id_set",
     });
@@ -27,7 +43,7 @@ const setPassId = asyncHandler(async (req, res) => {
       res,
       200,
       appointment,
-      "Visitor ID is set to the appointment.",
+      "Visit pass ID assigned to the appointment.",
     );
   } else {
     throw new ApiError(400, "Failed to set");

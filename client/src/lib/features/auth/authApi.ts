@@ -1,5 +1,12 @@
 import { api } from "../api";
 import { clearUser } from "./authSlice";
+import type { User } from "@/types";
+
+interface AuthApiResponse<T = unknown> {
+  success: boolean;
+  message?: string;
+  data: T;
+}
 
 export interface AuthWaysPayload {
   email: string;
@@ -61,11 +68,13 @@ export interface ProfileResponse {
 export interface VerifyOtpPayload {
     email: string;
     otp: string;
+    loginToken?: string;
      type?: string;
 }
 
 export interface SendOtpPayload {
     email: string;
+    loginToken?: string;
      type?: string;
 }
 
@@ -109,16 +118,17 @@ interface AuthenticationWaysData {
 
 export const authApi = api.injectEndpoints({
     endpoints: (builder) => ({
-        signIn: builder.mutation({
+        signIn: builder.mutation<AuthApiResponse<User & { otpRequired?: boolean; requires2FA?: boolean; loginToken?: string }>, { email: string; password: string }>({
             query: (credentials) => ({
                 url: "/api/v1/auth/signin",
                 method: "POST",
                 body: credentials,
             }),
+            extraOptions: { skipToast: true },
             invalidatesTags: ['Auth']
         }),
 
-        signUp: builder.mutation<any, SignUpPayload>({
+        signUp: builder.mutation<unknown, SignUpPayload>({
             query: (body) => ({
                 url: "/api/v1/auth/signup",
                 method: "POST",
@@ -137,7 +147,7 @@ export const authApi = api.injectEndpoints({
             providesTags: ['Auth']
         }),
 
-        signOut: builder.mutation<any, void>({
+        signOut: builder.mutation<unknown, void>({
             query: () => ({
                 url: "/api/v1/auth/signout",
                 method: "POST"
@@ -157,7 +167,7 @@ export const authApi = api.injectEndpoints({
         }),
 
         verifyOtp: builder.mutation<
-            any,
+            AuthApiResponse<User>,
             VerifyOtpPayload
         >({
             query: (body) => ({
@@ -165,12 +175,13 @@ export const authApi = api.injectEndpoints({
                 method: "POST",
                 body,
             }),
+            extraOptions: { skipToast: true },
 
             invalidatesTags: ['Auth']
         }),
 
         OtpVerify: builder.mutation<
-            any,
+            unknown,
             VerifyOtpPayload
         >({
             query: (body) => ({
@@ -192,6 +203,7 @@ export const authApi = api.injectEndpoints({
                 method: "POST",
                 body,
             }),
+            extraOptions: { skipToast: true },
         }),
 
         // UPDATE PROFILE
@@ -204,6 +216,7 @@ export const authApi = api.injectEndpoints({
                 method: "PUT",
                 body,
             }),
+            extraOptions: { skipToast: true },
             invalidatesTags: ['Auth']
         }),
 
@@ -217,16 +230,24 @@ export const authApi = api.injectEndpoints({
                 method: "POST",
                 body,
             }),
+            extraOptions: { skipToast: true },
         }),
 
-        setupAuthenticator: builder.mutation<AuthenticatorSetupResponse, void>({
+        reauthenticateMfaSetup: builder.mutation<AuthApiResponse<{ reauthToken: string }>, { password: string }>({
+            query: (body) => ({ url: "/api/v1/auth/2fa/reauthenticate", method: "POST", body }),
+            extraOptions: { skipToast: true },
+        }),
+        setupAuthenticator: builder.mutation<AuthenticatorSetupResponse, { reauthToken: string }>({
             query: () => ({
                 url: "/api/v1/auth/2fa/setup",
                 method: "POST",
             }),
         }),
+        cancelAuthenticatorSetup: builder.mutation<unknown, void>({
+            query: () => ({ url: "/api/v1/auth/2fa/cancel-setup", method: "POST" }),
+        }),
 
-        enableAuthenticator: builder.mutation<any, { otp: string }>({
+        enableAuthenticator: builder.mutation<unknown, { otp: string }>({
             query: (body) => ({
                 url: "/api/v1/auth/2fa/enable",
                 method: "POST",
@@ -236,7 +257,7 @@ export const authApi = api.injectEndpoints({
         }),
 
         disableMFA: builder.mutation<
-            any,
+            unknown,
             { password: string; otp: string }
         >({
             query: (body) => ({
@@ -247,12 +268,13 @@ export const authApi = api.injectEndpoints({
             invalidatesTags: ["Auth"],
         }),
 
-        verifyAuthenticator: builder.mutation<any, AuthenticatorVerifyPayload>({
+        verifyAuthenticator: builder.mutation<AuthApiResponse<{ user?: User }>, AuthenticatorVerifyPayload>({
             query: (body) => ({
                 url: "/api/v1/auth/login/verify",
                 method: "POST",
                 body,
             }),
+            extraOptions: { skipToast: true },
             invalidatesTags: ["Auth"],
         }),
 
@@ -265,7 +287,7 @@ export const authApi = api.injectEndpoints({
             invalidatesTags: ["Auth"]
         }),
 
-        ResetPassword: builder.mutation<any,ResetPasswordPayload>({
+        ResetPassword: builder.mutation<unknown,ResetPasswordPayload>({
             query: (body) =>({
                 url:"/api/v1/auth/reset-password",
                 method: "PUT",
@@ -275,7 +297,7 @@ export const authApi = api.injectEndpoints({
 
         }),
 
-        setAuthWays: builder.mutation<any, AuthenticationWaysData>({
+        setAuthWays: builder.mutation<unknown, AuthenticationWaysData>({
             query: ({ user_id, ...data }) => ({
                 url: `/api/v1/auth/set-authentication-ways/${user_id}`,
                 method: "PATCH",
@@ -308,6 +330,8 @@ export const {
     useOtpVerifyMutation,
     useSendOtpMutation,
     useSetupAuthenticatorMutation,
+    useReauthenticateMfaSetupMutation,
+    useCancelAuthenticatorSetupMutation,
     useEnableAuthenticatorMutation,
     useDisableMFAMutation,
     useVerifyAuthenticatorMutation,

@@ -1,19 +1,40 @@
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { useSelector } from "react-redux";
+import { useSearchParams } from "react-router-dom";
 import { getBaseUrl } from "@/lib/utils/urlConfig";
+import { homePathForRole } from "@/contants";
 
 export default function GoogleCalendarSettings() {
   const user = useSelector(selectUser);
+  const [searchParams] = useSearchParams();
   const isConnected = user?.google_calendar_connected === true;
+  const connectionStatus = searchParams.get("status");
 
   const handleConnect = () => {
-    window.location.href = `${getBaseUrl()}/api/v1/auth/google/?email=${encodeURIComponent(user?.email ?? "")}&redirect=/admin/settings`;
-    // `${import.meta.env.VITE_SERVER_URL}/?email=${encodeURIComponent(user?.email)}`
+    const params = new URLSearchParams({
+      redirect: `${homePathForRole(user?.role)}/settings`,
+    });
+    window.location.href = `${getBaseUrl()}/api/v1/auth/google?${params.toString()}`;
   };
   
 
   return (
     <div className="max-w-2xl rounded-2xl border bg-white p-6 shadow-sm">
+      {connectionStatus === "success" && (
+        <div role="status" className="mb-5 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+          Google Calendar connected successfully.
+        </div>
+      )}
+      {connectionStatus === "failed" && (
+        <div role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          Google Calendar could not be connected. Select the Google account that uses your VisitMI email, then try again.
+        </div>
+      )}
+      {connectionStatus === "denied" && (
+        <div role="status" className="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          Google Calendar authorization was canceled. You can connect it whenever you are ready.
+        </div>
+      )}
       <div className="space-y-2">
         <h2 className="text-xl font-semibold text-gray-900">
           Google Calendar Integration

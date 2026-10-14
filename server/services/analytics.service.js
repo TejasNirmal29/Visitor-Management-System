@@ -37,8 +37,9 @@ const analyticsHederDataService = async (login_user) => {
             ) AS vehicles_registered,
 
             COUNT(*) FILTER (
-                WHERE pass_id IS NOT NULL
-                  AND pass_id <> ''
+                WHERE is_approve IS TRUE
+                  AND COALESCE(is_rejected, false) IS FALSE
+                  AND NULLIF(BTRIM(pass_id), '') IS NOT NULL
             ) AS total_passes_issued
 
         FROM "Appointments"

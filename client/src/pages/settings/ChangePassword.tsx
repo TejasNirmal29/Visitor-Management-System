@@ -1,15 +1,12 @@
-import {
-  useEffect,
-  useState,
-} from "react";
+import { useState } from "react";
 
-import { z } from "zod";
 
 import {
   useForm,
 } from "react-hook-form";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { notify as toast } from "@/lib/utils/toasts";
 
 import {
   Eye,
@@ -43,68 +40,7 @@ import {
 import {
   CustomInputField,
 } from "@/components/form/FormFields";
-
-// ─────────────────────────────────────
-// SCHEMA
-// ─────────────────────────────────────
-
-export const passwordSchema =
-  z.object({
-
-    old_pass:
-      z.string()
-        .min(
-          1,
-          "Current password is required"
-        ),
-
-    new_pass:
-      z.string()
-        .min(
-          8,
-          "Minimum 8 characters"
-        )
-        .regex(
-          /[A-Z]/,
-          "At least one uppercase letter"
-        )
-        .regex(
-          /[0-9]/,
-          "At least one number"
-        )
-        .regex(
-          /[^A-Za-z0-9]/,
-          "At least one special character"
-        ),
-
-    confirm_pass:
-      z.string(),
-
-  })
-
-    .refine(
-      (data) =>
-        data.new_pass ===
-        data.confirm_pass,
-
-      {
-        message:
-          "Passwords do not match",
-
-        path: [
-          "confirm_pass",
-        ],
-      }
-    );
-
-// ─────────────────────────────────────
-// TYPES
-// ─────────────────────────────────────
-
-type PasswordFormValues =
-  z.infer<
-    typeof passwordSchema
-  >;
+import { passwordSchema, type PasswordFormValues } from "@/schema/passwordSchema";
 
 // ─────────────────────────────────────
 // PAGE
@@ -140,10 +76,6 @@ export default function ChangePassword() {
     handleSubmit,
     reset,
 
-    formState: {
-      isSubmitSuccessful,
-    },
-
   } = useForm<PasswordFormValues>({
     resolver:
       zodResolver(
@@ -156,20 +88,6 @@ export default function ChangePassword() {
       confirm_pass: "",
     },
   });
-
-  useEffect(() => {
-
-    if (
-      isSubmitSuccessful
-    ) {
-
-      reset();
-    }
-
-  }, [
-    isSubmitSuccessful,
-    reset,
-  ]);
 
   // ─────────────────────────────────────
   // SUBMIT
@@ -190,15 +108,14 @@ export default function ChangePassword() {
           new_pass:
             data.new_pass,
         }).unwrap();
+        reset();
+        toast.success("Password updated successfully.");
 
       } catch (
-        err: any
+        err: unknown
       ) {
-
-        console.error(
-          err?.data?.message ||
-          "Something went wrong"
-        );
+        const message = (err as { data?: { message?: string } })?.data?.message;
+        toast.error(message || "Could not update your password. Please try again.");
       }
     };
 

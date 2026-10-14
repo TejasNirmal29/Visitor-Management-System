@@ -1,29 +1,13 @@
 import z from "zod";
+import { indianPhoneSchema, personNameSchema } from "./staffFields";
+import { strongPasswordSchema } from "./passwordSchema";
 
 export const createPlatformAdminSchema = z.object({
-  first_name: z
-    .string()
-    .trim()
-    .min(2, "First name must be at least 2 characters")
-    .max(100, "First name is too long"),
-  last_name: z
-    .string()
-    .trim()
-    .min(2, "Last name must be at least 2 characters")
-    .max(100, "Last name is too long"),
+  first_name: personNameSchema("First name"),
+  last_name: personNameSchema("Last name"),
   email: z.string().trim().email("Enter a valid email"),
-  phone: z
-    .string()
-    .trim()
-    .min(10, "Phone must be at least 10 digits")
-    .max(15, "Phone number is too long"),
-  password: z
-    .string()
-    .min(6, "Password must be at least 6 characters")
-    .regex(
-      /^(?=.*[A-Z])(?=.*[!@#$%^&*])/,
-      "Password must contain at least one uppercase letter and one special character (!@#$%^&*)",
-    ),
+  phone: indianPhoneSchema,
+  password: strongPasswordSchema,
   birth_date: z
     .string()
     .refine((v) => !v || !Number.isNaN(Date.parse(v)), "Invalid date")
@@ -38,22 +22,10 @@ export type CreatePlatformAdminFormValues = z.infer<
 >;
 
 export const editPlatformAdminSchema = z.object({
-  first_name: z
-    .string()
-    .trim()
-    .min(2, "First name must be at least 2 characters")
-    .max(100, "First name is too long"),
-  last_name: z
-    .string()
-    .trim()
-    .min(2, "Last name must be at least 2 characters")
-    .max(100, "Last name is too long"),
+  first_name: personNameSchema("First name"),
+  last_name: personNameSchema("Last name"),
   email: z.string().trim().email("Enter a valid email"),
-  phone: z
-    .string()
-    .trim()
-    .min(10, "Phone must be at least 10 digits")
-    .max(15, "Phone number is too long"),
+  phone: indianPhoneSchema,
   birth_date: z
     .string()
     .refine((v) => !v || !Number.isNaN(Date.parse(v)), "Invalid date")

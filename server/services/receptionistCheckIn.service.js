@@ -1,0 +1,250 @@
+import sql from "../db/database.js";
+import ApiError from "../utils/ApiError.js";
+
+const maskPhone = (value) => {
+  const phone = String(value ?? "");
+  if (phone.length <= 4) return "••••";
+  return `${"•".repeat(Math.max(4, phone.length - 4))}${phone.slice(-4)}`;
+};
+
+const getAppointmentState = (appointment) => {
+  if (appointment.check_out) return "checked_out";
+  if (appointment.check_in) return "checked_in";
+  if (appointment.is_rejected) return "rejected";
+  if (appointment.is_approve) return "approved";
+  return "pending";
+};
+
+export const lookupCheckInIdempotencyService = async (organizationId, key, fingerprint) => {
+  await sql`
+    DELETE FROM "VisitorCheckInIdempotency"
+    WHERE organization_id = ${organizationId}
+      AND idempotency_key = ${key}::uuid
+      AND expires_at <= NOW()
+  `;
+  const [record] = await sql`
+    SELECT request_fingerprint, appointment_id
+    FROM "VisitorCheckInIdempotency"
+    WHERE organization_id = ${organizationId}
+      AND idempotency_key = ${key}::uuid
+      AND expires_at > NOW()
+  `;
+  if (!record) return null;
+  if (record.request_fingerprint !== fingerprint) throw new ApiError(409, "This check-in request key was already used for different details");
+  return record.appointment_id;
+};
+
+export const reserveCheckInIdempotency = async (tx, { organizationId, key, fingerprint }) => {
+  if (!key) return;
+  await tx`
+    DELETE FROM "VisitorCheckInIdempotency"
+    WHERE organization_id = ${organizationId}
+      AND idempotency_key = ${key}::uuid
+      AND expires_at <= NOW()
+  `;
+  await tx`
+    INSERT INTO "VisitorCheckInIdempotency" (organization_id, idempotency_key, request_fingerprint)
+    VALUES (${organizationId}, ${key}::uuid, ${fingerprint})
+    ON CONFLICT (organization_id, idempotency_key) DO NOTHING
+  `;
+  const [record] = await tx`
+    SELECT request_fingerprint, appointment_id
+    FROM "VisitorCheckInIdempotency"
+    WHERE organization_id = ${organizationId} AND idempotency_key = ${key}::uuid
+    FOR UPDATE
+  `;
+  if (record?.request_fingerprint !== fingerprint) {
+    throw new ApiError(409, "This check-in request key was already used for different details");
+  }
+  if (record?.appointment_id) throw new ApiError(409, "This check-in request was already completed");
+};
+
+export const completeCheckInIdempotency = async (tx, { organizationId, key, fingerprint, appointmentId }) => {
+  if (!key) return;
+  await tx`
+    UPDATE "VisitorCheckInIdempotency"
+    SET appointment_id = ${appointmentId}, expires_at = NOW() + INTERVAL '24 hours'
+    WHERE organization_id = ${organizationId}
+      AND idempotency_key = ${key}::uuid
+      AND request_fingerprint = ${fingerprint}
+      AND appointment_id IS NULL
+  `;
+};
+
+export const searchReceptionistVisitorsService = async ({ search, page, limit, user }) => {
+  if (!user?.organization_id) throw new ApiError(403, "Organization access required");
+  const term = String(search ?? "").trim();
+  const digits = term.replace(/\D/g, "");
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(term);
+  if (!uuid && (digits.length ? digits.length < 7 : term.length < 2)) {
+    throw new ApiError(400, "Enter at least 2 name characters or 7 phone digits");
+  }
+
+  const currentPage = Number.isInteger(page) && page > 0 ? Math.min(page, 1000) : 1;
+  const pageLimit = Number.isInteger(limit) ? Math.min(Math.max(limit, 1), 20) : 10;
+  const offset = (currentPage - 1) * pageLimit;
+  const normalized = term.toLocaleLowerCase();
+  const [countRow] = await sql`
+    SELECT COUNT(*)::int AS total
+    FROM "Visitors" v
+    WHERE v.organization_id = ${user.organization_id}
+      AND (
+        (${uuid} AND v.id::text = ${term})
+        OR (${!uuid && digits.length >= 7} AND strpos(regexp_replace(COALESCE(v.phone, ''), '[^0-9]', '', 'g'), ${digits}) > 0)
+        OR (${!uuid && digits.length === 0} AND (
+          strpos(lower(COALESCE(v.first_name, '')), ${normalized}) > 0
+          OR strpos(lower(COALESCE(v.last_name, '')), ${normalized}) > 0
+          OR strpos(lower(COALESCE(v.first_name, '') || ' ' || COALESCE(v.last_name, '')), ${normalized}) > 0
+        ))
+      )
+  `;
+  const rows = await sql`
+    SELECT v.id AS visitor_id, v.first_name, v.last_name, v.phone, v.photo,
+           v.company, v.position,
+           recent.created_at AS last_visit_at,
+           CASE
+             WHEN recent.check_out IS NOT NULL THEN 'checked_out'
+             WHEN recent.check_in IS NOT NULL THEN 'checked_in'
+             WHEN recent.is_rejected IS TRUE THEN 'rejected'
+             WHEN recent.is_approve IS TRUE THEN 'approved'
+             WHEN recent.id IS NOT NULL THEN 'pending'
+             ELSE 'no_visits'
+           END AS last_appointment_status
+    FROM "Visitors" v
+    LEFT JOIN LATERAL (
+      SELECT a.id, a.created_at, a.check_in, a.check_out, a.is_approve, a.is_rejected
+      FROM "Appointments" a
+      WHERE a.visitor_id = v.id AND a.organization_id = v.organization_id
+      ORDER BY a.created_at DESC, a.id DESC
+      LIMIT 1
+    ) recent ON true
+    WHERE v.organization_id = ${user.organization_id}
+      AND (
+        (${uuid} AND v.id::text = ${term})
+        OR (${!uuid && digits.length >= 7} AND strpos(regexp_replace(COALESCE(v.phone, ''), '[^0-9]', '', 'g'), ${digits}) > 0)
+        OR (${!uuid && digits.length === 0} AND (
+          strpos(lower(COALESCE(v.first_name, '')), ${normalized}) > 0
+          OR strpos(lower(COALESCE(v.last_name, '')), ${normalized}) > 0
+          OR strpos(lower(COALESCE(v.first_name, '') || ' ' || COALESCE(v.last_name, '')), ${normalized}) > 0
+        ))
+      )
+    ORDER BY lower(COALESCE(v.first_name, '') || ' ' || COALESCE(v.last_name, '')), v.id
+    LIMIT ${pageLimit} OFFSET ${offset}
+  `;
+  const data = rows.map((row) => ({
+    visitor_id: row.visitor_id,
+    first_name: row.first_name,
+    last_name: row.last_name,
+    phone_masked: maskPhone(row.phone),
+    company: row.company,
+    position: row.position,
+    photo: row.photo,
+    last_visit_at: row.last_visit_at,
+    last_appointment_status: row.last_appointment_status,
+  }));
+  const total = Number(countRow.total);
+  return { data, pagination: { total, page: currentPage, limit: pageLimit, totalPages: Math.ceil(total / pageLimit) } };
+};
+
+export const getReceptionistVisitorService = async (visitorId, organizationId) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(visitorId ?? ""))) {
+    throw new ApiError(400, "A valid visitor reference is required");
+  }
+  const [visitor] = await sql`
+    SELECT id, lower(btrim(email)) AS email, first_name, last_name, phone, company, position
+    FROM "Visitors"
+    WHERE id = ${visitorId} AND organization_id = ${organizationId}
+  `;
+  if (!visitor) throw new ApiError(404, "Visitor not found");
+  return visitor;
+};
+
+export const getReceptionistAppointmentService = async (reference, organizationId, { requireEligible = false } = {}) => {
+  const value = String(reference ?? "").trim();
+  if (!value || value.length > 255) throw new ApiError(400, "Appointment reference is required");
+  const matches = await sql`
+    SELECT a.id AS appointment_id, a.organization_id, a.visitor_id, a.date_time,
+           a.check_in, a.check_out, a.is_approve, a.is_rejected, a.is_preschedule,
+           a.pass_id, COALESCE(a.visitor_img, v.photo) AS visitor_photo, a.is_laptop, a.make, a.model, a.serial_no,
+           a.is_vehicle, a.vehicle_no,
+           v.first_name, v.last_name, v.phone, v.photo, v.company, v.position
+    FROM "Appointments" a
+    JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+    WHERE a.organization_id = ${organizationId}
+      AND a.is_preschedule IS TRUE
+      AND (a.id::text = ${value} OR lower(btrim(COALESCE(a.pass_id, ''))) = lower(${value}))
+    LIMIT 2
+  `;
+  if (matches.length > 1) {
+    throw new ApiError(409, "Multiple appointments match this pass ID. Use the appointment reference instead.");
+  }
+  const appointment = matches[0];
+  if (!appointment) throw new ApiError(404, "Prescheduled appointment not found");
+  const status = getAppointmentState(appointment);
+  const eligible = appointment.is_approve === true && appointment.is_rejected !== true && !appointment.check_in && !appointment.check_out;
+  if (requireEligible && !eligible) {
+    if (appointment.is_rejected) throw new ApiError(409, "Rejected appointments cannot be checked in");
+    if (!appointment.is_approve) throw new ApiError(409, "Appointment approval is required before check-in");
+    if (appointment.check_out) throw new ApiError(409, "This appointment has already been checked out");
+    throw new ApiError(409, "This appointment has already been checked in");
+  }
+  const { phone, ...safeAppointment } = appointment;
+  return {
+    ...safeAppointment,
+    visitor_phone_masked: maskPhone(appointment.phone),
+    status,
+    check_in_eligible: eligible,
+  };
+};
+
+export const checkInPrescheduledAppointmentService = async (tx, { appointmentId, organizationId, photoUrl, equipment, fileSizeMb, idempotencyKey, requestFingerprint }) => {
+  await reserveCheckInIdempotency(tx, { organizationId, key: idempotencyKey, fingerprint: requestFingerprint });
+  const [updated] = await tx`
+    UPDATE "Appointments"
+    SET check_in = NOW(),
+        visitor_img = ${photoUrl},
+        is_laptop = ${equipment.is_laptop},
+        make = ${equipment.make || null},
+        model = ${equipment.model || null},
+        serial_no = ${equipment.serial_no || null},
+        is_vehicle = ${equipment.is_vehicle},
+        vehicle_no = ${equipment.vehicle_no || null}
+    WHERE id = ${appointmentId}
+      AND organization_id = ${organizationId}
+      AND is_preschedule IS TRUE
+      AND is_approve IS TRUE
+      AND COALESCE(is_rejected, FALSE) IS FALSE
+      AND check_in IS NULL
+      AND check_out IS NULL
+    RETURNING *
+  `;
+  if (!updated) {
+    const [current] = await tx`
+      SELECT id, is_approve, is_rejected, check_in, check_out
+      FROM "Appointments"
+      WHERE id = ${appointmentId} AND organization_id = ${organizationId} AND is_preschedule IS TRUE
+    `;
+    if (!current) throw new ApiError(404, "Prescheduled appointment not found");
+    if (current.is_rejected) throw new ApiError(409, "Rejected appointments cannot be checked in");
+    if (!current.is_approve) throw new ApiError(409, "Appointment approval is required before check-in");
+    if (current.check_out) throw new ApiError(409, "This appointment has already been checked out");
+    throw new ApiError(409, "This appointment has already been checked in");
+  }
+  const [organization] = await tx`
+    UPDATE "Organizations"
+    SET storage_used = storage_used + ${fileSizeMb}
+    WHERE id = ${organizationId}
+      AND storage_used + ${fileSizeMb} <= (
+        SELECT p.storage_gb * 1024 FROM "Plans" p WHERE p.id = "Organizations".plan_id
+      )
+    RETURNING id
+  `;
+  if (!organization) throw new ApiError(400, "Storage limit exceeded");
+  await completeCheckInIdempotency(tx, {
+    organizationId,
+    key: idempotencyKey,
+    fingerprint: requestFingerprint,
+    appointmentId: updated.id,
+  });
+  return updated;
+};

@@ -1,8 +1,10 @@
 import { getAppointmentsService,
+  getAppointmentByIdService,
   checkSlugService
  } from "../services/appointmentService.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import sendResponse from "../utils/sendResponse.js";
+import ApiError from "../utils/ApiError.js";
 
 
 // export const getWalkInAppointments = asyncHandler(async (req, res) => {
@@ -92,6 +94,15 @@ export const getAppointments = asyncHandler(async (req, res) => {
     success: true,
     ...data,
   });
+});
+
+export const getAppointmentById = asyncHandler(async (req, res) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.appointmentId)) {
+    throw new ApiError(400, "A valid appointment ID is required");
+  }
+  const appointment = await getAppointmentByIdService(req.params.appointmentId, req.user);
+  if (!appointment) throw new ApiError(404, "Appointment not found");
+  sendResponse(res, 200, appointment, "Appointment details loaded");
 });
 
 const checkSlug = asyncHandler(async (req, res) => {

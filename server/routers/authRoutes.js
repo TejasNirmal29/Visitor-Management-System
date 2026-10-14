@@ -12,12 +12,15 @@ import {
     registerUser,
     loginUser,
     logoutUser,
+    revokeSessions,
     changePassword,
     updateMe,
     sendOtp,verifyOtp,
     setupAuthenticator,
     verifySetup,
     verifyAuthenticator,
+    reauthenticateForMfaSetup,
+    cancelAuthenticatorSetup,
     disableMFA,
     askAuthenticationWays,
     resetPassword,
@@ -47,6 +50,7 @@ router.post(
 );
 router.post("/signin", loginValidation, validate, loginUser)
 router.post("/signout", protect, logoutUser);
+router.post("/sessions/revoke", protect, revokeSessions);
 router.post("/change-password", protect, changePassValidation, validate, changePassword)
 router.put("/update-me", protect, authorize("super_admin", "admin", "user", "employee", "receptionist"), updateMe)
 router.post("/send-otp", sendOtp)
@@ -54,18 +58,33 @@ router.post("/verify-otp", verifyOtp)
 router.post("/otp-verify", verifyOTP)
 
 router.post(
+    "/2fa/reauthenticate",
+    protect,
+    authorize("super_admin", "admin", "user", "employee", "receptionist"),
+    reauthenticateForMfaSetup
+);
+
+const requireMfaFeature = (req, res, next) => {
+    if (req.user?.role === "super_admin") return next();
+    return requirePlanFeature("mfa_security")(req, res, next);
+};
+
+router.post(
     "/2fa/setup",
     protect,
-    requirePlanFeature("mfa_security"),
+    authorize("super_admin", "admin", "user", "employee", "receptionist"),
+    requireMfaFeature,
     setupAuthenticator
 );
 
 router.post(
     "/2fa/enable",
     protect,
-    requirePlanFeature("mfa_security"),
+    authorize("super_admin", "admin", "user", "employee", "receptionist"),
+    requireMfaFeature,
     verifySetup
 );
+router.post("/2fa/cancel-setup", protect, cancelAuthenticatorSetup);
 
 router.post(
     "/login/verify",

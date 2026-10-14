@@ -1,13 +1,10 @@
 import z from "zod";
+import { indianPhoneSchema, personNameSchema } from "./staffFields";
 
 export const employeeSchema = z.object({
-  first_name: z
-    .string()
-    .min(2, "First name must be at least 2 characters"),
+  first_name: personNameSchema("First name"),
 
-  last_name: z
-    .string()
-    .min(2, "Last name must be at least 2 characters"),
+  last_name: personNameSchema("Last name"),
 
   email: z
     .string()
@@ -15,7 +12,7 @@ export const employeeSchema = z.object({
 
   birth_date: z.date().optional(),
 
-  phone: z.string().min(1, "Phone number is required"),
+  phone: indianPhoneSchema,
 
   department: z.string().optional(),
 

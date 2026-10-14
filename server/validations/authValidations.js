@@ -1,16 +1,24 @@
 
 import { body } from "express-validator"
+import { normalizeIndianPhone, personNamePattern } from "../utils/staffValidation.js";
+import { PASSWORD_POLICY_MESSAGE, getPasswordPolicyError } from "../utils/passwordPolicy.js";
 
 const registerValidation = [
     body("first_name")
         .trim()
+        .customSanitizer((value) => String(value).replace(/\s+/g, " "))
         .isLength({ min: 2, max: 100 })
-        .withMessage("First name must be at least 2 characters"),
+        .withMessage("First name must be between 2 and 100 characters")
+        .matches(personNamePattern)
+        .withMessage("First name can contain letters, spaces, apostrophes, periods and hyphens only"),
 
     body("last_name")
         .trim()
+        .customSanitizer((value) => String(value).replace(/\s+/g, " "))
         .isLength({ min: 2, max: 100 })
-        .withMessage("Last name must be at least 2 characters"),
+        .withMessage("Last name must be between 2 and 100 characters")
+        .matches(personNamePattern)
+        .withMessage("Last name can contain letters, spaces, apostrophes, periods and hyphens only"),
 
     body("email")
         .trim()
@@ -20,13 +28,13 @@ const registerValidation = [
         .withMessage("Invalid email format"),
 
     body("password")
-        .trim()
         .notEmpty()
         .withMessage("Password is required")
-        .isLength({ min: 6 })
-        .withMessage("Password must be at least 6 characters")
-        .matches(/^(?=.*[A-Z])(?=.*[!@#$%^&*])/)
-        .withMessage("Password must contain at least one uppercase letter and one special character"),
+        .custom((value) => {
+            const message = getPasswordPolicyError(value);
+            if (message) throw new Error(message);
+            return true;
+        }).withMessage(PASSWORD_POLICY_MESSAGE),
 
     body("role")
         .optional()
@@ -34,10 +42,14 @@ const registerValidation = [
         .withMessage("Only super_admin can be created via this route"),
 
     body("phone")
-        .optional({ checkFalsy: true })
         .trim()
-        .isLength({ min: 10, max: 15 })
-        .withMessage("Phone must be between 10 and 15 digits"),
+        .notEmpty()
+        .withMessage("Phone number is required")
+        .custom((value, { req }) => {
+            try { req.body.phone = normalizeIndianPhone(value); return true; }
+            catch { return false; }
+        })
+        .withMessage("Enter a valid 10-digit Indian mobile number"),
 
     body("birth_date")
         .optional({ checkFalsy: true })
@@ -63,10 +75,11 @@ const changePassValidation = [
         .withMessage("Current password is required"),
     body("new_pass")
         .notEmpty()
-        .isLength({ min: 8, max: 128 })
-        .withMessage("New password must be between 8 and 128 characters")
-        .matches(/^(?=.*[A-Z])(?=.*[!@#$%^&*])/)
-        .withMessage("New password must contain an uppercase letter and a special character"),
+        .custom((value) => {
+            const message = getPasswordPolicyError(value);
+            if (message) throw new Error(message);
+            return true;
+        }).withMessage(PASSWORD_POLICY_MESSAGE),
 ]
 
 const resetPassValidation =[
@@ -78,26 +91,17 @@ const resetPassValidation =[
         .withMessage("Invalid email format"),
 
 body("newPassword")
-  .trim()
   .notEmpty()
   .withMessage("Password is required")
-  .isLength({ min: 6 })
-  .withMessage("Password must be at least 6 characters")
-  .matches(/^(?=.*[A-Z])(?=.*[!@#$%^&*])/)
-  .withMessage(
-    "Password must contain at least one uppercase letter and one special character"
-  ),
+  .custom((value) => {
+    const message = getPasswordPolicyError(value);
+    if (message) throw new Error(message);
+    return true;
+  }).withMessage(PASSWORD_POLICY_MESSAGE),
 
 body("confirmPassword")
-  .trim()
   .notEmpty()
   .withMessage("Confirm password is required")
-  .isLength({ min: 6 })
-  .withMessage("Confirm password must be at least 6 characters")
-  .matches(/^(?=.*[A-Z])(?=.*[!@#$%^&*])/)
-  .withMessage(
-    "Confirm password must contain at least one uppercase letter and one special character"
-  )
   .custom((value, { req }) => {
     if (value !== req.body.newPassword) {
       throw new Error("Passwords do not match");

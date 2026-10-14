@@ -5,17 +5,22 @@ import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
+import { logSafeError } from "../utils/safeLogger.js";
 import crypto from "node:crypto";
 import XLSX from "xlsx";
 import {
     getALLEmployeesservice,
     getAllUserService,
     addEmployeeService,
+    addOrganizationAdminService,
     addDepartmentService,
     updateEmployeeService,
+    updateOrganizationAdminService,
     updateUserService,
     deleteDeparmentService,
     deleteEmployeeService,
+    deleteOrganizationAdminService,
+    updateMyOrganizationService,
     getEmpbySearchService
 } from "../services/org_superAdmin.service.js";
 import { request } from "http";
@@ -27,7 +32,9 @@ import escapeHtml from "../utils/escapeHtml.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import { getAllAuditService } from "../services/org_superAdmin.service.js";
 import { auditService } from "../services/audit.service.js";
+import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
 import { getOrganizationsService } from "../services/superAdmin.service.js";
+import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
 
 const parseExcel = (buffer) => {
     const workbook = XLSX.read(buffer, {
@@ -189,6 +196,9 @@ const addEmployees = asyncHandler(async (req, res) => {
 
                 continue;
             }
+            const normalizedFirstName = normalizePersonName(first_name, "First name");
+            const normalizedLastName = normalizePersonName(last_name, "Last name");
+            const normalizedPhone = phone ? normalizeIndianPhone(phone) : null;
 
             const staffRole = role || "employee";
             if (!["employee", "user"].includes(staffRole)) {
@@ -274,16 +284,15 @@ const addEmployees = asyncHandler(async (req, res) => {
                     )
                     VALUES
                     (
-                        ${first_name},
-                        ${last_name},
+                        ${normalizedFirstName},
+                        ${normalizedLastName},
                         ${normalizedEmail},
-                        ${phone || null},
+                        ${normalizedPhone},
                         ${staffRole},
                         ${hashedPassword},
                         ${formattedBirthDate},
                         ${login_user.organization_id}
                     )
-                    ON CONFLICT DO NOTHING
                     RETURNING
                     "id",
                     "first_name",
@@ -293,8 +302,6 @@ const addEmployees = asyncHandler(async (req, res) => {
                     "role",
                     "birth_date"
                 `;
-                if (!user) throw new ApiError(409, "This email is already registered. Use another email address.");
-
                 const [emp] = await tx`
                     INSERT INTO "Employee"
                     (
@@ -326,14 +333,19 @@ const addEmployees = asyncHandler(async (req, res) => {
                     html: `<h2>Welcome ${escapeHtml(first_name)}</h2><p>Your staff account has been created. Use the password reset option on the sign-in page to set a password.</p><p>Name: ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p><p>Email: ${escapeHtml(normalizedEmail)}</p><a href="${escapeHtml(publicAppUrl)}">Open VisitMi →</a>`,
                 });
             } catch (emailError) {
-                console.error("Staff account created but welcome email failed:", emailError?.message || emailError);
+                logSafeError("staff_welcome_email_failed", emailError, { operation: "send_welcome_email" });
             }
         } catch (error) {
             failed.push({
                 rowNumber: index + 2,
                 row,
                 email: row.email || null,
-                reason: error instanceof ApiError ? error.message : "Unable to import this row. Check the values and try again.",
+                reason: error instanceof ApiError ? error.message
+                  : error?.code === "23505" && error.constraint === "Users_org_staff_phone_key"
+                    ? "Phone number already exists for a staff member in this organization."
+                    : error?.code === "23505"
+                      ? "Email already exists. Use a different email address."
+                      : "Unable to import this row. Check the values and try again.",
             });
         }
     }
@@ -373,6 +385,7 @@ const deleteEmployee = asyncHandler(async (req, res) => {
     
     const employee = await deleteEmployeeService(id, login_user);
     if (employee) {
+        disconnectUserSockets(employee.id);
         const audit_data = {
             "ip": req.ip,
             "action": 'delete_employee',
@@ -423,6 +436,11 @@ const getMyOrganization = asyncHandler(async (req, res) => {
     const organization = await getOrganizationsService(organizationId);
     if (!organization) throw new ApiError(404, "Organization not found");
     sendResponse(res, 200, organization, "Organization loaded");
+});
+
+const updateMyOrganization = asyncHandler(async (req, res) => {
+    const organization = await updateMyOrganizationService(req.body, req.user);
+    sendResponse(res, 200, organization, "Organization settings updated");
 });
 
 const getAllUsers = asyncHandler(async (req, res) => {
@@ -491,6 +509,37 @@ const updateEmployee = asyncHandler(async (req, res) => {
     }
 });
 
+const addOrganizationAdmin = asyncHandler(async (req, res) => {
+    const admin = await addOrganizationAdminService(req.body, req.user, req.ip);
+    await auditService({
+        ip: req.ip,
+        action: "add_organization_admin",
+        audit_record: { updated_by: { id: req.user.id, email: req.user.email }, ...admin, message: "Organization admin created" },
+    }, req.user.organization_id);
+    sendResponse(res, 201, admin, "Organization admin created successfully");
+});
+
+const updateOrganizationAdmin = asyncHandler(async (req, res) => {
+    const admin = await updateOrganizationAdminService(req.params.id, req.body, req.user);
+    await auditService({
+        ip: req.ip,
+        action: "update_organization_admin",
+        audit_record: { updated_by: { id: req.user.id, email: req.user.email }, ...admin, message: "Organization admin updated" },
+    }, req.user.organization_id);
+    sendResponse(res, 200, admin, "Organization admin updated successfully");
+});
+
+const deleteOrganizationAdmin = asyncHandler(async (req, res) => {
+    const admin = await deleteOrganizationAdminService(req.params.id, req.user);
+    if (admin) disconnectUserSockets(admin.id);
+    await auditService({
+        ip: req.ip,
+        action: "delete_organization_admin",
+        audit_record: { updated_by: { id: req.user.id, email: req.user.email }, ...admin, message: "Organization admin deactivated" },
+    }, req.user.organization_id);
+    sendResponse(res, 200, admin, "Organization admin deactivated successfully");
+});
+
 const updateUser = asyncHandler(async (req, res) => {
     const { id } = req.params;
     const user = await updateUserService(id, req.body, req.user);
@@ -543,9 +592,13 @@ export {
     addEmployee,
     getALLEmployees,
     getMyOrganization,
+    updateMyOrganization,
     getAllUsers,
     addDepartment,
     updateEmployee,
+    addOrganizationAdmin,
+    updateOrganizationAdmin,
+    deleteOrganizationAdmin,
     updateUser,
     deleteDeparment,
     deleteEmployee,

@@ -15,7 +15,8 @@ const upgrade = (encrypted, legacy, context) => {
 try {
   await sql.begin(async (tx) => {
     const users = await tx`
-      SELECT id, totp_secret, totp_secret_enc,
+      SELECT id, is_2fa_enabled, totp_secret, totp_secret_enc,
+             totp_pending_secret_enc, totp_pending_expires_at,
              google_access_token, google_access_token_enc,
              google_refresh_token, google_refresh_token_enc
       FROM "Users"
@@ -26,13 +27,23 @@ try {
     `;
 
     for (const user of users) {
-      const totp = upgrade(user.totp_secret_enc, user.totp_secret, user.id);
+      const encryptedTotp = upgrade(user.totp_secret_enc, user.totp_secret, user.id);
+      const activeTotp = user.is_2fa_enabled ? encryptedTotp : null;
+      const pendingTotp = user.is_2fa_enabled
+        ? user.totp_pending_secret_enc
+        : (encryptedTotp ?? user.totp_pending_secret_enc);
       const access = upgrade(user.google_access_token_enc, user.google_access_token, user.id);
       const refresh = upgrade(user.google_refresh_token_enc, user.google_refresh_token, user.id);
       await tx`
         UPDATE "Users"
         SET totp_secret = NULL,
-            totp_secret_enc = ${totp},
+            totp_secret_enc = ${activeTotp},
+            totp_pending_secret_enc = ${pendingTotp},
+            totp_pending_expires_at = CASE
+              WHEN CAST(${pendingTotp} AS text) IS NULL THEN NULL
+              WHEN totp_pending_expires_at IS NULL THEN NOW() - INTERVAL '1 second'
+              ELSE totp_pending_expires_at
+            END,
             google_access_token = NULL,
             google_access_token_enc = ${access},
             google_refresh_token = NULL,

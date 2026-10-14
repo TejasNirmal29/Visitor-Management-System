@@ -10,6 +10,7 @@ import PDFDocument from "pdfkit";
 import { uploadFile } from "../config/uploadFile.js";
 import supabase from "../config/supabase.js"
 import sendResponse from "../utils/sendResponse.js";
+import { logSafeError } from "../utils/safeLogger.js";
 
 // const pastAppointmentsService = async ({
 //             page,
@@ -1912,7 +1913,7 @@ const downloadAppointmentsService = async ({
                     await response.arrayBuffer()
                 );
             } catch (error) {
-                console.error("Image fetch error:", error);
+                logSafeError("dashboard_image_fetch_failed", error, { operation: "load_dashboard_image" });
                 return null;
             }
         };
@@ -2126,9 +2127,7 @@ const downloadAppointmentsService = async ({
 
                                     } catch (error) {
 
-                                        console.error(
-                                            error
-                                        );
+                                        logSafeError("dashboard_document_image_failed", error, { operation: "render_dashboard_document" });
                                     }
                                 }
                                 else {

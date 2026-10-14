@@ -1,20 +1,35 @@
 import { body, param } from "express-validator";
+import { normalizeIndianPhone, personNamePattern } from "../utils/staffValidation.js";
+import { PASSWORD_POLICY_MESSAGE, getPasswordPolicyError } from "../utils/passwordPolicy.js";
+
+const validPersonName = (field, label) => body(field)
+    .trim()
+    .customSanitizer((value) => String(value).replace(/\s+/g, " "))
+    .isLength({ min: 2, max: 100 })
+    .withMessage(`${label} must be between 2 and 100 characters`)
+    .matches(personNamePattern)
+    .withMessage(`${label} can contain letters, spaces, apostrophes, periods and hyphens only`);
+
+const optionalPersonName = (field, label) => body(field)
+    .optional()
+    .trim()
+    .customSanitizer((value) => String(value).replace(/\s+/g, " "))
+    .isLength({ min: 2, max: 100 })
+    .withMessage(`${label} must be between 2 and 100 characters`)
+    .matches(personNamePattern)
+    .withMessage(`${label} can contain letters, spaces, apostrophes, periods and hyphens only`);
+
+const validIndianPhone = (field = "phone") => body(field)
+    .trim()
+    .custom((value, { req }) => {
+      try { req.body[field] = normalizeIndianPhone(value); return true; } catch { return false; }
+    })
+    .withMessage("Enter a valid 10-digit Indian mobile number");
 
 export const addEmployeeValidator = [
     
-    body("first_name")
-        .trim()
-        .notEmpty()
-        .withMessage("First name is required")
-        .isLength({ min: 2 })
-        .withMessage("First name must be at least 2 characters"),
-
-    body("last_name")
-        .trim()
-        .notEmpty()
-        .withMessage("Last name is required")
-        .isLength({ min: 2 })
-        .withMessage("Last name must be at least 2 characters"),
+    validPersonName("first_name", "First name"),
+    validPersonName("last_name", "Last name"),
 
     body("email")
         .trim()
@@ -23,12 +38,7 @@ export const addEmployeeValidator = [
         .isEmail()
         .withMessage("Invalid email format"),
 
-    body("phone")
-        .trim()
-        .notEmpty()
-        .withMessage("Phone number is required")
-        .isMobilePhone("en-IN")
-        .withMessage("Invalid Indian phone number"),
+    validIndianPhone(),
 
     body("company")
         .optional({ nullable: true, checkFalsy: true })
@@ -52,6 +62,32 @@ export const addEmployeeValidator = [
         .trim()
         .isIn(["employee", "user"])
         .withMessage("Invalid role")
+];
+
+export const updateEmployeeValidator = [
+    param("id").isUUID().withMessage("Invalid employee identifier"),
+    validPersonName("first_name", "First name"),
+    validPersonName("last_name", "Last name"),
+    body("email").trim().isEmail().withMessage("Enter a valid email address"),
+    validIndianPhone(),
+    body("role").isIn(["admin", "employee", "user"]).withMessage("Select a valid organization role"),
+    body("department").optional({ nullable: true, checkFalsy: true }).isUUID().withMessage("Department must be a valid UUID"),
+    body("position").optional({ nullable: true, checkFalsy: true }).trim().isLength({ max: 255 }).withMessage("Position is too long"),
+    body("company").optional({ nullable: true, checkFalsy: true }).trim().isLength({ max: 255 }).withMessage("Company name is too long"),
+    body("birth_date").optional({ nullable: true, checkFalsy: true }).isISO8601().withMessage("Enter a valid birth date"),
+];
+
+export const organizationAdminValidators = [
+    validPersonName("first_name", "First name"),
+    validPersonName("last_name", "Last name"),
+    body("email").trim().isEmail().withMessage("Enter a valid email address"),
+    validIndianPhone(),
+];
+
+export const updateOrganizationAdminValidators = [
+    param("id").isUUID().withMessage("Invalid admin identifier"),
+    ...organizationAdminValidators,
+    body("birth_date").optional({ nullable: true, checkFalsy: true }).isISO8601().withMessage("Enter a valid birth date"),
 ];
 
 export const addOrganizationValidator = [
@@ -149,6 +185,14 @@ export const addOrganizationValidator = [
     .isMobilePhone("any")
     .withMessage("Invalid phone number"),
 
+  body("admin_password")
+    .optional({ nullable: true, checkFalsy: true })
+    .custom((value) => {
+      const message = getPasswordPolicyError(value);
+      if (message) throw new Error(message);
+      return true;
+    }).withMessage(PASSWORD_POLICY_MESSAGE),
+
   body("admin_address")
     .trim()
     .optional(),
@@ -171,19 +215,8 @@ export const addOrganizationValidator = [
 ];
 
 export const addOrgAdminValidator = [
-  body("first_name")
-    .trim()
-    .notEmpty()
-    .withMessage("First name is required")
-    .isLength({ min: 2, max: 100 })
-    .withMessage("First name must be between 2 and 100 characters"),
-
-  body("last_name")
-    .trim()
-    .notEmpty()
-    .withMessage("Last name is required")
-    .isLength({ min: 2, max: 100 })
-    .withMessage("Last name must be between 2 and 100 characters"),
+  validPersonName("first_name", "First name"),
+  validPersonName("last_name", "Last name"),
 
   body("email")
     .trim()
@@ -193,21 +226,15 @@ export const addOrgAdminValidator = [
     .withMessage("Invalid email address")
     .normalizeEmail(),
 
-  body("phone")
-    .trim()
-    .notEmpty()
-    .withMessage("Phone number is required")
-    .isMobilePhone("any")
-    .withMessage("Invalid phone number"),
+  validIndianPhone(),
 
   body("password")
     .optional()
-    .isLength({ min: 6 })
-    .withMessage("Password must be at least 6 characters")
-    .matches(/^(?=.*[A-Z])(?=.*[!@#$%^&*])/)
-    .withMessage(
-      "Password must contain at least one uppercase letter and one special character (!@#$%^&*)"
-    ),
+    .custom((value) => {
+      const message = getPasswordPolicyError(value);
+      if (message) throw new Error(message);
+      return true;
+    }).withMessage(PASSWORD_POLICY_MESSAGE),
 
   body("organization_id")
     .trim()
@@ -340,7 +367,7 @@ export const updateOrganizationValidator = [
     .normalizeEmail(),
 
   body("gstin")
-    .optional({ nullable: true })
+    .optional({ nullable: true, checkFalsy: true })
     .matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/)
     .withMessage("Invalid GSTIN"),
 
@@ -373,6 +400,18 @@ export const updateOrganizationValidator = [
     .optional()
     .isBoolean()
     .withMessage("is_active must be a boolean"),
+];
+
+export const updateMyOrganizationValidators = [
+  body("name").trim().isLength({ min: 2, max: 255 }).withMessage("Organization name must be between 2 and 255 characters"),
+  body("email").trim().isEmail().withMessage("Enter a valid organization email").normalizeEmail(),
+  body("phone").trim().isLength({ min: 7, max: 20 }).matches(/^[+()\d .-]+$/).withMessage("Enter a valid organization phone number"),
+  body("address").optional({ checkFalsy: true }).trim().isLength({ max: 1000 }).withMessage("Address is too long"),
+  body("city").trim().notEmpty().withMessage("City is required"),
+  body("state").trim().notEmpty().withMessage("State is required"),
+  body("country").trim().notEmpty().withMessage("Country is required"),
+  body("pincode").trim().notEmpty().isLength({ max: 20 }).withMessage("Enter a valid pincode"),
+  body("gstin").optional({ checkFalsy: true }).trim().matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/i).withMessage("Enter a valid GSTIN"),
 ];
 
 export const getPlanValidator = [
@@ -453,17 +492,8 @@ export const updateOrgAdminValidator = [
     .isUUID()
     .withMessage("Invalid admin id"),
 
-  body("first_name")
-    .optional()
-    .trim()
-    .isLength({ min: 2, max: 100 })
-    .withMessage("First name must be between 2 and 100 characters"),
-
-  body("last_name")
-    .optional()
-    .trim()
-    .isLength({ min: 2, max: 100 })
-    .withMessage("Last name must be between 2 and 100 characters"),
+  optionalPersonName("first_name", "First name"),
+  optionalPersonName("last_name", "Last name"),
 
   body("email")
     .optional()
@@ -471,10 +501,9 @@ export const updateOrgAdminValidator = [
     .withMessage("Invalid email address")
     .normalizeEmail(),
 
-  body("phone")
-    .optional()
-    .isMobilePhone("any")
-    .withMessage("Invalid phone number"),
+  body("phone").optional().custom((value, { req }) => {
+    try { req.body.phone = normalizeIndianPhone(value); return true; } catch { return false; }
+  }).withMessage("Enter a valid 10-digit Indian mobile number"),
 
   body("organization_id")
     .optional()

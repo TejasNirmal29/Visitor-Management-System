@@ -4,7 +4,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useReactToPrint } from "react-to-print";
 
 import { Badge } from "@/components/ui/badge";
@@ -33,11 +33,13 @@ import {
 import { format, parseISO } from "date-fns";
 import type { AppointmentRow } from "@/types";
 import { resolveImageUrl } from "@/lib/utils/helperFunctions";
+import SetPassIdDialog from "./SetPassIdDialog";
 
 type Props = {
   appointment: AppointmentRow | null;
   open: boolean;
   onClose: (open: boolean) => void;
+  onRequestSetPassId: (appointmentId: string) => Promise<boolean>;
 };
 
 function DetailRow({
@@ -77,9 +79,12 @@ function AppointmentDetailSheetContent({
   appointment,
   open,
   onClose,
+  onRequestSetPassId,
 }: Props & { appointment: AppointmentRow }) {
 
-  const visitorIdCardRef = useRef<HTMLDivElement>(null);
+  const visitorPassCardRef = useRef<HTMLDivElement>(null);
+  const [isPassDialogOpen, setIsPassDialogOpen] = useState(false);
+  const [isCheckingPassId, setIsCheckingPassId] = useState(false);
 
   const visitorName =
     [appointment.visitor_first_name, appointment.visitor_last_name]
@@ -95,7 +100,7 @@ function AppointmentDetailSheetContent({
   }
 
   const handlePrintVisitorId = useReactToPrint({
-    contentRef: visitorIdCardRef,
+    contentRef: visitorPassCardRef,
     documentTitle: `Visitor Pass ${appointment.pass_id || appointment.appointment_id.slice(0, 8)}`,
     pageStyle: `
       @page { size: A4 portrait; margin: 0; }
@@ -109,9 +114,13 @@ function AppointmentDetailSheetContent({
     `,
   });
 
-  const visitorPassId = appointment.pass_id || appointment.appointment_id.slice(0, 8).toUpperCase();
+  const hasPassId = typeof appointment.pass_id === "string" && appointment.pass_id.trim().length > 0;
+  const isRejected = appointment.is_rejected === true;
+  const canAssignPassId = appointment.is_approve && !isRejected && !appointment.check_out && !hasPassId;
+  const canPrintVisitorPass = appointment.is_approve && !isRejected && hasPassId;
 
   return (
+    <>
     <Sheet open={open} onOpenChange={onClose}>
       <SheetContent className="sheet-print w-full sm:max-w-xl p-0 bg-white overflow-y-auto">
         <div>
@@ -176,11 +185,31 @@ function AppointmentDetailSheetContent({
               </div>
 
               <div className="rounded-xl border bg-gray-50 p-3">
-                <p className="text-xs text-gray-400 mb-1">Visitor ID</p>
+                <p className="text-xs text-gray-400 mb-1">Visit pass ID</p>
 
                 <p className="text-xs font-semibold">
-                  {appointment.pass_id || "Not set"}
+                  {appointment.pass_id?.trim() || "Not set"}
                 </p>
+                {canAssignPassId && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="mt-2 h-7 px-2 text-xs"
+                    disabled={isCheckingPassId}
+                    onClick={async () => {
+                      if (isCheckingPassId) return;
+                      setIsCheckingPassId(true);
+                      try {
+                        if (await onRequestSetPassId(appointment.appointment_id)) setIsPassDialogOpen(true);
+                      } finally {
+                        setIsCheckingPassId(false);
+                      }
+                    }}
+                  >
+                    Assign pass ID
+                  </Button>
+                )}
               </div>
             </div>
           </SheetHeader>
@@ -242,25 +271,36 @@ function AppointmentDetailSheetContent({
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400">
-                    Visitor ID card
+                    Visitor pass card
                   </h3>
                   <p className="mt-1 text-xs text-gray-500">
                     One 85.6 × 54 mm card, centered on A4 paper
                   </p>
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  className="gap-2 bg-maroon text-white hover:bg-maroon-dark"
-                  onClick={handlePrintVisitorId}
-                >
-                  <Printer size={15} />
-                  Print ID card
-                </Button>
+                {canPrintVisitorPass && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="gap-2 bg-maroon text-white hover:bg-maroon-dark"
+                    onClick={handlePrintVisitorId}
+                  >
+                    <Printer size={15} />
+                    Print visitor pass
+                  </Button>
+                )}
               </div>
 
+              {!canPrintVisitorPass ? (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+                  {isRejected
+                    ? "This appointment was rejected. No visitor pass can be issued."
+                    : !appointment.is_approve
+                      ? "Approve this appointment before issuing a visitor pass card."
+                      : "Assign a pass ID to create the printable visit pass."}
+                </p>
+              ) : (
               <div
-                ref={visitorIdCardRef}
+                ref={visitorPassCardRef}
                 className="visitor-id-card relative flex aspect-[1.585] w-full max-w-[340px] overflow-hidden rounded-xl border border-[#d9c3ca] bg-white text-[#35101d] shadow-sm"
                 style={{
                   printColorAdjust: "exact",
@@ -271,7 +311,7 @@ function AppointmentDetailSheetContent({
                   {visitorImageUrl ? (
                     <img
                       src={visitorImageUrl}
-                      alt={`${visitorName} visitor ID photo`}
+                      alt={`${visitorName} visitor pass photo`}
                       className="visitor-id-photo h-[58%] max-h-32 w-full rounded-md border-2 border-white/80 object-cover"
                     />
                   ) : (
@@ -296,27 +336,38 @@ function AppointmentDetailSheetContent({
                       <p className="mt-0.5 truncate text-[10px] text-gray-600">
                         {appointment.company || "Visitor"}
                       </p>
+                      {appointment.organization_name && (
+                        <p className="mt-0.5 truncate text-[8px] text-gray-500">
+                          Visiting {appointment.organization_name}
+                        </p>
+                      )}
                     </div>
                     <div className="shrink-0 rounded-md bg-[#f7f0f2] px-2 py-1 text-right">
                       <p className="text-[7px] font-semibold uppercase tracking-wider text-gray-500">
-                        Pass ID
+                        Visit pass ID
                       </p>
-                      <p className="font-mono text-[9px] font-bold text-[#6f142b]">
-                        {visitorPassId}
+                      <p className="text-[9px] font-bold text-[#6f142b]">
+                        {appointment.pass_id?.trim()}
                       </p>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-x-2 gap-y-1 py-2 text-[8px] leading-tight">
+                  <div className="grid grid-cols-2 gap-x-2 gap-y-1 py-1.5 text-[7px] leading-tight">
+                    <div className="min-w-0">
+                      <p className="font-semibold uppercase tracking-wider text-gray-400">Mobile</p>
+                      <p className="mt-0.5 truncate font-medium">{appointment.visitor_phone || "—"}</p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-semibold uppercase tracking-wider text-gray-400">Email</p>
+                      <p className="mt-0.5 truncate font-medium">{appointment.visitor_email || "—"}</p>
+                    </div>
                     <div className="min-w-0">
                       <p className="font-semibold uppercase tracking-wider text-gray-400">Visiting</p>
-                      <p className="mt-0.5 truncate font-medium">
-                        {appointment.other_person_name || employeeName || "—"}
-                      </p>
+                      <p className="mt-0.5 truncate font-medium">{appointment.other_person_name || employeeName || "—"}</p>
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-semibold uppercase tracking-wider text-gray-400">Visit date</p>
-                      <p className="mt-0.5 font-medium">
+                      <p className="mt-0.5 truncate font-medium">
                         {appointment.check_in
                           ? format(parseISO(appointment.check_in), "dd MMM yyyy")
                           : appointment.date_time
@@ -324,6 +375,12 @@ function AppointmentDetailSheetContent({
                             : "—"}
                       </p>
                     </div>
+                    {appointment.is_vehicle && appointment.vehicle_no && (
+                      <div className="col-span-2 min-w-0">
+                        <p className="font-semibold uppercase tracking-wider text-gray-400">Vehicle</p>
+                        <p className="mt-0.5 truncate font-medium">{appointment.vehicle_no}</p>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center justify-between border-t border-[#eadde1] pt-1.5 text-[7px] font-semibold uppercase tracking-wider text-gray-500">
@@ -332,6 +389,7 @@ function AppointmentDetailSheetContent({
                   </div>
                 </div>
               </div>
+              )}
             </section>
 
             {/* HOST */}
@@ -500,5 +558,11 @@ function AppointmentDetailSheetContent({
         </div>
       </SheetContent>
     </Sheet>
+    <SetPassIdDialog
+      open={isPassDialogOpen}
+      onOpenChange={setIsPassDialogOpen}
+      appointment={appointment}
+    />
+    </>
   );
 }

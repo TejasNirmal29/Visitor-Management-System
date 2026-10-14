@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useSearchParams } from "react-router-dom";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import {
   Tabs,
@@ -23,6 +24,18 @@ const socket = getSocket();
 export default function ManageAppointment() {
   const dispatch = useDispatch();
   const user = useSelector(selectUser);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const activeTab = requestedTab === "prescheduled" || requestedTab === "past" ? requestedTab : "walkin";
+  const initialSearch = searchParams.get("search") ?? "";
+
+  const handleTabChange = (value: string) => {
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.set("tab", value);
+      return next;
+    }, { replace: true });
+  };
 
   // const isReceptionist = user?.role === "receptionist";
 
@@ -70,35 +83,20 @@ export default function ManageAppointment() {
 
      
 
-      <Tabs defaultValue="walkin" className="mt-6 px-4 lg:px-10">
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="mt-6 px-4 lg:px-10">
         {/* Tabs + Button Row */}
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
 
           <TabsList>
-            <TabsTrigger value="walkin" className="
-      text-[#701a40]
-      data-[state=active]:bg-[#701a40]
-      data-[state=active]:text-white
-      data-[state=active]:shadow-none
-    ">
+            <TabsTrigger value="walkin" className="text-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none">
               All
             </TabsTrigger>
 
-            <TabsTrigger value="prescheduled" className="
-      text-[#701a40]
-      data-[state=active]:bg-[#701a40]
-      data-[state=active]:text-white
-      data-[state=active]:shadow-none
-    ">
+            <TabsTrigger value="prescheduled" className="text-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none">
               Pre Scheduled
             </TabsTrigger>
 
-            <TabsTrigger value="past" className="
-      text-[#701a40]
-      data-[state=active]:bg-[#701a40]
-      data-[state=active]:text-white
-      data-[state=active]:shadow-none
-    ">
+            <TabsTrigger value="past" className="text-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none">
               Past
             </TabsTrigger>
 
@@ -109,17 +107,17 @@ export default function ManageAppointment() {
       
         {/* WALK-IN */}
         <TabsContent value="walkin">
-          <AppointmentTable type="walkin" />
+          <AppointmentTable key={`walkin:${initialSearch}`} type="walkin" initialSearch={initialSearch} />
         </TabsContent>
 
         {/* PRE-SCHEDULED */}
         <TabsContent value="prescheduled">
-          <AppointmentTable type="prescheduled" />
+          <AppointmentTable key={`prescheduled:${initialSearch}`} type="prescheduled" initialSearch={initialSearch} />
         </TabsContent>
 
         {/* PAST */}
         <TabsContent value="past">
-          <AppointmentTable type="past" />
+          <AppointmentTable key={`past:${initialSearch}`} type="past" initialSearch={initialSearch} />
         </TabsContent>
 
       </Tabs>

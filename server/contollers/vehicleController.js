@@ -2,6 +2,7 @@ import sql from "../db/database.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
 import sendResponse from "../utils/sendResponse.js";
+import { normalizeEmployeeVehicle } from "../utils/employeeVehicleValidation.js";
 
 const searchValue = (value) => String(value || "").trim().slice(0, 100);
 const paging = (query) => ({
@@ -109,23 +110,7 @@ export const addEmployeeVehicle = asyncHandler(async (req, res) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
     throw new ApiError(400, "Invalid employee identifier");
   }
-  const vehicleNumber = String(req.body.vehicle_number || "").trim().toUpperCase();
-  const vehicleType = String(req.body.vehicle_type || "car").trim().toLowerCase();
-  if (!vehicleNumber) throw new ApiError(400, "Vehicle number is required");
-  if (vehicleNumber.length > 64) throw new ApiError(400, "Vehicle number must be 64 characters or fewer");
-  if (!/^[a-z0-9 -]+$/i.test(vehicleNumber)) throw new ApiError(400, "Enter a valid vehicle number");
-  const details = {
-    make: String(req.body.make || '').trim(),
-    model: String(req.body.model || '').trim(),
-    color: String(req.body.color || '').trim(),
-    notes: String(req.body.notes || '').trim(),
-  };
-  if (details.make.length > 100 || details.model.length > 100 || details.color.length > 50 || details.notes.length > 500) {
-    throw new ApiError(400, "Vehicle details exceed the allowed length");
-  }
-  if (!['car', 'motorcycle', 'scooter', 'van', 'truck', 'other'].includes(vehicleType)) {
-    throw new ApiError(400, "Select a valid vehicle type");
-  }
+  const { vehicle_number: vehicleNumber, vehicle_type: vehicleType, ...details } = normalizeEmployeeVehicle(req.body);
   const vehicle = await sql.begin(async (tx) => {
     const [employee] = await tx`
       SELECT e.id, e.organization_id, u.first_name, u.last_name, u.email

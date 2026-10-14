@@ -1,0 +1,78 @@
+import type { CellContext } from "@tanstack/react-table";
+import { Pencil } from "lucide-react";
+import { useSelector } from "react-redux";
+import { notify as toast } from "@/lib/utils/toasts";
+import DeleteModal from "@/components/DeleteModal";
+import { Button } from "@/components/ui/button";
+import { selectUser } from "@/lib/features/auth/authSlice";
+import {
+  useDeleteEmployeeMutation,
+  useDeleteOrganizationAdminMutation,
+  type Employee,
+} from "@/lib/features/employee/employeeApi";
+
+type TeamTableMeta = {
+  setEditMember?: (employee: Employee | null) => void;
+  setEditOpen?: (open: boolean) => void;
+  setSheetMode?: (mode: "add" | "edit") => void;
+  setEditAdmin?: (admin: Employee | null) => void;
+  setEditAdminOpen?: (open: boolean) => void;
+};
+
+export default function TeamActionsCell({ row, table }: CellContext<Employee, unknown>) {
+  const member = row.original;
+  const currentUser = useSelector(selectUser);
+  const meta = table.options.meta as TeamTableMeta | undefined;
+  const isAdmin = member.role === "admin";
+  const adminId = member.user_id || member.id;
+  const [deleteEmployee, { isLoading: isDeletingEmployee }] = useDeleteEmployeeMutation();
+  const [deleteOrgAdmin, { isLoading: isDeletingAdmin }] = useDeleteOrganizationAdminMutation();
+
+  if (currentUser?.role !== "admin") return null;
+
+  const handleEdit = () => {
+    if (isAdmin) {
+      meta?.setEditAdmin?.(member);
+      meta?.setEditAdminOpen?.(true);
+      return;
+    }
+    meta?.setSheetMode?.("edit");
+    meta?.setEditMember?.(member);
+    meta?.setEditOpen?.(true);
+  };
+
+  const handleDelete = async () => {
+    try {
+      if (isAdmin && currentUser.id === adminId) return;
+      if (isAdmin) {
+        await deleteOrgAdmin(adminId).unwrap();
+        toast.success("Organization admin deactivated");
+        return;
+      }
+      await deleteEmployee(member.id).unwrap();
+      toast.success("Employee removed");
+    } catch (error) {
+      const message = (error as { data?: { message?: string } })?.data?.message;
+      toast.error(message || (isAdmin ? "Could not deactivate admin" : "Could not remove employee"));
+      console.error(isAdmin ? "Failed to delete admin" : "Failed to delete employee", error);
+    }
+  };
+
+  const isOwnAdmin = isAdmin && currentUser.id === adminId;
+  return (
+    <div className="flex items-center justify-end gap-2">
+      <Button aria-label={`Edit ${member.full_name}`} variant="outline" size="xs" className="cursor-pointer hover:bg-maroon hover:text-white" onClick={handleEdit}>
+        <Pencil size={14} />
+      </Button>
+      {!isOwnAdmin && <DeleteModal
+        who={member.full_name}
+        m1active={isAdmin
+          ? "This admin will be deactivated and will no longer be able to sign in."
+          : "Employee will not be assignable for visitor appointments."}
+        onConfirm={handleDelete}
+        isLoading={isDeletingEmployee || isDeletingAdmin}
+        isCancel={false}
+      />}
+    </div>
+  );
+}

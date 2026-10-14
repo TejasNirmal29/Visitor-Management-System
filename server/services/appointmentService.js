@@ -195,6 +195,9 @@ export const getAppointmentsService = async ({
       ${whereClause}
       AND ${appointmentDate} < ${today}
     `;
+    // date_time is stored as timestamptz and sorts by absolute instant. The
+    // UUID tie-break keeps server pagination stable for equal timestamps.
+    orderClause = sql`a.date_time DESC, a.id DESC`;
   }
 
   // -------------------
@@ -250,6 +253,7 @@ export const getAppointmentsService = async ({
     SELECT
     -- Appointment
       a.id AS appointment_id,
+      a.organization_id,
       a.created_at AS appointment_created_at,
       a.check_in,
       a.check_out,
@@ -258,7 +262,8 @@ export const getAppointmentsService = async ({
       a.is_approve,
       a.is_rejected,
       a.pass_id,
-      a.visitor_img,
+      COALESCE(a.visitor_img, v.photo) AS visitor_img,
+      o.name AS organization_name,
 
       -- Employee
       e.id AS employee_id,
@@ -279,12 +284,12 @@ export const getAppointmentsService = async ({
       v.id AS visitor_id,
       COALESCE(a.visitor_position, v.position) AS visitor_position,
       COALESCE(a.visitor_company, v.company) AS company,
-      v.is_laptop,
-      v.laptop_make,
-      v.laptop_model,
-      v.laptop_serial_no,
-      v.is_vehicle,
-      v.vehicle_no,
+      a.is_laptop,
+      a.make AS laptop_make,
+      a.model AS laptop_model,
+      a.serial_no AS laptop_serial_no,
+      a.is_vehicle,
+      a.vehicle_no,
 
       -- Visitor User
       COALESCE(v.first_name, vu.first_name) AS visitor_first_name,
@@ -295,6 +300,7 @@ export const getAppointmentsService = async ({
     LEFT JOIN "Employee" e ON e.id = a.employee_id
       AND EXISTS (SELECT 1 FROM "Users" employee_user WHERE employee_user.id = e.user_id AND employee_user.organization_id = a.organization_id)
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+    LEFT JOIN "Organizations" o ON o.id = a.organization_id
     LEFT JOIN "Users" eu ON eu.id = e.user_id AND eu.organization_id = a.organization_id
     LEFT JOIN "Users" vu ON vu.id = v.user_id AND vu.organization_id = a.organization_id
     WHERE a.organization_id = ${login_user.organization_id} AND ${whereClause}
@@ -327,6 +333,64 @@ export const getAppointmentsService = async ({
       hasPrevPage: page > 1,
     },
   };
+};
+
+export const getAppointmentByIdService = async (appointmentId, loginUser) => {
+  if (!loginUser?.organization_id) return null;
+  const [appointment] = await sql`
+    SELECT
+      a.id AS appointment_id,
+      a.organization_id,
+      a.created_at AS appointment_created_at,
+      a.check_in,
+      a.check_out,
+      a.date_time,
+      a.is_preschedule,
+      a.is_approve,
+      a.is_rejected,
+      a.pass_id,
+      COALESCE(a.visitor_img, v.photo) AS visitor_img,
+      o.name AS organization_name,
+      e.id AS employee_id,
+      e.position AS employee_position,
+      e.department,
+      COALESCE(a.other_person_name, eu.first_name) AS employee_first_name,
+      CASE WHEN a.other_person_name IS NOT NULL THEN '' ELSE eu.last_name END AS employee_last_name,
+      eu.email AS employee_email,
+      eu.phone AS employee_phone,
+      a.other_person_name,
+      a.other_department,
+      a.other_person_phone,
+      a.other_person_email,
+      v.id AS visitor_id,
+      COALESCE(a.visitor_position, v.position) AS visitor_position,
+      COALESCE(a.visitor_company, v.company) AS company,
+      a.is_laptop,
+      a.make AS laptop_make,
+      a.model AS laptop_model,
+      a.serial_no AS laptop_serial_no,
+      a.is_vehicle,
+      a.vehicle_no,
+      COALESCE(v.first_name, vu.first_name) AS visitor_first_name,
+      COALESCE(v.last_name, vu.last_name) AS visitor_last_name,
+      COALESCE(v.email, vu.email) AS visitor_email,
+      COALESCE(v.phone, vu.phone::text) AS visitor_phone
+    FROM "Appointments" a
+    LEFT JOIN "Employee" e ON e.id = a.employee_id
+      AND EXISTS (
+        SELECT 1 FROM "Users" employee_user
+        WHERE employee_user.id = e.user_id
+          AND employee_user.organization_id = a.organization_id
+      )
+    JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+    LEFT JOIN "Organizations" o ON o.id = a.organization_id
+    LEFT JOIN "Users" eu ON eu.id = e.user_id AND eu.organization_id = a.organization_id
+    LEFT JOIN "Users" vu ON vu.id = v.user_id AND vu.organization_id = a.organization_id
+    WHERE a.id = ${appointmentId}
+      AND a.organization_id = ${loginUser.organization_id}
+    LIMIT 1
+  `;
+  return appointment ?? null;
 };
 
 const checkSlugService = async (slug) => {
