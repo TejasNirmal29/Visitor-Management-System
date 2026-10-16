@@ -3,6 +3,94 @@ import { body } from "express-validator"
 import { normalizeIndianPhone, personNamePattern } from "../utils/staffValidation.js";
 import { PASSWORD_POLICY_MESSAGE, getPasswordPolicyError } from "../utils/passwordPolicy.js";
 
+const updateMeValidation = [
+    body().custom((value) => {
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+            throw new Error("Profile data must be an object");
+        }
+
+        const allowedFields = new Set([
+            "first_name",
+            "last_name",
+            "phone",
+            "birth_date",
+            "position",
+            "company",
+            "department",
+            "role",
+        ]);
+        if (Object.keys(value).some((field) => !allowedFields.has(field))) {
+            throw new Error("Profile data contains an unsupported field");
+        }
+
+        if (!["first_name", "last_name", "phone", "birth_date", "position", "company", "department"]
+            .some((field) => Object.prototype.hasOwnProperty.call(value, field))) {
+            throw new Error("Provide at least one profile field to update");
+        }
+
+        return true;
+    }),
+
+    body("first_name")
+        .optional()
+        .isString().withMessage("First name must be text")
+        .bail()
+        .trim()
+        .customSanitizer((value) => value.replace(/\s+/g, " "))
+        .isLength({ min: 2, max: 100 }).withMessage("First name must be between 2 and 100 characters")
+        .matches(personNamePattern).withMessage("First name can contain letters, spaces, apostrophes, periods and hyphens only"),
+
+    body("last_name")
+        .optional()
+        .isString().withMessage("Last name must be text")
+        .bail()
+        .trim()
+        .customSanitizer((value) => value.replace(/\s+/g, " "))
+        .isLength({ min: 2, max: 100 }).withMessage("Last name must be between 2 and 100 characters")
+        .matches(personNamePattern).withMessage("Last name can contain letters, spaces, apostrophes, periods and hyphens only"),
+
+    body("phone")
+        .optional({ nullable: true })
+        .isString().withMessage("Phone number must be text")
+        .bail()
+        .custom((value, { req }) => {
+            try {
+                req.body.phone = normalizeIndianPhone(value);
+                return true;
+            } catch {
+                return false;
+            }
+        }).withMessage("Enter a valid 10-digit Indian mobile number"),
+
+    body("birth_date")
+        .optional({ nullable: true })
+        .isISO8601({ strict: true, strictSeparator: true })
+        .withMessage("Enter a valid birth date"),
+
+    body("position")
+        .optional({ nullable: true })
+        .isString().withMessage("Position must be text")
+        .bail()
+        .trim()
+        .isLength({ max: 255 }).withMessage("Position must be 255 characters or fewer"),
+
+    body("company")
+        .optional({ nullable: true })
+        .isString().withMessage("Company must be text")
+        .bail()
+        .trim()
+        .isLength({ max: 255 }).withMessage("Company must be 255 characters or fewer"),
+
+    body("department")
+        .optional({ nullable: true, checkFalsy: true })
+        .isUUID().withMessage("Department must be a valid ID"),
+
+    body("role")
+        .optional()
+        .custom((value, { req }) => value === req.user?.role)
+        .withMessage("Role cannot be changed through profile updates"),
+]
+
 const registerValidation = [
     body("first_name")
         .trim()
@@ -56,6 +144,7 @@ const registerValidation = [
         .isISO8601()
         .withMessage("Invalid birth date"),
 ]
+
 
 const loginValidation = [
     body("email")
@@ -137,5 +226,6 @@ export{
     loginValidation,
     changePassValidation,
     resetPassValidation,
-    setAuthWaysValidation
+    setAuthWaysValidation,
+    updateMeValidation,
 }

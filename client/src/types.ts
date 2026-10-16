@@ -77,6 +77,7 @@ export interface User {
     role: "super_admin" | "admin" | "user";
     last_login: Date | string | null;
     organization_id?: string | null;
+    organization_name?: string | null;
     features: FeaturesDto | null,
     slug: string | null;
     company?: string;

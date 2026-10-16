@@ -2,6 +2,7 @@ import express from "express";
 import {protect} from "../middlewares/authmiddleware.js";
 import { authorize } from "../middlewares/authoriseRoleMiddleware.js";
 import validate from "../middlewares/validate.js";
+import { preScheduleValidations } from "../validations/employeeValidations.js";
 
 import { chekIsApprove, submitApproval,
     preSchedule,
@@ -21,8 +22,8 @@ router.get("/is-approve/:appointment_id", chekIsApprove)
 router.post("/is-approve/:appointment_id", submitApproval)
 router.post("/preschedule/portal/otp/send", protect, authorize("admin", "user"), sendPortalPreScheduleOtp)
 router.post("/preschedule/portal/otp/verify", protect, authorize("admin", "user"), verifyPortalPreScheduleOtp)
-router.post("/preschedule/portal/:slug", protect, authorize("admin", "user"), preScheduleFromPortal)
-router.post("/preschedule/:slug", preSchedule)
+router.post("/preschedule/portal/:slug", protect, authorize("admin", "user"), preScheduleValidations, validate, preScheduleFromPortal)
+router.post("/preschedule/:slug", preScheduleValidations, validate, preSchedule)
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp);
 router.get(

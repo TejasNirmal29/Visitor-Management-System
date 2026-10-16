@@ -27,7 +27,7 @@ function MenuCard({ item }: MenuCardProps) {
             </span>
           )}
           <div
-            className={`w-14 h-14 lg:w-16 lg:h-16 rounded-2xl flex items-center justify-center ${item.bg} shadow-md transition-transform duration-200 group-hover:scale-110`}
+            className={`w-14 h-14 rounded-2xl flex items-center justify-center ${item.bg} shadow-md transition-transform duration-200 group-hover:scale-110`}
           >
             <Icon size={35} color="white" strokeWidth={1.5} />
           </div>
@@ -48,7 +48,7 @@ interface DashHomeCardProp {
 export default function DashHomeCard({ tasks = [] }: DashHomeCardProp) {
   return (
     <main className="flex-1 flex items-center justify-center lg:px-6 pb-6">
-      <div className="w-full max-w-180 grid gap-3 lg:gap-5 grid-cols-2 md:grid-cols-3">
+      <div className="w-full max-w-170 grid gap-3 grid-cols-2 md:grid-cols-3">
         {tasks.map((item) => (
           <MenuCard key={item.key} item={item} />
         ))}

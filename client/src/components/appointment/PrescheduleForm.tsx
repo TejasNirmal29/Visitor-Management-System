@@ -249,7 +249,19 @@ export default function PreScheduleForm() {
 
     // Form submission
     const onSubmit = async (data: FormValues) => {
-        if (!date || !time || (!isOtherHost && !selectedEmployee?.email)) return;
+        if (!date || !time) {
+            toast.error("Choose an appointment date and time.");
+            return;
+        }
+        if (!isOtherHost && !selectedEmployee?.email) {
+            toast.error("Select the employee the visitors are meeting.");
+            return;
+        }
+        const appointmentDate = new Date(`${format(date, "yyyy-MM-dd")}T${time}`);
+        if (Number.isNaN(appointmentDate.getTime()) || appointmentDate.getTime() <= Date.now()) {
+            toast.error("Choose a future appointment date and time.");
+            return;
+        }
         if (isOtherHost) {
             setOtherHostTouched({ name: true, phone: true, email: true });
             const isNameValid = validateOtherHostField("name", otherHost.name);
@@ -266,9 +278,7 @@ export default function PreScheduleForm() {
         //     return;
         // }
 
-        const date_time = new Date(
-            `${format(date, "yyyy-MM-dd")}T${time}`
-        ).toISOString();
+        const date_time = appointmentDate.toISOString();
 
         try {
             const result = await preScheduleVisitor({

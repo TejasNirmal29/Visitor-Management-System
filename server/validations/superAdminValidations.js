@@ -98,12 +98,7 @@ export const addOrganizationValidator = [
     .isLength({ min: 2, max: 255 })
     .withMessage("Organization name must be between 2 and 255 characters"),
 
-  body("phone")
-    .trim()
-    .notEmpty()
-    .withMessage("Phone number is required")
-    .isMobilePhone("any")
-    .withMessage("Invalid phone number"),
+  validIndianPhone(),
 
   body("email")
     .trim()
@@ -355,11 +350,7 @@ export const updateOrganizationValidator = [
     .isLength({ min: 2, max: 255 })
     .withMessage("Contact person must be between 2 and 255 characters"),
 
-  body("phone")
-    .optional()
-    .isMobilePhone("any")
-    .withMessage("Invalid phone number"),
-
+  validIndianPhone().optional({ checkFalsy: true }),
   body("email")
     .optional()
     .isEmail()
@@ -405,7 +396,7 @@ export const updateOrganizationValidator = [
 export const updateMyOrganizationValidators = [
   body("name").trim().isLength({ min: 2, max: 255 }).withMessage("Organization name must be between 2 and 255 characters"),
   body("email").trim().isEmail().withMessage("Enter a valid organization email").normalizeEmail(),
-  body("phone").trim().isLength({ min: 7, max: 20 }).matches(/^[+()\d .-]+$/).withMessage("Enter a valid organization phone number"),
+  validIndianPhone(),
   body("address").optional({ checkFalsy: true }).trim().isLength({ max: 1000 }).withMessage("Address is too long"),
   body("city").trim().notEmpty().withMessage("City is required"),
   body("state").trim().notEmpty().withMessage("State is required"),

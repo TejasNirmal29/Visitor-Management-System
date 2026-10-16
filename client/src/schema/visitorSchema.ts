@@ -22,17 +22,18 @@ function validateOtherHost(values: {
 export const visitorFieldsSchema = z.object({
   first_name: personNameSchema("First name"),
   last_name: personNameSchema("Last name"),
-  phone: z.string().trim().min(10, "Enter a valid phone number").transform(normalizePhoneInput),
-  email: z.string().min(1, "Email is required").email("Invalid email"),
-  position: z.string(),
-  company: z.string().min(1, "Company is required"),
+  phone: z.string().trim().min(1, "Phone number is required").transform(normalizePhoneInput)
+    .refine((value) => /^\+?\d{10,15}$/.test(value), "Enter a valid phone number with 10–15 digits"),
+  email: z.string().trim().min(1, "Email is required").email("Enter a valid email address"),
+  position: z.string().trim().max(255, "Position must be 255 characters or fewer"),
+  company: z.string().trim().min(1, "Company is required").max(255, "Company must be 255 characters or fewer"),
   is_laptop: z.boolean(),
-  purpose: z.string().optional(),
-  make: z.string().optional(),
-  model: z.string().optional(),
-  serial_no: z.string().optional(),
+  purpose: z.string().trim().max(255, "Purpose must be 255 characters or fewer").optional(),
+  make: z.string().trim().max(255, "Laptop make must be 255 characters or fewer").optional(),
+  model: z.string().trim().max(255, "Laptop model must be 255 characters or fewer").optional(),
+  serial_no: z.string().trim().max(255, "Laptop serial number must be 255 characters or fewer").optional(),
   is_vehicle: z.boolean().optional(),
-  vehicle_no: z.string().optional(),
+  vehicle_no: z.string().trim().max(32, "Vehicle number must be 32 characters or fewer").optional(),
   employee_id: z.string().min(1, "Employee is required"),
   other_person_name: z.string().optional(),
   other_person_phone: z.string().optional(),
@@ -48,7 +49,12 @@ const normalizeOtherHost = <T extends { employee_id: string; other_person_name?:
 });
 
 export const visitorSchema = visitorFieldsSchema
-  .superRefine(validateOtherHost)
+  .superRefine((values, context) => {
+    validateOtherHost(values, context);
+    if (values.is_vehicle && !values.vehicle_no?.trim()) {
+      context.addIssue({ code: "custom", path: ["vehicle_no"], message: "Enter a vehicle number" });
+    }
+  })
   .transform(normalizeOtherHost);
 
 export const walkinSchema = visitorFieldsSchema.extend({

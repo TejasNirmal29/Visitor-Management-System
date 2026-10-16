@@ -1012,8 +1012,10 @@ export default function CheckIn() {
             setVisitorOtpSent(true);
             setVisitorResendTimer(30);
             toast.success("Verification code sent. Enter it to verify the visitor’s email.");
-        } catch {
-            toast.error("Could not send the verification code. Check the email address and try again.");
+        } catch(err) {
+             console.error(err);
+      const message = (err as { data?: { message?: string } })?.data?.message || "Could not save employee. Please try again.";
+            toast.error(message);
         }
     };
 
