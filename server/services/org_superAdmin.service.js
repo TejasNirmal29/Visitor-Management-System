@@ -259,7 +259,14 @@ const addEmployeeService = async (
   const normalizedEmail = String(email ?? "").trim().toLowerCase();
   const userExist = await userExistbyemailService(normalizedEmail);
 
-  if (userExist.length) {
+  const userWithSamePhone = await sql`
+    SELECT * FROM "Users" 
+    WHERE phone=${phone}
+  `;
+
+  // if(userWithSamePhone) throw new ApiError(409, "Employee already exists.");
+
+  if (userExist.length || userWithSamePhone) {
     const audit_data = {
       ip: ip,
       action: "add_employee",
@@ -280,7 +287,7 @@ const addEmployeeService = async (
       },
     };
     await auditService(audit_data, user.organization_id);
-    throw new ApiError(409, "Employee already exists");
+    throw new ApiError(409, "Employee with email or phone already exists");
   }
 
   if (department) {

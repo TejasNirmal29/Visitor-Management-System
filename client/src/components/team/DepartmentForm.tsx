@@ -20,6 +20,7 @@ import { CustomInputField, SelectField } from "../form/FormFields";
 import { Building, Loader2, Trash2 } from "lucide-react";
 import { Button } from "../ui/button";
 import { useAddDepartmentMutation, useDeleteDepartmentMutation } from "@/lib/features/employee/employeeApi";
+import { toast } from "sonner";
 
 const departmentSchema = z.object({
     name: z.string().min(2, "Department is required"),
@@ -82,9 +83,11 @@ export default function DepartmentForm({
             await addDepartment(data).unwrap();
             reset();
             onClose(false)
-        } catch {
+            toast.success("Department added successfully.");
+        } catch(error) {
+            const message = (error as { data?: { message?: string } })?.data?.message || "Could not save department. Please try again.";
             console.error("Error while adding a department.");
-
+            toast.error(message);
         }
 
     }
@@ -103,12 +106,14 @@ export default function DepartmentForm({
             });
 
             onClose(false);
-
-        } catch (err) {
+            toast.success("Department deleted successfully.");
+        } catch (error) {
+            const message = (error as { data?: { message?: string } })?.data?.message || "Could not delete department. Please try again.";
             console.error(
                 "error while deleting department.",
-                err
+                error
             );
+            toast.error(message);
         }
     };
 

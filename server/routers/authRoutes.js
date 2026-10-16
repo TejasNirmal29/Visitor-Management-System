@@ -34,7 +34,7 @@ import {
     changePassValidation,
     resetPassValidation,
     setAuthWaysValidation,
-
+    updateMeValidation,
 } from "../validations/authValidations.js";
 
 const router = express.Router();
@@ -52,7 +52,14 @@ router.post("/signin", loginValidation, validate, loginUser)
 router.post("/signout", protect, logoutUser);
 router.post("/sessions/revoke", protect, revokeSessions);
 router.post("/change-password", protect, changePassValidation, validate, changePassword)
-router.put("/update-me", protect, authorize("super_admin", "admin", "user", "employee", "receptionist"), updateMe)
+router.put(
+    "/update-me",
+    protect,
+    authorize("super_admin", "admin", "user", "employee", "receptionist"),
+    updateMeValidation,
+    validate,
+    updateMe,
+)
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp)
 router.post("/otp-verify", verifyOTP)

@@ -194,9 +194,10 @@ export default function EmployeeForm({
     } catch (error) {
       console.error(error);
       const message = (error as { data?: { message?: string } })?.data?.message || "Could not save employee. Please try again.";
-      if (/phone/i.test(message)) setError("phone", { type: "server", message });
-      else if (/email/i.test(message)) setError("email", { type: "server", message });
-      else toast.error(message);
+      // if (/phone/i.test(message)) setError("phone", { type: "server", message });
+      // else if (/email/i.test(message)) setError("email", { type: "server", message });
+      // else 
+      toast.error(message);
     }
   };
 

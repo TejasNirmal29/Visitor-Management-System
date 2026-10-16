@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router-dom";
-import { LogOut } from "lucide-react";
+import { LogOut, Settings as SettingsIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -13,13 +13,18 @@ import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { useSelector } from "react-redux";
-import { homePathForRole, ROLES } from "@/contants";
+import { homePathForRole } from "@/contants";
 import { useSignOutMutation } from "@/lib/features/auth/authApi";
+import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
 
 export default function Header() {
   const user = useSelector(selectUser);
   const [signOut] = useSignOutMutation();
   const navigate = useNavigate();
+  const { data: organization } = useGetMyOrganizationQuery(undefined, {
+    skip: !user?.organization_id || user.role === "super_admin",
+  });
+  const organizationName = organization?.name || user?.organization_name;
 
   const handleLogout = async () => {
     try {
@@ -29,11 +34,6 @@ export default function Header() {
       console.error("Error while logging out: ", err);
     }
   };
-
-  const roleLabel =
-    user?.role && user.role in ROLES
-      ? ROLES[user.role as keyof typeof ROLES].text
-      : user?.role;
 
   return (
     <div className="bg-zinc-100 sticky top-0 z-50">
@@ -61,8 +61,15 @@ export default function Header() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" className="flex h-auto items-center gap-2 px-2 py-1.5 text-white hover:bg-white/10 hover:text-white">
-                <span className="hidden sm:block text-sm font-semibold tracking-wide">
-                  {user ? `${user.first_name} ${user.last_name} (${roleLabel})` : "Admin Manager"}
+                <span className="hidden min-w-0 text-right leading-tight sm:flex sm:flex-col">
+                  <span className="max-w-48 truncate text-sm font-semibold tracking-wide">
+                    {user ? `${user.first_name} ${user.last_name}` : "Admin Manager"}
+                  </span>
+                  {organizationName && (
+                    <span className="max-w-48 truncate text-xs text-white/75">
+                      {organizationName}
+                    </span>
+                  )}
                 </span>
                 <Avatar className="size-9">
                   <AvatarFallback className="border-2 border-orange-200 bg-amber-500 font-bold text-maroon">
@@ -73,7 +80,13 @@ export default function Header() {
               </Button>
             </DropdownMenuTrigger>
 
-            <DropdownMenuContent align="end" className="w-44 mt-2">
+            <DropdownMenuContent align="end" className="mt-2 w-48">
+              <DropdownMenuItem asChild>
+                <Link to={`${homePathForRole(user?.role)}/settings`}>
+                  <SettingsIcon className="mr-2 h-4 w-4" />
+                  <span>Settings</span>
+                </Link>
+              </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={handleLogout}
                 className="text-red-500 focus:text-red-600"

@@ -1,5 +1,4 @@
 import {
-  ArrowLeft,
   User,
   Lock,
   CalendarDays,
@@ -7,8 +6,8 @@ import {
   CreditCard,
   ShieldCheck,
 } from "lucide-react";
-import { Link } from "react-router-dom";
 import { useMemo, useState, lazy, Suspense } from "react";
+import AdminSubHeader from "@/components/AdminSubHeader";
 
 const Profile = lazy(() => import("./Profile"));
 const ChangePassword = lazy(() => import("./ChangePassword"));
@@ -20,7 +19,6 @@ const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
 import { useSelector } from "react-redux";
 import { useSearchParams } from "react-router-dom";
 import { selectUser } from "@/lib/features/auth/authSlice";
-import { homePathForRole } from "@/contants";
 
 type SectionKey =
   | "profile"
@@ -93,26 +91,16 @@ export default function Settings() {
 
   return (
     <section>
-      <div className="h-auto sm:h-18 px-4 sm:px-10 py-3 sm:py-0 flex gap-3 sm:gap-4 items-center shadow-md">
-        <Link
-          to={homePathForRole(user?.role)}
-          className="bg-gold hover:bg-gold-dark p-2 rounded-full shrink-0"
-        >
-          <ArrowLeft size={18} className="text-maroon" />
-        </Link>
-
-        <div className="-space-y-1 min-w-0">
-          <h1 className="text-base sm:text-lg truncate">Settings</h1>
-
-          <p className="text-xs sm:text-sm text-gray-500 leading-tight">
-            {isOrgAdmin
-              ? "Manage your account and organization settings."
-              : isSuperAdmin
-                ? "Manage your account and platform settings."
-                : "Manage your account settings."}
-          </p>
-        </div>
-      </div>
+      <AdminSubHeader
+        showBack
+        to={user?.role === "super_admin" ? "/admin" : user?.role === "admin" ? "/org" : "/user"}
+        heading="Settings"
+        subh={isOrgAdmin
+          ? "Manage your account and organization settings."
+          : isSuperAdmin
+            ? "Manage your account and platform settings."
+            : "Manage your account settings."}
+      />
 
       <div className="flex flex-col lg:flex-row gap-4 sm:gap-6 mt-8 px-4 sm:px-6 lg:px-10">
         <aside className="w-full lg:w-64 shrink-0">

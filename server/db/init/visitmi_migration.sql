@@ -319,6 +319,10 @@ CREATE TABLE IF NOT EXISTS public."Departments" (
 );
 ALTER TABLE public."Departments" ADD COLUMN IF NOT EXISTS organization_id uuid;
 
+CREATE UNIQUE INDEX IF NOT EXISTS "Departments_organization_name_key"
+    ON public."Departments" (organization_id, LOWER(name))
+    WHERE organization_id IS NOT NULL AND name IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS public."Employee" (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,

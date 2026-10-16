@@ -25,13 +25,18 @@ const staffCheckInRoles = authorize("admin", "user", "receptionist");
 const referenceQuery = [query("reference").trim().isLength({ min: 1, max: 255 })];
 const otpBody = [body("otp").trim().isLength({ min: 6, max: 6 }).isNumeric()];
 const prescheduledCheckInBody = [
-  body("visitor_otp").trim().isLength({ min: 6, max: 6 }).isNumeric(),
-  body("is_laptop").isBoolean(),
-  body("is_vehicle").isBoolean(),
-  body("make").optional({ checkFalsy: true }).isString().isLength({ max: 120 }),
-  body("model").optional({ checkFalsy: true }).isString().isLength({ max: 120 }),
-  body("serial_no").optional({ checkFalsy: true }).isString().isLength({ max: 120 }),
-  body("vehicle_no").optional({ checkFalsy: true }).isString().isLength({ max: 32 }),
+  body("visitor_otp").isString().trim().matches(/^\d{6}$/).withMessage("Enter the 6-digit visitor verification code"),
+  body("is_laptop").isIn(["true", "false"]).withMessage("Laptop declaration must be true or false"),
+  body("is_vehicle").isIn(["true", "false"]).withMessage("Vehicle declaration must be true or false"),
+  body("make").optional({ checkFalsy: true }).isString().trim().isLength({ max: 255 }).withMessage("Laptop make must be 255 characters or fewer"),
+  body("model").optional({ checkFalsy: true }).isString().trim().isLength({ max: 255 }).withMessage("Laptop model must be 255 characters or fewer"),
+  body("serial_no").optional({ checkFalsy: true }).isString().trim().isLength({ max: 255 }).withMessage("Laptop serial number must be 255 characters or fewer"),
+  body("vehicle_no")
+    .custom((value, { req }) => req.body.is_vehicle !== "true" || (typeof value === "string" && value.trim().length > 0))
+    .withMessage("Enter a vehicle number when registering a vehicle"),
+  body("vehicle_no")
+    .optional({ checkFalsy: true })
+    .isString().trim().isLength({ max: 32 }).withMessage("Vehicle number must be 32 characters or fewer"),
 ];
 
 router.get("/visitors/search", protect, staffCheckInRoles, searchReceptionistVisitors);

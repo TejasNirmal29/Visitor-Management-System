@@ -235,7 +235,8 @@ export default function Profile() {
         } catch (err) {
 
             console.error(err);
-            toast.error("Could not update your profile. Please check the form and try again.");
+      const message = (err as { data?: { message?: string } })?.data?.message || "Could not update your profile. Please try again.";
+            toast.error(message);
         }
     };
 
