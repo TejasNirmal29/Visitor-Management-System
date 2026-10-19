@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
 import {
@@ -64,6 +64,7 @@ import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import type { Department } from "@/lib/features/visitor-check-in/visitorApi";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
+import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 import { employeeVehicleNumberSchema } from "@/schema/staffFields";
 import { notify as toast } from "@/lib/utils/toasts";
 
@@ -102,12 +103,22 @@ export default function EmployeeForm({
     skip: !organizationId,
   });
   const organizationName = organization?.name?.trim() || user?.company || "";
+  const { data: branchResponse } = useGetOrganizationBranchesQuery();
+  const activeBranches = (branchResponse?.data?.branches ?? []).filter((branch) => branch.is_active);
+  const [branchId, setBranchId] = useState(user?.branch_id ?? "");
+  const [usualGateId, setUsualGateId] = useState("");
+  const selectedBranch = activeBranches.find((branch) => branch.id === branchId);
+  const activeBranchGates = (selectedBranch?.gates ?? []).filter((gate) => gate.is_active);
+  useEffect(() => {
+    if (user?.branch_id && branchId !== user.branch_id) setBranchId(user.branch_id);
+    else if (!branchId && activeBranches.length === 1) setBranchId(activeBranches[0].id);
+  }, [activeBranches.length, activeBranches[0]?.id, branchId, user?.branch_id]);
   const employeeNameParts = employee?.full_name?.trim().split(/\s+/) || [];
 
   const {
     control,
     handleSubmit,
-    setError,
+    watch,
   } = useForm<EmployeeFormValues>({
     resolver: zodResolver(
       employeeSchema
@@ -123,6 +134,7 @@ export default function EmployeeForm({
       role: isEdit ? employee?.role || "employee" : "employee",
     },
   });
+  const selectedAccountType = watch("role") || "employee";
 
   const [
     addEmployee,
@@ -163,8 +175,14 @@ export default function EmployeeForm({
       role: values.role || "employee",
       company: organizationName || "Organization",
       ...(!isEdit && { vehicles: pendingVehicles }),
+      ...(!isEdit && branchId && { branch_id: branchId }),
+      ...(!isEdit && selectedAccountType === "user" && usualGateId && { gate_ids: [usualGateId] }),
     };
     try {
+      if (!isEdit && activeBranches.length > 1 && !branchId) {
+        toast.error("Choose a branch for this team member.");
+        return;
+      }
       let employeeUserId = employee?.id;
       if (
         isEdit &&
@@ -380,14 +398,49 @@ export default function EmployeeForm({
 
             <SelectField<EmployeeFormValues>
               name="role"
-              label="Role (optional)"
+              label="Account type"
               control={control}
-              required={false}
+              required
               options={[
-                { label: "Employee", value: "employee" },
-                { label: "User", value: "user" },
+                { label: "Employee profile · no sign-in", value: "employee" },
+                { label: "User account · can sign in", value: "user" },
               ]}
             />
+            <p className="-mt-3 text-xs text-muted-foreground">Choose whether this person needs their own dashboard login.</p>
+
+            {!isEdit && activeBranches.length > 1 && (
+              <label className="block space-y-1 text-sm font-medium">
+                Branch <span className="text-red-600">*</span>
+                <select
+                  aria-label="Employee branch"
+                  className="h-10 w-full rounded-md border bg-white px-3 text-sm font-normal"
+                  value={branchId}
+                  disabled={Boolean(user?.branch_id)}
+                  onChange={(event) => { setBranchId(event.target.value); setUsualGateId(""); }}
+                  required
+                >
+                  {!user?.branch_id && <option value="">Choose a branch</option>}
+                  {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                </select>
+                <span className="block text-xs font-normal text-muted-foreground">This person will be added to this branch automatically.</span>
+              </label>
+            )}
+
+            {!isEdit && selectedAccountType === "user" && activeBranchGates.length > 0 && (
+              <label className="block space-y-1 text-sm font-medium">
+                Usual check-in gate (optional)
+                <select
+                  aria-label="Usual check-in gate"
+                  className="h-10 w-full rounded-md border bg-white px-3 text-sm font-normal"
+                  value={usualGateId}
+                  onChange={(event) => setUsualGateId(event.target.value)}
+                >
+                  <option value="">No usual gate</option>
+                  {activeBranchGates.map((gate) => <option key={gate.id} value={gate.id}>{gate.name}</option>)}
+                </select>
+                <span className="block text-xs font-normal text-muted-foreground">This sets their usual gate; they can still check in visitors at other branch gates.</span>
+              </label>
+            )}
 
             <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">
               <div className="flex items-start justify-between gap-3">
@@ -395,7 +448,7 @@ export default function EmployeeForm({
                   <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900"><CarFront className="h-4 w-4 text-maroon" />Employee vehicles</h3>
                   <p className="mt-1 text-xs text-slate-500">Register one or more vehicles assigned to this employee.</p>
                 </div>
-                <Button type="button" variant="outline" size="sm" onClick={() => handleVehicleDialogOpenChange(true)}><Plus className="mr-1 h-4 w-4" />Add vehicle</Button>
+                {user?.role === "admin" && <Button type="button" variant="outline" size="sm" onClick={() => handleVehicleDialogOpenChange(true)}><Plus className="mr-1 h-4 w-4" />Add vehicle</Button>}
               </div>
               {vehicleSaveMessage && <p className="mt-3 text-xs font-medium text-emerald-700">{vehicleSaveMessage}</p>}
               {isEdit && <div className="mt-3 space-y-2">

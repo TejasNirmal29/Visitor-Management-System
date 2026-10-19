@@ -32,15 +32,13 @@ export default function DashHome() {
       return PLATFORM_SUPER_ADMIN_TASKS;
     }
     if (role === "admin") return ORG_ADMIN_TASKS;
+    if (user?.branch_access_role === "branch_admin") {
+      return ORG_ADMIN_TASKS
+        .filter((task) => task.key !== "audit")
+        .map((task) => ({ ...task, path: task.path.replace("/org", "/user") }));
+    }
     return RECEPTIONIST_TASKS;
-  }, [role]);
-
-  const subtitle =
-    role === "super_admin"
-      ? "Manage organizations, plans and platform overview."
-      : role === "admin"
-        ? "Manage visitors, team, analytics and organization settings."
-        : "Create walk-in appointment";
+  }, [role, user?.branch_access_role]);
 
   const [
     birthdayNotification,
@@ -88,12 +86,6 @@ export default function DashHome() {
   `
       }}
     >
-      <div className="text-center mb-10">
-        <p className="text-white/70 text-lg lg:text-xl mt-2 leading-6 tracking-tight">
-          {subtitle}
-        </p>
-      </div>
-
       <DashHomeCard tasks={tasks} />
 
       {birthdayNotification.length > 0 && (

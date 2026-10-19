@@ -26,6 +26,7 @@ function planToFormValues(plan: Plan): PlanFormValues {
     display_order: plan.display_order,
     no_org_admins: plan.no_org_admins ?? "",
     no_users: plan.no_users ?? "",
+    no_branches: plan.no_branches ?? "",
     no_visitors: plan.no_visitors ?? "",
     storage_gb: plan.storage_gb ?? "",
     support: plan.support,

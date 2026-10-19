@@ -2,16 +2,29 @@ import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
 import { auditService } from "./audit.service.js";
 
+const branchAppointmentAccess = (user) => sql`(
+  ${user.role === "admin"}
+  OR (
+    (${user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${user.branch_id ?? null}::uuid)
+    AND EXISTS (
+      SELECT 1 FROM "BranchMemberships" bm
+      WHERE bm.user_id = ${user.id} AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+    )
+  )
+)`;
+
 const setPassIdService = async (appointment_id, data, user) => {
   const pass_id = typeof data?.pass_id === "string" ? data.pass_id.trim() : "";
   if (!pass_id) throw new ApiError(400, "Visit pass ID is required");
   if (pass_id.length > 255) throw new ApiError(400, "Visit pass ID must be 255 characters or fewer");
   if (!user?.organization_id) throw new ApiError(403, "Organization access required");
+  const access = branchAppointmentAccess(user);
   const [amp] = await sql`
-        UPDATE "Appointments" 
+        UPDATE "Appointments" a
         SET "pass_id" = ${pass_id}
         WHERE id = ${appointment_id}
           AND organization_id = ${user.organization_id}
+          AND ${access}
           AND is_approve IS TRUE
           AND COALESCE(is_rejected, FALSE) IS FALSE
           AND check_out IS NULL
@@ -24,10 +37,11 @@ const setPassIdService = async (appointment_id, data, user) => {
   // The conditional UPDATE is atomic: concurrent assignments cannot replace
   // the first saved pass ID. Distinguish stale clients from missing/foreign rows.
   const [current] = await sql`
-    SELECT id, pass_id, is_approve, is_rejected, check_out
-    FROM "Appointments"
-    WHERE id = ${appointment_id}
-      AND organization_id = ${user.organization_id}
+    SELECT a.id, a.pass_id, a.is_approve, a.is_rejected, a.check_out
+    FROM "Appointments" a
+    WHERE a.id = ${appointment_id}
+      AND a.organization_id = ${user.organization_id}
+      AND ${access}
   `;
   if (!current) throw new ApiError(404, "Appointment not found");
   if (current.is_rejected) throw new ApiError(409, "Rejected appointments cannot be issued visit passes.");
@@ -41,13 +55,15 @@ const setPassIdService = async (appointment_id, data, user) => {
 
 const checkOutService = async (appointment_id, user, ip) => {
   if (!user?.organization_id) throw new ApiError(403, "Organization access required");
+  const access = branchAppointmentAccess(user);
   const date_time = new Date();
 
   const [amp] = await sql`
-        UPDATE "Appointments" 
+        UPDATE "Appointments" a
         SET "check_out" = ${date_time}
         WHERE id = ${appointment_id}
           AND organization_id = ${user.organization_id}
+          AND ${access}
           AND check_out IS NULL
           AND is_approve IS TRUE
           AND NULLIF(BTRIM(pass_id), '') IS NOT NULL
@@ -56,10 +72,11 @@ const checkOutService = async (appointment_id, user, ip) => {
 
   if (!amp) {
     const [current] = await sql`
-      SELECT id, is_approve, pass_id, check_out
-      FROM "Appointments"
-      WHERE id = ${appointment_id}
-        AND organization_id = ${user.organization_id}
+      SELECT a.id, a.is_approve, a.pass_id, a.check_out
+      FROM "Appointments" a
+      WHERE a.id = ${appointment_id}
+        AND a.organization_id = ${user.organization_id}
+        AND ${access}
     `;
     if (!current) throw new ApiError(404, "Appointment not found");
     const failureMessage = current.check_out
@@ -91,9 +108,10 @@ const checkOutService = async (appointment_id, user, ip) => {
 
 const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
   if (!user?.organization_id) throw new ApiError(403, "Organization access required");
+  const access = branchAppointmentAccess(user);
   const [amp] = await sql`
     WITH updated AS (
-      UPDATE "Appointments"
+      UPDATE "Appointments" AS a
       SET 
         "is_approve" = ${is_approve},
         "is_rejected" = ${!is_approve},
@@ -103,6 +121,7 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
         END
       WHERE "id" = ${appointment_id}
       AND organization_id = ${user.organization_id}
+      AND ${access}
       AND COALESCE("is_approve", FALSE) = FALSE
       AND COALESCE("is_rejected", FALSE) = FALSE
       AND "check_out" IS NULL

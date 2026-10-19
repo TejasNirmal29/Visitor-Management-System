@@ -102,6 +102,9 @@ const checkInService = async (
     idempotency_key = null,
     request_fingerprint = null,
     update_visitor_profile = "false",
+    update_visitor_email = "false",
+    branch_id = null,
+    gate_id = null,
     purpose = null,
     loggedin_user,
   },
@@ -206,6 +209,42 @@ const checkInService = async (
   const isUserOnlyHost = !isOtherPerson && !employee.employee_id;
 
   const createAppointment = async (tx) => {
+    const [branch] = branch_id
+      ? await tx`SELECT id FROM "Branches" WHERE id = ${branch_id} AND organization_id = ${org_plan.organization_id} AND is_active IS TRUE`
+      : loggedin_user && loggedin_user.role !== "admin"
+        ? await tx`
+            SELECT b.id FROM "BranchMemberships" bm
+            JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
+            WHERE bm.user_id = ${loggedin_user.id} AND bm.organization_id = ${org_plan.organization_id}
+              AND b.is_active IS TRUE
+            ORDER BY b.created_at, b.id LIMIT 1
+          `
+        : await tx`SELECT id FROM "Branches" WHERE organization_id = ${org_plan.organization_id} AND is_active IS TRUE ORDER BY created_at, id LIMIT 1`;
+    if (!branch) throw new ApiError(400, "Select an active branch in this organization.");
+    let branchMembership = null;
+    if (loggedin_user && loggedin_user.role !== "admin") {
+      if (loggedin_user.branch_id && String(branch.id) !== String(loggedin_user.branch_id)) {
+        throw new ApiError(403, "You do not have access to check in visitors at this branch.");
+      }
+      [branchMembership] = await tx`
+        SELECT access_role FROM "BranchMemberships"
+        WHERE user_id = ${loggedin_user.id} AND organization_id = ${org_plan.organization_id} AND branch_id = ${branch.id}
+      `;
+      if (!branchMembership) throw new ApiError(403, "You do not have access to check in visitors at this branch.");
+      if (!isOtherPerson && employee?.user_id) {
+        const [hostMembership] = await tx`
+          SELECT 1 FROM "BranchMemberships"
+          WHERE user_id = ${employee.user_id}
+            AND organization_id = ${org_plan.organization_id}
+            AND branch_id = ${branch.id}
+        `;
+        if (!hostMembership) throw new ApiError(404, "The selected host is not assigned to this branch.");
+      }
+    }
+    if (gate_id) {
+      const [gate] = await tx`SELECT id FROM "Gates" WHERE id = ${gate_id} AND branch_id = ${branch.id} AND organization_id = ${org_plan.organization_id} AND is_active IS TRUE`;
+      if (!gate) throw new ApiError(400, "Select an active gate for the chosen branch.");
+    }
     await reserveCheckInIdempotency(tx, {
       organizationId: org_plan.organization_id,
       key: idempotency_key,
@@ -218,7 +257,7 @@ const checkInService = async (
       SELECT * FROM "Visitors"
       WHERE organization_id = ${org_plan.organization_id}
         AND (
-          (${visitor_profile_id}::uuid IS NOT NULL AND id = ${visitor_profile_id}::uuid AND LOWER(email) = ${normalizedEmail})
+          (${visitor_profile_id}::uuid IS NOT NULL AND id = ${visitor_profile_id}::uuid)
           OR (${visitor_profile_id}::uuid IS NULL AND LOWER(email) = ${normalizedEmail})
         )
       ORDER BY created_at, id
@@ -226,6 +265,9 @@ const checkInService = async (
     `;
 
     if (visitor_profile_id && !visitorexist) throw new ApiError(404, "Visitor not found in this organization");
+    if (visitor_profile_id && visitorexist && visitorexist.email?.trim().toLowerCase() !== normalizedEmail && String(update_visitor_email).toLowerCase() !== "true") {
+      throw new ApiError(409, "Verify the visitor’s current email before updating this profile.");
+    }
 
     if (!visitorexist) {
       await tx`
@@ -277,20 +319,44 @@ const checkInService = async (
       visitor = { ...visitor, first_name, last_name, phone: normalizedVisitorPhone, position, company };
     }
 
+    if (visitorexist && String(update_visitor_email).toLowerCase() === "true" && visitor.email?.trim().toLowerCase() !== normalizedEmail) {
+      const [emailOwner] = await tx`
+        SELECT id FROM "Visitors"
+        WHERE organization_id = ${org_plan.organization_id}
+          AND lower(email) = ${normalizedEmail}
+          AND id <> ${visitor.id}
+        LIMIT 1
+      `;
+      if (emailOwner) throw new ApiError(409, "This email is already linked to another visitor profile in this organization.");
+      const [updatedEmail] = await tx`
+        UPDATE "Visitors"
+        SET email = ${normalizedEmail}
+        WHERE id = ${visitor.id}
+          AND organization_id = ${org_plan.organization_id}
+          AND lower(btrim(email)) = ${String(visitor.email ?? "").trim().toLowerCase()}
+        RETURNING id
+      `;
+      if (!updatedEmail) throw new ApiError(409, "Visitor profile changed. Verify the current email and try again.");
+      visitor = { ...visitor, email: normalizedEmail };
+      visitorProfileUpdated = true;
+    }
+
     const [appointment] = await tx`
       INSERT INTO "Appointments" (
         "employee_id", "visitor_id", "check_in", "date_time",
         "is_laptop", "make", "model", "serial_no",
         "is_vehicle", "vehicle_no", "visitor_company", "visitor_position",
         "visitor_img", "purpose", "schedule_by", "organization_id",
-        "other_person_name", "other_department", "other_person_phone", "other_person_email"
+        "other_person_name", "other_department", "other_person_phone", "other_person_email",
+        "branch_id", "gate_id"
       ) VALUES (
         ${employee.employee_id}, ${visitor.id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
         ${is_vehicle}, ${vehicle_no}, ${company}, ${position},
         ${photo_url}, ${purpose}, ${loggedInUserId}, ${org_plan.organization_id},
         ${isOtherPerson ? normalizedOtherPersonName : isUserOnlyHost ? `${employee.first_name} ${employee.last_name}`.trim() : null}, ${null},
-        ${isOtherPerson ? normalizedOtherPersonPhone : isUserOnlyHost ? String(employee.phone ?? "") : null}, ${isOtherPerson ? (other_person_email?.trim() || null) : isUserOnlyHost ? employee.email : null}
+        ${isOtherPerson ? normalizedOtherPersonPhone : isUserOnlyHost ? String(employee.phone ?? "") : null}, ${isOtherPerson ? (other_person_email?.trim() || null) : isUserOnlyHost ? employee.email : null},
+        ${branch.id}, ${gate_id || null}
       )
       RETURNING *
     `;
@@ -354,14 +420,38 @@ const getOrganizationDepartmentsService = async (organizationId) => {
   `;
 };
 
-const canAccessVisitorPhotoService = async (photoUrl, organizationId) => {
+const canAccessVisitorPhotoService = async (photoUrl, organizationOrUser) => {
+  const loginUser = typeof organizationOrUser === "object" && organizationOrUser !== null
+    ? organizationOrUser
+    : null;
+  const organizationId = loginUser?.organization_id ?? organizationOrUser;
   const [result] = await sql`
     SELECT EXISTS (
-      SELECT 1 FROM "Appointments"
-      WHERE organization_id = ${organizationId} AND visitor_img = ${photoUrl}
+      SELECT 1 FROM "Appointments" a
+      WHERE a.organization_id = ${organizationId} AND a.visitor_img = ${photoUrl}
+        AND (
+          ${!loginUser || loginUser.role === "admin" || !loginUser.id}
+          OR EXISTS (
+            SELECT 1 FROM "BranchMemberships" bm
+            WHERE bm.user_id = ${loginUser?.id ?? null}
+              AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+              AND (${loginUser?.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${loginUser?.branch_id ?? null}::uuid)
+          )
+        )
     ) OR EXISTS (
-      SELECT 1 FROM "Visitors"
-      WHERE organization_id = ${organizationId} AND photo = ${photoUrl}
+      SELECT 1 FROM "Visitors" v
+      WHERE v.organization_id = ${organizationId} AND v.photo = ${photoUrl}
+        AND (
+          ${!loginUser || loginUser.role === "admin" || !loginUser.id}
+          OR EXISTS (
+            SELECT 1 FROM "Appointments" a
+            JOIN "BranchMemberships" bm
+              ON bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+            WHERE a.organization_id = v.organization_id AND a.visitor_id = v.id
+              AND bm.user_id = ${loginUser?.id ?? null}
+              AND (${loginUser?.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${loginUser?.branch_id ?? null}::uuid)
+          )
+        )
     ) AS allowed
   `;
   return Boolean(result?.allowed);
@@ -401,6 +491,15 @@ const visitorInfoService = async (appointment_id, login_user) => {
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
     LEFT JOIN "Users" u ON u.id = v.user_id AND u.organization_id = a.organization_id
     WHERE a.id = ${appointment_id} AND a.organization_id = ${login_user.organization_id}
+      AND (
+        ${login_user.role === "admin" || !login_user.id}
+        OR EXISTS (
+          SELECT 1 FROM "BranchMemberships" bm
+          WHERE bm.user_id = ${login_user.id}
+            AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+            AND (${login_user.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${login_user.branch_id ?? null}::uuid)
+        )
+      )
   `;
 };
 

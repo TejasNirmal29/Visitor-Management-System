@@ -5,6 +5,8 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 
 import { Button } from "@/components/ui/button";
@@ -46,7 +48,7 @@ export default function Header() {
             height={40}
             loading="eager"
             decoding="async"
-            className="text-center mx-auto mb-2 bg-white rounded-full"
+            className="text-center mx-auto bg-white rounded-full"
           />
 
           <Link
@@ -54,20 +56,35 @@ export default function Header() {
             className="flex flex-col leading-tight"
           >
             <span className="font-bold text-white text-lg">VisitMI</span>
+            <p
+          className="
+                        text-[10px]
+                        text-center
+                        text-white
+                        font-semibold
+                        text-muted-foreground
+                    "
+        >
+          Powered by
+          <span className="text-gold"> Iravya</span>
+        </p>
           </Link>
         </div>
 
         <div className="flex items-center gap-3">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="flex h-auto items-center gap-2 px-2 py-1.5 text-white hover:bg-white/10 hover:text-white">
+              <Button
+                variant="ghost"
+                className="flex h-auto items-center gap-2 px-2 py-1.5 text-white shadow-none hover:border-transparent hover:bg-transparent hover:text-white hover:shadow-none aria-expanded:border-transparent aria-expanded:bg-transparent aria-expanded:text-white"
+              >
                 <span className="hidden min-w-0 text-right leading-tight sm:flex sm:flex-col">
                   <span className="max-w-48 truncate text-sm font-semibold tracking-wide">
                     {user ? `${user.first_name} ${user.last_name}` : "Admin Manager"}
                   </span>
                   {organizationName && (
                     <span className="max-w-48 truncate text-xs text-white/75">
-                      {organizationName}
+                      {user?.branch_name ? `${organizationName} · ${user.branch_name}` : organizationName}
                     </span>
                   )}
                 </span>
@@ -81,6 +98,19 @@ export default function Header() {
             </DropdownMenuTrigger>
 
             <DropdownMenuContent align="end" className="mt-2 w-48">
+              <DropdownMenuLabel className="sm:hidden">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate font-semibold text-foreground">
+                    {user ? `${user.first_name} ${user.last_name}` : "Admin Manager"}
+                  </span>
+                  {organizationName && (
+                    <span className="truncate text-[11px] text-muted-foreground">
+                      {user?.branch_name ? `${organizationName} · ${user.branch_name}` : organizationName}
+                    </span>
+                  )}
+                </div>
+              </DropdownMenuLabel>
+              <DropdownMenuSeparator className="sm:hidden" />
               <DropdownMenuItem asChild>
                 <Link to={`${homePathForRole(user?.role)}/settings`}>
                   <SettingsIcon className="mr-2 h-4 w-4" />

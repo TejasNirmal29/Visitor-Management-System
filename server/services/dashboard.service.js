@@ -183,6 +183,13 @@ const pastAppointmentsService = async ({
         WHERE 1=1
 
             AND a.organization_id = ${login_user.organization_id}
+            AND (
+              ${login_user.role === "admin"}
+              OR (
+                (${login_user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${login_user.branch_id ?? null}::uuid)
+                AND EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = ${login_user.id} AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id)
+              )
+            )
 
             -- Past appointments
             AND a.date_time::date < CURRENT_DATE
@@ -252,6 +259,13 @@ const pastAppointmentsService = async ({
 
         WHERE
             a.organization_id = ${login_user.organization_id}
+            AND (
+              ${login_user.role === "admin"}
+              OR (
+                (${login_user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${login_user.branch_id ?? null}::uuid)
+                AND EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = ${login_user.id} AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id)
+              )
+            )
             AND a.date_time::date < CURRENT_DATE
 
             AND (
@@ -1739,7 +1753,14 @@ const downloadAppointmentsService = async ({
         LEFT JOIN "Users" eu ON eu.id = e.user_id AND eu.organization_id = a.organization_id
         LEFT JOIN "Users" vu ON vu.id = v.user_id AND vu.organization_id = a.organization_id
 
-        WHERE a.organization_id = ${login_user.organization_id || null} 
+        WHERE a.organization_id = ${login_user.organization_id || null}
+        AND (
+          ${login_user.role === "admin"}
+          OR (
+            (${login_user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${login_user.branch_id ?? null}::uuid)
+            AND EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = ${login_user.id} AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id)
+          )
+        )
         AND ${whereClause}
         ORDER BY a.date_time ASC
     `;

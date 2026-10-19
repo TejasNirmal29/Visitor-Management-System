@@ -810,6 +810,7 @@ import ReceptionistQuickCheckIn from "@/components/appointment/ReceptionistQuick
 import type { WalkinFormValues } from "@/schema/visitorSchema";
 import { homePathForRole } from "@/contants";
 import { notify as toast } from "@/lib/utils/toasts";
+import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 
 // type AppointmentFormValues = z.infer<
 //     typeof visitorSchema
@@ -845,15 +846,46 @@ export default function CheckIn() {
     const [visitorOtp, setVisitorOtp] = useState(["", "", "", "", "", ""]);
     const [visitorOtpSent, setVisitorOtpSent] = useState(false);
     const [visitorEmailVerified, setVisitorEmailVerified] = useState(false);
+    const [visitorOtpError, setVisitorOtpError] = useState("");
     const [returningVisitorFound, setReturningVisitorFound] = useState(false);
     const [visitorResendLoading, setVisitorResendLoading] = useState(false);
     const [visitorResendTimer, setVisitorResendTimer] = useState(30);
+    const [branchId, setBranchId] = useState("");
+    const [gateId, setGateId] = useState("");
+    const isBranchManager = user?.role === "user" && user.branch_access_role === "branch_admin" && Boolean(user.branch_id);
     const [selectedEmployee, setSelectedEmployee] = useState<SearchEmployee | null>(null);
     const checkInSubmissionLock = useRef(false);
 
     const [sendVisitorOtp, { isLoading: sendVisitorOtpLoading }] = useVisitorSendOtpMutation();
     const [verifyVisitorOtp, { isLoading: verifyVisitorOtpLoading }] = useVisitorVerifyOtpMutation();
     const [createAppointment, { isLoading }] = useVisitorCheckInMutation();
+    const { data: branchResponse } = useGetOrganizationBranchesQuery();
+    const branches = (branchResponse?.data?.branches ?? []).filter((branch) =>
+        branch.is_active && (!isBranchManager || branch.id === user?.branch_id),
+    );
+    const currentBranch = branches.find((branch) => branch.id === branchId) ?? branches[0];
+    const currentMembership = currentBranch?.members.find((member) => member.user_id === user?.id);
+    const activeGates = (currentBranch?.gates ?? []).filter((gate) => gate.is_active);
+
+    useEffect(() => {
+        if (!branches.length) {
+            setBranchId("");
+            setGateId("");
+        } else if (!branches.some((branch) => branch.id === branchId)) {
+            setBranchId(branches[0].id);
+        }
+    }, [branches, branchId]);
+
+    useEffect(() => {
+        if (!activeGates.some((gate) => gate.id === gateId)) setGateId("");
+    }, [activeGates, gateId]);
+
+    useEffect(() => {
+        if (!gateId && currentMembership?.gate_ids.length === 1) {
+            const usualGate = currentMembership.gate_ids[0];
+            if (activeGates.some((gate) => gate.id === usualGate)) setGateId(usualGate);
+        }
+    }, [activeGates, currentMembership, gateId]);
 
     // Walk-in form schema
     // const walkinSchema = visitorSchema.extend({
@@ -922,6 +954,10 @@ export default function CheckIn() {
         setCapturedFile(null);
         setWalkinStep("camera");
         setSelectedEmployee(null);
+        setVisitorOtp(["", "", "", "", "", ""]);
+        setVisitorOtpSent(false);
+        setVisitorEmailVerified(false);
+        setVisitorOtpError("");
     };
 
     // Walk-in form submission
@@ -934,6 +970,10 @@ export default function CheckIn() {
         if (!capturedFile) {
             toast.error("A visitor photo is required. Capture or choose a photo to continue.");
             setWalkinStep("camera");
+            return;
+        }
+        if (!branchId) {
+            toast.error("Select an active branch before creating the appointment.");
             return;
         }
         checkInSubmissionLock.current = true;
@@ -973,6 +1013,8 @@ export default function CheckIn() {
             formData.append("is_vehicle", String(!!hasValidVehicleDetails));
 
             formData.append("visitor_photo", capturedFile);
+            formData.append("branch_id", branchId);
+            if (gateId) formData.append("gate_id", gateId);
 
             if (hasValidLaptopDetails) {
                 formData.append("make", (data.make ?? "").trim());
@@ -1009,7 +1051,10 @@ export default function CheckIn() {
             const email = getValues("email");
             if (!email) return;
             await sendVisitorOtp({ email, slug: user?.slug ?? "" }).unwrap();
+            setVisitorOtp(["", "", "", "", "", ""]);
             setVisitorOtpSent(true);
+            setVisitorEmailVerified(false);
+            setVisitorOtpError("");
             setVisitorResendTimer(30);
             toast.success("Verification code sent. Enter it to verify the visitor’s email.");
         } catch(err) {
@@ -1038,9 +1083,16 @@ export default function CheckIn() {
             }
             setReturningVisitorFound(Boolean(saved));
             setVisitorEmailVerified(true);
+            setVisitorOtpError("");
             toast.success(saved ? "Email verified. Saved visitor details have been filled in." : "Visitor email verified.");
-        } catch {
-            toast.error("The verification code could not be accepted. Check it or request a new code.");
+        } catch (error) {
+            const data = (error as { data?: { message?: string; error?: string } })?.data;
+            const message = data?.message || data?.error || "The verification code could not be accepted.";
+            const expired = /expired/i.test(message);
+            setVisitorOtpError(expired
+                ? "This code has expired. Your form is still saved—select Resend OTP below to get a new code and verify again."
+                : `${message} You can request a new code below without re-entering your form.`);
+            toast.error(expired ? "Verification code expired. Request a new code to continue." : message);
         }
     };
 
@@ -1049,6 +1101,9 @@ export default function CheckIn() {
             setVisitorResendLoading(true);
             await sendVisitorOtp({ email: getValues("email"), slug: user?.slug ?? "" }).unwrap();
             setVisitorOtp(["", "", "", "", "", ""]);
+            setVisitorOtpError("");
+            setVisitorOtpSent(true);
+            setVisitorEmailVerified(false);
             setVisitorResendTimer(30);
             toast.success("A new verification code has been sent.");
         } catch {
@@ -1155,6 +1210,19 @@ export default function CheckIn() {
                                     </Suspense>
                                 ) : (
                                     <div className="space-y-4">
+                                        <div className={`grid max-w-xl gap-3 rounded-xl border bg-white p-4 ${isBranchManager ? "" : "sm:grid-cols-2"}`}>
+                                            {!isBranchManager && <label className="space-y-1 text-sm font-medium">Branch
+                                                <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={currentBranch?.id ?? ""} onChange={(event) => { setBranchId(event.target.value); setGateId(""); }}>
+                                                    {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                                                </select>
+                                            </label>}
+                                            <label className="space-y-1 text-sm font-medium">Check-in gate (optional)
+                                                <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={gateId} onChange={(event) => setGateId(event.target.value)}>
+                                                    <option value="">Select gate</option>
+                                                    {activeGates.map((gate) => <option key={gate.id} value={gate.id}>{gate.name}</option>)}
+                                                </select>
+                                            </label>
+                                        </div>
                                         {/* Captured preview */}
                                         {capturedImage && (
                                             <div className="flex">
@@ -1181,6 +1249,7 @@ export default function CheckIn() {
                                             showVisitorEmailVerification={true}
                                             visitorOtpSent={visitorOtpSent}
                                             visitorEmailVerified={visitorEmailVerified}
+                                            visitorOtpError={visitorOtpError}
                                             returningVisitorFound={returningVisitorFound}
                                             handleSendVisitorOtp={handleSendVisitorOtp}
                                             sendVisitorOtpLoading={sendVisitorOtpLoading}
@@ -1195,6 +1264,7 @@ export default function CheckIn() {
                                                 setVisitorEmailVerified(false);
                                                 setVisitorOtpSent(false);
                                                 setVisitorOtp(["", "", "", "", "", ""]);
+                                                setVisitorOtpError("");
                                                 setReturningVisitorFound(false);
                                             }}
                                             watch={watch}

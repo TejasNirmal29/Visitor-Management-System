@@ -52,6 +52,9 @@ const mfaSessionMigrationFilePath = path.resolve("db/migrations/009_mfa_session_
 const totpLoginChallengesMigrationFilePath = path.resolve("db/migrations/010_totp_login_challenges.sql");
 const organizationAdminAuditMigrationFilePath = path.resolve("db/migrations/011_organization_admin_audit_actions.sql");
 const receptionistCheckInMigrationFilePath = path.resolve("db/migrations/012_checkin_idempotency.sql");
+const branchesAndGatesMigrationFilePath = path.resolve("db/migrations/013_branches_and_gates.sql");
+const branchSubscriptionLimitsMigrationFilePath = path.resolve("db/migrations/014_branch_subscription_limits.sql");
+const usualGateAssignmentsMigrationFilePath = path.resolve("db/migrations/015_usual_gate_assignments.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -65,6 +68,9 @@ const mfaSessionMigrationSql = fs.readFileSync(mfaSessionMigrationFilePath, "utf
 const totpLoginChallengesMigrationSql = fs.readFileSync(totpLoginChallengesMigrationFilePath, "utf8");
 const organizationAdminAuditMigrationSql = fs.readFileSync(organizationAdminAuditMigrationFilePath, "utf8");
 const receptionistCheckInMigrationSql = fs.readFileSync(receptionistCheckInMigrationFilePath, "utf8");
+const branchesAndGatesMigrationSql = fs.readFileSync(branchesAndGatesMigrationFilePath, "utf8");
+const branchSubscriptionLimitsMigrationSql = fs.readFileSync(branchSubscriptionLimitsMigrationFilePath, "utf8");
+const usualGateAssignmentsMigrationSql = fs.readFileSync(usualGateAssignmentsMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -125,6 +131,11 @@ const run = async () => {
     await client.query(totpLoginChallengesMigrationSql);
     await client.query(organizationAdminAuditMigrationSql);
     await client.query(receptionistCheckInMigrationSql);
+    await client.query(branchesAndGatesMigrationSql);
+    await client.query(branchSubscriptionLimitsMigrationSql);
+    await client.query(usualGateAssignmentsMigrationSql);
+    await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
+    await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);
     console.log("✅ Database initialization completed.");
   } catch (err) {

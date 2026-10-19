@@ -149,6 +149,15 @@ const preScheduleService = async (
           AND u.organization_id = ${plan.organization_id}
           AND u.is_active = true
           AND u.role IN ('employee', 'admin', 'user', 'receptionist')
+          AND (
+            ${login_user?.branch_id ?? null}::uuid IS NULL
+            OR EXISTS (
+              SELECT 1 FROM "BranchMemberships" host_membership
+              WHERE host_membership.user_id = u.id
+                AND host_membership.organization_id = u.organization_id
+                AND host_membership.branch_id = ${login_user?.branch_id ?? null}::uuid
+            )
+          )
     `;
 
   const preschedule_by = login_user?.email || employee_email;
@@ -170,6 +179,28 @@ const preScheduleService = async (
     await auditService(audit_data, plan.organization_id);
     throw new ApiError(404, "Host account not found in this organization");
   }
+
+  const [branch] = login_user?.role === "admin"
+    ? await sql`
+        SELECT id FROM "Branches"
+        WHERE organization_id = ${plan.organization_id} AND is_active IS TRUE
+          AND (${login_user.branch_id ?? null}::uuid IS NULL OR id = ${login_user.branch_id ?? null}::uuid)
+        ORDER BY created_at, id LIMIT 1
+      `
+    : login_user
+      ? await sql`
+          SELECT b.id FROM "BranchMemberships" bm
+          JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
+          WHERE bm.user_id = ${login_user.id} AND bm.organization_id = ${plan.organization_id}
+            AND b.is_active IS TRUE
+            AND (${login_user.branch_id ?? null}::uuid IS NULL OR b.id = ${login_user.branch_id ?? null}::uuid)
+          ORDER BY b.created_at, b.id LIMIT 1
+        `
+      : await sql`
+          SELECT id FROM "Branches" WHERE organization_id = ${plan.organization_id} AND is_active IS TRUE
+          ORDER BY created_at, id LIMIT 1
+        `;
+  if (!branch) throw new ApiError(403, "Select a branch you are assigned to before scheduling this visit.");
 
   const { amp, vs } = await sql.begin(async (tx) => {
     const amp = [];
@@ -228,13 +259,13 @@ const preScheduleService = async (
 
       const [appointment] = await tx`
         INSERT INTO "Appointments"
-          ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email")
+          ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email", "branch_id")
         VALUES (
           ${employee?.employee_id ?? null}, ${visitor.id}, ${true}, ${date_time}, ${true},
           ${visitorInput.company}, ${visitorInput.position}, ${plan.organization_id},
           ${other_host?.name ?? (employee && !employee.employee_id ? `${employee.first_name} ${employee.last_name}`.trim() : null)}, ${null},
           ${other_host?.phone ?? (employee && !employee.employee_id ? employee.phone : null)},
-          ${other_host?.email ?? (employee && !employee.employee_id ? employee.email : null)}
+          ${other_host?.email ?? (employee && !employee.employee_id ? employee.email : null)}, ${branch.id}
         )
         RETURNING *
       `;
@@ -330,7 +361,7 @@ const preScheduleService = async (
   };
 };
 
-const employeeEsistService = async (email, organizationId) => {
+const employeeEsistService = async (email, organizationId, loginUser = null) => {
   const [emp] = await sql`
         SELECT
             u.id AS user_id,
@@ -353,6 +384,15 @@ const employeeEsistService = async (email, organizationId) => {
           AND u.organization_id = ${organizationId}
           AND u.is_active = true
           AND u.role IN ('employee', 'admin', 'user', 'receptionist')
+          AND (
+            ${!loginUser || loginUser.role === "admin" || !loginUser.branch_id}
+            OR EXISTS (
+              SELECT 1 FROM "BranchMemberships" host_membership
+              WHERE host_membership.user_id = u.id
+                AND host_membership.organization_id = u.organization_id
+                AND host_membership.branch_id = ${loginUser?.branch_id ?? null}::uuid
+            )
+          )
     `;
   return emp;
 };

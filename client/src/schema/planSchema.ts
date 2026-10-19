@@ -31,6 +31,7 @@ export const planFormSchema = z.object({
   display_order: z.coerce.number().int().min(0),
   no_org_admins: optionalLimit,
   no_users: optionalLimit,
+  no_branches: optionalLimit,
   no_visitors: optionalLimit,
   storage_gb: optionalLimit,
   support: z.enum([

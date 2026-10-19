@@ -6,9 +6,10 @@ import type { UserRole } from "./contants"
 
 interface ProtectedRouteProps {
     allowedRoles?: UserRole[];
+    requiredBranchAccessRole?: "branch_admin";
 }
 
-export default function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
+export default function ProtectedRoute({ allowedRoles, requiredBranchAccessRole }: ProtectedRouteProps) {
     const { isAuthChecked } = useSelector(selectAuth);
     const user = useSelector(selectUser)
     if (!isAuthChecked) {
@@ -22,6 +23,9 @@ export default function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
 
     if (allowedRoles && !allowedRoles.includes(user.role)) {
         return <Navigate to="/" replace />
+    }
+    if (requiredBranchAccessRole && user.branch_access_role !== requiredBranchAccessRole) {
+        return <Navigate to={user.role === "admin" ? "/org" : "/user"} replace />
     }
 
     return <Outlet />

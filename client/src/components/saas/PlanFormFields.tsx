@@ -147,7 +147,7 @@ export default function PlanFormFields({ control }: Props) {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <CustomInputField
             name="no_org_admins"
-            label="Admins (org admins)"
+            label="Admin accounts (organization + branch)"
             type="number"
             control={control}
             placeholder="Unlimited"
@@ -156,6 +156,14 @@ export default function PlanFormFields({ control }: Props) {
           <CustomInputField
             name="no_users"
             label="Users / Employees"
+            type="number"
+            control={control}
+            placeholder="Unlimited"
+            required={false}
+          />
+          <CustomInputField
+            name="no_branches"
+            label="Active branches (including main)"
             type="number"
             control={control}
             placeholder="Unlimited"

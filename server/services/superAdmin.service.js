@@ -41,11 +41,14 @@ const addOrganizationService = async (data) => {
   const result = await sql.begin(async (tx) => {
 
     const [activePlan] = await tx`
-      SELECT id, no_of_admins FROM "Plans" WHERE id = ${planId} AND is_active = true
+      SELECT id, no_of_admins, no_of_branches FROM "Plans" WHERE id = ${planId} AND is_active = true
     `;
     if (!activePlan) throw new ApiError(400, "Select an active subscription plan");
     if (activePlan.no_of_admins != null && activePlan.no_of_admins < 1) {
       throw new ApiError(400, "The selected plan must allow at least one organization admin");
+    }
+    if (activePlan.no_of_branches != null && activePlan.no_of_branches < 1) {
+      throw new ApiError(400, "The selected plan must allow at least one branch");
     }
 
     const [existingOrganization] = await tx`
@@ -225,8 +228,11 @@ const addOrgAdminService = async (data) => {
 
     const [quota] = await tx`
       SELECT COUNT(*)::int AS used
-      FROM "Users"
-      WHERE organization_id = ${organization_id} AND role = 'admin' AND is_active = true
+      FROM "Users" u
+      WHERE u.organization_id = ${organization_id} AND u.is_active = true
+        AND (u.role = 'admin' OR EXISTS (
+          SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
+        ))
     `;
     if (organization.no_of_admins != null && quota.used >= organization.no_of_admins) {
       throw new ApiError(403, `Admin limit reached. This plan allows ${organization.no_of_admins} organization admins.`);
@@ -275,6 +281,7 @@ const addPlanService = async (data) => {
     support,
     description,
     no_users,
+    no_of_branches,
     no_visitors,
     storage,
     price,
@@ -290,6 +297,7 @@ const addPlanService = async (data) => {
       name,
       type,
       no_of_users,
+      no_of_branches,
       no_of_visitors,
       storage_gb,
       features,
@@ -302,6 +310,7 @@ const addPlanService = async (data) => {
       ${name},
       ${type},
       ${no_users},
+      ${no_of_branches ?? null},
       ${no_visitors},
       ${storage},
       ${sql.json(features ?? {})},
@@ -373,6 +382,7 @@ const editPlanService = async (data, id) => {
     name,
     type,
     no_users,
+    no_of_branches,
     no_visitors,
     storage,
     price,
@@ -388,6 +398,7 @@ const editPlanService = async (data, id) => {
   if (name !== undefined) updateData.name = name;
   if (type !== undefined) updateData.type = type;
   if (no_users !== undefined) updateData.no_of_users = no_users;
+  if (no_of_branches !== undefined) updateData.no_of_branches = no_of_branches;
   if (no_visitors !== undefined) updateData.no_of_visitors = no_visitors;
   if (storage !== undefined) updateData.storage_gb = storage;
   if (price !== undefined) updateData.price = price;
@@ -599,9 +610,12 @@ const updateSuperAdminService = async (data, id, actor) => {
         throw new ApiError(403, "Destination organization or plan is unavailable");
       }
       const [quota] = await tx`
-        SELECT COUNT(*)::int AS used FROM "Users"
-        WHERE organization_id = ${destinationOrganizationId}
-          AND role = 'admin' AND is_active = true AND id <> ${id}
+        SELECT COUNT(*)::int AS used FROM "Users" u
+        WHERE u.organization_id = ${destinationOrganizationId}
+          AND u.is_active = true AND u.id <> ${id}
+          AND (u.role = 'admin' OR EXISTS (
+            SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
+          ))
       `;
       if (destination.no_of_admins != null && quota.used >= destination.no_of_admins) {
         throw new ApiError(403, "Destination organization has reached its admin limit");
@@ -816,6 +830,7 @@ const getAllOrganizationsService = async ({
       p.id AS plan_id,
       p.name AS plan_name,
       p.no_of_users,
+      p.no_of_branches,
       p.no_of_visitors,
       p.no_of_admins,
       p.storage_gb,
@@ -824,10 +839,12 @@ const getAllOrganizationsService = async ({
       p.type,
 
       COUNT(DISTINCT v.id) FILTER (WHERE v.email IS NOT NULL OR v.user_id IS NOT NULL)::INT AS total_visitors,
-      COUNT(DISTINCT u.id) FILTER (WHERE u.role = 'admin' AND u.is_active = true)::INT AS total_admins,
+      COUNT(DISTINCT u.id) FILTER (WHERE u.is_active = true AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')))::INT AS total_admins,
       COUNT(DISTINCT u.id) FILTER (
         WHERE u.role IN ('user', 'employee') AND u.is_active = true
-      )::INT AS total_users
+          AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
+      )::INT AS total_users,
+      COUNT(DISTINCT b.id) FILTER (WHERE b.is_active IS TRUE)::INT AS total_branches
 
     FROM "Organizations" o
 
@@ -839,6 +856,9 @@ const getAllOrganizationsService = async ({
 
     LEFT JOIN "Visitors" v
       ON v.organization_id = o.id
+
+    LEFT JOIN "Branches" b
+      ON b.organization_id = o.id
 
     WHERE
       (
@@ -894,17 +914,20 @@ const getOrganizationsService = async (id) => {
 
       p.name AS plan_name,
       p.no_of_users,
+      p.no_of_branches,
       p.no_of_admins,
       p.no_of_visitors,
       p.storage_gb,
       p.features,
       p.support,
 
-      COUNT(DISTINCT u.id) FILTER (WHERE u.role = 'admin' AND u.is_active = true)::INT AS total_admins,
+      COUNT(DISTINCT u.id) FILTER (WHERE u.is_active = true AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')))::INT AS total_admins,
       COUNT(DISTINCT u.id) FILTER (
         WHERE u.role IN ('user', 'employee') AND u.is_active = true
+          AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
       )::INT AS total_users,
-      COUNT(DISTINCT v.id) FILTER (WHERE v.email IS NOT NULL OR v.user_id IS NOT NULL)::INT AS total_visitors
+      COUNT(DISTINCT v.id) FILTER (WHERE v.email IS NOT NULL OR v.user_id IS NOT NULL)::INT AS total_visitors,
+      COUNT(DISTINCT b.id) FILTER (WHERE b.is_active IS TRUE)::INT AS total_branches
 
     FROM "Organizations" o
 
@@ -916,6 +939,9 @@ const getOrganizationsService = async (id) => {
 
     LEFT JOIN "Visitors" v
       ON v.organization_id = o.id
+
+    LEFT JOIN "Branches" b
+      ON b.organization_id = o.id
 
     WHERE o.id = ${id}
 
@@ -962,6 +988,10 @@ const getOrganizationsService = async (id) => {
         )
       : 0;
 
+  const branchesPercentage = organization.no_of_branches > 0
+    ? Math.min(100, Math.round((organization.total_branches / organization.no_of_branches) * 100))
+    : 0;
+
   const visitorsPercentage =
     organization.no_of_visitors > 0
       ? Math.min(
@@ -1002,6 +1032,11 @@ const getOrganizationsService = async (id) => {
         used: organization.total_admins,
         limit: organization.no_of_admins,
         percentage: adminsPercentage,
+      },
+      branches: {
+        used: organization.total_branches,
+        limit: organization.no_of_branches,
+        percentage: branchesPercentage,
       },
       visitors: {
         used: organization.total_visitors,
@@ -1109,11 +1144,13 @@ export const getPlatformOverviewService = async () => {
       o.name,
       COUNT(DISTINCT u.id) FILTER (
         WHERE u.is_active = true AND u.role IN ('user', 'employee')
+          AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
       )::int AS users_used,
       p.no_of_users AS user_limit,
       ROUND(
         100.0 * COUNT(DISTINCT u.id) FILTER (
           WHERE u.is_active = true AND u.role IN ('user', 'employee')
+            AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
         ) / NULLIF(p.no_of_users, 0)
       )::int AS usage_percentage
     FROM "Organizations" o
@@ -1123,6 +1160,7 @@ export const getPlatformOverviewService = async () => {
     GROUP BY o.id, p.no_of_users
     HAVING 100.0 * COUNT(DISTINCT u.id) FILTER (
       WHERE u.is_active = true AND u.role IN ('user', 'employee')
+        AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
     ) >= p.no_of_users * 80
     ORDER BY usage_percentage DESC, o.name ASC
     LIMIT 10

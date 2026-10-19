@@ -28,7 +28,9 @@ export default function TeamActionsCell({ row, table }: CellContext<Employee, un
   const [deleteEmployee, { isLoading: isDeletingEmployee }] = useDeleteEmployeeMutation();
   const [deleteOrgAdmin, { isLoading: isDeletingAdmin }] = useDeleteOrganizationAdminMutation();
 
-  if (currentUser?.role !== "admin") return null;
+  const canEditMember = currentUser?.role === "admin" || currentUser?.branch_access_role === "branch_admin";
+  const isSelfBranchManager = currentUser?.branch_access_role === "branch_admin" && currentUser.id === adminId;
+  if (!canEditMember) return null;
 
   const handleEdit = () => {
     if (isAdmin) {
@@ -61,10 +63,10 @@ export default function TeamActionsCell({ row, table }: CellContext<Employee, un
   const isOwnAdmin = isAdmin && currentUser.id === adminId;
   return (
     <div className="flex items-center justify-end gap-2">
-      <Button aria-label={`Edit ${member.full_name}`} variant="outline" size="xs" className="cursor-pointer hover:bg-maroon hover:text-white" onClick={handleEdit}>
+      {!isSelfBranchManager && <Button aria-label={`Edit ${member.full_name}`} variant="outline" size="xs" className="cursor-pointer hover:bg-maroon hover:text-white" onClick={handleEdit}>
         <Pencil size={14} />
-      </Button>
-      {!isOwnAdmin && <DeleteModal
+      </Button>}
+      {currentUser?.role === "admin" && !isOwnAdmin && <DeleteModal
         who={member.full_name}
         m1active={isAdmin
           ? "This admin will be deactivated and will no longer be able to sign in."

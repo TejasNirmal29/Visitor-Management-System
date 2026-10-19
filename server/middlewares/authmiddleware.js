@@ -19,10 +19,19 @@ const protect = asyncHandler(async (req, res, next) => {
 
   const users = await sql`
         SELECT u."id", u."first_name", u."last_name", u."last_login", u."phone", u."email", u."created_at", u."role", u."organization_id", u."is_active", u.session_version,
-               o.is_active AS organization_is_active, p.is_active AS plan_is_active
+               o.is_active AS organization_is_active, p.is_active AS plan_is_active,
+               branch_admin.branch_id,
+               branch_admin.access_role AS branch_access_role,
+               branch_admin.name AS branch_name
         FROM "Users" u
         LEFT JOIN "Organizations" o ON o.id = u.organization_id
         LEFT JOIN "Plans" p ON p.id = o.plan_id
+        LEFT JOIN LATERAL (
+          SELECT bm.branch_id, bm.access_role, b.name FROM "BranchMemberships" bm
+          JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id AND b.is_active IS TRUE
+          WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
+          ORDER BY bm.created_at, bm.branch_id LIMIT 1
+        ) branch_admin ON true
         WHERE u."id" = ${decoded.id} AND u."is_active" = true
   `;
 
@@ -64,10 +73,18 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
   const [user] = await sql`
     SELECT u.id, u.first_name, u.last_name, u.last_login, u.phone, u.email,
            u.created_at, u.role, u.organization_id, u.is_active, u.session_version,
-           o.is_active AS organization_is_active, p.is_active AS plan_is_active
+           o.is_active AS organization_is_active, p.is_active AS plan_is_active,
+           branch_admin.branch_id, branch_admin.access_role AS branch_access_role,
+           branch_admin.name AS branch_name
     FROM "Users" u
     LEFT JOIN "Organizations" o ON o.id = u.organization_id
     LEFT JOIN "Plans" p ON p.id = o.plan_id
+    LEFT JOIN LATERAL (
+      SELECT bm.branch_id, bm.access_role, b.name FROM "BranchMemberships" bm
+      JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id AND b.is_active IS TRUE
+      WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
+      ORDER BY bm.created_at, bm.branch_id LIMIT 1
+    ) branch_admin ON true
     WHERE u.id = ${decoded.id} AND u.is_active = true
   `;
   if (!user) return next();

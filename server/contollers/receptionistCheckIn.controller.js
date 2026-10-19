@@ -34,10 +34,10 @@ const getEnabledOrgPlan = async (organizationId, feature = "walk_in_check_in") =
   return plan;
 };
 
-const getTargetEmail = async (kind, reference, organizationId) => {
+const getTargetEmail = async (kind, reference, organizationId, requestedEmail = "", user = null) => {
   if (kind === "visitor") {
-    const profile = await getReceptionistVisitorService(reference, organizationId);
-    return profile.email;
+    const profile = await getReceptionistVisitorService(reference, organizationId, user);
+    return String(requestedEmail || profile.email || "").trim().toLowerCase();
   }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(reference ?? ""))) {
     throw new ApiError(400, "A valid appointment reference is required");
@@ -46,15 +46,25 @@ const getTargetEmail = async (kind, reference, organizationId) => {
     SELECT lower(btrim(v.email)) AS email
     FROM "Appointments" a
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+    JOIN "Branches" b ON b.id = a.branch_id AND b.organization_id = a.organization_id AND b.is_active IS TRUE
     WHERE a.id = ${reference}
       AND a.organization_id = ${organizationId}
       AND a.is_preschedule IS TRUE
       AND a.is_approve IS TRUE
       AND COALESCE(a.is_rejected, FALSE) IS FALSE
       AND a.check_in IS NULL AND a.check_out IS NULL
+      AND (
+        ${!user || user.role === "admin"}
+        OR EXISTS (
+          SELECT 1 FROM "BranchMemberships" bm
+          WHERE bm.user_id = ${user?.id ?? null}
+            AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+            AND (${user?.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${user?.branch_id ?? null}::uuid)
+        )
+      )
   `;
   if (!row) {
-    await getReceptionistAppointmentService(reference, organizationId, { requireEligible: true });
+    await getReceptionistAppointmentService(reference, organizationId, { requireEligible: true, user });
     throw new ApiError(404, "Prescheduled appointment not found");
   }
   return row.email;
@@ -77,7 +87,7 @@ export const searchReceptionistVisitors = asyncHandler(async (req, res) => {
 
 export const lookupPrescheduledAppointment = asyncHandler(async (req, res) => {
   await getEnabledOrgPlan(req.user.organization_id, "pre_schedule_check_in");
-  const result = await getReceptionistAppointmentService(req.query.reference, req.user.organization_id);
+  const result = await getReceptionistAppointmentService(req.query.reference, req.user.organization_id, { user: req.user });
   sendResponse(res, 200, result, "Appointment found");
 });
 
@@ -85,7 +95,7 @@ export const sendReceptionistCheckInOtp = asyncHandler(async (req, res) => {
   const kind = req.params.visitor_id ? "visitor" : "appointment";
   const reference = req.params.visitor_id || req.params.appointment_id;
   await getEnabledOrgPlan(req.user.organization_id, kind === "appointment" ? "pre_schedule_check_in" : "walk_in_check_in");
-  const email = await getTargetEmail(kind, reference, req.user.organization_id);
+  const email = await getTargetEmail(kind, reference, req.user.organization_id, kind === "visitor" ? req.body.email : "", req.user);
   if (!email) throw new ApiError(400, "A verified visitor email is required for check-in");
   const otp = generateEmailOtp();
   const purpose = getOtpPurpose(kind, reference);
@@ -102,7 +112,7 @@ export const verifyReceptionistCheckInOtp = asyncHandler(async (req, res) => {
   const kind = req.params.visitor_id ? "visitor" : "appointment";
   const reference = req.params.visitor_id || req.params.appointment_id;
   await getEnabledOrgPlan(req.user.organization_id, kind === "appointment" ? "pre_schedule_check_in" : "walk_in_check_in");
-  const email = await getTargetEmail(kind, reference, req.user.organization_id);
+  const email = await getTargetEmail(kind, reference, req.user.organization_id, kind === "visitor" ? req.body.email : "", req.user);
   const verified = await extendEmailOtp(email, req.body.otp, req.user.organization_id, getOtpPurpose(kind, reference));
   if (!verified) throw new ApiError(401, "Verification code is invalid or expired");
   sendResponse(res, 200, { otpVerified: true }, "Visitor email verified");
@@ -110,10 +120,11 @@ export const verifyReceptionistCheckInOtp = asyncHandler(async (req, res) => {
 
 export const prepareProfileCheckIn = asyncHandler(async (req, res, next) => {
   try {
-    const visitor = await getReceptionistVisitorService(req.params.visitor_id, req.user.organization_id);
+    const visitor = await getReceptionistVisitorService(req.params.visitor_id, req.user.organization_id, req.user);
     const plan = await getEnabledOrgPlan(req.user.organization_id);
     req.params.slug = plan.slug;
-    req.body.email = visitor.email;
+    const requestedEmail = String(req.body.visitor_email ?? "").trim().toLowerCase();
+    req.body.email = requestedEmail || visitor.email;
     req.body.visitor_profile_id = req.params.visitor_id;
     req.body.first_name = visitor.first_name;
     req.body.last_name = visitor.last_name;
@@ -121,6 +132,7 @@ export const prepareProfileCheckIn = asyncHandler(async (req, res, next) => {
     req.body.company = req.body.company || visitor.company || "";
     req.body.position = req.body.position || visitor.position || "";
     req.body.update_visitor_profile = "false";
+    req.body.update_visitor_email = requestedEmail && requestedEmail !== visitor.email ? "true" : "false";
     next();
   } catch (error) {
     if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
@@ -140,12 +152,22 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
     if (replayAppointmentId) {
       await fs.unlink(req.file.path).catch(() => {});
       const [replayedAppointment] = await sql`
-        SELECT * FROM "Appointments" WHERE id = ${replayAppointmentId} AND organization_id = ${organizationId}
+        SELECT * FROM "Appointments" a
+        WHERE a.id = ${replayAppointmentId} AND a.organization_id = ${organizationId}
+          AND (
+            ${req.user.role === "admin"}
+            OR EXISTS (
+              SELECT 1 FROM "BranchMemberships" bm
+              WHERE bm.user_id = ${req.user.id}
+                AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+                AND (${req.user.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${req.user.branch_id ?? null}::uuid)
+            )
+          )
       `;
       if (!replayedAppointment) throw new ApiError(404, "Prescheduled appointment not found");
       return sendResponse(res, 200, { ...replayedAppointment, idempotent_replay: true }, "Check-in request already completed");
     }
-    const email = await getTargetEmail("appointment", appointmentId, organizationId);
+    const email = await getTargetEmail("appointment", appointmentId, organizationId, "", req.user);
     const photoUrl = `/uploads/visitor_photos/${req.file.filename}`;
     const fileSizeMb = req.file.size / (1024 * 1024);
     const equipment = {
@@ -169,6 +191,8 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
         fileSizeMb,
         idempotencyKey: requestIdentity.key,
         requestFingerprint: requestIdentity.fingerprint,
+        user: req.user,
+        gateId: req.body.gate_id || null,
       }),
     );
     if (!consumed) throw new ApiError(401, "Verification code is invalid or expired");
@@ -179,7 +203,17 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
       const replayId = await lookupCheckInIdempotencyService(organizationId, requestIdentity.key, requestIdentity.fingerprint).catch(() => null);
       if (replayId) {
         const [replayedAppointment] = await sql`
-          SELECT * FROM "Appointments" WHERE id = ${replayId} AND organization_id = ${organizationId}
+          SELECT * FROM "Appointments" a
+          WHERE a.id = ${replayId} AND a.organization_id = ${organizationId}
+            AND (
+              ${req.user.role === "admin"}
+              OR EXISTS (
+                SELECT 1 FROM "BranchMemberships" bm
+                WHERE bm.user_id = ${req.user.id}
+                  AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+                  AND (${req.user.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${req.user.branch_id ?? null}::uuid)
+              )
+            )
         `;
         if (replayedAppointment) return sendResponse(res, 200, { ...replayedAppointment, idempotent_replay: true }, "Check-in request already completed");
       }

@@ -27,10 +27,17 @@ const mapStaffUniqueConflict = (error) => {
 };
 
 const getALLEmployeesservice = async (
-  { page = 1, limit = 10, search = "", department = null, role = null },
+  { page = 1, limit = 10, search = "", department = null, role = null, branch = null },
   user,
 ) => {
   const offset = (page - 1) * limit;
+  const branchFilter = typeof branch === "string" ? branch.trim() : "";
+  const branchId = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchFilter)
+    ? branchFilter
+    : null;
+  if (branchFilter && !branchId) {
+    throw new ApiError(400, "Select a valid branch filter.");
+  }
 
   // console.log(user.organization_id);
 
@@ -52,6 +59,16 @@ const getALLEmployeesservice = async (
             u.last_login,
             u.role,
             DATE(u.birth_date AT TIME ZONE 'Asia/Kolkata'),
+            COALESCE((
+              SELECT array_agg(
+                b.name || CASE WHEN b.is_active IS TRUE THEN '' ELSE ' (Archived)' END
+                ORDER BY lower(b.name)
+              )
+              FROM "BranchMemberships" bm
+              JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
+              WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id
+                AND (${user.role === "admin"} OR ${user.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${user.branch_id ?? null}::uuid)
+            ), ARRAY[]::text[]) AS branch_names,
 
             CONCAT(u.first_name, ' ', u.last_name) AS full_name,
 
@@ -82,10 +99,29 @@ const getALLEmployeesservice = async (
 
     AND u.role IN ('employee', 'admin', 'user')
     AND u.is_active = true
+    AND (${user.role === "admin"} OR u.role <> 'admin')
+    AND (
+      ${user.role === "admin"}
+      OR ${user.branch_id ?? null}::uuid IS NULL
+      OR EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id
+          AND bm.branch_id = ${user.branch_id ?? null}::uuid
+      )
+    )
 
     AND (
         ${role || null}::varchar IS NULL
         OR u.role = ${role}
+    )
+
+    AND (
+      ${!branchFilter}
+      OR (${Boolean(branchId)} AND EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id
+          AND bm.branch_id = ${branchId}::uuid
+      ))
     )
 
         ORDER BY e.created_at DESC
@@ -125,10 +161,29 @@ const getALLEmployeesservice = async (
 
     AND u.role IN ('employee', 'admin', 'user')
     AND u.is_active = true
+    AND (${user.role === "admin"} OR u.role <> 'admin')
+    AND (
+      ${user.role === "admin"}
+      OR ${user.branch_id ?? null}::uuid IS NULL
+      OR EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id
+          AND bm.branch_id = ${user.branch_id ?? null}::uuid
+      )
+    )
 
     AND (
         ${role || null}::varchar IS NULL
         OR u.role = ${role}
+    )
+
+    AND (
+      ${!branchFilter}
+      OR (${Boolean(branchId)} AND EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id
+          AND bm.branch_id = ${branchId}::uuid
+      ))
     )    `;
 
   const total = Number(total_count.total_count);
@@ -204,7 +259,11 @@ const assertAdminCapacity = async (tx, organizationId, userId = null) => {
   const [quota] = await tx`
     SELECT p.no_of_admins,
            (SELECT COUNT(*)::int FROM "Users" u
-            WHERE u.organization_id = o.id AND u.role = 'admin' AND u.is_active = true
+            WHERE u.organization_id = o.id AND u.is_active = true
+              AND (u.role = 'admin' OR EXISTS (
+                SELECT 1 FROM "BranchMemberships" bm
+                WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
+              ))
               AND (${userId}::uuid IS NULL OR u.id <> ${userId})) AS used
     FROM "Organizations" o
     JOIN "Plans" p ON p.id = o.plan_id
@@ -212,7 +271,7 @@ const assertAdminCapacity = async (tx, organizationId, userId = null) => {
   `;
   if (!quota) throw new ApiError(403, "Organization plan is unavailable");
   if (quota.no_of_admins != null && quota.used >= quota.no_of_admins) {
-    throw new ApiError(403, "Organization admin limit reached. Upgrade your plan to add another admin.");
+    throw new ApiError(403, "Admin account limit reached. Upgrade your plan to add another administrator.");
   }
 };
 
@@ -228,12 +287,20 @@ const addEmployeeService = async (
     role,
     birth_date,
     vehicles = [],
+    branch_id = null,
+    gate_ids = [],
+    branch_access_role = null,
+    branch_name = null,
   },
   user,
   ip,
   allowOrganizationAdmin = false,
 ) => {
   role = role || "employee";
+  branch_id = branch_id || user.branch_id || null;
+  if (user.branch_id && branch_id !== user.branch_id) {
+    throw new ApiError(403, "You can add staff only to your assigned branch");
+  }
   company = company ?? null;
   department = department || null;
   position = position || null;
@@ -244,6 +311,16 @@ const addEmployeeService = async (
   if (!['employee', 'user'].includes(role) && !(allowOrganizationAdmin && role === "admin")) {
     throw new ApiError(400, "New staff can only be assigned employee or user access");
   }
+  if (branch_access_role && !["staff", "branch_admin"].includes(branch_access_role)) {
+    throw new ApiError(400, "Select valid access for this branch");
+  }
+  if (branch_access_role === "branch_admin" && role !== "user") {
+    throw new ApiError(400, "A branch manager must have a user account");
+  }
+  if (branch_access_role && !branch_id) throw new ApiError(400, "Select a branch for this account");
+  if (!Array.isArray(gate_ids) || gate_ids.length > 50) throw new ApiError(400, "Select valid usual gates");
+  if (gate_ids.length && role !== "user") throw new ApiError(400, "Only user accounts can have a usual gate assigned");
+  if (gate_ids.length && !branch_id) throw new ApiError(400, "Select a branch before assigning a usual gate");
   if (!Array.isArray(vehicles) || vehicles.length > 10) {
     throw new ApiError(400, "Add no more than 10 employee vehicles at a time");
   }
@@ -266,7 +343,7 @@ const addEmployeeService = async (
 
   // if(userWithSamePhone) throw new ApiError(409, "Employee already exists.");
 
-  if (userExist.length || userWithSamePhone) {
+  if (userExist.length || userWithSamePhone.length > 0) {
     const audit_data = {
       ip: ip,
       action: "add_employee",
@@ -309,13 +386,37 @@ const addEmployeeService = async (
       FOR UPDATE
     `;
     if (!lockedOrganization) throw new ApiError(403, "Organization is unavailable");
-    if (role === "admin") {
+    if (!branch_id) {
+      const [activeBranches] = await tx`
+        SELECT count(*)::int AS count FROM "Branches"
+        WHERE organization_id = ${user.organization_id} AND is_active IS TRUE
+      `;
+      if (activeBranches.count > 0) throw new ApiError(400, "Select the branch for this team account");
+    }
+    if (branch_id) {
+      const [branch] = await tx`
+        SELECT id FROM "Branches"
+        WHERE id = ${branch_id} AND organization_id = ${user.organization_id} AND is_active IS TRUE
+        FOR SHARE
+      `;
+      if (!branch) throw new ApiError(400, "Select an active branch in this organization");
+    }
+    if (gate_ids.length) {
+      const validGates = await tx`
+        SELECT id FROM "Gates"
+        WHERE organization_id = ${user.organization_id} AND branch_id = ${branch_id}
+          AND is_active IS TRUE AND id = ANY(${gate_ids}::uuid[])
+      `;
+      if (validGates.length !== new Set(gate_ids).size) throw new ApiError(400, "Select active gates in the selected branch");
+    }
+    if (role === "admin" || branch_access_role === "branch_admin") {
       await assertAdminCapacity(tx, user.organization_id);
     } else {
       const [quota] = await tx`
       SELECT p.no_of_users,
              (SELECT COUNT(*)::int FROM "Users" u
-              WHERE u.organization_id = o.id AND u.role IN ('employee', 'user') AND u.is_active = true) AS used
+              WHERE u.organization_id = o.id AND u.role IN ('employee', 'user') AND u.is_active = true
+                AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')) AS used
       FROM "Organizations" o
       JOIN "Plans" p ON p.id = o.plan_id
       WHERE o.id = ${user.organization_id} AND o.is_active = true AND p.is_active = true
@@ -341,6 +442,20 @@ const addEmployeeService = async (
         (${company}, ${department || null}, ${position || null}, ${user_.id}, ${user.organization_id})
         RETURNING *
     `;
+    if (branch_id) {
+      await tx`
+        INSERT INTO "BranchMemberships" (user_id, organization_id, branch_id, access_role)
+        VALUES (${user_.id}, ${user.organization_id}, ${branch_id}, ${branch_access_role || "staff"})
+        ON CONFLICT (user_id, branch_id) DO UPDATE
+        SET access_role = EXCLUDED.access_role, updated_at = now()
+      `;
+    }
+    for (const gateId of gate_ids) {
+      await tx`
+        INSERT INTO "GateAssignments" (user_id, organization_id, branch_id, gate_id)
+        VALUES (${user_.id}, ${user.organization_id}, ${branch_id}, ${gateId})
+      `;
+    }
     for (const vehicle of normalizedVehicles) {
       await tx`
         INSERT INTO "EmployeeVehicles"
@@ -362,10 +477,18 @@ const addEmployeeService = async (
   const publicAppUrl = getPublicAppUrl();
 
   try {
+    const branchManagerWelcome = branch_access_role === "branch_admin";
     await sendEmail({
       to: email,
       subject: "Welcome to VisitMi | Account Creation",
-      html: `
+      html: branchManagerWelcome ? `
+                <h2>Welcome ${escapeHtml(first_name)}</h2>
+                <p>Your branch manager account has been created for ${escapeHtml(company || "your organization")} · ${escapeHtml(branch_name || "your branch")}.</p>
+                <p>Email: ${escapeHtml(email)}</p>
+                <p>Temporary password: <strong>${escapeHtml(password)}</strong></p>
+                <p>Sign in and change this password as soon as possible.</p>
+                <a href="${escapeHtml(publicAppUrl)}">Open VisitMi →</a>
+            ` : `
                 <h2>Welcome ${escapeHtml(first_name)}</h2>
                 <p>Your VisitMi staff account has been created. Use the password reset option on the sign-in page to set a password.</p>
                 <p>Name: ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p>
@@ -382,6 +505,7 @@ const addEmployeeService = async (
   return {
     user_: created.user_,
     emp: created.emp,
+    ...(branch_access_role === "branch_admin" ? { temporary_password: password } : {}),
   };
 };
 
@@ -425,6 +549,12 @@ const updateEmployeeService = async (
   phone = normalizeIndianPhone(phone);
   if (!['admin', 'user', 'employee'].includes(role)) {
     throw new ApiError(400, "Invalid organization role");
+  }
+  if (user.branch_id && role === "admin") {
+    throw new ApiError(403, "Branch managers cannot create or edit organization admins");
+  }
+  if (user.branch_id && String(id) === String(user.id)) {
+    throw new ApiError(403, "Branch managers cannot change their own team account");
   }
   email = String(email ?? "").trim().toLowerCase();
   if (department) {
@@ -476,6 +606,14 @@ const updateEmployeeService = async (
       FOR UPDATE
     `;
     if (!currentUser) throw new ApiError(404, "Employee not found");
+    if (user.branch_id) {
+      const [branchMember] = await tx`
+        SELECT 1 FROM "BranchMemberships"
+        WHERE user_id = ${id} AND organization_id = ${user.organization_id}
+          AND branch_id = ${user.branch_id}
+      `;
+      if (!branchMember || currentUser.role === "admin") throw new ApiError(404, "Employee not found in this branch");
+    }
     const [emailOwner] = await tx`
       SELECT id FROM "Users"
       WHERE LOWER(BTRIM(email)) = ${email} AND id <> ${id}
@@ -824,7 +962,7 @@ const deleteEmployeeService = async (id, user) => {
   });
 };
 
-const getEmpbySearchService = async (search, org_plan) => {
+const getEmpbySearchService = async (search, org_plan, user = null) => {
   const page = 1,
     limit = 10;
   const offset = (page - 1) * limit;
@@ -849,6 +987,15 @@ const getEmpbySearchService = async (search, org_plan) => {
     WHERE
       u.organization_id = ${org_plan.organization_id}
     AND  u.role IN ('employee', 'user', 'admin')
+      AND (
+        ${user?.role === "admin"}
+        OR ${user?.branch_id ?? null}::uuid IS NULL
+        OR EXISTS (
+          SELECT 1 FROM "BranchMemberships" bm
+          WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id
+            AND bm.branch_id = ${user?.branch_id ?? null}::uuid
+        )
+      )
       AND (
         CONCAT(u.first_name, ' ', u.last_name)
           ILIKE ${`%${search}%`}

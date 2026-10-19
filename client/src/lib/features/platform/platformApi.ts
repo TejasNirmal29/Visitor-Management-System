@@ -34,6 +34,7 @@ export type ApiPlan = {
   price?: number | string | null;
   display_order?: number | null;
   no_of_users?: number | null;
+  no_of_branches?: number | null;
   no_of_admins?: number | null;
   no_of_visitors?: number | null;
   storage_gb?: number | null;
@@ -89,6 +90,7 @@ export type CreatePlanBody = {
   price?: number;
   features: Record<string, boolean>;
   no_of_admins?: number | null;
+  no_of_branches?: number | null;
   description?: string;
   support?: string;
 };
@@ -102,6 +104,7 @@ export type UpdatePlanBody = Partial<{
   price: number;
   features: Record<string, boolean>;
   no_of_admins: number | null;
+  no_of_branches: number | null;
   description: string;
   support: string;
   is_active: boolean;
@@ -139,12 +142,14 @@ export type ApiOrganization = {
   contact_person?: string | null;
   storage_used?: number | string | null;
   no_of_users?: number | null;
+  no_of_branches?: number | null;
   no_of_admins?: number | null;
   no_of_visitors?: number | null;
   storage_gb?: number | null;
   features?: PlanFeatureKey[] | Record<string, boolean> | null;
   support?: string | null;
   total_users?: number | null;
+  total_branches?: number | null;
   total_admins?: number | null;
   total_visitors?: number | null;
   links?: string[];
@@ -158,6 +163,7 @@ export type ApiOrganization = {
   } | null;
   usage?: {
     users: ApiOrganizationUsageBucket;
+    branches: ApiOrganizationUsageBucket;
     admins: ApiOrganizationUsageBucket;
     visitors: ApiOrganizationUsageBucket;
     storage: ApiOrganizationUsageBucket;
@@ -249,12 +255,14 @@ export type ApiOrganizationRow = {
   plan_id: string;
   plan_name?: string | null;
   no_of_users?: number | null;
+  no_of_branches?: number | null;
   no_of_visitors?: number | null;
   no_of_admins?: number | null;
   storage_gb?: number | null;
   total_visitors?: number | null;
   total_admins?: number | null;
   total_users?: number | null;
+  total_branches?: number | null;
 };
 
 export type OrganizationsPagination = {
@@ -365,6 +373,7 @@ export function formToCreatePlanBody(parsed: PlanFormParsed): CreatePlanBody {
     name: parsed.name,
     type: parsed.type,
     no_users: parsed.no_users ?? 1,
+    no_of_branches: parsed.no_branches,
     no_visitors: parsed.no_visitors ?? 1,
     storage: parsed.storage_gb ?? 1,
     price: parsed.monthly_price,
@@ -380,6 +389,7 @@ export function formToUpdatePlanBody(parsed: PlanFormParsed): UpdatePlanBody {
     name: parsed.name,
     type: parsed.type,
     no_users: parsed.no_users,
+    no_of_branches: parsed.no_branches,
     no_visitors: parsed.no_visitors,
     storage: parsed.storage_gb,
     price: parsed.monthly_price,
@@ -400,6 +410,7 @@ export function mapApiPlanToFrontend(plan: ApiPlan): Plan {
     monthly_price: Number(plan.price ?? 0),
     display_order: plan.display_order ?? 0,
     no_users: plan.no_of_users ?? null,
+    no_branches: plan.no_of_branches ?? null,
     no_org_admins: plan.no_of_admins ?? null,
     no_visitors: plan.no_of_visitors ?? null,
     storage_gb: plan.storage_gb ?? null,
@@ -510,6 +521,7 @@ export function mapApiOrganizationToFrontend(
     gstin: "",
     plan_id: row.plan_id,
     plan_name: row.plan_name || "",
+    no_of_branches: row.no_of_branches ?? null,
     is_active: row.is_active ?? true,
     extra_users: 0,
     extra_org_admins: 0,
@@ -517,6 +529,7 @@ export function mapApiOrganizationToFrontend(
     extra_storage_gb: 0,
     limits: {
       users: row.no_of_users ?? null,
+      branches: row.no_of_branches ?? null,
       org_admins: row.no_of_admins ?? null,
       visitors: row.no_of_visitors ?? null,
       storage_gb: row.storage_gb ?? null,
