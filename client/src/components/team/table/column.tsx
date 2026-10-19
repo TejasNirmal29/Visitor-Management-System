@@ -14,7 +14,10 @@ import { getNameInitials } from "@/lib/utils/helperFunctions";
 import { type Employee } from "@/lib/features/employee/employeeApi";
 import TeamActionsCell from "./TeamActionsCell";
 
-type TeamTableMeta = { departments?: { id: string; name: string }[] };
+type TeamTableMeta = {
+  departments?: { id: string; name: string }[];
+  branches?: { id: string; name: string; is_active: boolean }[];
+};
 
 const ROLE_LABELS: Record<string, string> = {
   admin: "Admin",
@@ -212,6 +215,65 @@ export const teamColumns: ColumnDef<Employee, unknown>[] = [
 
       return row.original.department_name === value;
     },
+  },
+
+  // ── Branch assignments ────────────────────────────────────────────────────
+  {
+    accessorKey: "branch_names",
+    header: ({ column, table }) => {
+      const current = (column.getFilterValue() as string) || "all";
+      const branches = (table.options.meta as TeamTableMeta | undefined)?.branches || [];
+      const selectedBranch = branches.find((branch) => branch.id === current);
+      const label = current === "all"
+        ? "All branches"
+        : selectedBranch?.name || "Branch";
+
+      return (
+        <div className="flex items-center gap-2">
+          <span>Branch(es)</span>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" size="sm" className="h-6 min-w-20 text-[10px]">
+                {label}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="max-h-72 w-52 overflow-y-auto border bg-white shadow-md">
+              <DropdownMenuRadioGroup
+                value={current}
+                onValueChange={(value) => column.setFilterValue(value === "all" ? undefined : value)}
+              >
+                <DropdownMenuRadioItem value="all" className="text-xs">All branches</DropdownMenuRadioItem>
+                {branches.map((branch) => (
+                  <DropdownMenuRadioItem key={branch.id} value={branch.id} className="text-xs">
+                    {branch.name}{branch.is_active ? "" : " (Archived)"}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      );
+    },
+    cell: ({ row }) => {
+      const member = row.original;
+      if (member.role === "admin") {
+        return <Badge className="border-0 bg-maroon/10 text-maroon text-xs font-medium">All branches</Badge>;
+      }
+      const branchNames = member.branch_names ?? [];
+      if (branchNames.length === 0) {
+        return <span className="text-xs text-gray-400">Unassigned</span>;
+      }
+      return (
+        <div className="flex min-w-32 flex-wrap gap-1">
+          {branchNames.map((name) => (
+            <Badge key={name} className="border-0 bg-gray-100 text-gray-700 text-xs font-medium">
+              {name}
+            </Badge>
+          ))}
+        </div>
+      );
+    },
+    filterFn: () => true,
   },
 
   // ── Since (joined) ─────────────────────────────────────────────────────────

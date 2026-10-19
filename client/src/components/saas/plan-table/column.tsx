@@ -47,6 +47,13 @@ export const planColumns = [
     ),
   },
   {
+    accessorKey: "no_branches",
+    header: "Branches",
+    cell: ({ row }: any) => (
+      <span className="text-sm">{formatLimit(row.original.no_branches)}</span>
+    ),
+  },
+  {
     accessorKey: "no_visitors",
     header: "Visitors",
     cell: ({ row }: any) => (

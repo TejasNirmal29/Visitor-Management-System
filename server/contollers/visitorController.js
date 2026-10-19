@@ -247,7 +247,7 @@ const getVisitorPhoto = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Photo not found");
   }
   const photoUrl = `/uploads/visitor_photos/${filename}`;
-  if (!await canAccessVisitorPhotoService(photoUrl, req.user.organization_id)) {
+  if (!await canAccessVisitorPhotoService(photoUrl, req.user)) {
     throw new ApiError(404, "Photo not found");
   }
 

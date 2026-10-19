@@ -25,6 +25,7 @@ export default function CreatePlanPage() {
       display_order: 1,
       no_org_admins: 2,
       no_users: 5,
+      no_branches: 1,
       no_visitors: 1000,
       storage_gb: 10,
       support: "48/hrs Support",

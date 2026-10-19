@@ -12,6 +12,7 @@ import EditOrgAdminModal from "./EditOrgAdminModal";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { homePathForRole } from "@/contants";
+import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 
 type ColumnFilter = {
   id: string;
@@ -45,6 +46,11 @@ export default function ManageTeam() {
     return filter?.value || "";
   }, [columnFilters]);
 
+  const branchFilter = useMemo(() => {
+    const filter = columnFilters.find((f) => f.id === "branch_names");
+    return filter?.value || "";
+  }, [columnFilters]);
+
   const roleFilter = useMemo(() => {
     const filter = columnFilters.find((f) => f.id === "role");
     return filter?.value || "";
@@ -69,9 +75,12 @@ export default function ManageTeam() {
     search: debouncedSearch,
     department: departmentFilter,
     role: roleFilter,
+    branch: branchFilter,
   });
 
   const { data: departments } = useGetOrganizationDepartmentsQuery();
+  const { data: branchResponse } = useGetOrganizationBranchesQuery();
+  const branches = branchResponse?.data?.branches ?? [];
 
   const employees = useMemo(() => data?.data?.data || [], [data]);
   const totalPages = useMemo(
@@ -126,6 +135,7 @@ export default function ManageTeam() {
       <TeamTable
         members={employees}
         departments={departments || []}
+        branches={branches}
         setPage={setPage}
         columnFilters={columnFilters}
         setColumnFilters={handleColumnFiltersChange}

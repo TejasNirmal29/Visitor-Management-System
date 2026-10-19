@@ -101,6 +101,23 @@ const addEmployee = asyncHandler(async (req, res) => {
 
 const addEmployees = asyncHandler(async (req, res) => {
     const login_user = req.user
+    const branchId = login_user.branch_id || req.body.branch_id || null;
+    if (login_user.branch_id && req.body.branch_id && login_user.branch_id !== req.body.branch_id) {
+        throw new ApiError(403, "You can import staff only into your assigned branch");
+    }
+    if (branchId) {
+        const [branch] = await sql`
+          SELECT id FROM "Branches"
+          WHERE id = ${branchId} AND organization_id = ${login_user.organization_id} AND is_active IS TRUE
+        `;
+        if (!branch) throw new ApiError(400, "Select an active branch in this organization");
+    } else {
+        const [activeBranches] = await sql`
+          SELECT count(*)::int AS count FROM "Branches"
+          WHERE organization_id = ${login_user.organization_id} AND is_active IS TRUE
+        `;
+        if (activeBranches.count > 0) throw new ApiError(400, "Select the branch for imported team accounts");
+    }
     
     if (!login_user?.organization_id) {
         throw new ApiError(401, "Unauthorized");
@@ -259,7 +276,8 @@ const addEmployees = asyncHandler(async (req, res) => {
                 const [quota] = await tx`
                     SELECT p.no_of_users,
                            (SELECT COUNT(*)::int FROM "Users" u
-                            WHERE u.organization_id = o.id AND u.role IN ('employee', 'user') AND u.is_active = true) AS used
+                            WHERE u.organization_id = o.id AND u.role IN ('employee', 'user') AND u.is_active = true
+                              AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')) AS used
                     FROM "Organizations" o
                     JOIN "Plans" p ON p.id = o.plan_id
                     WHERE o.id = ${login_user.organization_id}
@@ -321,6 +339,13 @@ const addEmployees = asyncHandler(async (req, res) => {
                     )
                     RETURNING *
                 `;
+                if (branchId) {
+                    await tx`
+                      INSERT INTO "BranchMemberships" (user_id, organization_id, branch_id, access_role)
+                      VALUES (${user.id}, ${login_user.organization_id}, ${branchId}, 'staff')
+                      ON CONFLICT (user_id, branch_id) DO NOTHING
+                    `;
+                }
 
                 return { user, employee: emp };
             });
@@ -419,13 +444,14 @@ const deleteEmployee = asyncHandler(async (req, res) => {
 const getALLEmployees = asyncHandler(async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
-    const { search = "", department = null, role = null } = req.query;
+    const { search = "", department = null, role = null, branch = null } = req.query;
     const employees = await getALLEmployeesservice({
         page,
         limit,
         search,
         department,
-        role
+        role,
+        branch,
     }, req.user);
     sendResponse(res, 201, employees, "All employess");
 });
@@ -565,7 +591,7 @@ const getEmpbySearch = asyncHandler(async (req, res) => {
         throw new ApiError(400, "Search must contain between 2 and 80 characters");
     }
 
-    const users = await getEmpbySearchService(normalizedSearch, org_plan)
+    const users = await getEmpbySearchService(normalizedSearch, org_plan, req.user)
     sendResponse(res, 200, users, 'Got the searched employee.')
 })
 

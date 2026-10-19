@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { useImportEmployeesMutation } from "@/lib/features/employee/employeeApi";
+import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 
 const EMPLOYEE_IMPORT_COLUMNS = [
   "first_name",
@@ -62,6 +63,9 @@ export default function ImportEmployeesDialog({
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [result, setResult] = useState<any | null>(null);
   const [importEmployees, { isLoading }] = useImportEmployeesMutation();
+  const { data: branchResponse } = useGetOrganizationBranchesQuery();
+  const activeBranches = (branchResponse?.data?.branches ?? []).filter((branch) => branch.is_active);
+  const [branchId, setBranchId] = useState("");
 
   const {
     handleSubmit,
@@ -77,13 +81,15 @@ export default function ImportEmployeesDialog({
     if (!open) return;
     reset();
     setResult(null);
-  }, [open, reset]);
+    setBranchId(activeBranches.length === 1 ? activeBranches[0].id : "");
+  }, [open, reset, activeBranches.length, activeBranches[0]?.id]);
 
   const selectedFile = watch("file");
 
   const onSubmit = async (data: ImportEmployeesFormValues) => {
     const formData = new FormData();
     formData.append("file", data.file);
+    if (branchId) formData.append("branch_id", branchId);
 
     try {
       const res = await importEmployees(formData).unwrap();
@@ -162,6 +168,12 @@ export default function ImportEmployeesDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+          {activeBranches.length > 1 && <label className="block space-y-1 text-sm font-medium">Add imported staff to branch <span className="text-red-600">*</span>
+            <select className="h-10 w-full rounded-md border bg-white px-3 text-sm font-normal" value={branchId} onChange={(event) => setBranchId(event.target.value)} required={activeBranches.length > 1}>
+              {activeBranches.length > 1 && <option value="">Choose a branch</option>}
+              {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+            </select>
+          </label>}
           <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs space-y-2">
             <p>
               <span className="font-medium text-foreground">Columns: </span>

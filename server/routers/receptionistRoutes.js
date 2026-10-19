@@ -24,8 +24,13 @@ const router = express.Router();
 const staffCheckInRoles = authorize("admin", "user", "receptionist");
 const referenceQuery = [query("reference").trim().isLength({ min: 1, max: 255 })];
 const otpBody = [body("otp").trim().isLength({ min: 6, max: 6 }).isNumeric()];
+const optionalVisitorEmailBody = [
+  body("email").optional({ checkFalsy: true }).isEmail().withMessage("Enter a valid current email address.")
+    .bail().trim().customSanitizer((value) => value.toLowerCase()),
+];
 const prescheduledCheckInBody = [
   body("visitor_otp").isString().trim().matches(/^\d{6}$/).withMessage("Enter the 6-digit visitor verification code"),
+  body("gate_id").optional({ checkFalsy: true }).isUUID().withMessage("Select a valid check-in gate"),
   body("is_laptop").isIn(["true", "false"]).withMessage("Laptop declaration must be true or false"),
   body("is_vehicle").isIn(["true", "false"]).withMessage("Vehicle declaration must be true or false"),
   body("make").optional({ checkFalsy: true }).isString().trim().isLength({ max: 255 }).withMessage("Laptop make must be 255 characters or fewer"),
@@ -40,8 +45,8 @@ const prescheduledCheckInBody = [
 ];
 
 router.get("/visitors/search", protect, staffCheckInRoles, searchReceptionistVisitors);
-router.post("/visitors/:visitor_id/otp/send", protect, staffCheckInRoles, sendReceptionistCheckInOtp);
-router.post("/visitors/:visitor_id/otp/verify", protect, staffCheckInRoles, otpBody, validate, verifyReceptionistCheckInOtp);
+router.post("/visitors/:visitor_id/otp/send", protect, staffCheckInRoles, optionalVisitorEmailBody, validate, sendReceptionistCheckInOtp);
+router.post("/visitors/:visitor_id/otp/verify", protect, staffCheckInRoles, optionalVisitorEmailBody, otpBody, validate, verifyReceptionistCheckInOtp);
 router.post(
   "/visitors/:visitor_id/check-in",
   protect,

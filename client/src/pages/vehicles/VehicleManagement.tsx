@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CarFront, Search, Plus, Archive, UserRound, CalendarClock } from "lucide-react";
+import { CarFront, Search, Plus, Archive, UserRound, CalendarClock, X } from "lucide-react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -127,14 +127,22 @@ export default function VehicleManagement() {
         <div><h2 className="text-xl font-semibold text-slate-900">Vehicles</h2><p className="mt-1 text-sm text-slate-500">Search by vehicle number or person name.</p></div>
         {isAdmin && (tab === "employees" || globalSearch) && <Button onClick={openAddDialog} className="bg-maroon hover:bg-maroon-dark"><Plus className="mr-2 h-4 w-4" />Add employee vehicle</Button>}
       </div>
-      <div className="relative mb-5 max-w-lg"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" /><Input className="pl-9" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); setEmployeeVehiclePage(1); setVisitorVehiclePage(1); }} placeholder="Search employee or visitor name / vehicle number" /></div>
+      <div className="relative mb-5 w-full sm:max-w-sm">
+        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" size={16} />
+        <Input className="border border-input bg-transparent pl-9 pr-9" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); setEmployeeVehiclePage(1); setVisitorVehiclePage(1); }} placeholder="Search employee or visitor name / vehicle number" />
+        {search && (
+          <button type="button" onClick={() => { setSearch(""); setPage(1); setEmployeeVehiclePage(1); setVisitorVehiclePage(1); }} aria-label="Clear search" className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+            <X className="h-4 w-4" />
+          </button>
+        )}
+      </div>
       {globalSearch ? <div className="space-y-8">
         <section><h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900"><CarFront className="h-4 w-4 text-maroon" />Employee vehicles</h3><EmployeeVehicleResults vehicles={employeeVehicles} loading={employeeVehiclesLoading} isAdmin={isAdmin} page={employeeVehiclePage} totalPages={employeeVehicleResponse?.data?.pagination.totalPages || 1} total={employeeVehicleResponse?.data?.pagination.total || 0} onPageChange={setEmployeeVehiclePage} onView={setViewVehicle} onArchive={(id) => archiveVehicle(id)} /></section>
         <section><h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900"><UserRound className="h-4 w-4 text-maroon" />Visitor vehicles</h3><VisitorVehicleResults vehicles={visitorVehicles} loading={visitorVehiclesLoading} page={visitorVehiclePage} totalPages={visitorVehicleResponse?.data?.pagination.totalPages || 1} total={visitorVehicleResponse?.data?.pagination.total || 0} onPageChange={setVisitorVehiclePage} onView={setViewVehicle} /></section>
       </div> : <Tabs value={tab} onValueChange={(value) => { setTab(value); setPage(1); }}>
         <TabsList className="w-full justify-start sm:w-auto">
-          <TabsTrigger value="employees"><CarFront className="mr-2 h-4 w-4" />Employee vehicles</TabsTrigger>
-          <TabsTrigger value="visitors"><UserRound className="mr-2 h-4 w-4" />Visitor vehicles</TabsTrigger>
+          <TabsTrigger value="employees" className="text-primary data-[state=active]:bg-maroon data-[state=active]:text-white data-[state=active]:shadow-none"><CarFront className="mr-2 h-4 w-4" />Employee vehicles</TabsTrigger>
+          <TabsTrigger value="visitors" className="text-primary data-[state=active]:bg-maroon data-[state=active]:text-white data-[state=active]:shadow-none"><UserRound className="mr-2 h-4 w-4" />Visitor vehicles</TabsTrigger>
         </TabsList>
         <TabsContent value="employees" className="mt-5">
           <EmployeeVehicleResults vehicles={employeeVehicles} loading={employeeVehiclesLoading} isAdmin={isAdmin} page={page} totalPages={employeeVehicleResponse?.data?.pagination.totalPages || 1} total={employeeVehicleResponse?.data?.pagination.total || 0} onPageChange={setPage} onView={setViewVehicle} onArchive={(id) => archiveVehicle(id)} />

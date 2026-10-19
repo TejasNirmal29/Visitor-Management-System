@@ -15,6 +15,7 @@ import {
   type PrescheduledCheckInMatch,
   type ReceptionistVisitorMatch,
 } from "@/lib/features/visitor-check-in/visitorApi";
+import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 import { notify } from "@/lib/utils/toasts";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { useSelector } from "react-redux";
@@ -33,15 +34,6 @@ const errorMessage = (error: unknown, fallback: string) => {
   return fallback;
 };
 
-const photoSrc = (photo: string | null | undefined) => {
-  const filename = photo?.split("/").pop();
-  console.log(filename);
-
-  return filename
-    ? `/uploads/visitor-photos/${encodeURIComponent(filename)}`
-    : null;
-};
-
 function OtpPanel({
   otp,
   setOtp,
@@ -51,6 +43,7 @@ function OtpPanel({
   sending,
   verified,
   sent,
+  emailProvided,
 }: {
   otp: string[];
   setOtp: React.Dispatch<React.SetStateAction<string[]>>;
@@ -60,6 +53,7 @@ function OtpPanel({
   sending: boolean;
   verified: boolean;
   sent: boolean;
+  emailProvided?: boolean;
 }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -80,8 +74,7 @@ function OtpPanel({
           Visitor email verification
         </h3>
         <p className="text-sm text-muted-foreground">
-          Send a one-time code to the visitor’s saved email. The code is
-          required to finish check-in.
+          Send a one-time code to the visitor’s {emailProvided ? "current email address" : "saved email"}. The code is required to finish check-in.
         </p>
       </div>
       {!verified && !sent && (
@@ -98,8 +91,7 @@ function OtpPanel({
       )}
       {!verified && sent && (
         <p role="status" className="text-sm text-muted-foreground">
-          A code was sent to the saved email address. The address is not shown
-          here.
+          A code was sent to the {emailProvided ? "current email address" : "saved email address"}. The address is not shown here.
         </p>
       )}
       {!verified && sent && (
@@ -385,6 +377,9 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [verified, setVerified] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
+  const [currentVisitorEmail, setCurrentVisitorEmail] = useState("");
+  const [branchId, setBranchId] = useState("");
+  const [gateId, setGateId] = useState("");
   const [isLaptop, setIsLaptop] = useState(false);
   const [make, setMake] = useState("");
   const [model, setModel] = useState("");
@@ -424,6 +419,35 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
   const [submitAppointmentCheckIn, appointmentSubmitState] =
     useCheckInPrescheduledAppointmentMutation();
   const busy = visitorSubmitState.isLoading || appointmentSubmitState.isLoading;
+  const user = useSelector(selectUser);
+  const isBranchManager = user?.role === "user" && user.branch_access_role === "branch_admin" && Boolean(user.branch_id);
+  const { data: branchResponse } = useGetOrganizationBranchesQuery();
+  const branches = (branchResponse?.data?.branches ?? []).filter((branch) =>
+    branch.is_active && (!isBranchManager || branch.id === user?.branch_id),
+  );
+  const currentBranch = branches.find((branch) => branch.id === branchId) ?? branches[0];
+  const activeGates = (currentBranch?.gates ?? []).filter((gate) => gate.is_active);
+  const currentMembership = currentBranch?.members.find((member) => member.user_id === user?.id);
+
+  useEffect(() => {
+    if (!branches.length) {
+      setBranchId("");
+      setGateId("");
+      return;
+    }
+    if (!branches.some((branch) => branch.id === branchId)) setBranchId(branches[0].id);
+  }, [branchId, branches]);
+
+  useEffect(() => {
+    if (!activeGates.some((gate) => gate.id === gateId)) setGateId("");
+  }, [activeGates, gateId]);
+
+  useEffect(() => {
+    if (!gateId && currentMembership?.gate_ids.length === 1) {
+      const usualGate = currentMembership.gate_ids[0];
+      if (activeGates.some((gate) => gate.id === usualGate)) setGateId(usualGate);
+    }
+  }, [activeGates, currentMembership, gateId]);
 
   useEffect(() => {
     const timer = window.setTimeout(
@@ -456,6 +480,7 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
     setIdentityConfirmed(false);
     setVerified(false);
     setOtpSent(false);
+    setCurrentVisitorEmail("");
     setOtp(["", "", "", "", "", ""]);
     setSearch("");
     setVisitFields((values) => ({
@@ -480,6 +505,8 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
       }).unwrap();
       idempotencyKey.current = crypto.randomUUID();
       setAppointment(result.data);
+      if (result.data.branch_id) setBranchId(result.data.branch_id);
+      setGateId("");
       setIdentityConfirmed(false);
       setVerified(false);
       setOtpSent(false);
@@ -500,11 +527,16 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
 
   const sendCode = async () => {
     try {
-      if (mode === "returning" && selectedVisitor)
+      if (mode === "returning" && selectedVisitor) {
+        if (currentVisitorEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(currentVisitorEmail.trim())) {
+          notify.error("Enter a valid current email address.");
+          return;
+        }
         await sendVisitorOtp({
           visitorId: selectedVisitor.visitor_id,
+          ...(currentVisitorEmail.trim() ? { email: currentVisitorEmail.trim() } : {}),
         }).unwrap();
-      else if (mode === "prescheduled" && appointment)
+      } else if (mode === "prescheduled" && appointment)
         await sendAppointmentOtp({
           appointmentId: appointment.appointment_id,
         }).unwrap();
@@ -512,7 +544,9 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
       setOtpSent(true);
       setOtp(["", "", "", "", "", ""]);
       setVerified(false);
-      notify.success("Verification code sent to the visitor’s saved email.");
+      notify.success(currentVisitorEmail.trim()
+        ? "Verification code sent to the visitor’s new email. It will replace the saved email after check-in."
+        : "Verification code sent to the visitor’s saved email.");
     } catch (error) {
       notify.error(
         errorMessage(error, "Could not send the verification code."),
@@ -525,6 +559,7 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
         await verifyVisitorOtp({
           visitorId: selectedVisitor.visitor_id,
           otp: otp.join(""),
+          ...(currentVisitorEmail.trim() ? { email: currentVisitorEmail.trim() } : {}),
         }).unwrap();
       else if (mode === "prescheduled" && appointment)
         await verifyAppointmentOtp({
@@ -551,6 +586,10 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
       );
       return;
     }
+    if (mode === "returning" && !branchId) {
+      notify.error("Select an active branch before checking in.");
+      return;
+    }
     if (
       mode === "returning" &&
       (!visitFields.employee_id ||
@@ -569,11 +608,16 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
     const formData = new FormData();
     formData.append("visitor_otp", otp.join(""));
     formData.append("visitor_photo", capturedFile);
+    if (mode === "returning" && branchId) formData.append("branch_id", branchId);
+    if (gateId) formData.append("gate_id", gateId);
     if (mode === "returning") {
       const visit = getCurrentVisitValues();
       Object.entries(visit).forEach(([key, value]) =>
         formData.append(key, String(value)),
       );
+      if (currentVisitorEmail.trim()) {
+        formData.append("visitor_email", currentVisitorEmail.trim());
+      }
     } else {
       Object.entries({
         is_laptop: isLaptop,
@@ -603,6 +647,7 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
           : "Prescheduled visitor checked in.",
       );
       setSelectedVisitor(null);
+      setCurrentVisitorEmail("");
       setAppointment(null);
       setVerified(false);
       setOtpSent(false);
@@ -633,14 +678,15 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
     mode !== "prescheduled" || scheduledIdentity?.check_in_eligible === true;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5 rounded-xl border bg-muted/20 p-4 sm:p-6">
+    <div className="max-w-3xl space-y-5 rounded-xl border bg-muted/20 p-4 sm:p-6">
       {mode === "returning" ? (
         <>
           <header>
             <h2 className="text-xl font-semibold">Returning visitor</h2>
             <p className="text-sm text-muted-foreground">
               Search this organization’s saved profiles. Phone/name search only
-              helps locate a profile; email OTP is still required.
+              helps locate a profile; email OTP is still required. Visitors can
+              provide a new email if they no longer use the saved one.
             </p>
           </header>
           <div className="flex gap-2">
@@ -836,7 +882,13 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setSelectedVisitor(null)}
+                onClick={() => {
+                  setSelectedVisitor(null);
+                  setCurrentVisitorEmail("");
+                  setVerified(false);
+                  setOtpSent(false);
+                  setOtp(["", "", "", "", "", ""]);
+                }}
               >
                 Choose another
               </Button>
@@ -874,6 +926,44 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
               </span>
             </label>
           )}
+          {identityConfirmed && (identity || scheduledIdentity) && (
+            <div className={`grid gap-3 rounded-lg border bg-white p-4 ${mode === "returning" && !isBranchManager ? "sm:grid-cols-2" : "grid-cols-1"}`}>
+              {mode === "returning" && !isBranchManager && <label className="space-y-1 text-sm font-medium">Branch
+                <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={currentBranch?.id ?? ""} onChange={(event) => { setBranchId(event.target.value); setGateId(""); idempotencyKey.current = crypto.randomUUID(); }}>
+                  {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                </select>
+              </label>}
+              <label className="space-y-1 text-sm font-medium">Check-in gate (optional)
+                <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={gateId} onChange={(event) => { setGateId(event.target.value); idempotencyKey.current = crypto.randomUUID(); }}>
+                  <option value="">Select gate</option>
+                  {activeGates.map((gate) => <option key={gate.id} value={gate.id}>{gate.name}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
+          {mode === "returning" && identityConfirmed && identity && (
+            <div className="space-y-2 rounded-lg border bg-white p-4">
+              <label htmlFor="returning-visitor-current-email" className="text-sm font-medium">
+                Current email, if it has changed
+              </label>
+              <Input
+                id="returning-visitor-current-email"
+                type="email"
+                autoComplete="email"
+                value={currentVisitorEmail}
+                onChange={(event) => {
+                  setCurrentVisitorEmail(event.target.value);
+                  setOtp(["", "", "", "", "", ""]);
+                  setOtpSent(false);
+                  setVerified(false);
+                }}
+                placeholder="Leave blank to use the saved email"
+              />
+              <p className="text-xs text-muted-foreground">
+                If entered, the verification code goes to this address. It replaces the saved email after check-in succeeds.
+              </p>
+            </div>
+          )}
           {appointmentEligible && identityConfirmed && (
             <OtpPanel
               otp={otp}
@@ -888,6 +978,7 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
               }
               verified={verified}
               sent={otpSent}
+              emailProvided={Boolean(currentVisitorEmail.trim())}
             />
           )}
           {appointmentEligible && identityConfirmed && (

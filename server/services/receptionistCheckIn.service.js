@@ -89,6 +89,17 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
     FROM "Visitors" v
     WHERE v.organization_id = ${user.organization_id}
       AND (
+        ${user.role === "admin" || !user.id}
+        OR EXISTS (
+          SELECT 1 FROM "Appointments" va
+          JOIN "BranchMemberships" bm
+            ON bm.organization_id = va.organization_id AND bm.branch_id = va.branch_id
+          WHERE va.organization_id = v.organization_id AND va.visitor_id = v.id
+            AND bm.user_id = ${user.id}
+            AND (${user.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${user.branch_id ?? null}::uuid)
+        )
+      )
+      AND (
         (${uuid} AND v.id::text = ${term})
         OR (${!uuid && digits.length >= 7} AND strpos(regexp_replace(COALESCE(v.phone, ''), '[^0-9]', '', 'g'), ${digits}) > 0)
         OR (${!uuid && digits.length === 0} AND (
@@ -115,10 +126,30 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
       SELECT a.id, a.created_at, a.check_in, a.check_out, a.is_approve, a.is_rejected
       FROM "Appointments" a
       WHERE a.visitor_id = v.id AND a.organization_id = v.organization_id
+        AND (
+          ${user.role === "admin" || !user.id}
+          OR EXISTS (
+            SELECT 1 FROM "BranchMemberships" bm
+            WHERE bm.user_id = ${user.id}
+              AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+              AND (${user.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${user.branch_id ?? null}::uuid)
+          )
+        )
       ORDER BY a.created_at DESC, a.id DESC
       LIMIT 1
     ) recent ON true
     WHERE v.organization_id = ${user.organization_id}
+      AND (
+        ${user.role === "admin" || !user.id}
+        OR EXISTS (
+          SELECT 1 FROM "Appointments" va
+          JOIN "BranchMemberships" bm
+            ON bm.organization_id = va.organization_id AND bm.branch_id = va.branch_id
+          WHERE va.organization_id = v.organization_id AND va.visitor_id = v.id
+            AND bm.user_id = ${user.id}
+            AND (${user.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${user.branch_id ?? null}::uuid)
+        )
+      )
       AND (
         (${uuid} AND v.id::text = ${term})
         OR (${!uuid && digits.length >= 7} AND strpos(regexp_replace(COALESCE(v.phone, ''), '[^0-9]', '', 'g'), ${digits}) > 0)
@@ -146,7 +177,7 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
   return { data, pagination: { total, page: currentPage, limit: pageLimit, totalPages: Math.ceil(total / pageLimit) } };
 };
 
-export const getReceptionistVisitorService = async (visitorId, organizationId) => {
+export const getReceptionistVisitorService = async (visitorId, organizationId, user = null) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(visitorId ?? ""))) {
     throw new ApiError(400, "A valid visitor reference is required");
   }
@@ -154,25 +185,47 @@ export const getReceptionistVisitorService = async (visitorId, organizationId) =
     SELECT id, lower(btrim(email)) AS email, first_name, last_name, phone, company, position
     FROM "Visitors"
     WHERE id = ${visitorId} AND organization_id = ${organizationId}
+      AND (
+        ${!user || user.role === "admin" || !user.id}
+        OR EXISTS (
+          SELECT 1 FROM "Appointments" va
+          JOIN "BranchMemberships" bm
+            ON bm.organization_id = va.organization_id AND bm.branch_id = va.branch_id
+          WHERE va.organization_id = "Visitors".organization_id AND va.visitor_id = "Visitors".id
+            AND bm.user_id = ${user?.id ?? null}
+            AND (${user?.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${user?.branch_id ?? null}::uuid)
+        )
+      )
   `;
   if (!visitor) throw new ApiError(404, "Visitor not found");
   return visitor;
 };
 
-export const getReceptionistAppointmentService = async (reference, organizationId, { requireEligible = false } = {}) => {
+export const getReceptionistAppointmentService = async (reference, organizationId, { requireEligible = false, user = null } = {}) => {
   const value = String(reference ?? "").trim();
   if (!value || value.length > 255) throw new ApiError(400, "Appointment reference is required");
   const matches = await sql`
     SELECT a.id AS appointment_id, a.organization_id, a.visitor_id, a.date_time,
            a.check_in, a.check_out, a.is_approve, a.is_rejected, a.is_preschedule,
            a.pass_id, COALESCE(a.visitor_img, v.photo) AS visitor_photo, a.is_laptop, a.make, a.model, a.serial_no,
-           a.is_vehicle, a.vehicle_no,
+           a.is_vehicle, a.vehicle_no, a.branch_id, a.gate_id,
            v.first_name, v.last_name, v.phone, v.photo, v.company, v.position
     FROM "Appointments" a
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+    JOIN "Branches" b ON b.id = a.branch_id AND b.organization_id = a.organization_id AND b.is_active IS TRUE
     WHERE a.organization_id = ${organizationId}
       AND a.is_preschedule IS TRUE
       AND (a.id::text = ${value} OR lower(btrim(COALESCE(a.pass_id, ''))) = lower(${value}))
+      AND (
+        ${!user || user.role === "admin"}
+        OR EXISTS (
+          SELECT 1 FROM "BranchMemberships" bm
+          WHERE bm.user_id = ${user?.id ?? null}
+            AND bm.organization_id = a.organization_id
+            AND bm.branch_id = a.branch_id
+            AND (${user?.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${user?.branch_id ?? null}::uuid)
+        )
+      )
     LIMIT 2
   `;
   if (matches.length > 1) {
@@ -197,11 +250,34 @@ export const getReceptionistAppointmentService = async (reference, organizationI
   };
 };
 
-export const checkInPrescheduledAppointmentService = async (tx, { appointmentId, organizationId, photoUrl, equipment, fileSizeMb, idempotencyKey, requestFingerprint }) => {
+export const checkInPrescheduledAppointmentService = async (tx, { appointmentId, organizationId, photoUrl, equipment, fileSizeMb, idempotencyKey, requestFingerprint, user, gateId = null }) => {
   await reserveCheckInIdempotency(tx, { organizationId, key: idempotencyKey, fingerprint: requestFingerprint });
+  const [appointment] = await tx`
+    SELECT a.id, a.branch_id FROM "Appointments" a
+    JOIN "Branches" b ON b.id = a.branch_id AND b.organization_id = a.organization_id AND b.is_active IS TRUE
+    WHERE a.id = ${appointmentId} AND a.organization_id = ${organizationId} AND a.is_preschedule IS TRUE
+    FOR UPDATE
+  `;
+  if (!appointment) throw new ApiError(404, "Prescheduled appointment not found");
+  if (user?.role !== "admin") {
+    const [membership] = await tx`
+      SELECT access_role FROM "BranchMemberships"
+      WHERE user_id = ${user?.id ?? null} AND organization_id = ${organizationId} AND branch_id = ${appointment.branch_id}
+        AND (${user?.branch_id ?? null}::uuid IS NULL OR branch_id = ${user?.branch_id ?? null}::uuid)
+    `;
+    if (!membership) throw new ApiError(403, "You do not have access to check in visitors at this branch.");
+  }
+  if (gateId) {
+    const [gate] = await tx`
+      SELECT id FROM "Gates"
+      WHERE id = ${gateId} AND branch_id = ${appointment.branch_id} AND organization_id = ${organizationId} AND is_active IS TRUE
+    `;
+    if (!gate) throw new ApiError(400, "Select an active gate for this appointment's branch.");
+  }
   const [updated] = await tx`
     UPDATE "Appointments"
     SET check_in = NOW(),
+        gate_id = COALESCE(${gateId}, gate_id),
         visitor_img = ${photoUrl},
         is_laptop = ${equipment.is_laptop},
         make = ${equipment.make || null},

@@ -40,6 +40,7 @@ export type Plan = {
   monthly_price: number;
   display_order: number;
   no_users: number | null;
+  no_branches: number | null;
   no_org_admins: number | null;
   no_visitors: number | null;
   storage_gb: number | null;
@@ -65,6 +66,7 @@ export type Organization = {
   gstin: string;
   plan_id: string;
   plan_name?: string;
+  no_of_branches?: number | null;
   is_active: boolean;
   extra_users: number;
   extra_org_admins: number;
@@ -77,6 +79,7 @@ export type Organization = {
   created_at: string;
   limits?: {
     users: number | null;
+    branches: number | null;
     org_admins: number | null;
     visitors: number | null;
     storage_gb: number | null;
@@ -107,12 +110,13 @@ export function getEffectiveLimits(org: Organization, plan?: Plan) {
   if (plan) {
     return {
       users: plan.no_users,
+      branches: plan.no_branches,
       org_admins: plan.no_org_admins,
       visitors: plan.no_visitors,
       storage_gb: plan.storage_gb,
     };
   }
-  return { users: null, org_admins: null, visitors: null, storage_gb: null };
+  return { users: null, branches: null, org_admins: null, visitors: null, storage_gb: null };
 }
 
 export function formatLimit(value: number | null | undefined) {

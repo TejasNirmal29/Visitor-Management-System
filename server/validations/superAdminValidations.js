@@ -61,7 +61,11 @@ export const addEmployeeValidator = [
         .optional({ checkFalsy: true })
         .trim()
         .isIn(["employee", "user"])
-        .withMessage("Invalid role")
+        .withMessage("Invalid role"),
+
+    body("branch_id").optional({ nullable: true, checkFalsy: true }).isUUID().withMessage("Branch must be valid"),
+    body("gate_ids").optional().isArray({ max: 50 }).withMessage("Select valid usual gates"),
+    body("gate_ids.*").optional().isUUID().withMessage("Select valid usual gates"),
 ];
 
 export const updateEmployeeValidator = [
@@ -325,6 +329,7 @@ export const addPlanValidator = [
 
   body("description").optional().isString(),
   body("no_of_admins").optional().isInt({ min: 0 }),
+  body("no_of_branches").optional({ nullable: true }).isInt({ min: 1 }),
 ];
 
 export const getOrganizationValidator = [
@@ -471,6 +476,7 @@ export const editPlanValidator = [
 
   body("description").optional().isString(),
   body("no_of_admins").optional().isInt({ min: 0 }),
+  body("no_of_branches").optional({ nullable: true }).isInt({ min: 1 }),
 
   body("is_active")
     .optional()

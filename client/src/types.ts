@@ -78,6 +78,9 @@ export interface User {
     last_login: Date | string | null;
     organization_id?: string | null;
     organization_name?: string | null;
+    branch_id?: string | null;
+    branch_access_role?: "branch_admin" | "staff" | null;
+    branch_name?: string | null;
     features: FeaturesDto | null,
     slug: string | null;
     company?: string;

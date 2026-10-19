@@ -29,6 +29,10 @@ export const getEmployeeVehiclesForUser = asyncHandler(async (req, res) => {
     WHERE u.id = ${userId}
       AND v.organization_id = ${req.user.organization_id}
       AND v.is_active = true
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+      ))
     ORDER BY v.created_at DESC
   `;
   sendResponse(res, 200, rows, "Employee vehicles loaded");
@@ -44,6 +48,10 @@ export const getEmployeeVehicles = asyncHandler(async (req, res) => {
     LEFT JOIN "Employee" e ON e.id = v.employee_id AND e.organization_id = v.organization_id
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = v.organization_id
     WHERE v.organization_id = ${req.user.organization_id} AND v.is_active = true
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+      ))
       AND (${search} = '' OR v.vehicle_number ILIKE ${`%${search}%`}
            OR u.first_name ILIKE ${`%${search}%`} OR u.last_name ILIKE ${`%${search}%`}
            OR concat_ws(' ', u.first_name, u.last_name) ILIKE ${`%${search}%`}
@@ -61,6 +69,10 @@ export const getEmployeeVehicles = asyncHandler(async (req, res) => {
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = v.organization_id
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = v.organization_id
     WHERE v.organization_id = ${req.user.organization_id} AND v.is_active = true
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+      ))
       AND (${search} = '' OR v.vehicle_number ILIKE ${`%${search}%`}
            OR u.first_name ILIKE ${`%${search}%`} OR u.last_name ILIKE ${`%${search}%`}
            OR concat_ws(' ', u.first_name, u.last_name) ILIKE ${`%${search}%`}
@@ -82,6 +94,7 @@ export const getVisitorVehicles = asyncHandler(async (req, res) => {
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id}
       AND NULLIF(BTRIM(a.vehicle_no), '') IS NOT NULL
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${req.user.branch_id ?? null}::uuid)
       AND (${search} = '' OR a.vehicle_no ILIKE ${`%${search}%`}
            OR v.first_name ILIKE ${`%${search}%`} OR v.last_name ILIKE ${`%${search}%`}
            OR concat_ws(' ', v.first_name, v.last_name) ILIKE ${`%${search}%`})
@@ -95,6 +108,7 @@ export const getVisitorVehicles = asyncHandler(async (req, res) => {
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id}
       AND NULLIF(BTRIM(a.vehicle_no), '') IS NOT NULL
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${req.user.branch_id ?? null}::uuid)
       AND (${search} = '' OR a.vehicle_no ILIKE ${`%${search}%`}
            OR v.first_name ILIKE ${`%${search}%`} OR v.last_name ILIKE ${`%${search}%`}
            OR concat_ws(' ', v.first_name, v.last_name) ILIKE ${`%${search}%`})

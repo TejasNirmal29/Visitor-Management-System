@@ -358,7 +358,9 @@ export default function VisitorForm({
       setValue("is_vehicle", false);
       setValue("vehicle_no", "");
       setExistingVisitor(saved || null);
-      setReturningProfileConfirmed(false);
+      // Email OTP verification confirms ownership of the saved visitor profile.
+      // Reuse its saved phone and allow the visitor to continue with a new appointment.
+      setReturningProfileConfirmed(Boolean(saved));
       setUpdateReturningProfile(false);
       setReturningVisitorFound(Boolean(saved));
       setVisitorEmailVerified(true);

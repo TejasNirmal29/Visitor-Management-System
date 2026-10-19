@@ -146,7 +146,7 @@ export default function CreateOrganizationPage() {
               control={control}
               disabled={plansLoading || activePlans.length === 0}
               options={activePlans.map((p) => ({
-                label: `${p.name} · ${p.no_users != null ? p.no_users : "Unlimited"} users · ${p.storage_gb != null ? `${p.storage_gb} GB` : "Custom"} storage`,
+                label: `${p.name} · ${p.no_users != null ? p.no_users : "Unlimited"} users · ${p.no_branches != null ? p.no_branches : "Unlimited"} branches · ${p.storage_gb != null ? `${p.storage_gb} GB` : "Custom"} storage`,
                 value: p.id,
               }))}
             />

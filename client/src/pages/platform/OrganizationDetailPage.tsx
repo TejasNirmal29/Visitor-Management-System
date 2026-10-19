@@ -66,6 +66,8 @@ export default function OrganizationDetailPage() {
 
   const usersUsed = org.usage?.users.used ?? org.total_users ?? 0;
   const usersLimit = org.usage?.users.limit ?? org.no_of_users ?? null;
+  const branchesUsed = org.usage?.branches.used ?? org.total_branches ?? 0;
+  const branchesLimit = org.usage?.branches.limit ?? org.no_of_branches ?? null;
   const adminsUsed = org.usage?.admins.used ?? org.total_admins ?? 0;
   const adminsLimit = org.usage?.admins.limit ?? org.no_of_admins ?? null;
   const visitorsUsed = org.usage?.visitors.used ?? org.total_visitors ?? 0;
@@ -165,6 +167,7 @@ export default function OrganizationDetailPage() {
         <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-3">
           <h3 className="font-semibold text-gray-800">Usage</h3>
           <UsageMeter label="Users" used={usersUsed} limit={usersLimit} />
+          <UsageMeter label="Active branches" used={branchesUsed} limit={branchesLimit} />
           <UsageMeter label="Admins" used={adminsUsed} limit={adminsLimit} />
           <UsageMeter
             label="Visitors"

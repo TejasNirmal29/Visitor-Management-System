@@ -160,6 +160,18 @@ export const getAppointmentsService = async ({
   let whereClause = sql`1=1`;
   let orderClause = sql`a.date_time ASC`;
 
+  if (login_user?.role !== "admin") {
+    whereClause = sql`${whereClause} AND EXISTS (
+      SELECT 1 FROM "BranchMemberships" bm
+      WHERE bm.user_id = ${login_user.id}
+        AND bm.organization_id = a.organization_id
+        AND bm.branch_id = a.branch_id
+    ) AND (
+      ${login_user?.branch_id ?? null}::uuid IS NULL
+      OR a.branch_id = ${login_user?.branch_id ?? null}::uuid
+    )`;
+  }
+
   // -------------------
   // TYPE FILTER
   // -------------------
@@ -254,6 +266,8 @@ export const getAppointmentsService = async ({
     -- Appointment
       a.id AS appointment_id,
       a.organization_id,
+      a.branch_id,
+      a.gate_id,
       a.created_at AS appointment_created_at,
       a.check_in,
       a.check_out,
@@ -341,6 +355,8 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
     SELECT
       a.id AS appointment_id,
       a.organization_id,
+      a.branch_id,
+      a.gate_id,
       a.created_at AS appointment_created_at,
       a.check_in,
       a.check_out,
@@ -388,6 +404,18 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
     LEFT JOIN "Users" vu ON vu.id = v.user_id AND vu.organization_id = a.organization_id
     WHERE a.id = ${appointmentId}
       AND a.organization_id = ${loginUser.organization_id}
+      AND (
+        ${loginUser.role === "admin"}
+        OR (
+          (${loginUser.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${loginUser.branch_id ?? null}::uuid)
+          AND EXISTS (
+          SELECT 1 FROM "BranchMemberships" bm
+          WHERE bm.user_id = ${loginUser.id}
+            AND bm.organization_id = a.organization_id
+            AND bm.branch_id = a.branch_id
+          )
+        )
+      )
     LIMIT 1
   `;
   return appointment ?? null;

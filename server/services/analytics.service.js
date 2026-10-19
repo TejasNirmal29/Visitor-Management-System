@@ -42,8 +42,18 @@ const analyticsHederDataService = async (login_user) => {
                   AND NULLIF(BTRIM(pass_id), '') IS NOT NULL
             ) AS total_passes_issued
 
-        FROM "Appointments"
-        WHERE organization_id = ${login_user.organization_id};
+        FROM "Appointments" a
+        WHERE a.organization_id = ${login_user.organization_id}
+          AND (
+            ${login_user.role === "admin"}
+            OR (
+              (${login_user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${login_user.branch_id ?? null}::uuid)
+              AND EXISTS (
+                SELECT 1 FROM "BranchMemberships" bm
+                WHERE bm.user_id = ${login_user.id} AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+              )
+            )
+          );
     `;
 
     return data[0];
@@ -53,6 +63,16 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
     let line_chart = [];
     let department_traffic = [];
     let whereClause = sql`WHERE TRUE`;
+    const branchScope = sql`(
+      ${login_user.role === "admin"}
+      OR (
+        (${login_user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${login_user.branch_id ?? null}::uuid)
+        AND EXISTS (
+          SELECT 1 FROM "BranchMemberships" bm
+          WHERE bm.user_id = ${login_user.id} AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+        )
+      )
+    )`;
 
     const isLast15 = last_15_days === true || last_15_days === "true" || (!year && !month);
     const parsedYear = year ? Number(year) : null;
@@ -90,7 +110,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
             FROM dates d
 
             LEFT JOIN "Appointments" a
-                ON DATE(a.date_time) = d.full_date AND a.organization_id = ${login_user.organization_id}
+                ON DATE(a.date_time) = d.full_date AND a.organization_id = ${login_user.organization_id} AND ${branchScope}
 
             GROUP BY d.full_date
 
@@ -117,6 +137,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
             LEFT JOIN "Appointments" a
                 ON a.employee_id = e.id
             AND a.organization_id = ${login_user.organization_id}
+            AND ${branchScope}
             AND DATE(a.date_time) >= CURRENT_DATE - INTERVAL '14 days'
 
             WHERE d.organization_id = ${login_user.organization_id}
@@ -160,6 +181,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
                 ON EXTRACT(MONTH FROM a.date_time) = months.month_no
                AND EXTRACT(YEAR FROM a.date_time) = ${parsedYear}
                AND a.organization_id = ${login_user.organization_id}
+               AND ${branchScope}
 
             GROUP BY months.month_no
 
@@ -186,6 +208,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
                 ON a.employee_id = e.id
             AND EXTRACT(YEAR FROM a.date_time) = ${parsedYear}
             AND a.organization_id = ${login_user.organization_id}
+            AND ${branchScope}
 
             WHERE d.organization_id = ${login_user.organization_id}
 
@@ -237,7 +260,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
             FROM days d
 
             LEFT JOIN "Appointments" a
-                ON DATE(a.date_time) = d.full_date AND a.organization_id = ${login_user.organization_id}
+                ON DATE(a.date_time) = d.full_date AND a.organization_id = ${login_user.organization_id} AND ${branchScope}
 
             GROUP BY d.full_date
 
@@ -265,6 +288,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
             AND EXTRACT(YEAR FROM a.date_time) = ${parsedYear}
             AND EXTRACT(MONTH FROM a.date_time) = ${parsedMonth}
             AND a.organization_id = ${login_user.organization_id}
+            AND ${branchScope}
 
             WHERE d.organization_id = ${login_user.organization_id}
             GROUP BY d.id, d.name
@@ -301,10 +325,11 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
                 'Approved' AS status,
                 COUNT(*)::INT AS count,
                 '#639922' AS color
-            FROM "Appointments"
+            FROM "Appointments" a
             ${whereClause}
             AND COALESCE(is_approve, false) = true
-            AND organization_id = ${login_user.organization_id}
+            AND a.organization_id = ${login_user.organization_id}
+            AND ${branchScope}
 
             UNION ALL
 
@@ -312,9 +337,10 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
                 'Pending' AS status,
                 COUNT(*)::INT AS count,
                 '#EF9F27' AS color
-            FROM "Appointments"
+            FROM "Appointments" a
             ${whereClause}
-            AND organization_id = ${login_user.organization_id}
+            AND a.organization_id = ${login_user.organization_id}
+            AND ${branchScope}
             AND check_out IS NULL
             AND COALESCE(is_rejected, false) = false
             AND COALESCE(is_approve, false) = false
@@ -325,9 +351,10 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
                 'Denied' AS status,
                 COUNT(*)::INT AS count,
                 '#E24B4A' AS color
-            FROM "Appointments"
+            FROM "Appointments" a
             ${whereClause}
-            AND organization_id = ${login_user.organization_id}
+            AND a.organization_id = ${login_user.organization_id}
+            AND ${branchScope}
             AND COALESCE(is_rejected, false) = true
 
             UNION ALL
@@ -336,9 +363,10 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
                 'Checked out' AS status,
                 COUNT(*)::INT AS count,
                 '#888780' AS color
-            FROM "Appointments"
+            FROM "Appointments" a
             ${whereClause}
-            AND organization_id = ${login_user.organization_id}
+            AND a.organization_id = ${login_user.organization_id}
+            AND ${branchScope}
             AND check_out IS NOT NULL
 
         ) AS approval_stats;

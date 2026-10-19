@@ -226,7 +226,7 @@ const sendPortalPreScheduleOtp = asyncHandler(async (req, res) => {
   const requestedHostEmail = String(req.body.employee_email || "").trim().toLowerCase();
   let email = String(req.user.email).trim().toLowerCase();
   if (requestedHostEmail) {
-    const host = await employeeEsistService(requestedHostEmail, plan.organization_id);
+    const host = await employeeEsistService(requestedHostEmail, plan.organization_id, req.user);
     if (!host) throw new ApiError(404, "Selected host was not found in this organization");
     email = host.email.trim().toLowerCase();
   }
@@ -253,7 +253,7 @@ const verifyPortalPreScheduleOtp = asyncHandler(async (req, res) => {
   const requestedHostEmail = String(req.body.employee_email || "").trim().toLowerCase();
   let email = String(req.user.email).trim().toLowerCase();
   if (requestedHostEmail) {
-    const host = await employeeEsistService(requestedHostEmail, plan.organization_id);
+    const host = await employeeEsistService(requestedHostEmail, plan.organization_id, req.user);
     if (!host) throw new ApiError(404, "Selected host was not found in this organization");
     email = host.email.trim().toLowerCase();
   }
@@ -291,7 +291,7 @@ const preScheduleFromPortal = asyncHandler(async (req, res) => {
 
   const otpTarget = String(scheduleData.other_host ? req.user.email : scheduleData.employee_email || "").trim().toLowerCase();
   if (!scheduleData.other_host) {
-    const selectedHost = await employeeEsistService(otpTarget, plan.organization_id);
+    const selectedHost = await employeeEsistService(otpTarget, plan.organization_id, req.user);
     if (!selectedHost) throw new ApiError(404, "Selected host was not found in this organization");
   }
   if (String(scheduleData.otp_email || "").trim().toLowerCase() !== String(otpTarget || "").trim().toLowerCase()) {

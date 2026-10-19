@@ -5,6 +5,7 @@ import {
   Building2,
   CreditCard,
   ShieldCheck,
+  GitBranch,
 } from "lucide-react";
 import { useMemo, useState, lazy, Suspense } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";
@@ -13,6 +14,7 @@ const Profile = lazy(() => import("./Profile"));
 const ChangePassword = lazy(() => import("./ChangePassword"));
 const GoogleCalendarSettings = lazy(() => import("./GoogleCalendarSettings"));
 const OrganizationSettings = lazy(() => import("./OrganizationSettings"));
+const BranchManagement = lazy(() => import("./BranchManagement"));
 const AuthenticatorSettings = lazy(() => import("./AuthenticatorSettings"));
 const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
 
@@ -23,6 +25,7 @@ import { selectUser } from "@/lib/features/auth/authSlice";
 type SectionKey =
   | "profile"
   | "organization"
+  | "branches"
   | "password"
   | "calendar"
   | "security"
@@ -55,6 +58,7 @@ export default function Settings() {
     if (isOrgAdmin) {
       return [
         { key: "organization", label: "Organization", icon: Building2 },
+        { key: "branches", label: "Branches & gates", icon: GitBranch },
         { key: "profile", label: "Profile", icon: User },
         { key: "password", label: "Password", icon: Lock },
         { key: "security", label: "Authentication", icon: ShieldCheck },
@@ -63,8 +67,9 @@ export default function Settings() {
       ];
     }
 
-    // Other roles (e.g. receptionist): Profile, Password, Google Calendar
+    // Organization staff can view branch assignments and manage locations when permitted.
     return [
+      { key: "branches", label: "Branches & gates", icon: GitBranch },
       { key: "profile", label: "Profile", icon: User },
       { key: "password", label: "Password", icon: Lock },
       { key: "security", label: "Authentication", icon: ShieldCheck },
@@ -74,6 +79,7 @@ export default function Settings() {
 
   const SECTION_MAP: Record<SectionKey, React.ReactNode> = {
     organization: <OrganizationSettings />,
+    branches: <BranchManagement />,
     profile: <Profile />,
     password: <ChangePassword />,
     calendar: <GoogleCalendarSettings />,

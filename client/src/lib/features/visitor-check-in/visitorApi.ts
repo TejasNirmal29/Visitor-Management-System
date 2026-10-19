@@ -125,6 +125,8 @@ export interface ReceptionistVisitorSearchResponse {
 
 export interface PrescheduledCheckInMatch {
   appointment_id: string;
+  branch_id: string;
+  gate_id: string | null;
   visitor_id: string;
   date_time: string;
   is_approve: boolean;
@@ -196,12 +198,12 @@ export const visitorApi = api.injectEndpoints({
       query: (params) => ({ url: "/api/v1/receptionist/appointments/lookup", params }),
       extraOptions: { skipToast: true },
     }),
-    sendReceptionistVisitorOtp: builder.mutation<ApiResponse, { visitorId: string }>({
-      query: ({ visitorId }) => ({ url: `/api/v1/receptionist/visitors/${visitorId}/otp/send`, method: "POST" }),
+    sendReceptionistVisitorOtp: builder.mutation<ApiResponse, { visitorId: string; email?: string }>({
+      query: ({ visitorId, email }) => ({ url: `/api/v1/receptionist/visitors/${visitorId}/otp/send`, method: "POST", body: email ? { email } : undefined }),
       extraOptions: { skipToast: true },
     }),
-    verifyReceptionistVisitorOtp: builder.mutation<ApiResponse<{ otpVerified: boolean }>, { visitorId: string; otp: string }>({
-      query: ({ visitorId, otp }) => ({ url: `/api/v1/receptionist/visitors/${visitorId}/otp/verify`, method: "POST", body: { otp } }),
+    verifyReceptionistVisitorOtp: builder.mutation<ApiResponse<{ otpVerified: boolean }>, { visitorId: string; otp: string; email?: string }>({
+      query: ({ visitorId, otp, email }) => ({ url: `/api/v1/receptionist/visitors/${visitorId}/otp/verify`, method: "POST", body: { otp, ...(email ? { email } : {}) } }),
       extraOptions: { skipToast: true },
     }),
     receptionistVisitorCheckIn: builder.mutation<ApiResponse, { visitorId: string; formData: FormData; idempotencyKey: string }>({
