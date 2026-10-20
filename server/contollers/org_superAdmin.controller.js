@@ -29,6 +29,7 @@ import csv from "csv-parser";
 import { Readable } from "stream";
 import { sendEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
+import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import { getAllAuditService } from "../services/org_superAdmin.service.js";
 import { auditService } from "../services/audit.service.js";
@@ -142,12 +143,7 @@ const addEmployees = asyncHandler(async (req, res) => {
     const ext = req.file.originalname.split(".").pop().toLowerCase();
 
     let employees = [];
-    const requiredColumns = [
-        "first_name",
-        "last_name",
-        "email",
-        "department",
-    ];
+    const requiredColumns = ["first_name", "last_name", "email"];
 
     if (ext === "csv") {
         employees = await parseCSV(fileBuffer);
@@ -201,14 +197,15 @@ const addEmployees = asyncHandler(async (req, res) => {
                 position,
             } = row;
             const normalizedEmail = String(email ?? "").trim().toLowerCase();
+            const departmentName = String(department ?? "").trim();
 
-            if (!first_name || !last_name || !email || !department) {
+            if (!first_name || !last_name || !email) {
                 failed.push({
                     rowNumber: index + 2,
                     row,
                     email,
                     reason:
-                        "Required fields are missing: first_name, last_name, email, and department are mandatory",
+                        "Required fields are missing: first_name, last_name, and email are mandatory",
                 });
 
                 continue;
@@ -223,19 +220,19 @@ const addEmployees = asyncHandler(async (req, res) => {
                 continue;
             }
 
-            const [departmentData] = await sql`
+            const [departmentData] = departmentName ? await sql`
                 SELECT id, name
                 FROM "Departments"
-                WHERE LOWER(name) = LOWER(${department}) 
+                WHERE LOWER(name) = LOWER(${departmentName})
                 AND (organization_id = ${login_user.organization_id})
-            `;
+            ` : [];
 
-            if (!departmentData) {
+            if (departmentName && !departmentData) {
                 failed.push({
                     rowNumber: index + 2,
                     row,
                     email,
-                    reason: `Department "${department}" does not exist. Create it first or correct the department name.`,
+                    reason: `Department "${departmentName}" does not exist. Create it first or correct the department name.`,
                 });
 
                 continue;
@@ -332,7 +329,7 @@ const addEmployees = asyncHandler(async (req, res) => {
                     VALUES
                     (
                         
-                        ${departmentData.id},
+                        ${departmentData?.id ?? null},
                         ${position || null},
                         ${user.id},
                         ${login_user.organization_id}
@@ -354,8 +351,13 @@ const addEmployees = asyncHandler(async (req, res) => {
             try {
                 await sendEmail({
                         to: normalizedEmail,
-                    subject: "Welcome to VisitMi | Account Creation",
-                    html: `<h2>Welcome ${escapeHtml(first_name)}</h2><p>Your staff account has been created. Use the password reset option on the sign-in page to set a password.</p><p>Name: ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p><p>Email: ${escapeHtml(normalizedEmail)}</p><a href="${escapeHtml(publicAppUrl)}">Open VisitMi →</a>`,
+                    subject: "Welcome to Iravya | Account created",
+                    text: `Welcome ${first_name}. Your staff account has been created. Set your password using Forgot password on the sign-in page: ${publicAppUrl}`,
+                    html: buildBrandedEmail({
+                        title: `Welcome, ${first_name}`,
+                        preheader: "Your staff account is ready to set up.",
+                        content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your staff account has been created. Use <strong>Forgot password</strong> on the sign-in page to set your password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", normalizedEmail]])}<div style="margin-top:24px;">${emailButton(publicAppUrl, "Open Iravya")}</div>`,
+                    }),
                 });
             } catch (emailError) {
                 logSafeError("staff_welcome_email_failed", emailError, { operation: "send_welcome_email" });

@@ -6,6 +6,7 @@ import { sendEmail } from "../utils/mailer.js";
 import { auditService } from "./audit.service.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
+import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { logSafeError } from "../utils/safeLogger.js";
 import { assertPasswordPolicy } from "../utils/passwordPolicy.js";
 
@@ -23,6 +24,7 @@ const addOrganizationService = async (data) => {
     country,
     pincode,
     planId,
+    subscriptionEndsOn,
     admin_first_name,
     admin_last_name,
     admin_email,
@@ -120,7 +122,8 @@ const addOrganizationService = async (data) => {
         pincode,
         plan_id,
         org_admin_id,
-        slug
+        slug,
+        subscription_ends_on
       )
       VALUES (
         ${name},
@@ -134,7 +137,8 @@ const addOrganizationService = async (data) => {
         ${pincode ?? null},
         ${planId},
         ${org_admin.id},
-        ${normalizedSlug}
+        ${normalizedSlug},
+        ${subscriptionEndsOn || null}
       )
       RETURNING *;
     `;
@@ -182,23 +186,13 @@ const addOrganizationService = async (data) => {
 
   await sendEmail({
     to: normalizedAdminEmail,
-    subject: "Welcome to VisitMI | Account Creation",
-    html: `
-      <h2>Welcome ${escapeHtml(admin_first_name)}</h2>
-      <p>
-        Your organization admin account for ${escapeHtml(result.organization.name)} has been created.
-      </p>
-
-      <p>Name: ${escapeHtml(admin_first_name)} ${escapeHtml(admin_last_name)}</p>
-      <p>Email: ${escapeHtml(normalizedAdminEmail)}</p>
-      <p>Use the password reset option on the sign-in page to set a secure password.</p>
-
-      <div>
-        <a href="${getPublicAppUrl()}">
-          Signin to Your Account →
-        </a>
-      </div>
-    `,
+    subject: "Welcome to Iravya | Account created",
+    text: `Welcome ${admin_first_name}. Your organization admin account for ${result.organization.name} has been created. Use Forgot password on the sign-in page to set a secure password: ${getPublicAppUrl()}`,
+    html: buildBrandedEmail({
+      title: `Welcome, ${admin_first_name}`,
+      preheader: `Your ${result.organization.name} organization admin account is ready.`,
+      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your organization admin account for <strong>${escapeHtml(result.organization.name)}</strong> has been created. Use <strong>Forgot password</strong> on the sign-in page to set a secure password.</p>${emailDetailsTable([["Name", `${admin_first_name} ${admin_last_name}`], ["Email", normalizedAdminEmail]])}<div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Open Iravya")}</div>`,
+    }),
   }).catch((error) => {
     logSafeError("organization_welcome_email_failed", error, { operation: "send_welcome_email" });
   });
@@ -263,8 +257,13 @@ const addOrgAdminService = async (data) => {
   try {
     await sendEmail({
       to: email,
-      subject: "Welcome to VisitMi | Account Creation",
-      html: `<h2>Welcome ${escapeHtml(first_name)}</h2><p>Your organization admin account has been created.</p><p>Name: ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p><p>Email: ${escapeHtml(email)}</p><p>Use the password reset option on the sign-in page to set a secure password.</p><a href="${escapeHtml(getPublicAppUrl())}">Open VisitMi →</a>`,
+      subject: "Welcome to Iravya | Account created",
+      text: `Welcome ${first_name}. Your organization admin account has been created. Use Forgot password on the sign-in page to set a secure password: ${getPublicAppUrl()}`,
+      html: buildBrandedEmail({
+        title: `Welcome, ${first_name}`,
+        preheader: "Your organization admin account is ready to set up.",
+        content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your organization admin account has been created. Use <strong>Forgot password</strong> on the sign-in page to set a secure password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email]])}<div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Open Iravya")}</div>`,
+      }),
     });
   } catch (error) {
     logSafeError("admin_welcome_email_failed", error, { operation: "send_welcome_email" });
@@ -484,6 +483,7 @@ const updateOrganizationService = async (data, id) => {
     country,
     pincode,
     planId,
+    subscriptionEndsOn,
     is_active,
   } = data;
 
@@ -499,6 +499,7 @@ const updateOrganizationService = async (data, id) => {
   if (country !== undefined) updateData.country = country;
   if (pincode !== undefined) updateData.pincode = pincode;
   if (planId !== undefined) updateData.plan_id = planId;
+  if (subscriptionEndsOn !== undefined) updateData.subscription_ends_on = subscriptionEndsOn || null;
   if (is_active !== undefined) updateData.is_active = is_active;
 
   if (Object.keys(updateData).length === 0) {

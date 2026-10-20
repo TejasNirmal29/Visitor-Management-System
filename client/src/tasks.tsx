@@ -40,13 +40,13 @@ export const PLATFORM_SUPER_ADMIN_TASKS = [
   //   bg: "bg-cyan-700 shadow-lg shadow-cyan-700/40",
   //   path: "/admin/overview",
   // },
-  {
-    key: "settings",
-    label: "Settings",
-    icon: Settings,
-    bg: "bg-green-500 shadow-lg shadow-green-500/40",
-    path: "/admin/settings",
-  },
+  // {
+  //   key: "settings",
+  //   label: "Settings",
+  //   icon: Settings,
+  //   bg: "bg-green-500 shadow-lg shadow-green-500/40",
+  //   path: "/admin/settings",
+  // },
 ] as const;
 
 /** Organization admin (former super_admin ops dashboard) */
@@ -93,13 +93,13 @@ export const ORG_ADMIN_TASKS = [
     bg: "bg-violet-600 shadow-lg shadow-violet-600/40",
     path: "/org/audit",
   },
-  {
-    key: "settings",
-    label: "Settings",
-    icon: Settings,
-    bg: "bg-green-500 shadow-lg shadow-green-500/40",
-    path: "/org/settings",
-  },
+  // {
+  //   key: "settings",
+  //   label: "Settings",
+  //   icon: Settings,
+  //   bg: "bg-green-500 shadow-lg shadow-green-500/40",
+  //   path: "/org/settings",
+  // },
 ] as const;
 
 /** @deprecated use ORG_ADMIN_TASKS — kept for any lingering imports */
@@ -127,11 +127,11 @@ export const RECEPTIONIST_TASKS = [
     bg: "bg-cyan-700 shadow-lg shadow-cyan-700/40",
     path: "/user/check-in",
   },
-  {
-    key: "settings",
-    label: "Settings",
-    icon: Settings,
-    bg: "bg-green-500 shadow-lg shadow-green-500/40",
-    path: "/user/settings",
-  },
+  // {
+  //   key: "settings",
+  //   label: "Settings",
+  //   icon: Settings,
+  //   bg: "bg-green-500 shadow-lg shadow-green-500/40",
+  //   path: "/user/settings",
+  // },
 ] as const;

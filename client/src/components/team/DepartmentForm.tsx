@@ -122,7 +122,7 @@ export default function DepartmentForm({
             open={open}
             onOpenChange={onClose}
         >
-            <SheetContent className="w-full sm:max-w-md lg:max-w-xl bg-white p-0 flex flex-col">
+            <SheetContent className="w-full sm:max-w-xl lg:max-w-2xl bg-white p-0 flex flex-col">
                 <Tabs
                     defaultValue="add"
                     className="h-full flex flex-col"

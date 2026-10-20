@@ -108,6 +108,7 @@ export type UpdatePlanBody = Partial<{
   description: string;
   support: string;
   is_active: boolean;
+  subscription_ends_on?: string | null;
 }>;
 
 export type UpdatePlanPayload = {

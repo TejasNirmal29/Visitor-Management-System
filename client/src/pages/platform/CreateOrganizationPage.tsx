@@ -37,6 +37,7 @@ export default function CreateOrganizationPage() {
         name: "",
         slug: "",
         planId: "",
+        subscriptionEndsOn: "",
         email: "",
         phone: "",
         gstin: "",
@@ -150,6 +151,18 @@ export default function CreateOrganizationPage() {
                 value: p.id,
               }))}
             />
+            <div>
+              <CustomInputField
+                name="subscriptionEndsOn"
+                label="Subscription ends on"
+                type="date"
+                control={control}
+                required={false}
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Set an end date to send renewal reminders. Leave blank for no scheduled end date.
+              </p>
+            </div>
             <CustomInputField
               name="email"
               label="Organization email"

@@ -23,6 +23,7 @@ import path from "node:path";
 import { getCheckInRequestIdentity } from "../utils/checkInIdempotency.js";
 import { lookupCheckInIdempotencyService } from "../services/receptionistCheckIn.service.js";
 import { getAppointmentByIdService } from "../services/appointmentService.js";
+import { notifyAppointmentStakeholders } from "../services/inAppNotification.service.js";
 
 const sendOtp = asyncHandler(async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
@@ -192,6 +193,16 @@ const checkIn = asyncHandler(async (req, res) => {
   const updated_by = loggedin_user ?? auditRequestData;
 
   if (appointment) {
+    const createdAppointment = appointment.appointment?.[0];
+    if (createdAppointment?.id) {
+      await notifyAppointmentStakeholders({
+        appointmentId: createdAppointment.id,
+        organizationId: org_plan.organization_id,
+        type: "appointment_created",
+        title: "New visitor appointment",
+        message: null,
+      }).catch(() => {});
+    }
     
     await auditService({
       ip: req.ip,

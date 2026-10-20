@@ -67,6 +67,18 @@ function PassIdHeader({ column }: { column: import("@tanstack/react-table").Colu
   );
 }
 
+function renderLocationCell(appointment: AppointmentRow) {
+  if (!appointment.branch_name && !appointment.gate_name) {
+    return <span className="text-xs text-muted-foreground">—</span>;
+  }
+  return (
+    <div className="min-w-28 space-y-0.5">
+      <p className="text-sm">{appointment.branch_name || "Branch unavailable"}</p>
+      <p className="text-xs text-muted-foreground">{appointment.gate_name || "No gate assigned"}</p>
+    </div>
+  );
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 // WALK-IN COLUMNS
 // ════════════════════════════════════════════════════════════════════════════
@@ -80,6 +92,12 @@ export const walkInColumns: ColumnDef<AppointmentRow>[] = [
     accessorKey: "employee_first_name",
     header: "Host",
     cell: ({ row }) => <HostCell row={row} />,
+  },
+  {
+    id: "location",
+    accessorFn: (row) => [row.branch_name, row.gate_name].filter(Boolean).join(" "),
+    header: "Branch / Gate",
+    cell: ({ row }) => renderLocationCell(row.original),
   },
   {
     accessorKey: "check_in",
@@ -160,6 +178,12 @@ export const preScheduleColumns: ColumnDef<AppointmentRow>[] = [
     accessorKey: "employee_first_name",
     header: "Host",
     cell: ({ row }) => <HostCell row={row} />,
+  },
+  {
+    id: "location",
+    accessorFn: (row) => [row.branch_name, row.gate_name].filter(Boolean).join(" "),
+    header: "Branch / Gate",
+    cell: ({ row }) => renderLocationCell(row.original),
   },
   {
     accessorKey: "date_time",
@@ -248,6 +272,12 @@ export const pastColumns: ColumnDef<AppointmentRow>[] = [
     accessorKey: "employee_first_name",
     header: "Host",
     cell: ({ row }) => <HostCell row={row} />,
+  },
+  {
+    id: "location",
+    accessorFn: (row) => [row.branch_name, row.gate_name].filter(Boolean).join(" "),
+    header: "Branch / Gate",
+    cell: ({ row }) => renderLocationCell(row.original),
   },
   {
     accessorKey: "date_time",

@@ -106,6 +106,8 @@ export interface AppointmentRow {
   // ── Appointment ─────────────────────────────
   appointment_id: string;
   organization_id?: string;
+  branch_id?: string | null;
+  gate_id?: string | null;
   appointment_created_at: string;
   check_in: string | null;
   check_out: string | null;
@@ -116,6 +118,8 @@ export interface AppointmentRow {
   /** Per-appointment visit pass identifier. API/database field name retained for compatibility. */
   pass_id: string | null;
   organization_name?: string | null;
+  branch_name?: string | null;
+  gate_name?: string | null;
   // ── Employee ───────────────────────────────
   employee_id: string | null;
   employee_position: string | null;

@@ -108,9 +108,12 @@ export default function Settings() {
             : "Manage your account settings."}
       />
 
-      <div className="flex flex-col lg:flex-row gap-4 sm:gap-6 mt-8 px-4 sm:px-6 lg:px-10">
-        <aside className="w-full lg:w-64 shrink-0">
-          <nav className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-visible pb-2 scrollbar-hide">
+      <div className="flex flex-col gap-4 sm:gap-6 mt-8 px-4 sm:px-6 lg:px-10">
+        <aside className="w-full min-w-0">
+          <nav
+            aria-label="Settings sections"
+            className="flex w-full flex-row gap-2 overflow-x-auto pb-2 scrollbar-hide"
+          >
             {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
               const isActive = active === key;
 
@@ -119,9 +122,9 @@ export default function Settings() {
                   key={key}
                   onClick={() => setActive(key)}
                   className={`
-                      flex items-center justify-center lg:justify-start gap-2 lg:gap-3
+                      flex shrink-0 items-center justify-center gap-2
                       px-4 py-2.5 rounded-lg text-sm text-left whitespace-nowrap
-                      lg:w-full transition-all
+                      transition-all
                       ${
                         isActive
                           ? "bg-maroon text-white font-medium shadow-sm"

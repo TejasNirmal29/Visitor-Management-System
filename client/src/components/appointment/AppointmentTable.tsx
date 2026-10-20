@@ -15,6 +15,7 @@ import {
 import type { AppointmentRow } from "@/types";
 import VisitorPassCard, { VISITOR_PASS_PRINT_PAGE_STYLE } from "./VisitorPassCard";
 import { useSelector } from "react-redux";
+import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { notify as toast } from "@/lib/utils/toasts";
 import { Button } from "@/components/ui/button";
@@ -189,8 +190,21 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
     // organization's timezone. Send an explicit date only when the user chose one.
     date: selectedDate || undefined
   });
+  const { data: branchResponse } = useGetOrganizationBranchesQuery();
 
-  const appointments = useMemo(() => data?.data || [], [data])
+  const appointments = useMemo(() => {
+    const branches = branchResponse?.data?.branches ?? [];
+    const branchesById = new Map(branches.map((branch) => [branch.id, branch] as const));
+    return (data?.data || []).map((appointment) => {
+      const branch = appointment.branch_id ? branchesById.get(appointment.branch_id) : undefined;
+      const gate = branch?.gates.find((candidate) => candidate.id === appointment.gate_id);
+      return {
+        ...appointment,
+        branch_name: appointment.branch_name || branch?.name || null,
+        gate_name: appointment.gate_name || gate?.name || null,
+      };
+    });
+  }, [branchResponse, data]);
   const totalPages = useMemo(() => data?.pagination?.totalPages || 1, [data])
   const currentPage = useMemo(() => data?.pagination?.page || 1, [data])
 

@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react";
 import { useSelector } from "react-redux";
-import { Building2, Loader2, Plus, Shield, DoorOpen, UserPlus, Archive, RotateCcw } from "lucide-react";
+import { Building2, Loader2, Plus, Shield, DoorOpen, UserPlus, Archive, RotateCcw, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { notify as toast } from "@/lib/utils/toasts";
@@ -13,6 +16,7 @@ import {
   useAssignBranchMemberMutation,
   useCreateOrganizationBranchMutation,
   useGetOrganizationBranchesQuery,
+  useGetBranchManagerCandidatesQuery,
   useRemoveBranchMemberMutation,
   useUpdateBranchGateMutation,
   useUpdateOrganizationBranchMutation,
@@ -23,46 +27,88 @@ import {
 const errorText = (error: unknown, fallback: string) =>
   (error as { data?: { message?: string } })?.data?.message || fallback;
 
+const validPersonName = (value: string) =>
+  /^[\p{L}][\p{L}\p{M}]*(?:[ '\u2019.-][\p{L}\p{M}]+)*$/u.test(value.trim().replace(/\s+/g, " "));
+
+const validIndianMobile = (value: string) => {
+  let digits = value.trim().replace(/[\s().-]/g, "");
+  if (digits.startsWith("+91")) digits = digits.slice(3);
+  else if (digits.startsWith("91") && digits.length === 12) digits = digits.slice(2);
+  return /^[6-9]\d{9}$/.test(digits);
+};
+
+const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+const formControlClass = "h-9 w-full rounded-md border border-[#e8e8f0] bg-[#fafafa] px-3 text-sm font-normal text-[#1a1a2e] placeholder:text-xs transition-all focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 aria-invalid:border-red-500";
+const formTextareaClass = "w-full resize-y rounded-md border border-[#e8e8f0] bg-[#fafafa] px-3 py-2 text-sm font-normal text-[#1a1a2e] transition-all focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 aria-invalid:border-red-500";
+
 export default function BranchManagement() {
   const user = useSelector(selectUser);
   const { data, isLoading, isError } = useGetOrganizationBranchesQuery();
-  const branches = data?.data?.branches ?? [];
+  const branches = useMemo(() => data?.data?.branches ?? [], [data?.data?.branches]);
   const [createBranch, createState] = useCreateOrganizationBranchMutation();
-  const [updateBranch] = useUpdateOrganizationBranchMutation();
+  const [updateBranch, updateBranchState] = useUpdateOrganizationBranchMutation();
   const [addGate] = useAddBranchGateMutation();
   const [updateGate] = useUpdateBranchGateMutation();
   const [assignMember] = useAssignBranchMemberMutation();
-  const [assignExistingManager] = useAssignExistingBranchManagerMutation();
   const [removeMember] = useRemoveBranchMemberMutation();
   const [createManager, createManagerState] = useCreateBranchManagerMutation();
+  const [assignExistingManager, assignExistingManagerState] = useAssignExistingBranchManagerMutation();
   const [showCreate, setShowCreate] = useState(false);
+  const [showCreateManager, setShowCreateManager] = useState(false);
   const [expandedBranchId, setExpandedBranchId] = useState<string | null>(null);
-  const [managerOpenFor, setManagerOpenFor] = useState<string | null>(null);
-  const [managerSelections, setManagerSelections] = useState<Record<string, string>>({});
+  const [managerBranchId, setManagerBranchId] = useState("");
+  const [managerMode, setManagerMode] = useState<"new" | "existing">("new");
+  const [managerCandidateId, setManagerCandidateId] = useState("");
   const [managerDraft, setManagerDraft] = useState({ first_name: "", last_name: "", email: "", phone: "" });
   const [createdManager, setCreatedManager] = useState<{ name: string; email: string; password: string; branch: string } | null>(null);
+  const [branchToRename, setBranchToRename] = useState<OrganizationBranch | null>(null);
+  const [branchDraft, setBranchDraft] = useState({ name: "", address: "", city: "", state: "", country: "", pincode: "" });
+  const [renameError, setRenameError] = useState("");
+  const [gateToEdit, setGateToEdit] = useState<{ branch: OrganizationBranch; gateId: string; name: string } | null>(null);
   const [branchName, setBranchName] = useState("");
   const [branchAddress, setBranchAddress] = useState("");
   const [branchLocation, setBranchLocation] = useState({ city: "", state: "", country: "", pincode: "" });
   const [initialGates, setInitialGates] = useState("");
   const [gateNames, setGateNames] = useState<Record<string, string>>({});
+  const [branchErrors, setBranchErrors] = useState<Record<string, string>>({});
+  const [managerErrors, setManagerErrors] = useState<Record<string, string>>({});
+  const [gateErrors, setGateErrors] = useState<Record<string, string>>({});
   const isOrganizationAdmin = user?.role === "admin";
 
   const activeBranches = useMemo(() => branches.filter((branch) => branch.is_active), [branches]);
+  const { data: candidatesResponse, isLoading: candidatesLoading } = useGetBranchManagerCandidatesQuery(managerBranchId, { skip: !managerBranchId || managerMode !== "existing" });
+  const managerCandidates = candidatesResponse?.data?.candidates ?? [];
 
   const onCreateBranch = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const gates = initialGates.split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
+    const nextErrors: Record<string, string> = {};
+    if (branchName.trim().length < 2 || branchName.trim().length > 160) nextErrors.name = "Branch name must be 2–160 characters.";
+    if (branchAddress.trim().length > 2000) nextErrors.address = "Address must be 2,000 characters or fewer.";
+    for (const field of ["city", "state", "country"] as const) {
+      if (branchLocation[field].trim().length > 100) nextErrors[field] = `${field[0].toUpperCase()}${field.slice(1)} must be 100 characters or fewer.`;
+    }
+    if (branchLocation.pincode.trim().length > 20) nextErrors.pincode = "Postal code must be 20 characters or fewer.";
+    if (gates.length > 50) nextErrors.gates = "Add no more than 50 initial gates.";
+    if (gates.some((name) => name.length > 120)) nextErrors.gates = "Each gate name must be 120 characters or fewer.";
+    if (new Set(gates.map((name) => name.toLocaleLowerCase())).size !== gates.length) nextErrors.gates = "Initial gate names must be unique.";
+    setBranchErrors(nextErrors);
+    if (Object.keys(nextErrors).length) return;
     try {
       const created = await createBranch({
         name: branchName.trim(),
         address: branchAddress.trim() || undefined,
-        ...branchLocation,
-        gates: initialGates.split(/\r?\n/).map((name) => name.trim()).filter(Boolean),
+        city: branchLocation.city.trim(),
+        state: branchLocation.state.trim(),
+        country: branchLocation.country.trim(),
+        pincode: branchLocation.pincode.trim(),
+        gates,
       }).unwrap();
       setBranchName("");
       setBranchAddress("");
       setBranchLocation({ city: "", state: "", country: "", pincode: "" });
       setInitialGates("");
+      setBranchErrors({});
       setShowCreate(false);
       setExpandedBranchId(created.data.id);
       toast.success("Branch created.");
@@ -71,30 +117,53 @@ export default function BranchManagement() {
     }
   };
 
-  const addBranchGate = async (branch: OrganizationBranch) => {
+  const saveBranchName = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = branchDraft.name.trim();
+    if (!branchToRename || name.length < 2 || name.length > 160) {
+      setRenameError("Branch name must be 2–160 characters.");
+      return;
+    }
+    if (branchDraft.address.trim().length > 2000 || [branchDraft.city, branchDraft.state, branchDraft.country].some((value) => value.trim().length > 100) || branchDraft.pincode.trim().length > 20) {
+      setRenameError("Address must be at most 2,000 characters, city/state/country 100, and postal code 20.");
+      return;
+    }
+    try {
+      await updateBranch({ branchId: branchToRename.id, body: { name, address: branchDraft.address.trim() || null, city: branchDraft.city.trim() || null, state: branchDraft.state.trim() || null, country: branchDraft.country.trim() || null, pincode: branchDraft.pincode.trim() || null } }).unwrap();
+      setBranchToRename(null);
+      setRenameError("");
+      toast.success("Branch details updated.");
+    } catch (error) {
+      const message = errorText(error, "Could not update branch details.");
+      setRenameError(message);
+      toast.error(message);
+    }
+  };
+
+  const addBranchGate = async (event: React.FormEvent<HTMLFormElement>, branch: OrganizationBranch) => {
+    event.preventDefault();
     const name = gateNames[branch.id]?.trim();
-    if (!name) return;
+    if (!name) {
+      setGateErrors((current) => ({ ...current, [branch.id]: "Gate name is required." }));
+      return;
+    }
+    if (name.length > 120) {
+      setGateErrors((current) => ({ ...current, [branch.id]: "Gate name must be 120 characters or fewer." }));
+      return;
+    }
+    if (branch.gates.some((gate) => gate.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      setGateErrors((current) => ({ ...current, [branch.id]: "A gate with this name already exists in this branch." }));
+      return;
+    }
+    setGateErrors((current) => ({ ...current, [branch.id]: "" }));
     try {
       await addGate({ branchId: branch.id, name }).unwrap();
       setGateNames((current) => ({ ...current, [branch.id]: "" }));
       toast.success("Gate added.");
     } catch (error) {
-      toast.error(errorText(error, "Could not add the gate."));
-    }
-  };
-
-  const assignSelectedBranchManager = async (branch: OrganizationBranch) => {
-    const userId = managerSelections[branch.id];
-    if (!userId) {
-      toast.error("Choose a user account already assigned to this branch.");
-      return;
-    }
-    try {
-      await assignExistingManager({ branchId: branch.id, user_id: userId }).unwrap();
-      setManagerSelections((current) => ({ ...current, [branch.id]: "" }));
-      toast.success("Branch manager assigned.");
-    } catch (error) {
-      toast.error(errorText(error, "Could not assign this branch manager."));
+      const message = errorText(error, "Could not add the gate.");
+      setGateErrors((current) => ({ ...current, [branch.id]: message }));
+      toast.error(message);
     }
   };
 
@@ -119,17 +188,40 @@ export default function BranchManagement() {
     }
   };
 
-  const saveManager = async (branch: OrganizationBranch) => {
+  const saveManager = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const branch = activeBranches.find((item) => item.id === managerBranchId);
+    const nextErrors: Record<string, string> = {};
+    if (!branch) nextErrors.branch = "Choose an active branch.";
+    if (managerMode === "existing" && !managerCandidateId) nextErrors.candidate = "Choose an existing user account.";
+    if (managerMode === "new" && (managerDraft.first_name.trim().length < 2 || managerDraft.first_name.trim().length > 100 || !validPersonName(managerDraft.first_name))) nextErrors.first_name = "Enter a valid first name (2–100 characters).";
+    if (managerMode === "new" && (managerDraft.last_name.trim().length < 2 || managerDraft.last_name.trim().length > 100 || !validPersonName(managerDraft.last_name))) nextErrors.last_name = "Enter a valid last name (2–100 characters).";
+    if (managerMode === "new" && (!validEmail(managerDraft.email) || managerDraft.email.trim().length > 254)) nextErrors.email = "Enter a valid email address (254 characters or fewer).";
+    if (managerMode === "new" && !validIndianMobile(managerDraft.phone)) nextErrors.phone = "Enter a valid 10-digit Indian mobile number.";
+    setManagerErrors(nextErrors);
+    if (Object.keys(nextErrors).length) return;
     try {
-      const response = await createManager({ branchId: branch.id, ...managerDraft }).unwrap();
+      if (managerMode === "existing") {
+        await assignExistingManager({ branchId: branch!.id, user_id: managerCandidateId }).unwrap();
+        const selected = managerCandidates.find((candidate) => candidate.id === managerCandidateId);
+        toast.success(`${selected ? `${selected.first_name} ${selected.last_name}` : "User"} is now the manager of ${branch!.name}.`);
+        setManagerCandidateId("");
+        setManagerErrors({});
+        setShowCreateManager(false);
+        return;
+      }
+      const response = await createManager({ branchId: branch!.id, ...managerDraft }).unwrap();
       setCreatedManager({
         name: `${response.data.user_.first_name} ${response.data.user_.last_name}`,
         email: response.data.user_.email,
         password: response.data.temporary_password,
-        branch: branch.name,
+        branch: branch!.name,
       });
       setManagerDraft({ first_name: "", last_name: "", email: "", phone: "" });
-      setManagerOpenFor(null);
+      setManagerBranchId("");
+      setManagerCandidateId("");
+      setManagerErrors({});
+      setShowCreateManager(false);
       toast.success("Branch manager account created. Copy the temporary password now.");
     } catch (error) {
       toast.error(errorText(error, "Could not create the branch manager account."));
@@ -146,15 +238,44 @@ export default function BranchManagement() {
           <h2 className="flex items-center gap-2 text-xl font-semibold"><Building2 className="size-5 text-maroon" />Branches and gates</h2>
           <p className="mt-1 text-sm text-muted-foreground">Set up each location, add its gates, and assign the people who work there.</p>
         </div>
-        {isOrganizationAdmin && <Button type="button" className="bg-maroon text-white hover:bg-maroon-dark" onClick={() => setShowCreate((visible) => !visible)}><Plus className="mr-2 size-4" />Add branch</Button>}
+        {isOrganizationAdmin && <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => setShowCreateManager((visible) => !visible)}><UserPlus className="mr-2 size-4" />Create branch manager</Button>
+          <Button type="button" className="bg-maroon text-white hover:bg-maroon-dark" onClick={() => setShowCreate((visible) => !visible)}><Plus className="mr-2 size-4" />Add branch</Button>
+        </div>}
       </header>
 
+      {showCreateManager && isOrganizationAdmin && <form noValidate className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2" onSubmit={(event) => void saveManager(event)}>
+        <label className="space-y-1 text-sm font-medium sm:col-span-2">Branch <span className="text-red-600">*</span><SearchableSelect value={managerBranchId} options={activeBranches.map((branch) => ({ value: branch.id, label: branch.name }))} onValueChange={(value) => { setManagerBranchId(value); setManagerCandidateId(""); setManagerErrors((current) => ({ ...current, branch: "", candidate: "" })); }} placeholder="Choose an active branch" searchPlaceholder="Search branches" emptyMessage="No matching branches." ariaLabel="Branch" invalid={Boolean(managerErrors.branch)} />{managerErrors.branch && <span role="alert" className="block text-xs font-normal text-red-600">{managerErrors.branch}</span>}</label>
+        {!activeBranches.length && <p className="text-sm text-muted-foreground sm:col-span-2">Create an active branch before adding its manager.</p>}
+        <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2"><input type="checkbox" className="accent-maroon" checked={managerMode === "existing"} onChange={(event) => { setManagerMode(event.target.checked ? "existing" : "new"); setManagerCandidateId(""); setManagerErrors({}); }} />Assign an existing team member as branch manager</label>
+        {managerMode === "existing" ? <div className="space-y-2 sm:col-span-2"><label className="block space-y-1 text-sm font-medium">Team member <span className="text-red-600">*</span><SearchableSelect value={managerCandidateId} options={managerCandidates.map((candidate) => ({ value: candidate.id, label: `${candidate.first_name} ${candidate.last_name} · ${candidate.email} (${candidate.role === "employee" ? "employee" : "user"})` }))} onValueChange={(value) => { setManagerCandidateId(value); setManagerErrors((current) => ({ ...current, candidate: "" })); }} placeholder={candidatesLoading ? "Loading team members…" : "Choose a team member"} searchPlaceholder="Search team members" emptyMessage="No matching team members." ariaLabel="Team member" disabled={!managerBranchId || candidatesLoading} />{managerErrors.candidate && <span role="alert" className="block text-xs font-normal text-red-600">{managerErrors.candidate}</span>}<span className="block text-xs font-normal text-muted-foreground">The selected account gets branch manager access and the User dashboard. If you select an employee, their Employee profile stays active so they remain available as a host for visitor check-ins and prescheduled visits. If they do not have sign-in access, they can set a password with Forgot password.</span>{managerBranchId && !candidatesLoading && managerCandidates.length === 0 && <span className="block text-xs font-normal text-amber-800">No eligible team members found for this branch.</span>}</label></div> : <>
+          <label htmlFor="manager-first-name" className="space-y-1 text-sm font-medium">First name <span className="text-red-600">*</span><Input className={formControlClass} id="manager-first-name" autoComplete="given-name" maxLength={100} aria-invalid={Boolean(managerErrors.first_name)} aria-describedby={managerErrors.first_name ? "manager-first-name-error" : undefined} value={managerDraft.first_name} onChange={(event) => { setManagerDraft((current) => ({ ...current, first_name: event.target.value })); setManagerErrors((current) => ({ ...current, first_name: "" })); }} />{managerErrors.first_name && <span id="manager-first-name-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.first_name}</span>}</label>
+          <label htmlFor="manager-last-name" className="space-y-1 text-sm font-medium">Last name <span className="text-red-600">*</span><Input className={formControlClass} id="manager-last-name" autoComplete="family-name" maxLength={100} aria-invalid={Boolean(managerErrors.last_name)} aria-describedby={managerErrors.last_name ? "manager-last-name-error" : undefined} value={managerDraft.last_name} onChange={(event) => { setManagerDraft((current) => ({ ...current, last_name: event.target.value })); setManagerErrors((current) => ({ ...current, last_name: "" })); }} />{managerErrors.last_name && <span id="manager-last-name-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.last_name}</span>}</label>
+          <label htmlFor="manager-email" className="space-y-1 text-sm font-medium">Email <span className="text-red-600">*</span><Input className={formControlClass} id="manager-email" type="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(managerErrors.email)} aria-describedby={managerErrors.email ? "manager-email-error" : undefined} value={managerDraft.email} onChange={(event) => { setManagerDraft((current) => ({ ...current, email: event.target.value })); setManagerErrors((current) => ({ ...current, email: "" })); }} placeholder="name@example.com" />{managerErrors.email && <span id="manager-email-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.email}</span>}</label>
+          <label htmlFor="manager-phone" className="space-y-1 text-sm font-medium">Phone <span className="text-red-600">*</span><Input className={formControlClass} id="manager-phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={18} aria-invalid={Boolean(managerErrors.phone)} aria-describedby={managerErrors.phone ? "manager-phone-error" : undefined} value={managerDraft.phone} onChange={(event) => { setManagerDraft((current) => ({ ...current, phone: event.target.value })); setManagerErrors((current) => ({ ...current, phone: "" })); }} placeholder="10-digit phone" />{managerErrors.phone && <span id="manager-phone-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.phone}</span>}</label>
+          <p className="text-xs text-muted-foreground sm:col-span-2">This creates a new login limited to the selected branch. It uses one plan admin account. The temporary password is shown once and emailed.</p>
+        </>}
+        <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="ghost" onClick={() => setShowCreateManager(false)}>Cancel</Button><Button type="submit" disabled={!activeBranches.length || createManagerState.isLoading || assignExistingManagerState.isLoading || (managerMode === "existing" && candidatesLoading)} className="bg-maroon text-white hover:bg-maroon-dark">{createManagerState.isLoading || assignExistingManagerState.isLoading ? "Saving…" : managerMode === "existing" ? "Assign manager" : "Create manager"}</Button></div>
+      </form>}
+
+      {createdManager && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+        <p className="font-semibold">{createdManager.name} can now sign in as the manager of {createdManager.branch}.</p>
+        <p className="mt-1">Email: <span className="font-medium">{createdManager.email}</span></p>
+        <p className="mt-1">Temporary password: <code className="break-all rounded bg-white px-1.5 py-1">{createdManager.password}</code></p>
+        <div className="mt-2 flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(createdManager.password).then(() => toast.success("Password copied."))}>Copy password</Button><Button type="button" size="sm" variant="ghost" onClick={() => setCreatedManager(null)}>Dismiss</Button></div>
+        <p className="mt-2 text-xs">The temporary password was also emailed to the new manager. They should change it after signing in.</p>
+      </div>}
+
       {showCreate && (
-        <form onSubmit={(event) => void onCreateBranch(event)} className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2">
-          <label className="space-y-1 text-sm font-medium">Branch name<Input required minLength={2} maxLength={160} value={branchName} onChange={(event) => setBranchName(event.target.value)} placeholder="North Office" /></label>
-          <label className="space-y-1 text-sm font-medium">Street address (optional)<Input value={branchAddress} onChange={(event) => setBranchAddress(event.target.value)} placeholder="Street and building" /></label>
-          {(["city", "state", "country", "pincode"] as const).map((field) => <label key={field} className="space-y-1 text-sm font-medium">{field === "pincode" ? "Postal code" : field[0].toUpperCase() + field.slice(1)} (optional)<Input value={branchLocation[field]} onChange={(event) => setBranchLocation((current) => ({ ...current, [field]: event.target.value }))} /></label>)}
-          <label className="space-y-1 text-sm font-medium sm:col-span-2">Initial gates (optional, one per line)<textarea rows={2} value={initialGates} onChange={(event) => setInitialGates(event.target.value)} placeholder={"Main Entrance\nLoading Bay"} className="w-full rounded-md border bg-transparent px-3 py-2 font-normal" /></label>
+        <form noValidate onSubmit={(event) => void onCreateBranch(event)} className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2">
+          <label htmlFor="branch-name" className="space-y-1 text-sm font-medium">Branch name <span className="text-red-600">*</span><Input className={formControlClass} id="branch-name" maxLength={160} aria-invalid={Boolean(branchErrors.name)} aria-describedby={branchErrors.name ? "branch-name-error" : undefined} value={branchName} onChange={(event) => { setBranchName(event.target.value); setBranchErrors((current) => ({ ...current, name: "" })); }} placeholder="North Office" />{branchErrors.name && <span id="branch-name-error" role="alert" className="block text-xs font-normal text-red-600">{branchErrors.name}</span>}</label>
+          <label htmlFor="branch-address" className="space-y-1 text-sm font-medium">Street address (optional)<Input className={formControlClass} id="branch-address" autoComplete="street-address" maxLength={2000} aria-invalid={Boolean(branchErrors.address)} aria-describedby={branchErrors.address ? "branch-address-error" : undefined} value={branchAddress} onChange={(event) => { setBranchAddress(event.target.value); setBranchErrors((current) => ({ ...current, address: "" })); }} placeholder="Street and building" />{branchErrors.address && <span id="branch-address-error" role="alert" className="block text-xs font-normal text-red-600">{branchErrors.address}</span>}</label>
+          {(["city", "state", "country", "pincode"] as const).map((field) => {
+            const label = field === "pincode" ? "Postal code" : field[0].toUpperCase() + field.slice(1);
+            const errorId = `branch-${field}-error`;
+            return <label key={field} htmlFor={`branch-${field}`} className="space-y-1 text-sm font-medium">{label} (optional)<Input className={formControlClass} id={`branch-${field}`} autoComplete={field === "pincode" ? "postal-code" : field} inputMode={field === "pincode" ? "text" : undefined} maxLength={field === "pincode" ? 20 : 100} aria-invalid={Boolean(branchErrors[field])} aria-describedby={branchErrors[field] ? errorId : undefined} value={branchLocation[field]} onChange={(event) => { setBranchLocation((current) => ({ ...current, [field]: event.target.value })); setBranchErrors((current) => ({ ...current, [field]: "" })); }} />{branchErrors[field] && <span id={errorId} role="alert" className="block text-xs font-normal text-red-600">{branchErrors[field]}</span>}</label>;
+          })}
+          <label htmlFor="branch-initial-gates" className="space-y-1 text-sm font-medium sm:col-span-2">Initial gates (optional, one per line)<Textarea className={formTextareaClass} id="branch-initial-gates" rows={3} maxLength={6500} aria-invalid={Boolean(branchErrors.gates)} aria-describedby={branchErrors.gates ? "branch-gates-error" : "branch-gates-hint"} value={initialGates} onChange={(event) => { setInitialGates(event.target.value); setBranchErrors((current) => ({ ...current, gates: "" })); }} placeholder={"Main Entrance\nLoading Bay"} /><span id="branch-gates-hint" className="block text-xs font-normal text-muted-foreground">Up to 50 unique gate names, 120 characters each.</span>{branchErrors.gates && <span id="branch-gates-error" role="alert" className="block text-xs font-normal text-red-600">{branchErrors.gates}</span>}</label>
           <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button><Button type="submit" disabled={createState.isLoading} className="bg-maroon text-white hover:bg-maroon-dark">{createState.isLoading ? "Creating…" : "Create branch"}</Button></div>
         </form>
       )}
@@ -176,10 +297,7 @@ export default function BranchManagement() {
                   <TableCell><span className={`rounded-full px-2 py-1 text-xs ${branch.is_active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{branch.is_active ? "Active" : "Archived"}</span></TableCell>
                   <TableCell><div className="flex flex-wrap justify-end gap-1">
                     <Button type="button" size="sm" variant={isExpanded ? "secondary" : "outline"} onClick={() => setExpandedBranchId(isExpanded ? null : branch.id)}>{isExpanded ? "Hide details" : "Manage"}</Button>
-                    {canManageBranch && branch.is_active && <Button type="button" size="sm" variant="ghost" onClick={() => {
-                      const name = window.prompt("Branch name", branch.name);
-                      if (name?.trim() && name.trim() !== branch.name) void updateBranch({ branchId: branch.id, body: { name: name.trim() } }).unwrap().then(() => toast.success("Branch renamed.")).catch((error) => toast.error(errorText(error, "Could not rename branch.")));
-                    }}>Rename</Button>}
+                    {canManageBranch && branch.is_active && <Button type="button" size="sm" variant="ghost" onClick={() => { setBranchToRename(branch); setBranchDraft({ name: branch.name, address: branch.address ?? "", city: branch.city ?? "", state: branch.state ?? "", country: branch.country ?? "", pincode: branch.pincode ?? "" }); setRenameError(""); }}><Pencil className="mr-1 size-3.5" />Edit details</Button>}
                     {isOrganizationAdmin && <Button type="button" size="sm" variant="ghost" onClick={() => void updateBranch({ branchId: branch.id, body: { is_active: !branch.is_active } }).unwrap().then(() => toast.success(branch.is_active ? "Branch archived." : "Branch restored.")).catch((error) => toast.error(errorText(error, "Could not update the branch.")))}>{branch.is_active ? <><Archive className="mr-1 size-4" />Archive</> : <><RotateCcw className="mr-1 size-4" />Restore</>}</Button>}
                   </div></TableCell>
                 </TableRow>;
@@ -204,68 +322,44 @@ export default function BranchManagement() {
                       <TableBody>{branch.gates.length ? branch.gates.map((gate) => {
                         const gateMembers = branch.members.filter((member) => member.gate_ids.includes(gate.id));
                         return <TableRow key={gate.id}>
-                        <TableCell className="font-medium">{gate.name}</TableCell>
-                        <TableCell className="text-sm">{gateMembers.length ? <div className="flex flex-wrap gap-1">{gateMembers.map((member) => <span key={member.user_id} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1">{member.first_name} {member.last_name}<button type="button" className="ml-1 text-slate-500 hover:text-red-700" aria-label={`Remove ${member.first_name} ${member.last_name} from ${gate.name}`} onClick={() => void removeUsualGate(branch, member, gate.id)}>×</button></span>)}</div> : <span className="text-muted-foreground">No one assigned</span>}</TableCell>
+                        <TableCell className="font-medium"><div className="flex items-center gap-2">{gate.name}{canManage && <Button type="button" size="sm" variant="ghost" aria-label={`Edit ${gate.name}`} onClick={() => setGateToEdit({ branch, gateId: gate.id, name: gate.name })}><Pencil className="size-3.5" /><span className="sr-only">Edit gate</span></Button>}</div></TableCell>
+                        <TableCell className="text-sm">{gateMembers.length ? <div className="flex flex-wrap gap-1">{gateMembers.map((member) => <span key={member.user_id} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1">{member.first_name} {member.last_name}{canManage && <button type="button" className="ml-1 text-slate-500 hover:text-red-700" aria-label={`Remove ${member.first_name} ${member.last_name} from ${gate.name}`} onClick={() => void removeUsualGate(branch, member, gate.id)}>×</button>}</span>)}</div> : <span className="text-muted-foreground">No one assigned</span>}</TableCell>
                         <TableCell><span className={`rounded-full px-2 py-1 text-xs ${gate.is_active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{gate.is_active ? "Active" : "Archived"}</span></TableCell>
-                        <TableCell><div className="flex items-center justify-end gap-2">{canManage && gate.is_active && branch.is_active && <select aria-label={`Assign a usual gate user to ${gate.name}`} className="h-9 max-w-56 rounded-md border bg-white px-2 text-sm" value="" onChange={(event) => void assignUsualGate(branch, gate.id, event.target.value)}><option value="">Choose branch user</option>{branchUserAccounts.map((member) => <option key={member.user_id} value={member.user_id}>{member.first_name} {member.last_name} · {member.email}</option>)}</select>}{canManage && <Button type="button" size="sm" variant="ghost" disabled={!branch.is_active} onClick={() => void updateGate({ branchId: branch.id, gateId: gate.id, body: { is_active: !gate.is_active } }).unwrap().then(() => toast.success(gate.is_active ? "Gate archived." : "Gate restored.")).catch((error) => toast.error(errorText(error, "Could not update gate.")))}>{gate.is_active ? "Archive" : "Restore"}</Button>}</div></TableCell>
+                        <TableCell><div className="flex items-center justify-end gap-2">{canManage && gate.is_active && branch.is_active && <SearchableSelect value="" options={branchUserAccounts.map((member) => ({ value: member.user_id, label: `${member.first_name} ${member.last_name} · ${member.email}` }))} onValueChange={(userId) => void assignUsualGate(branch, gate.id, userId)} placeholder="Choose branch user" searchPlaceholder="Search branch users" emptyMessage="No matching users." ariaLabel={`Assign a usual gate user to ${gate.name}`} triggerClassName="h-9 max-w-56 min-w-40 px-2" />}{canManage && <Button type="button" size="sm" variant="ghost" disabled={!branch.is_active} onClick={() => void updateGate({ branchId: branch.id, gateId: gate.id, body: { is_active: !gate.is_active } }).unwrap().then(() => toast.success(gate.is_active ? "Gate archived." : "Gate restored.")).catch((error) => toast.error(errorText(error, "Could not update gate.")))}>{gate.is_active ? "Archive" : "Restore"}</Button>}</div></TableCell>
                       </TableRow>;
                       }) : <TableRow><TableCell colSpan={4} className="py-5 text-center text-sm text-muted-foreground">No gates added.</TableCell></TableRow>}</TableBody>
                     </Table>
                   </div>
-                  {canManage && branch.is_active && <div className="flex gap-2"><Input value={gateNames[branch.id] ?? ""} onChange={(event) => setGateNames((current) => ({ ...current, [branch.id]: event.target.value }))} placeholder="New gate name" maxLength={120} /><Button type="button" variant="outline" onClick={() => void addBranchGate(branch)} disabled={!gateNames[branch.id]?.trim()}><Plus className="mr-1 size-4" />Add gate</Button></div>}
+                  {canManage && branch.is_active && <form noValidate className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start" onSubmit={(event) => void addBranchGate(event, branch)}>
+                    <label htmlFor={`new-gate-${branch.id}`} className="space-y-1 text-sm font-medium">Gate name <span className="text-red-600">*</span><Input className={formControlClass} id={`new-gate-${branch.id}`} maxLength={120} aria-invalid={Boolean(gateErrors[branch.id])} aria-describedby={gateErrors[branch.id] ? `new-gate-${branch.id}-error` : `new-gate-${branch.id}-hint`} value={gateNames[branch.id] ?? ""} onChange={(event) => { setGateNames((current) => ({ ...current, [branch.id]: event.target.value })); setGateErrors((current) => ({ ...current, [branch.id]: "" })); }} placeholder="Main Entrance" />{gateErrors[branch.id] ? <span id={`new-gate-${branch.id}-error`} role="alert" className="block text-xs font-normal text-red-600">{gateErrors[branch.id]}</span> : <span id={`new-gate-${branch.id}-hint`} className="block text-xs font-normal text-muted-foreground">Required, maximum 120 characters.</span>}</label>
+                    <Button type="submit" className="h-9 bg-maroon text-white hover:bg-maroon-dark sm:mt-[22px]"><Plus className="mr-1 size-4" />Add gate</Button>
+                  </form>}
                 </div>
 
                 <div className="space-y-2 border-t pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h4 className="flex items-center gap-2 text-sm font-semibold"><Shield className="size-4 text-maroon" />Branch managers and gate users</h4>
-                      <p className="mt-0.5 text-xs text-muted-foreground">Add people to a branch from Teams. This list shows branch managers and users assigned a usual gate.</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Add people to a branch from Teams. This list shows everyone assigned to a usual gate and the branch manager, if assigned.</p>
                     </div>
-                    {isOrganizationAdmin && branch.is_active && <Button type="button" size="sm" className="bg-maroon text-white hover:bg-maroon-dark" onClick={() => setManagerOpenFor((current) => current === branch.id ? null : branch.id)}><UserPlus className="mr-1 size-4" />Create manager account</Button>}
                   </div>
-                  {createdManager?.branch === branch.name && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">
-                    <p className="font-semibold">{createdManager.name} can now sign in as this branch’s manager.</p>
-                    <p className="mt-1">Email: <span className="font-medium">{createdManager.email}</span></p>
-                    <p className="mt-1">Temporary password: <code className="break-all rounded bg-white px-1.5 py-1">{createdManager.password}</code></p>
-                    <div className="mt-2 flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(createdManager.password).then(() => toast.success("Password copied."))}>Copy password</Button><Button type="button" size="sm" variant="ghost" onClick={() => setCreatedManager(null)}>Dismiss</Button></div>
-                    <p className="mt-2 text-xs">The temporary password was also emailed to the new manager. They should change it after signing in.</p>
-                  </div>}
-                  {isOrganizationAdmin && branch.is_active && managerOpenFor === branch.id && <form className="grid gap-2 rounded-lg border bg-slate-50 p-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); void saveManager(branch); }}>
-                    <label className="space-y-1 text-sm">First name<Input required maxLength={80} value={managerDraft.first_name} onChange={(event) => setManagerDraft((current) => ({ ...current, first_name: event.target.value }))} /></label>
-                    <label className="space-y-1 text-sm">Last name<Input required maxLength={80} value={managerDraft.last_name} onChange={(event) => setManagerDraft((current) => ({ ...current, last_name: event.target.value }))} /></label>
-                    <label className="space-y-1 text-sm">Email<Input required type="email" value={managerDraft.email} onChange={(event) => setManagerDraft((current) => ({ ...current, email: event.target.value }))} /></label>
-                    <label className="space-y-1 text-sm">Phone<Input required value={managerDraft.phone} onChange={(event) => setManagerDraft((current) => ({ ...current, phone: event.target.value }))} /></label>
-                    <p className="text-xs text-muted-foreground sm:col-span-2">This creates a separate login limited to this branch. It uses one plan admin account, and the temporary password is shown once and emailed.</p>
-                    <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="ghost" size="sm" onClick={() => setManagerOpenFor(null)}>Cancel</Button><Button type="submit" size="sm" disabled={createManagerState.isLoading} className="bg-maroon text-white hover:bg-maroon-dark">{createManagerState.isLoading ? "Creating…" : "Create account"}</Button></div>
-                  </form>}
-                  {isOrganizationAdmin && branch.is_active && <div className="grid gap-2 rounded-lg border bg-slate-50/70 p-3 sm:grid-cols-[1fr_auto] sm:items-end">
-                    <div className="space-y-1">
-                      <p className="text-sm font-medium">Branch manager</p>
-                      <p className="text-xs text-muted-foreground">{branchManagers.length ? `Current: ${branchManagers.map((member) => `${member.first_name} ${member.last_name}`).join(", ")}` : "No manager assigned. Choose a user already added to this branch."}</p>
-                      <select aria-label="Choose existing branch manager" className="h-10 w-full rounded-md border bg-white px-3 text-sm" value={managerSelections[branch.id] ?? ""} onChange={(event) => setManagerSelections((current) => ({ ...current, [branch.id]: event.target.value }))}>
-                        <option value="">Choose an existing branch user</option>
-                        {branchUserAccounts.map((member) => <option key={member.user_id} value={member.user_id}>{member.first_name} {member.last_name} · {member.email}</option>)}
-                      </select>
-                    </div>
-                    <Button type="button" size="sm" disabled={!managerSelections[branch.id]} onClick={() => void assignSelectedBranchManager(branch)}>Assign manager</Button>
-                  </div>}
+                  {isOrganizationAdmin && <p className="text-xs text-muted-foreground">{branchManagers.length ? `Branch manager: ${branchManagers.map((member) => `${member.first_name} ${member.last_name}`).join(", ")}` : "No branch manager assigned."}</p>}
                   <div className="overflow-hidden rounded-lg border">
                     <Table>
                       <TableHeader><TableRow className="bg-muted/40"><TableHead>Person</TableHead><TableHead>Account</TableHead><TableHead>Branch access</TableHead><TableHead className="text-right">Actions</TableHead></TableRow></TableHeader>
                       <TableBody>{peopleAtBranch.length ? peopleAtBranch.map((member) => {
                     const gateNamesForMember = branch.gates.filter((gate) => member.gate_ids.includes(gate.id)).map((gate) => gate.name);
-                    const accessSummary = member.access_role === "branch_admin"
-                      ? "Branch manager"
-                      : gateNamesForMember.length
-                        ? `Team member · Usual gate: ${gateNamesForMember.join(", ")}`
-                        : "Team member";
+                    const accessSummary = [
+                      member.access_role === "branch_admin" ? "Branch manager" : "Team member",
+                      ...(gateNamesForMember.length ? [`Usual gate: ${gateNamesForMember.join(", ")}`] : []),
+                    ].join(" · ");
                     return <TableRow key={member.user_id}>
                       <TableCell className="font-medium">{member.first_name} {member.last_name}</TableCell>
                       <TableCell className="text-sm text-muted-foreground">{member.email}</TableCell>
                       <TableCell className="text-sm">{accessSummary}</TableCell>
                       <TableCell><div className="flex justify-end gap-1">{canManage && <Button type="button" size="sm" variant="ghost" onClick={() => void removeMember({ branchId: branch.id, userId: member.user_id }).unwrap().then(() => toast.success("Person removed from this branch.")).catch((error) => toast.error(errorText(error, "Could not remove this person.")))}>Remove from branch</Button>}</div></TableCell>
                     </TableRow>;
-                  }) : <TableRow><TableCell colSpan={4} className="py-5 text-center text-sm text-muted-foreground">No branch manager or usual gate assignments yet.</TableCell></TableRow>}</TableBody>
+                  }) : <TableRow><TableCell colSpan={4} className="py-5 text-center text-sm text-muted-foreground">No members are assigned to this branch.</TableCell></TableRow>}</TableBody>
                     </Table>
                   </div>
                 </div>
@@ -275,6 +369,33 @@ export default function BranchManagement() {
         </div>
       )}
       {!activeBranches.length && branches.some((branch) => !branch.is_active) && <p className="text-xs text-amber-800">All branches are archived. Restore one before taking check-ins.</p>}
+
+      <Dialog open={Boolean(branchToRename)} onOpenChange={(open) => { if (!open && !updateBranchState.isLoading) setBranchToRename(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit branch details</DialogTitle>
+            <DialogDescription>Update the branch name and location details.</DialogDescription>
+          </DialogHeader>
+          <form noValidate onSubmit={(event) => void saveBranchName(event)} className="grid gap-3 sm:grid-cols-2">
+            <label htmlFor="rename-branch-name" className="space-y-1 text-sm font-medium sm:col-span-2">Branch name <span className="text-red-600">*</span><Input className={formControlClass} id="rename-branch-name" autoFocus maxLength={160} aria-invalid={Boolean(renameError)} value={branchDraft.name} onChange={(event) => { setBranchDraft((draft) => ({ ...draft, name: event.target.value })); setRenameError(""); }} />{renameError && <span role="alert" className="block text-xs font-normal text-red-600">{renameError}</span>}</label>
+            <label className="space-y-1 text-sm font-medium sm:col-span-2">Street address<Input className={formControlClass} maxLength={2000} value={branchDraft.address} onChange={(event) => setBranchDraft((draft) => ({ ...draft, address: event.target.value }))} /></label>
+            {([['city','City'],['state','State'],['country','Country'],['pincode','Postal code']] as const).map(([key, label]) => <label key={key} className="space-y-1 text-sm font-medium">{label}<Input className={formControlClass} maxLength={key === 'pincode' ? 20 : 100} value={branchDraft[key]} onChange={(event) => setBranchDraft((draft) => ({ ...draft, [key]: event.target.value }))} /></label>)}
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setBranchToRename(null)} disabled={updateBranchState.isLoading}>Cancel</Button>
+              <Button type="submit" className="bg-maroon text-white hover:bg-maroon-dark" disabled={updateBranchState.isLoading}>{updateBranchState.isLoading ? "Saving…" : "Save branch"}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(gateToEdit)} onOpenChange={(open) => { if (!open) setGateToEdit(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Edit gate</DialogTitle><DialogDescription>Change the gate name shown for {gateToEdit?.branch.name}.</DialogDescription></DialogHeader>
+          <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!gateToEdit) return; const name = gateToEdit.name.trim(); if (!name || name.length > 120) { toast.error("Gate name must be 1–120 characters."); return; } void updateGate({ branchId: gateToEdit.branch.id, gateId: gateToEdit.gateId, body: { name } }).unwrap().then(() => { setGateToEdit(null); toast.success("Gate updated."); }).catch((error) => toast.error(errorText(error, "Could not update gate."))); }}>
+            <label className="block space-y-1 text-sm font-medium">Gate name<Input className={formControlClass} maxLength={120} value={gateToEdit?.name ?? ""} onChange={(event) => setGateToEdit((current) => current ? { ...current, name: event.target.value } : current)} /></label>
+            <DialogFooter><Button type="button" variant="outline" onClick={() => setGateToEdit(null)}>Cancel</Button><Button type="submit" className="bg-maroon text-white hover:bg-maroon-dark">Save gate</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

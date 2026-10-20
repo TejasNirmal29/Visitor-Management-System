@@ -33,10 +33,12 @@ import {
     assignBranchManagerValidators,
     assignExistingBranchManager,
     assignBranchMember,
+    branchManagerCandidatesValidators,
     assignMemberValidators,
     createBranch,
     createBranchValidators,
     listBranches,
+    listBranchManagerCandidates,
     removeBranchMember,
     updateBranch,
     updateBranchValidators,
@@ -56,6 +58,7 @@ router.post('/branches/:branchId/gates', protect, authorize('admin', 'user', 'em
 router.put('/branches/:branchId/gates/:gateId', protect, authorize('admin', 'user', 'employee', 'receptionist'), updateGateValidators, validate, updateGate)
 router.post('/branches/:branchId/members', protect, authorize('admin', 'user', 'employee', 'receptionist'), assignMemberValidators, validate, assignBranchMember)
 router.post('/branches/:branchId/manager', protect, organizationAdminOnly, createBranchManagerValidators, validate, createBranchManager)
+router.get('/branches/:branchId/manager-candidates', protect, organizationAdminOnly, branchManagerCandidatesValidators, validate, listBranchManagerCandidates)
 router.post('/branches/:branchId/manager/assign', protect, organizationAdminOnly, assignBranchManagerValidators, validate, assignExistingBranchManager)
 router.delete('/branches/:branchId/members/:userId', protect, authorize('admin', 'user', 'employee', 'receptionist'), removeBranchMember)
 router.get('/employees',protect, authorize('admin', 'user'), branchManagerOrOrganizationAdmin, getALLEmployees)

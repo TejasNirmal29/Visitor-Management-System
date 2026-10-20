@@ -5,11 +5,13 @@ import ApiError from "../utils/ApiError.js";
 import { sendEmail } from "../utils/mailer.js";
 import { getBackendUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
+import { buildBrandedEmail, emailDetailsTable } from "../utils/emailTemplate.js";
 import { issueAppointmentApprovalToken } from "./appointmentApproval.service.js";
 import { auditService } from "./audit.service.js";
 import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
 import { logSafeError } from "../utils/safeLogger.js";
 import { completeCheckInIdempotency, reserveCheckInIdempotency } from "./receptionistCheckIn.service.js";
+import { notifyApprovalRecipient } from "./inAppNotification.service.js";
 
 export const sendCheckInApprovalNotification = async ({
   created,
@@ -19,8 +21,39 @@ export const sendCheckInApprovalNotification = async ({
 }) => {
   try {
     const isOtherPerson = input.employee_id === "other";
-    const approvalRecipient = isOtherPerson ? org_plan.organization_admin_email : created.employee.email;
-    const appointmentId = created.appointment[0].id;
+    const appointment = Array.isArray(created.appointment) ? created.appointment[0] : created.appointment;
+    const appointmentId = appointment.id;
+    let location;
+    if (appointment.branch_id) {
+      [location] = await sql`
+        SELECT b.name AS branch_name, g.name AS gate_name
+        FROM "Branches" b
+        LEFT JOIN "Gates" g ON g.id = ${appointment.gate_id ?? null}::uuid
+          AND g.branch_id = b.id AND g.organization_id = ${org_plan.organization_id}
+        WHERE b.id = ${appointment.branch_id} AND b.organization_id = ${org_plan.organization_id}
+        LIMIT 1
+      `;
+    }
+    let approvalRecipient = isOtherPerson ? org_plan.organization_admin_email : created.employee.email;
+    let approvalFirstName = isOtherPerson ? org_plan.organization_admin_first_name || "Admin" : created.employee.first_name;
+    if (isOtherPerson && appointment.branch_id) {
+      const [branchManager] = await sql`
+        SELECT u.email, u.first_name
+        FROM "BranchMemberships" bm
+        JOIN "Users" u ON u.id = bm.user_id AND u.organization_id = bm.organization_id
+        JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
+        WHERE bm.organization_id = ${org_plan.organization_id}
+          AND bm.branch_id = ${appointment.branch_id}
+          AND bm.access_role = 'branch_admin'
+          AND u.is_active IS TRUE
+          AND b.is_active IS TRUE
+        LIMIT 1
+      `;
+      if (branchManager?.email) {
+        approvalRecipient = branchManager.email;
+        approvalFirstName = branchManager.first_name || "Branch manager";
+      }
+    }
 
     // The appointment must be committed before token insertion because token
     // rows have a composite foreign key to (Appointments.id, organization_id).
@@ -37,20 +70,30 @@ export const sendCheckInApprovalNotification = async ({
     rejectUrl.searchParams.set("is_approve", "false");
     rejectUrl.searchParams.set("token", tokens.rejectToken);
 
-    const html = `
-      <p>Hi ${escapeHtml(isOtherPerson ? org_plan.organization_admin_first_name || "Admin" : created.employee.first_name)}${isOtherPerson ? "" : ` ${escapeHtml(created.employee.last_name)}`}</p>
-      <p>${escapeHtml(input.first_name)} ${escapeHtml(input.last_name)} (${escapeHtml(input.company)}) wants to meet ${isOtherPerson ? "a person not listed as an employee" : "you"}.</p>
-      ${isOtherPerson ? `<p><strong>Person to meet:</strong> ${escapeHtml(input.other_person_name.trim())}${input.other_person_email?.trim() ? `<br><strong>Email:</strong> ${escapeHtml(input.other_person_email.trim())}` : ""}<br><strong>Phone:</strong> ${escapeHtml(input.other_person_phone.trim())}</p>` : ""}
-      <p><strong>Name:</strong> ${escapeHtml(input.first_name)} ${escapeHtml(input.last_name)}</p>
-      <p><strong>Company:</strong> ${escapeHtml(input.company)}</p>
-      <p><strong>Email:</strong> ${escapeHtml(input.email)}</p>
-      <p><strong>Phone:</strong> ${escapeHtml(input.phone)}</p>
-      <div style="text-align:center; margin-top:25px;">
-        <a href="${escapeHtml(approveUrl.toString())}" style="background:#10b981;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;margin-right:10px;display:inline-block;font-weight:bold;">Approve</a>
-        <a href="${escapeHtml(rejectUrl.toString())}" style="background:#ef4444;color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:bold;">Deny</a>
-      </div>
-    `;
-    const result = await sendApprovalNotification({ to: approvalRecipient, subject: "Appointment Check-In", html });
+    const approvalRows = [
+      ["Visitor", `${input.first_name} ${input.last_name}`],
+      ["Company", input.company],
+      ["Email", input.email],
+      ["Phone", input.phone],
+      ...(isOtherPerson ? [["Person to meet", input.other_person_name], ["Host email", input.other_person_email], ["Host phone", input.other_person_phone]] : []),
+      ["Branch", location?.branch_name],
+      ["Gate", location?.gate_name || (location?.branch_name ? "No gate assigned" : null)],
+    ];
+    const text = `Hi ${approvalFirstName}, ${input.first_name} ${input.last_name} (${input.company}) requested a visit.\n\n${approvalRows.filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`).join("\n")}\n\nApprove: ${approveUrl.toString()}\nDeny: ${rejectUrl.toString()}`;
+    const html = buildBrandedEmail({
+      title: "Visitor approval required",
+      preheader: `${input.first_name} ${input.last_name} has requested a visit.`,
+      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hi ${escapeHtml(approvalFirstName)}, <strong>${escapeHtml(input.first_name)} ${escapeHtml(input.last_name)}</strong> has requested a visit${isOtherPerson ? " to meet someone outside the employee directory" : " with you"}.</p>${emailDetailsTable(approvalRows)}<div style="margin-top:24px;"> <a href="${escapeHtml(approveUrl.toString())}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 20px;border-radius:8px;background:#147d55;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Approve visit</a><a href="${escapeHtml(rejectUrl.toString())}" style="display:inline-block;margin:0 0 8px;padding:12px 20px;border-radius:8px;background:#a62a35;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Decline</a></div><p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#7b7174;">For your security, opening either link will ask you to confirm the decision.</p>`,
+      footer: "Iravya sent this message because a visitor requested an appointment.",
+    });
+    await notifyApprovalRecipient({
+      email: approvalRecipient,
+      organizationId: org_plan.organization_id,
+      branchId: appointment.branch_id,
+      visitorName: `${input.first_name} ${input.last_name}`.trim(),
+      appointmentId,
+    }).catch(() => {});
+    const result = await sendApprovalNotification({ to: approvalRecipient, subject: "Iravya | Visitor approval required", text, html });
     if (!result.success) logSafeError("checkin_approval_notification_failed", null, { operation: "send_checkin_approval" });
     return { success: result.success };
   } catch (error) {

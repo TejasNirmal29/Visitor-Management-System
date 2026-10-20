@@ -2,6 +2,8 @@ import { Server } from "socket.io";
 import sql from "../db/database.js";
 import { processtBirthday } from "../contollers/notificationController.js";
 import { notifyBirthday } from "../sockets/notify.socket.js";
+import { notifyOrganizationPlanAlerts } from "../services/inAppNotification.service.js";
+import { logSafeError } from "../utils/safeLogger.js";
 import cron from "node-cron";
 import { getAllowedOrigins } from "./runtimeUrls.js";
 import { registerUserSocket } from "../sockets/sessionRegistry.js";
@@ -58,6 +60,9 @@ const emitToUser = (userId, event, payload) => {
 
 if (process.env.NODE_ENV !== "test") {
   cron.schedule("0 9 * * *", async () => {
+    await notifyOrganizationPlanAlerts().catch((error) => {
+      logSafeError("organization_plan_alerts_failed", error, { operation: "daily_plan_alerts" });
+    });
     // cron.schedule("*/25 * * * * *", async () => {
 
   // Running scheduled birthday cron
@@ -72,7 +77,7 @@ if (process.env.NODE_ENV !== "test") {
         message: `🎉 Wish Happy Birthday ${user.name}! 🎉 (${user.position || ""} - ${user.department || ""})`,
       });
     }
-  });
+  }, { timezone: "Asia/Kolkata" });
 }
 
 export { initSocket, getIO, emitToOrganization, emitToUser };

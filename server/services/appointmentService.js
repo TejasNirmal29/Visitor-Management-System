@@ -278,6 +278,8 @@ export const getAppointmentsService = async ({
       a.pass_id,
       COALESCE(a.visitor_img, v.photo) AS visitor_img,
       o.name AS organization_name,
+      b.name AS branch_name,
+      g.name AS gate_name,
 
       -- Employee
       e.id AS employee_id,
@@ -315,6 +317,8 @@ export const getAppointmentsService = async ({
       AND EXISTS (SELECT 1 FROM "Users" employee_user WHERE employee_user.id = e.user_id AND employee_user.organization_id = a.organization_id)
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
     LEFT JOIN "Organizations" o ON o.id = a.organization_id
+    LEFT JOIN "Branches" b ON b.id = a.branch_id AND b.organization_id = a.organization_id
+    LEFT JOIN "Gates" g ON g.id = a.gate_id AND g.organization_id = a.organization_id AND g.branch_id = a.branch_id
     LEFT JOIN "Users" eu ON eu.id = e.user_id AND eu.organization_id = a.organization_id
     LEFT JOIN "Users" vu ON vu.id = v.user_id AND vu.organization_id = a.organization_id
     WHERE a.organization_id = ${login_user.organization_id} AND ${whereClause}
@@ -367,6 +371,8 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
       a.pass_id,
       COALESCE(a.visitor_img, v.photo) AS visitor_img,
       o.name AS organization_name,
+      b.name AS branch_name,
+      g.name AS gate_name,
       e.id AS employee_id,
       e.position AS employee_position,
       e.department,
@@ -400,6 +406,8 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
       )
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
     LEFT JOIN "Organizations" o ON o.id = a.organization_id
+    LEFT JOIN "Branches" b ON b.id = a.branch_id AND b.organization_id = a.organization_id
+    LEFT JOIN "Gates" g ON g.id = a.gate_id AND g.organization_id = a.organization_id AND g.branch_id = a.branch_id
     LEFT JOIN "Users" eu ON eu.id = e.user_id AND eu.organization_id = a.organization_id
     LEFT JOIN "Users" vu ON vu.id = v.user_id AND vu.organization_id = a.organization_id
     WHERE a.id = ${appointmentId}

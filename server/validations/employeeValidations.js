@@ -68,6 +68,14 @@ const preScheduleValidations = [
     .custom((value) => new Date(value).getTime() > Date.now())
     .withMessage("Appointment must be scheduled for a future date and time"),
 
+  body("branch_id")
+    .optional({ nullable: true, checkFalsy: true })
+    .isUUID().withMessage("Select a valid branch"),
+
+  body("gate_id")
+    .optional({ nullable: true, checkFalsy: true })
+    .isUUID().withMessage("Select a valid gate"),
+
   body().custom(({ employee_email, other_host }) => Boolean(other_host) || (typeof employee_email === "string" && employee_email.trim().length > 0))
     .withMessage("Select a host to meet"),
 
