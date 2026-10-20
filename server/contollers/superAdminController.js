@@ -24,6 +24,10 @@ import { addOrganizationService,
  } from "../services/superAdmin.service.js";
 import { log } from "console";
 import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
+import {
+  notifyOrganizationAdmins,
+  notifyPlatformSuperAdmins,
+} from "../services/inAppNotification.service.js";
 
 function parseQueryBoolean(value) {
     if (value === undefined || value === null || value === "") return null;
@@ -43,6 +47,13 @@ const addOrganization = asyncHandler(async (req, res) => {
         throw error;
     }
     if(org){
+        await notifyPlatformSuperAdmins({
+          title: "Organization created",
+          message: `${org.organization.name} has been added to Iravya.`,
+          type: "organization_created",
+          link: `/admin/organizations/${org.organization.id}`,
+          excludeUserId: req.user.id,
+        }).catch(() => {});
         sendResponse(res, 200, org, 
             `Organization "${org.organization.name}" created with admin ${org.org_admin.email}`
         )
@@ -63,6 +74,39 @@ const updateOrganization = asyncHandler(async (req, res) => {
       throw error;
     }
     if(org){
+        if (req.body.is_active !== undefined) {
+          const active = Boolean(req.body.is_active);
+          const state = active ? "activated" : "deactivated";
+          await Promise.all([
+            notifyPlatformSuperAdmins({
+              title: `Organization ${state}`,
+              message: `${org.name} was ${state}.`,
+              type: "organization_status",
+              link: `/admin/organizations/${org.id}`,
+              excludeUserId: req.user.id,
+            }),
+            notifyOrganizationAdmins({
+              organizationId: org.id,
+              title: `Organization ${state}`,
+              message: `Your organization was ${state} by the Iravya platform administrator.`,
+              type: "organization_status",
+              link: "/org/settings",
+            }),
+          ]).catch(() => {});
+        }
+        if (req.body.planId !== undefined || req.body.subscriptionEndsOn !== undefined) {
+          await notifyOrganizationAdmins({
+            organizationId: org.id,
+              title: "Subscription details updated",
+              message: req.body.subscriptionEndsOn !== undefined
+                ? req.body.subscriptionEndsOn
+                  ? `Your subscription end date was set to ${req.body.subscriptionEndsOn}. Review your plan details.`
+                  : "Your subscription no longer has a scheduled end date. Review your plan details."
+                : "Your organization’s subscription plan was updated. Review your available plan features.",
+            type: "subscription_update",
+            link: "/org/subscription",
+          }).catch(() => {});
+        }
         sendResponse(res, 200, org, "Updated organization data successfully")
     }
     else{
@@ -147,6 +191,27 @@ const editPlan = asyncHandler(async (req, res) => {
     const {id} = req.params
     const plan = await editPlanService(req.body, id)
     if(plan){
+        if (req.body.is_active !== undefined) {
+          const organizations = await sql`
+            SELECT id, name FROM "Organizations" WHERE plan_id = ${id}
+          `;
+          await Promise.all(organizations.map((organization) => notifyOrganizationAdmins({
+            organizationId: organization.id,
+            title: plan.is_active ? "Subscription plan restored" : "Subscription plan unavailable",
+            message: plan.is_active
+              ? `The ${plan.name} plan assigned to ${organization.name} is active again.`
+              : `The ${plan.name} plan assigned to ${organization.name} was deactivated. Contact your platform administrator for help.`,
+            type: "subscription_status",
+            link: "/org/subscription",
+          }))).catch(() => {});
+          await notifyPlatformSuperAdmins({
+            title: plan.is_active ? "Plan activated" : "Plan deactivated",
+            message: `The ${plan.name} subscription plan was ${plan.is_active ? "activated" : "deactivated"}.`,
+            type: "subscription_status",
+            link: "/admin/plans",
+            excludeUserId: req.user.id,
+          }).catch(() => {});
+        }
         sendResponse(res, 200, plan, "Plan updated successfully")
     }
     else{

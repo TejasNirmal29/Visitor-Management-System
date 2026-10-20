@@ -66,6 +66,11 @@ export const createBranchService = async (organizationId, input) => sql.begin(as
   if (quota.no_of_branches != null && quota.used >= quota.no_of_branches) {
     throw new ApiError(403, "Active branch limit reached. Upgrade your plan to add another branch.");
   }
+  const [existingBranch] = await tx`
+    SELECT id FROM "Branches"
+    WHERE organization_id = ${organizationId} AND lower(btrim(name)) = lower(${input.name.trim()})
+  `;
+  if (existingBranch) throw new ApiError(409, "A branch with this name already exists in this organization.");
   const [branch] = await tx`
     INSERT INTO "Branches" (organization_id, name, address, city, state, country, pincode)
     VALUES (
@@ -85,12 +90,23 @@ export const createBranchService = async (organizationId, input) => sql.begin(as
 });
 
 export const updateBranchService = async (organizationId, branchId, input) => sql.begin(async (tx) => {
+  if (input.name?.trim()) {
+    await tx`SELECT id FROM "Organizations" WHERE id = ${organizationId} FOR UPDATE`;
+  }
   const [branch] = await tx`
     SELECT id, is_active FROM "Branches"
     WHERE id = ${branchId} AND organization_id = ${organizationId}
     FOR UPDATE
   `;
   if (!branch) throw new ApiError(404, "Branch not found");
+  if (input.name?.trim()) {
+    const [existingBranch] = await tx`
+      SELECT id FROM "Branches"
+      WHERE organization_id = ${organizationId} AND id <> ${branchId}
+        AND lower(btrim(name)) = lower(${input.name.trim()})
+    `;
+    if (existingBranch) throw new ApiError(409, "A branch with this name already exists in this organization.");
+  }
   if (input.is_active === false && branch.is_active) {
     const [activeCount] = await tx`
       SELECT count(*)::int AS count FROM "Branches"
@@ -101,11 +117,11 @@ export const updateBranchService = async (organizationId, branchId, input) => sq
   const [updated] = await tx`
     UPDATE "Branches"
     SET name = COALESCE(${input.name?.trim() || null}, name),
-        address = COALESCE(${input.address === undefined ? null : input.address.trim() || null}, address),
-        city = COALESCE(${input.city === undefined ? null : input.city.trim() || null}, city),
-        state = COALESCE(${input.state === undefined ? null : input.state.trim() || null}, state),
-        country = COALESCE(${input.country === undefined ? null : input.country.trim() || null}, country),
-        pincode = COALESCE(${input.pincode === undefined ? null : input.pincode.trim() || null}, pincode),
+        address = CASE WHEN ${input.address !== undefined} THEN ${input.address?.trim() || null} ELSE address END,
+        city = CASE WHEN ${input.city !== undefined} THEN ${input.city?.trim() || null} ELSE city END,
+        state = CASE WHEN ${input.state !== undefined} THEN ${input.state?.trim() || null} ELSE state END,
+        country = CASE WHEN ${input.country !== undefined} THEN ${input.country?.trim() || null} ELSE country END,
+        pincode = CASE WHEN ${input.pincode !== undefined} THEN ${input.pincode?.trim() || null} ELSE pincode END,
         is_active = COALESCE(${input.is_active ?? null}, is_active),
         updated_at = now()
     WHERE id = ${branchId} AND organization_id = ${organizationId}
@@ -117,19 +133,37 @@ export const updateBranchService = async (organizationId, branchId, input) => sq
   return updated;
 });
 
-export const addGateService = async (organizationId, branchId, name) => {
-  const [gate] = await sql`
+export const addGateService = async (organizationId, branchId, name) => sql.begin(async (tx) => {
+  const [branch] = await tx`
+    SELECT id FROM "Branches"
+    WHERE id = ${branchId} AND organization_id = ${organizationId} AND is_active IS TRUE
+    FOR UPDATE
+  `;
+  if (!branch) throw new ApiError(404, "Active branch not found");
+  const normalizedName = name.trim();
+  const [existingGate] = await tx`
+    SELECT id FROM "Gates"
+    WHERE branch_id = ${branchId} AND organization_id = ${organizationId}
+      AND lower(btrim(name)) = lower(${normalizedName})
+  `;
+  if (existingGate) throw new ApiError(409, "A gate with this name already exists in this branch.");
+  const [gate] = await tx`
     INSERT INTO "Gates" (organization_id, branch_id, name)
-    SELECT ${organizationId}, b.id, ${name.trim()}
-    FROM "Branches" b
-    WHERE b.id = ${branchId} AND b.organization_id = ${organizationId} AND b.is_active IS TRUE
+    VALUES (${organizationId}, ${branchId}, ${normalizedName})
     RETURNING *
   `;
-  if (!gate) throw new ApiError(404, "Active branch not found");
   return gate;
-};
+});
 
 export const updateGateService = async (organizationId, branchId, gateId, input) => {
+  if (input.name?.trim()) {
+    const [existingGate] = await sql`
+      SELECT id FROM "Gates"
+      WHERE organization_id = ${organizationId} AND branch_id = ${branchId} AND id <> ${gateId}
+        AND lower(btrim(name)) = lower(${input.name.trim()})
+    `;
+    if (existingGate) throw new ApiError(409, "A gate with this name already exists in this branch.");
+  }
   const [gate] = await sql`
     UPDATE "Gates" g
     SET name = COALESCE(${input.name?.trim() || null}, g.name),
@@ -179,55 +213,90 @@ export const assignBranchMemberService = async (organizationId, branchId, { user
   return { user_id: userId, branch_id: branchId, access_role: "staff", gate_ids: gateIds };
 });
 
-export const assignExistingBranchManagerService = async (organizationId, branchId, userId) => sql.begin(async (tx) => {
-  const [organization] = await tx`
-    SELECT o.id, p.no_of_admins,
-           (SELECT count(*)::int FROM "Users" u
-            WHERE u.organization_id = o.id AND u.is_active IS TRUE
-              AND (u.role = 'admin' OR EXISTS (
-                SELECT 1 FROM "BranchMemberships" bm
-                WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
-              ))) AS used_admin_accounts
-    FROM "Organizations" o JOIN "Plans" p ON p.id = o.plan_id
-    WHERE o.id = ${organizationId} AND o.is_active IS TRUE AND p.is_active IS TRUE
-    FOR UPDATE OF o
-  `;
-  if (!organization) throw new ApiError(403, "Organization plan is unavailable");
-  const [branch] = await tx`
-    SELECT id, name FROM "Branches"
+export const listBranchManagerCandidatesService = async (organizationId, branchId) => {
+  const [branch] = await sql`
+    SELECT id FROM "Branches"
     WHERE id = ${branchId} AND organization_id = ${organizationId} AND is_active IS TRUE
   `;
   if (!branch) throw new ApiError(404, "Active branch not found");
-  const [candidate] = await tx`
-    SELECT u.id, u.first_name, u.last_name, u.email, bm.access_role
+  const candidates = await sql`
+    SELECT u.id, u.first_name, u.last_name, u.email, u.role
     FROM "Users" u
-    JOIN "BranchMemberships" bm ON bm.user_id = u.id AND bm.organization_id = u.organization_id
-    WHERE u.id = ${userId} AND u.organization_id = ${organizationId}
-      AND u.is_active IS TRUE AND u.role = 'user' AND bm.branch_id = ${branchId}
+    WHERE u.organization_id = ${organizationId}
+      AND u.is_active IS TRUE AND u.role IN ('user', 'employee')
+      AND NOT EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
+          AND bm.branch_id <> ${branchId}
+      )
+    ORDER BY lower(u.last_name), lower(u.first_name), lower(u.email)
   `;
-  if (!candidate) throw new ApiError(404, "Select an active user already assigned to this branch");
+  return { candidates };
+};
+
+export const assignExistingBranchManagerService = async (organizationId, branchId, userId) => sql.begin(async (tx) => {
+  await tx`SELECT id FROM "Organizations" WHERE id = ${organizationId} FOR UPDATE`;
+  const [branch] = await tx`
+    SELECT id, name FROM "Branches"
+    WHERE id = ${branchId} AND organization_id = ${organizationId} AND is_active IS TRUE
+    FOR UPDATE
+  `;
+  if (!branch) throw new ApiError(404, "Active branch not found");
+  const [candidate] = await tx`
+    SELECT id, first_name, last_name, email, role FROM "Users"
+    WHERE id = ${userId} AND organization_id = ${organizationId}
+      AND is_active IS TRUE AND role IN ('user', 'employee')
+    FOR UPDATE
+  `;
+  if (!candidate) throw new ApiError(404, "Select an active user account in this organization");
   const [otherManagerBranch] = await tx`
     SELECT b.name FROM "BranchMemberships" bm
     JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
-    WHERE bm.user_id = ${userId} AND bm.access_role = 'branch_admin' AND bm.branch_id <> ${branchId}
+    WHERE bm.user_id = ${userId} AND bm.access_role = 'branch_admin'
+      AND bm.branch_id <> ${branchId}
     LIMIT 1
   `;
   if (otherManagerBranch) throw new ApiError(409, `This user already manages ${otherManagerBranch.name}.`);
-  if (candidate.access_role !== "branch_admin" && organization.no_of_admins != null && organization.used_admin_accounts >= organization.no_of_admins) {
+  const [currentManager] = await tx`
+    SELECT user_id FROM "BranchMemberships"
+    WHERE organization_id = ${organizationId} AND branch_id = ${branchId}
+      AND access_role = 'branch_admin'
+    LIMIT 1
+    FOR UPDATE
+  `;
+  const [quota] = await tx`
+    SELECT p.no_of_admins,
+      (SELECT count(*)::int FROM "Users" u
+       WHERE u.organization_id = o.id AND u.is_active IS TRUE
+         AND (u.role = 'admin' OR EXISTS (
+           SELECT 1 FROM "BranchMemberships" bm
+           WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
+         ))) AS used_admin_accounts
+    FROM "Organizations" o JOIN "Plans" p ON p.id = o.plan_id
+    WHERE o.id = ${organizationId} AND o.is_active IS TRUE AND p.is_active IS TRUE
+  `;
+  if (!quota) throw new ApiError(403, "Organization plan is unavailable");
+  const alreadyManagerHere = currentManager?.user_id === userId;
+  if (!alreadyManagerHere && !currentManager && quota.no_of_admins != null && quota.used_admin_accounts >= quota.no_of_admins) {
     throw new ApiError(403, "Admin account limit reached. Upgrade your plan to assign another branch manager.");
   }
-  await tx`
-    UPDATE "BranchMemberships"
-    SET access_role = 'staff', updated_at = now()
-    WHERE organization_id = ${organizationId} AND branch_id = ${branchId}
-      AND access_role = 'branch_admin' AND user_id <> ${userId}
-  `;
+  if (currentManager && !alreadyManagerHere) {
+    await tx`
+      UPDATE "BranchMemberships" SET access_role = 'staff', updated_at = now()
+      WHERE organization_id = ${organizationId} AND branch_id = ${branchId}
+        AND user_id = ${currentManager.user_id}
+    `;
+    await tx`DELETE FROM "GateAssignments" WHERE user_id = ${currentManager.user_id} AND branch_id = ${branchId}`;
+  }
+  await tx`UPDATE "Users" SET role = 'user' WHERE id = ${userId} AND organization_id = ${organizationId}`;
   await tx`
     INSERT INTO "BranchMemberships" (user_id, organization_id, branch_id, access_role)
     VALUES (${userId}, ${organizationId}, ${branchId}, 'branch_admin')
-    ON CONFLICT (user_id, branch_id) DO UPDATE SET access_role = 'branch_admin', updated_at = now()
+    ON CONFLICT (user_id, branch_id) DO UPDATE
+      SET access_role = 'branch_admin', updated_at = now()
   `;
-  return { ...candidate, branch_id: branchId, branch_name: branch.name, access_role: "branch_admin" };
+  await tx`DELETE FROM "GateAssignments" WHERE user_id = ${userId} AND branch_id = ${branchId}`;
+  return { user_id: userId, branch_id: branchId, branch_name: branch.name, access_role: 'branch_admin', first_name: candidate.first_name, last_name: candidate.last_name, email: candidate.email, previous_role: candidate.role };
 });
 
 export const removeBranchMemberService = async (organizationId, branchId, userId) => {

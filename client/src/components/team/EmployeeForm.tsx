@@ -64,7 +64,7 @@ import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import type { Department } from "@/lib/features/visitor-check-in/visitorApi";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
-import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
+import { useAssignBranchMemberMutation, useGetOrganizationBranchesQuery, useRemoveBranchMemberMutation } from "@/lib/features/branch/branchApi";
 import { employeeVehicleNumberSchema } from "@/schema/staffFields";
 import { notify as toast } from "@/lib/utils/toasts";
 
@@ -107,12 +107,28 @@ export default function EmployeeForm({
   const activeBranches = (branchResponse?.data?.branches ?? []).filter((branch) => branch.is_active);
   const [branchId, setBranchId] = useState(user?.branch_id ?? "");
   const [usualGateId, setUsualGateId] = useState("");
+  const [editGateIds, setEditGateIds] = useState<string[]>([]);
+  const existingAssignments = employee?.branch_assignments ?? [];
+  const existingManagerAssignment = existingAssignments.find((assignment) => assignment.access_role === "branch_admin") ?? null;
+  const existingPrimaryAssignment = existingAssignments.find((assignment) => assignment.access_role === "staff") ?? null;
+  const existingPrimaryGateIdKey = (existingPrimaryAssignment?.gate_ids ?? []).join(",");
   const selectedBranch = activeBranches.find((branch) => branch.id === branchId);
   const activeBranchGates = (selectedBranch?.gates ?? []).filter((gate) => gate.is_active);
   useEffect(() => {
-    if (user?.branch_id && branchId !== user.branch_id) setBranchId(user.branch_id);
-    else if (!branchId && activeBranches.length === 1) setBranchId(activeBranches[0].id);
-  }, [activeBranches.length, activeBranches[0]?.id, branchId, user?.branch_id]);
+    if (!open) return;
+    if (isEdit && existingManagerAssignment) {
+      setBranchId(existingManagerAssignment.branch_id);
+      setEditGateIds([]);
+    } else if (isEdit && existingPrimaryAssignment) {
+      setBranchId(existingPrimaryAssignment.branch_id);
+      setEditGateIds(existingPrimaryAssignment.gate_ids ?? []);
+    } else if (isEdit) {
+      setBranchId("");
+      setEditGateIds([]);
+    } else if (user?.branch_id) setBranchId(user.branch_id);
+    else if (activeBranches.length === 1) setBranchId(activeBranches[0].id);
+    else setBranchId("");
+  }, [open, activeBranches.length, activeBranches[0]?.id, user?.branch_id, isEdit, employee?.id, existingManagerAssignment?.branch_id, existingPrimaryAssignment?.branch_id, existingPrimaryGateIdKey]);
   const employeeNameParts = employee?.full_name?.trim().split(/\s+/) || [];
 
   const {
@@ -145,6 +161,8 @@ export default function EmployeeForm({
     updateEmployee,
     { isLoading: isUpdating },
   ] = useUpdateEmployeeMutation();
+  const [assignBranchMember] = useAssignBranchMemberMutation();
+  const [removeBranchMember] = useRemoveBranchMemberMutation();
   const [addEmployeeVehicle, { isLoading: isAddingVehicle }] = useAddEmployeeVehicleMutation();
   const [vehicleDialogOpen, setVehicleDialogOpen] = useState(false);
   const [pendingVehicles, setPendingVehicles] = useState<VehiclePayload[]>([]);
@@ -194,6 +212,13 @@ export default function EmployeeForm({
           ...payload,
         }).unwrap();
         employeeUserId = employee.id;
+        if (branchId && activeBranches.some((branch) => branch.id === branchId) && selectedAccountType !== "admin" && !existingAssignments.some((assignment) => assignment.access_role === "branch_admin")) {
+          const gateIds = selectedAccountType === "user" ? editGateIds : [];
+          await assignBranchMember({ branchId, user_id: employee.id, access_role: "staff", gate_ids: gateIds }).unwrap();
+          if (existingPrimaryAssignment && existingPrimaryAssignment.branch_id !== branchId && existingAssignments.length === 1) {
+            await removeBranchMember({ branchId: existingPrimaryAssignment.branch_id, userId: employee.id }).unwrap();
+          }
+        }
       } else {
         const created = await addEmployee(
           payload
@@ -282,7 +307,7 @@ export default function EmployeeForm({
       open={open}
       onOpenChange={handleEmployeeOpenChange}
     >
-      <SheetContent className="w-full overflow-hidden bg-white p-0 sm:max-w-2xl lg:max-w-3xl">
+      <SheetContent className="w-full overflow-hidden bg-white p-0 sm:max-w-4xl lg:max-w-5xl">
         <form
           onSubmit={handleSubmit(onSubmit)}
           className="h-full flex flex-col"
@@ -408,21 +433,21 @@ export default function EmployeeForm({
             />
             <p className="-mt-3 text-xs text-muted-foreground">Choose whether this person needs their own dashboard login.</p>
 
-            {!isEdit && activeBranches.length > 1 && (
+            {activeBranches.length > 0 && (isEdit || activeBranches.length > 1) && (
               <label className="block space-y-1 text-sm font-medium">
-                Branch <span className="text-red-600">*</span>
+                Branch {!isEdit && <span className="text-red-600">*</span>}
                 <select
                   aria-label="Employee branch"
                   className="h-10 w-full rounded-md border bg-white px-3 text-sm font-normal"
                   value={branchId}
-                  disabled={Boolean(user?.branch_id)}
-                  onChange={(event) => { setBranchId(event.target.value); setUsualGateId(""); }}
-                  required
+                  disabled={Boolean(user?.branch_id) || (isEdit && existingAssignments.length > 1) || (isEdit && existingAssignments.some((assignment) => assignment.access_role === "branch_admin"))}
+                  onChange={(event) => { setBranchId(event.target.value); setUsualGateId(""); setEditGateIds([]); }}
+                  required={!isEdit || existingAssignments.length === 0}
                 >
-                  {!user?.branch_id && <option value="">Choose a branch</option>}
+                  {!user?.branch_id && (!isEdit || existingAssignments.length === 0) && <option value="">Choose a branch</option>}
                   {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                 </select>
-                <span className="block text-xs font-normal text-muted-foreground">This person will be added to this branch automatically.</span>
+                <span className="block text-xs font-normal text-muted-foreground">{isEdit ? existingAssignments.some((assignment) => assignment.access_role === "branch_admin") ? "Branch manager access is managed by the organization admin in Branch settings." : existingAssignments.length > 1 ? "This employee has multiple branch assignments; manage them in Settings → Branches and gates." : existingAssignments.length === 0 ? "Assign this employee to a branch." : "Change this employee's branch assignment here." : "This person will be added to this branch automatically."}</span>
               </label>
             )}
 
@@ -440,6 +465,13 @@ export default function EmployeeForm({
                 </select>
                 <span className="block text-xs font-normal text-muted-foreground">This sets their usual gate; they can still check in visitors at other branch gates.</span>
               </label>
+            )}
+            {isEdit && selectedAccountType === "user" && !existingManagerAssignment && activeBranchGates.length > 0 && (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">Usual check-in gates</legend>
+                <p className="text-xs text-muted-foreground">Select one or more gates for this employee in the selected branch.</p>
+                <div className="grid gap-2 sm:grid-cols-2">{activeBranchGates.map((gate) => <label key={gate.id} className="flex items-center gap-2 rounded-md border bg-white px-3 py-2 text-sm font-normal"><input type="checkbox" checked={editGateIds.includes(gate.id)} onChange={(event) => setEditGateIds((current) => event.target.checked ? [...new Set([...current, gate.id])] : current.filter((id) => id !== gate.id))} />{gate.name}</label>)}</div>
+              </fieldset>
             )}
 
             <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">

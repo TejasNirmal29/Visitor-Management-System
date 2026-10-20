@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { logSafeError } from "./safeLogger.js";
+import { buildBrandedEmail } from "./emailTemplate.js";
 
 const OTP_COPY = Object.freeze({
   email_login: {
@@ -27,15 +28,19 @@ export const buildVerificationCodeMessage = (code, purpose) => {
     throw new TypeError("A supported email verification purpose and six-digit code are required");
   }
 
-  const text = `Use this code to ${copy.action}: ${value}\n\nIt expires in 5 minutes. If you did not request this code, you can ignore this email.`;
-  const html = `
-    <div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#202124;line-height:1.5">
-      <p>Use this code to ${copy.action}:</p>
-      <p style="margin:24px 0;font-size:30px;font-weight:700;letter-spacing:8px;color:#202124">${value}</p>
-      <p>This code expires in 5 minutes.</p>
-      <p>If you did not request this code, you can ignore this email.</p>
-      <p style="margin-top:28px;color:#5f6368">VisitMI</p>
-    </div>`;
+  const text = `Use this code to ${copy.action}: ${value}\n\nIt expires in 5 minutes. If you did not request this code, you can ignore this email.\n\nPowered by Iravya.`;
+  const html = buildBrandedEmail({
+    title: "Your verification code",
+    preheader: `Your code to ${copy.action} expires in 5 minutes.`,
+    content: `
+      <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#51464a;">Use this code to ${copy.action}:</p>
+      <div style="margin:0 0 20px;padding:20px;border:1px solid #eadde1;border-radius:12px;background:#faf7f8;text-align:center;">
+        <span style="font-size:34px;line-height:1.2;font-weight:800;letter-spacing:9px;color:#6f142b;">${value}</span>
+      </div>
+      <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#51464a;"><strong>This code expires in 5 minutes.</strong></p>
+      <p style="margin:0;font-size:13px;line-height:1.6;color:#7b7174;">If you did not request this code, you can ignore this email.</p>
+    `,
+  });
 
   return { subject: copy.subject, text, html };
 };
@@ -62,6 +67,22 @@ const getTransporter = () => {
   return transporter;
 };
 
+const htmlToPlainText = (html) => String(html ?? "")
+  .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+  .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+  .replace(/<br\s*\/?\s*>/gi, "\n")
+  .replace(/<\/(p|div|tr|h[1-6]|li|section|article)>/gi, "\n")
+  .replace(/<[^>]+>/g, " ")
+  .replace(/&nbsp;/gi, " ")
+  .replace(/&amp;/gi, "&")
+  .replace(/&lt;/gi, "<")
+  .replace(/&gt;/gi, ">")
+  .replace(/&quot;/gi, '"')
+  .replace(/&#39;|&apos;/gi, "'")
+  .replace(/[ \t]+/g, " ")
+  .replace(/\n\s+/g, "\n")
+  .trim();
+
 // ─── Send Email ───────────────────────────────────────────────────────────────
 export const sendEmail = async ({ to, subject, text, html, attachments }) => {
   try {
@@ -72,13 +93,18 @@ export const sendEmail = async ({ to, subject, text, html, attachments }) => {
       throw new Error("Configure SMTP_FROM (or SMTP_USER) with an authenticated sender address");
     }
 
+    const brandedHtml = html
+      ? html.includes('data-iravya-email-shell="true"')
+        ? html
+        : buildBrandedEmail({ title: subject || "Iravya notification", content: html })
+      : undefined;
     const info = await transporter.sendMail({
-      from: { name: "VisitMI", address: fromAddress },
+      from: { name: "Iravya", address: fromAddress },
       replyTo: process.env.SMTP_REPLY_TO || undefined,
       to,
       subject,
-      text,
-      html,
+      text: text || (brandedHtml ? htmlToPlainText(brandedHtml) : undefined),
+      html: brandedHtml,
       attachments,
     });
 

@@ -7,6 +7,7 @@ import { auditService } from "../services/audit.service.js";
 import { getPlanDetailsBySlugService, requirePlanFeature } from "../services/token.service.js";
 import { sendVerificationCodeEmail } from "../utils/mailer.js";
 import { emitToOrganization } from "../config/socket.js";
+import { notifyAppointmentStakeholders } from "../services/inAppNotification.service.js";
 import {
   checkInPrescheduledAppointmentService,
   lookupCheckInIdempotencyService,
@@ -231,6 +232,14 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
       message: "Prescheduled appointment checked in",
     },
   }, organizationId);
+  await notifyAppointmentStakeholders({
+    appointmentId: appointment.id,
+    organizationId,
+    type: "visitor_arrived",
+    title: "Visitor arrived",
+    message: "A scheduled visitor has checked in and is waiting for their host.",
+    excludeUserId: req.user.id,
+  }).catch(() => {});
   emitToOrganization(organizationId, "appointment_updated", { type: "prescheduled_checked_in" });
   sendResponse(res, 200, appointment, "Prescheduled visitor checked in");
 });

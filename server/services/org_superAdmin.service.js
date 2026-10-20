@@ -6,6 +6,7 @@ import { sendEmail } from "../utils/mailer.js";
 import { userExistbyemailService } from "./auth.service.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import escapeHtml from "../utils/escapeHtml.js";
+import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { auditService } from "./audit.service.js";
 import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
 import { normalizeEmployeeVehicle } from "../utils/employeeVehicleValidation.js";
@@ -69,6 +70,22 @@ const getALLEmployeesservice = async (
               WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id
                 AND (${user.role === "admin"} OR ${user.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${user.branch_id ?? null}::uuid)
             ), ARRAY[]::text[]) AS branch_names,
+            COALESCE((
+              SELECT json_agg(json_build_object(
+                'branch_id', b.id,
+                'branch_name', b.name,
+                'access_role', bm.access_role,
+                'gate_ids', COALESCE((
+                  SELECT array_agg(ga.gate_id ORDER BY ga.gate_id)
+                  FROM "GateAssignments" ga
+                  WHERE ga.user_id = bm.user_id AND ga.branch_id = bm.branch_id
+                ), ARRAY[]::uuid[])
+              ) ORDER BY lower(b.name))
+              FROM "BranchMemberships" bm
+              JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
+              WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id
+                AND (${user.role === "admin"} OR ${user.branch_id ?? null}::uuid IS NULL OR bm.branch_id = ${user.branch_id ?? null}::uuid)
+            ), '[]'::json) AS branch_assignments,
 
             CONCAT(u.first_name, ' ', u.last_name) AS full_name,
 
@@ -480,23 +497,17 @@ const addEmployeeService = async (
     const branchManagerWelcome = branch_access_role === "branch_admin";
     await sendEmail({
       to: email,
-      subject: "Welcome to VisitMi | Account Creation",
-      html: branchManagerWelcome ? `
-                <h2>Welcome ${escapeHtml(first_name)}</h2>
-                <p>Your branch manager account has been created for ${escapeHtml(company || "your organization")} · ${escapeHtml(branch_name || "your branch")}.</p>
-                <p>Email: ${escapeHtml(email)}</p>
-                <p>Temporary password: <strong>${escapeHtml(password)}</strong></p>
-                <p>Sign in and change this password as soon as possible.</p>
-                <a href="${escapeHtml(publicAppUrl)}">Open VisitMi →</a>
-            ` : `
-                <h2>Welcome ${escapeHtml(first_name)}</h2>
-                <p>Your VisitMi staff account has been created. Use the password reset option on the sign-in page to set a password.</p>
-                <p>Name: ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p>
-                <p>Email: ${escapeHtml(email)}</p>
-                <div >
-                    <a href="${escapeHtml(publicAppUrl)}">Open VisitMi →</a>
-                </div>
-            `,
+      subject: branchManagerWelcome ? "Your Iravya branch manager account" : "Welcome to Iravya | Account created",
+      text: branchManagerWelcome
+        ? `Welcome ${first_name}. Your branch manager account for ${company || "your organization"} · ${branch_name || "your branch"} is ready. Email: ${email}. Temporary password: ${password}. Sign in and change this password as soon as possible: ${publicAppUrl}`
+        : `Welcome ${first_name}. Your Iravya staff account has been created. Use Forgot password on the sign-in page to set a password: ${publicAppUrl}`,
+      html: buildBrandedEmail({
+        title: `Welcome, ${first_name}`,
+        preheader: branchManagerWelcome ? "Your branch manager account is ready." : "Your staff account is ready to set up.",
+        content: branchManagerWelcome
+          ? `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your branch manager account is ready for <strong>${escapeHtml(company || "your organization")}</strong> at <strong>${escapeHtml(branch_name || "your branch")}</strong>.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email], ["Temporary password", password]])}<div style="margin:18px 0;padding:13px 15px;border:1px solid #f0d8ae;border-radius:9px;background:#fff9ed;color:#704b10;font-size:13px;line-height:1.5;"><strong>Security reminder:</strong> Sign in and change the temporary password as soon as possible.</div><div style="margin-top:22px;">${emailButton(publicAppUrl, "Open Iravya")}</div>`
+          : `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your Iravya staff account has been created. Use <strong>Forgot password</strong> on the sign-in page to set your password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email]])}<div style="margin-top:24px;">${emailButton(publicAppUrl, "Open Iravya")}</div>`,
+      }),
     });
   } catch (error) {
     logSafeError("staff_welcome_email_failed", error, { operation: "send_welcome_email" });

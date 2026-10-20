@@ -154,6 +154,11 @@ export const addOrganizationValidator = [
     .withMessage("Plan is required")
     .isUUID()
     .withMessage("Invalid Plan ID"),
+
+  body("subscriptionEndsOn")
+    .optional({ nullable: true, checkFalsy: true })
+    .isISO8601({ strict: true, strictSeparator: true })
+    .withMessage("Enter a valid subscription end date"),
   
   body("admin_first_name")
     .trim()
@@ -391,6 +396,11 @@ export const updateOrganizationValidator = [
     .optional()
     .isUUID()
     .withMessage("Invalid plan id"),
+
+  body("subscriptionEndsOn")
+    .optional({ nullable: true, checkFalsy: true })
+    .isISO8601({ strict: true, strictSeparator: true })
+    .withMessage("Enter a valid subscription end date"),
 
   body("is_active")
     .optional()

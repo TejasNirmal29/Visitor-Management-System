@@ -50,6 +50,8 @@ export interface PreSchedulePayload {
   slug: string | null;
   employee_email: string | "";
   date_time: string;
+  branch_id?: string;
+  gate_id?: string | null;
   visitors: PreScheduleVisitor[];
   other_host?: {
     name: string;

@@ -8,7 +8,7 @@ import {
     useVerifyPortalPreScheduleOtpMutation,
 } from "@/lib/features/visitor-check-in/visitorApi";
 import z from "zod";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import {
     CalendarIcon,
@@ -39,6 +39,8 @@ import { selectUser } from "@/lib/features/auth/authSlice";
 import VisitorCard from "@/pages/employee/VisitorCard";
 import { notify as toast } from "@/lib/utils/toasts";
 import OTPVerification from "@/components/OTPVerification";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 
 const singleVisitorSchema = visitorFieldsSchema.pick({
     first_name: true,
@@ -54,6 +56,7 @@ const formSchema = z.object({
 });
 
 const otherHostNameSchema = personNameSchema("Person to meet");
+const isAppointmentTimeInPast = (date: Date) => Number.isNaN(date.getTime()) || date.getTime() <= Date.now();
 
 export type FormValues = z.infer<typeof formSchema>;
 
@@ -64,6 +67,28 @@ export type FormValues = z.infer<typeof formSchema>;
 export default function PreScheduleForm() {
 // export default function PreScheduleForm({ slug }: PreScheduleFormProps) {
     const user = useSelector(selectUser)
+    const isBranchManager = user?.role === "user" && user.branch_access_role === "branch_admin" && Boolean(user.branch_id);
+    const { data: branchResponse, isLoading: branchesLoading } = useGetOrganizationBranchesQuery();
+    const branches = useMemo(
+        () => (branchResponse?.data?.branches ?? []).filter((branch) => branch.is_active && (!isBranchManager || branch.id === user?.branch_id)),
+        [branchResponse?.data?.branches, isBranchManager, user?.branch_id],
+    );
+    const [branchId, setBranchId] = useState(user?.branch_id ?? "");
+    const [gateId, setGateId] = useState("");
+    const selectedBranchId = isBranchManager && user?.branch_id
+        ? user.branch_id
+        : branches.some((branch) => branch.id === branchId)
+            ? branchId
+            : branches.length === 1
+                ? branches[0].id
+                : "";
+    const selectedBranch = branches.find((branch) => branch.id === selectedBranchId);
+    const activeGates = useMemo(() => (selectedBranch?.gates ?? []).filter((gate) => gate.is_active), [selectedBranch]);
+    const currentMembership = selectedBranch?.members.find((member) => member.user_id === user?.id);
+    const usualGateId = currentMembership?.gate_ids.length === 1 && activeGates.some((gate) => gate.id === currentMembership.gate_ids[0])
+        ? currentMembership.gate_ids[0]
+        : "";
+    const selectedGateId = activeGates.some((gate) => gate.id === gateId) ? gateId : usualGateId;
 
     // Schedule fields (Step 1)
     const [date, setDate] = useState<Date>();
@@ -249,6 +274,14 @@ export default function PreScheduleForm() {
 
     // Form submission
     const onSubmit = async (data: FormValues) => {
+        if (!selectedBranchId || !branches.some((branch) => branch.id === selectedBranchId)) {
+            toast.error("Choose an active branch.");
+            return;
+        }
+        if (activeGates.length > 0 && !activeGates.some((gate) => gate.id === selectedGateId)) {
+            toast.error("Choose an active gate for this branch.");
+            return;
+        }
         if (!date || !time) {
             toast.error("Choose an appointment date and time.");
             return;
@@ -258,7 +291,7 @@ export default function PreScheduleForm() {
             return;
         }
         const appointmentDate = new Date(`${format(date, "yyyy-MM-dd")}T${time}`);
-        if (Number.isNaN(appointmentDate.getTime()) || appointmentDate.getTime() <= Date.now()) {
+        if (isAppointmentTimeInPast(appointmentDate)) {
             toast.error("Choose a future appointment date and time.");
             return;
         }
@@ -284,6 +317,8 @@ export default function PreScheduleForm() {
             const result = await preScheduleVisitor({
                 slug: user?.slug ?? null,
                 date_time,
+                branch_id: selectedBranchId,
+                gate_id: selectedGateId || null,
                 employee_email: isOtherHost ? "" : selectedEmployee?.email ?? "",
                 visitors: data.visitors,
                 ...(isOtherHost ? {
@@ -324,7 +359,9 @@ export default function PreScheduleForm() {
         }
     };
 
-    const isStep1Complete = !!date && !!time;
+    const isLocationComplete = !!selectedBranchId && branches.some((branch) => branch.id === selectedBranchId) && (activeGates.length === 0 || activeGates.some((gate) => gate.id === selectedGateId));
+    const isDateTimeComplete = !!date && !!time;
+    const isStep1Complete = isDateTimeComplete && isLocationComplete;
 
     const isEmployeeSelected = isOtherHost || !!selectedEmployee;
 
@@ -351,7 +388,7 @@ export default function PreScheduleForm() {
                 <div>
                     {/* <h2 className="text-lg font-semibold">Step 1: Schedule Visit</h2> */}
                     <p className="text-sm text-muted-foreground">
-                        Select date, time, and employee to meet
+                        Select the visit date, time, branch, and gate.
                     </p>
                 </div>
 
@@ -415,6 +452,35 @@ export default function PreScheduleForm() {
                             </SelectContent>
                         </Select>
                     </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <label className="space-y-2 text-sm font-medium">
+                        <span>Branch <span className="text-red-600">*</span></span>
+                        <SearchableSelect
+                            value={selectedBranchId}
+                            options={branches.map((branch) => ({ value: branch.id, label: branch.name }))}
+                            onValueChange={(value) => { setBranchId(value); setGateId(""); }}
+                            placeholder={branchesLoading ? "Loading branches…" : "Choose a branch"}
+                            searchPlaceholder="Search branches"
+                            emptyMessage="No active branches found."
+                            ariaLabel="Appointment branch"
+                            disabled={branchesLoading || isBranchManager}
+                        />
+                    </label>
+                    <label className="space-y-2 text-sm font-medium">
+                        <span>Gate {activeGates.length > 0 && <span className="text-red-600">*</span>}</span>
+                        <SearchableSelect
+                            value={selectedGateId}
+                            options={activeGates.map((gate) => ({ value: gate.id, label: gate.name }))}
+                            onValueChange={setGateId}
+                            placeholder={!selectedBranchId ? "Choose a branch first" : activeGates.length ? "Choose a gate" : "No active gates"}
+                            searchPlaceholder="Search gates"
+                            emptyMessage="No active gates found for this branch."
+                            ariaLabel="Appointment gate"
+                            disabled={!selectedBranchId || activeGates.length === 0}
+                        />
+                    </label>
                 </div>
             </div>
 
@@ -526,8 +592,10 @@ export default function PreScheduleForm() {
             <div className="border-t p-4 flex justify-end">
                 {!canScheduleBase ? (
                     <Button type="button" disabled className="bg-maroon hover:bg-maroon-dark">
-                        {!isStep1Complete
-                            ? "Fill Schedule & Select Employee First"
+                        {!isDateTimeComplete
+                            ? "Choose a date and time first"
+                            : !isLocationComplete
+                                ? "Choose a branch and gate first"
                             : !isOtherHostValid
                                 ? "Enter Other Host Details"
                             : !isStep3Complete

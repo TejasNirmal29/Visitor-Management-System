@@ -8,6 +8,17 @@ export const createCsrfProtection = (allowedOrigins) => {
       return next();
     }
 
+    // Appointment approval is a public, one-time capability link sent by
+    // email. The POST is authenticated by its decision-specific token (not a
+    // browser session cookie), so email clients with cross-site webviews must
+    // be allowed to submit it. Keep this exception limited to this endpoint.
+    if (
+      req.method === "POST" &&
+      /^\/api\/v1\/employee\/is-approve\/[^/]+\/?$/.test(req.path)
+    ) {
+      return next();
+    }
+
     const origin = req.get("origin");
     const fetchSite = req.get("sec-fetch-site");
     if (

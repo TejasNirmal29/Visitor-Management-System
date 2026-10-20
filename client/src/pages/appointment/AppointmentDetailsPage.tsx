@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useReactToPrint } from "react-to-print";
-import { CalendarDays, Car, Clock3, Laptop, LoaderCircle, Mail, Phone, Printer, RefreshCw, UserRound, type LucideIcon } from "lucide-react";
+import { Building2, CalendarDays, Car, Clock3, Laptop, LoaderCircle, Mail, Phone, Printer, RefreshCw, UserRound, type LucideIcon } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -111,6 +111,8 @@ export default function AppointmentDetailsPage() {
           </InfoCard>
 
           <InfoCard title="Visit">
+            <Info icon={Building2} label="Branch" value={appointment.branch_name} />
+            <Info icon={Building2} label="Gate" value={appointment.gate_name} />
             <Info icon={CalendarDays} label="Scheduled" value={appointment.date_time ? format(parseISO(appointment.date_time), "dd MMM yyyy") : null} />
             <Info icon={Clock3} label="Time" value={appointment.date_time ? format(parseISO(appointment.date_time), "hh:mm a") : null} />
             <Info icon={Clock3} label="Checked in" value={appointment.check_in ? format(parseISO(appointment.check_in), "dd MMM yyyy, hh:mm a") : "Not checked in"} />

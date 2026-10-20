@@ -144,6 +144,11 @@ export default function SubscriptionPage({
               <p className="text-xs text-muted-foreground">
                 Contact platform support to upgrade seats, visitors, or storage.
               </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {org.subscription_ends_on
+                  ? `Plan ends on ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${org.subscription_ends_on.slice(0, 10)}T00:00:00Z`))}`
+                  : "No subscription end date is set."}
+              </p>
             </div>
             <Badge
               variant="outline"

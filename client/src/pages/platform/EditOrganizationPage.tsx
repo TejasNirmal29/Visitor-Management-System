@@ -23,6 +23,7 @@ function orgToFormValues(org: ApiOrganization): EditOrganizationFormValues {
     name: org.name,
     slug: org.slug,
     planId: org.plan_id,
+    subscriptionEndsOn: org.subscription_ends_on?.slice(0, 10) || "",
     email: org.email,
     phone: org.phone,
     gstin: org.gstin || "",
@@ -122,6 +123,18 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
               value: p.id,
             }))}
           />
+          <div>
+            <CustomInputField
+              name="subscriptionEndsOn"
+              label="Subscription ends on"
+              type="date"
+              control={control}
+              required={false}
+            />
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Set an end date to send renewal reminders. Leave blank for no scheduled end date.
+            </p>
+          </div>
           <CustomInputField
             name="email"
             label="Organization email"

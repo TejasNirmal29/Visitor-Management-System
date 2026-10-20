@@ -15,6 +15,7 @@ import { emitToOrganization } from "../config/socket.js";
 import { auditService } from "../services/audit.service.js";
 import { sendAppointmentDecisionEmails } from "../services/appointmentDecisionEmail.service.js";
 import { getAppointmentByIdService } from "../services/appointmentService.js";
+import { notifyAppointmentStakeholders } from "../services/inAppNotification.service.js";
 
 const setPassId = asyncHandler(async (req, res) => {
   const { appointment_id } = req.params;
@@ -54,6 +55,14 @@ const checkOut = asyncHandler(async (req, res) => {
   const { appointment_id } = req.params;
 
   const appointment = await checkOutService(appointment_id, req.user, req.ip);
+  await notifyAppointmentStakeholders({
+    appointmentId: appointment_id,
+    organizationId: req.user.organization_id,
+    type: "visitor_checked_out",
+    title: "Visitor checked out",
+    message: "A visitor has completed their visit and checked out.",
+    excludeUserId: req.user.id,
+  }).catch(() => {});
   
     const audit_data = {
       ip: req.ip,
@@ -111,6 +120,14 @@ const checkIsApprove = asyncHandler(async (req, res) => {
       organizationId: req.user.organization_id,
       approved: Boolean(is_approve),
     });
+    await notifyAppointmentStakeholders({
+      appointmentId: appointment_id,
+      organizationId: req.user.organization_id,
+      type: is_approve ? "appointment_approved" : "appointment_declined",
+      title: is_approve ? "Visitor appointment approved" : "Visitor appointment declined",
+      message: `A visitor appointment was ${is_approve ? "approved" : "declined"}.`,
+      excludeUserId: req.user.id,
+    }).catch(() => {});
     sendResponse(res, 200, appoinment, msg);
   } else {
     const audit_data = {

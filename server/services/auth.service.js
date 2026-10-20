@@ -7,6 +7,7 @@ import QRCode from "qrcode";
 import escapeHtml from "../utils/escapeHtml.js";
 import { sendEmail } from "../utils/mailer.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
+import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { encryptSecret, decryptSecret } from "../utils/cryptoSecrets.js";
 import { consumeEmailOtp, verifyAuthenticatorOtp } from "./emailOtp.service.js";
 import { logSafeError } from "../utils/safeLogger.js";
@@ -80,17 +81,13 @@ const registerUserService = async (userData) => {
   try {
     await sendEmail({
       to: email,
-      subject: "Welcome to VisitMI | Account Creation",
-      html: `
-          <h2>Welcome ${escapeHtml(first_name)}</h2>
-          <p>Thank you for registering with VMS. Your account has been created successfully.
-          Sign in with the credentials provided by your organization administrator.</p>
-          <p>Name: ${escapeHtml(first_name)} ${escapeHtml(last_name)}</p>
-          <p>Email: ${escapeHtml(email)}</p>
-          <div >
-              <a href="${getPublicAppUrl()}">Signin to Your Account →</a>
-          </div>
-      `
+      subject: "Welcome to Iravya | Account created",
+      text: `Welcome ${first_name}. Your account is ready. Sign in with the credentials provided by your organization administrator: ${getPublicAppUrl()}`,
+      html: buildBrandedEmail({
+        title: `Welcome, ${first_name}`,
+        preheader: "Your Iravya account has been created.",
+        content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your account is ready. Sign in with the credentials provided by your organization administrator.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email]])}<div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Sign in to your account")}</div>`,
+      }),
     });
   } catch (error) {
     logSafeError("account_welcome_email_failed", error, { operation: "send_welcome_email" });

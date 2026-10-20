@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { useImportEmployeesMutation } from "@/lib/features/employee/employeeApi";
+import { useImportEmployeesMutation, type ImportEmployeeResponse } from "@/lib/features/employee/employeeApi";
 import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 
 const EMPLOYEE_IMPORT_COLUMNS = [
@@ -21,7 +21,7 @@ const EMPLOYEE_IMPORT_COLUMNS = [
   "last_name",
   "email",
   "phone",
-  // "role",
+  "role",
   "birth_date",
   "company",
   "department",
@@ -32,7 +32,6 @@ const EMPLOYEE_IMPORT_REQUIRED = [
   "first_name",
   "last_name",
   "email",
-  "department",
 ] as const;
 
 const importEmployeesSchema = z.object({
@@ -61,7 +60,7 @@ export default function ImportEmployeesDialog({
   onClose,
 }: ImportEmployeesDialogProps) {
   const fileRef = useRef<HTMLInputElement | null>(null);
-  const [result, setResult] = useState<any | null>(null);
+  const [result, setResult] = useState<ImportEmployeeResponse["data"] | null>(null);
   const [importEmployees, { isLoading }] = useImportEmployeesMutation();
   const { data: branchResponse } = useGetOrganizationBranchesQuery();
   const activeBranches = (branchResponse?.data?.branches ?? []).filter((branch) => branch.is_active);
@@ -110,10 +109,10 @@ export default function ImportEmployeesDialog({
         last_name: "Sharma",
         email: "rahul.sharma@example.com",
         phone: "9876543210",
-        // role: "user",
+        role: "employee",
         birth_date: "1998-05-15",
         company: "Acme Pvt Ltd",
-        department: "HR",
+        department: "",
         position: "Executive",
       },
     ];
@@ -135,9 +134,9 @@ export default function ImportEmployeesDialog({
   const downloadFailedCSV = () => {
     if (!result?.failed?.length) return;
 
-    const rows = result.failed.map((item: any) => ({
+    const rows = result.failed.map((item) => ({
       row_number: item.rowNumber ?? "",
-      ...item.row,
+      ...(item.row ?? {}),
       reason: item.reason,
     }));
 
@@ -179,10 +178,12 @@ export default function ImportEmployeesDialog({
               <span className="font-medium text-foreground">Columns: </span>
               {EMPLOYEE_IMPORT_COLUMNS.join(", ")}
             </p>
-            {/* <p>
+            <p>
               <span className="font-medium text-foreground">role: </span>
-              `user` or `employee`
-            </p> */}
+              optional; use `user` for a branch gate account or `employee` for a standard team account
+            </p>
+            <p className="text-muted-foreground">Department is optional. Use an existing department name if supplied; leave it blank otherwise.</p>
+            <p className="text-muted-foreground">Imported employees are assigned to the selected branch. Configure usual gates later in Settings → Branches and gates.</p>
             <p>
               <span className="font-medium text-foreground">birth_date: </span>
               YYYY-MM-DD (e.g. 1998-05-15)
@@ -259,7 +260,7 @@ export default function ImportEmployeesDialog({
               {result.failed?.length > 0 && (
                 <div className="space-y-2 p-3">
                   <ul className="max-h-40 overflow-y-auto divide-y rounded border text-xs">
-                    {result.failed.map((item: any, i: number) => (
+                    {result.failed.map((item, i) => (
                       <li key={i} className="px-3 py-2">
                         <span className="font-medium">
                           Row {item.rowNumber ?? i + 2}

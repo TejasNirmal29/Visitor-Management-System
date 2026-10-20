@@ -55,6 +55,8 @@ const receptionistCheckInMigrationFilePath = path.resolve("db/migrations/012_che
 const branchesAndGatesMigrationFilePath = path.resolve("db/migrations/013_branches_and_gates.sql");
 const branchSubscriptionLimitsMigrationFilePath = path.resolve("db/migrations/014_branch_subscription_limits.sql");
 const usualGateAssignmentsMigrationFilePath = path.resolve("db/migrations/015_usual_gate_assignments.sql");
+const notificationInboxMigrationFilePath = path.resolve("db/migrations/016_notification_inbox.sql");
+const organizationPlanAlertsMigrationFilePath = path.resolve("db/migrations/017_organization_plan_alerts.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -71,6 +73,8 @@ const receptionistCheckInMigrationSql = fs.readFileSync(receptionistCheckInMigra
 const branchesAndGatesMigrationSql = fs.readFileSync(branchesAndGatesMigrationFilePath, "utf8");
 const branchSubscriptionLimitsMigrationSql = fs.readFileSync(branchSubscriptionLimitsMigrationFilePath, "utf8");
 const usualGateAssignmentsMigrationSql = fs.readFileSync(usualGateAssignmentsMigrationFilePath, "utf8");
+const notificationInboxMigrationSql = fs.readFileSync(notificationInboxMigrationFilePath, "utf8");
+const organizationPlanAlertsMigrationSql = fs.readFileSync(organizationPlanAlertsMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -134,6 +138,8 @@ const run = async () => {
     await client.query(branchesAndGatesMigrationSql);
     await client.query(branchSubscriptionLimitsMigrationSql);
     await client.query(usualGateAssignmentsMigrationSql);
+    await client.query(notificationInboxMigrationSql);
+    await client.query(organizationPlanAlertsMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

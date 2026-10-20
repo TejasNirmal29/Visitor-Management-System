@@ -13,8 +13,10 @@ import {
 import { emitToOrganization } from "../config/socket.js";
 import { sendEmail, sendVerificationCodeEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
+import { buildBrandedEmail, emailDetailsTable } from "../utils/emailTemplate.js";
 import { auditService } from "../services/audit.service.js";
 import { getPlanDetailsBySlugService, requirePlanFeature } from "../services/token.service.js";
+import { getBackendUrl } from "../config/runtimeUrls.js";
 import { issueEmailOtp, releaseUndeliveredEmailOtp, extendEmailOtp, consumeEmailOtp, generateEmailOtp } from "../services/emailOtp.service.js";
 import { sendAppointmentDecisionEmails } from "../services/appointmentDecisionEmail.service.js";
 import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
@@ -22,6 +24,10 @@ import {
   consumeAppointmentApproval,
   isAppointmentApprovalTokenValid,
 } from "../services/appointmentApproval.service.js";
+import {
+  notifyAppointmentStakeholders,
+  notifyAppointmentsScheduled,
+} from "../services/inAppNotification.service.js";
 
 const sendEmailToOrganizationAdmin = async (visitor, organizationId) => {
   const admins = await allSuperAdminService(organizationId);
@@ -35,12 +41,18 @@ const sendEmailToOrganizationAdmin = async (visitor, organizationId) => {
 
   await Promise.all(admins.map(({ email }) => sendEmail({
     to: email,
-    subject: "Visitor could not find a host",
-    html: `<p>A visitor tried to schedule a visit but the selected employee could not be found in your organization.</p><dl>${visitorDetails.map(([label, value]) => `<dt><strong>${escapeHtml(label)}</strong></dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl><p>Please contact the visitor or check the employee directory.</p>`,
+    subject: "Iravya visitor request | Host not found",
+    text: `A visitor tried to schedule a visit, but the selected employee could not be found in your organization. Please contact the visitor or check the employee directory.\n\n${visitorDetails.map(([label, value]) => `${label}: ${value}`).join("\n")}`,
+    html: buildBrandedEmail({
+      title: "Visitor could not find a host",
+      preheader: "A visitor needs help finding the right host in your organization.",
+      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">A visitor tried to schedule a visit, but the selected employee could not be found in your organization. Please contact the visitor or check your employee directory.</p>${emailDetailsTable(visitorDetails)}`,
+      footer: "Iravya sent this notification to your organization administrators.",
+    }),
   })));
 };
 
-const approvalPage = (title, message, form = "") => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{font:16px Arial,sans-serif;background:#f5f7f8;display:grid;place-items:center;min-height:100vh;margin:0}.card{background:white;padding:32px;border-radius:16px;max-width:440px;box-shadow:0 8px 30px #0001;text-align:center}button{border:0;border-radius:8px;padding:12px 22px;color:white;background:#167c58;font-size:16px;cursor:pointer}</style></head><body><main class="card"><h1>${title}</h1><p>${message}</p>${form}</main></body></html>`;
+const approvalPage = (title, message, form = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} | Iravya</title><style>*{box-sizing:border-box}body{font:16px/1.55 Arial,Helvetica,sans-serif;background:#f5f3f4;color:#30252a;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px}.card{width:min(100%,480px);background:white;border:1px solid #e8dfe2;border-radius:16px;overflow:hidden;box-shadow:0 12px 36px #42101c16}.brand{padding:22px 28px;background:#6f142b;color:white;font-size:19px;font-weight:800;letter-spacing:.16em}.content{padding:30px 28px;text-align:center}h1{margin:0 0 12px;font-size:24px;line-height:1.25;color:#24151a}p{margin:0 0 24px;color:#62575b}.confirm{display:inline-block;border:0;border-radius:8px;padding:13px 22px;color:white;background:#147d55;font-size:15px;font-weight:700;cursor:pointer}.confirm.reject{background:#a62a35}.footer{padding:14px 28px;border-top:1px solid #eee9eb;color:#82777b;font-size:12px;text-align:center}</style></head><body><main class="card"><div class="brand">IRAVYA</div><div class="content"><h1>${escapeHtml(title)}</h1><p>${message}</p>${form}</div><div class="footer">Visitor management · Powered by Iravya</div></main></body></html>`;
 
 // Email security scanners issue GET requests automatically. Keep this route
 // read-only and require an explicit POST from the recipient to record a choice.
@@ -56,7 +68,8 @@ const chekIsApprove = asyncHandler(async (req, res) => {
   }
   res.set("Referrer-Policy", "no-referrer");
   res.set("Cache-Control", "no-store");
-  const form = `<form method="post" action="/api/v1/employee/is-approve/${appointmentId}"><input type="hidden" name="is_approve" value="${decision === "approve"}"><input type="hidden" name="token" value="${token}"><button type="submit">Confirm ${decision}</button></form>`;
+  const action = new URL(`/api/v1/employee/is-approve/${encodeURIComponent(appointmentId)}`, getBackendUrl()).toString();
+  const form = `<form method="post" action="${escapeHtml(action)}"><input type="hidden" name="is_approve" value="${decision === "approve"}"><input type="hidden" name="token" value="${escapeHtml(token)}"><button class="confirm${decision === "reject" ? " reject" : ""}" type="submit">Confirm ${decision === "approve" ? "approval" : "decline"}</button></form>`;
   res.type("html").send(approvalPage(`Confirm ${decision}`, `Please confirm that you want to ${decision} this appointment.`, form));
 });
 
@@ -87,6 +100,14 @@ const submitApproval = asyncHandler(async (req, res) => {
     type: is_approve ? "approved" : "denied",
   });
   await sendAppointmentDecisionEmails({ appointment: amp, visitor, organizationId: org.id, approved: is_approve });
+  await notifyAppointmentStakeholders({
+    appointmentId: amp.id,
+    organizationId: org.id,
+    type: is_approve ? "appointment_approved" : "appointment_declined",
+    title: is_approve ? "Visitor appointment approved" : "Visitor appointment declined",
+    message: `${visitor.full_name}'s appointment was ${is_approve ? "approved" : "declined"}.`,
+    excludeEmail: amp.employee_email,
+  }).catch(() => {});
   return res.type("html").send(approvalPage(
     is_approve ? "Appointment approved" : "Appointment rejected",
     `The appointment for ${escapeHtml(visitor.full_name)} has been ${is_approve ? "approved" : "rejected"}.`,
@@ -195,6 +216,7 @@ const preSchedule = asyncHandler(async (req, res) => {
     };
 
     await auditService(audit_data, plan.organization_id);
+    await notifyAppointmentsScheduled({ appointments: appoinment.amp, organizationId: plan.organization_id }).catch(() => {});
     emitToOrganization(plan.organization_id, "appointment_updated", {
       type: "preschedule_created",
     });
@@ -317,6 +339,11 @@ const preScheduleFromPortal = asyncHandler(async (req, res) => {
       message: "Appointment schedule successfully",
     },
   }, plan.organization_id);
+
+  await notifyAppointmentsScheduled({
+    appointments: appointment.amp,
+    organizationId: plan.organization_id,
+  }).catch(() => {});
 
   emitToOrganization(plan.organization_id, "appointment_updated", {
     type: "preschedule_created",

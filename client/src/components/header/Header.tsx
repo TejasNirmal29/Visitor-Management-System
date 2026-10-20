@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "react-router-dom";
-import { LogOut, Settings as SettingsIcon } from "lucide-react";
+import { Bell, CheckCheck, Circle, LogOut, Settings as SettingsIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -18,6 +18,14 @@ import { useSelector } from "react-redux";
 import { homePathForRole } from "@/contants";
 import { useSignOutMutation } from "@/lib/features/auth/authApi";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
+import { useGetMyNotificationsQuery, useMarkAllNotificationsReadMutation, useMarkNotificationReadMutation } from "@/lib/features/notifications/notificationApi";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { getSocket } from "@/lib/utils/socket";
+import { useEffect } from "react";
+
+const notificationDate = (value: string) => new Intl.DateTimeFormat(undefined, {
+  month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+}).format(new Date(value));
 
 export default function Header() {
   const user = useSelector(selectUser);
@@ -27,6 +35,22 @@ export default function Header() {
     skip: !user?.organization_id || user.role === "super_admin",
   });
   const organizationName = organization?.name || user?.organization_name;
+  const { data: notificationResponse, refetch: refetchNotifications } = useGetMyNotificationsQuery({ userId: user?.id ?? "", limit: 10 }, {
+    skip: !user,
+    pollingInterval: 60_000,
+  });
+  const [markRead] = useMarkNotificationReadMutation();
+  const [markAllRead, { isLoading: isMarkingAllRead }] = useMarkAllNotificationsReadMutation();
+  const notifications = notificationResponse?.data?.notifications ?? [];
+  const unreadCount = notificationResponse?.data?.unread_count ?? 0;
+
+  useEffect(() => {
+    if (!user) return;
+    const socket = getSocket();
+    const handleNewNotification = () => { void refetchNotifications(); };
+    socket.on("notification_created", handleNewNotification);
+    return () => { socket.off("notification_created", handleNewNotification); };
+  }, [user?.id, refetchNotifications]);
 
   const handleLogout = async () => {
     try {
@@ -72,6 +96,66 @@ export default function Header() {
         </div>
 
         <div className="flex items-center gap-3">
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : "Notifications"}
+                className="relative size-10 rounded-full p-0 text-white shadow-none hover:bg-white/10 hover:text-white"
+              >
+                <Bell className="size-5" aria-hidden="true" />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex min-w-5 items-center justify-center rounded-full border-2 border-maroon bg-amber-400 px-1 text-[10px] font-bold leading-4 text-maroon">
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                )}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" sideOffset={10} className="w-[min(24rem,calc(100vw-1.5rem))] gap-0 overflow-hidden p-0">
+              <div className="flex items-center justify-between border-b px-4 py-3">
+                <div>
+                  <h2 className="text-sm font-semibold">Notifications</h2>
+                  <p className="text-xs text-muted-foreground">{unreadCount ? `${unreadCount} unread` : "You're all caught up"}</p>
+                </div>
+                {unreadCount > 0 && (
+                  <Button variant="ghost" size="sm" disabled={isMarkingAllRead} onClick={() => void markAllRead()} className="h-8 gap-1.5 px-2 text-xs">
+                    <CheckCheck className="size-4" /> Mark all read
+                  </Button>
+                )}
+              </div>
+              <div className="max-h-[min(70vh,26rem)] overflow-y-auto">
+                {notifications.length === 0 ? (
+                  <div className="px-5 py-10 text-center">
+                    <Bell className="mx-auto mb-2 size-6 text-muted-foreground/50" />
+                    <p className="text-sm font-medium">No notifications yet</p>
+                    <p className="mt-1 text-xs text-muted-foreground">Important visit and account updates will appear here.</p>
+                  </div>
+                ) : notifications.map((notification) => (
+                  <button
+                    type="button"
+                    key={notification.id}
+                    onClick={async () => {
+                      if (!notification.read_at) await markRead(notification.id).unwrap().catch(() => {});
+                      if (notification.link) navigate(notification.link);
+                    }}
+                    className={`flex w-full gap-3 border-b px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-muted/60 ${notification.read_at ? "bg-background" : "bg-rose-50/70"}`}
+                  >
+                    <span className="mt-1.5 shrink-0" aria-hidden="true">
+                      {notification.read_at ? <Circle className="size-2 fill-transparent text-muted-foreground/50" /> : <Circle className="size-2 fill-maroon text-maroon" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-start justify-between gap-2">
+                        <span className="text-sm font-semibold text-foreground">{notification.title}</span>
+                        <span className="shrink-0 text-[10px] text-muted-foreground">{notificationDate(notification.created_at)}</span>
+                      </span>
+                      <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{notification.message}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </PopoverContent>
+          </Popover>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button

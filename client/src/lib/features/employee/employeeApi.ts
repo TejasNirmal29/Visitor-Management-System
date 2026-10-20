@@ -47,6 +47,7 @@ export interface Employee {
   full_name: string;
   department_name: string;
   branch_names?: string[];
+  branch_assignments?: { branch_id: string; branch_name: string; access_role: "branch_admin" | "staff"; gate_ids: string[] }[];
   created_at: string;
   company?: string;
   role?: string;
@@ -105,6 +106,8 @@ export interface ImportEmployeeResponse {
     failed: {
       email: string | null;
       reason: string;
+      rowNumber?: number;
+      row?: Record<string, unknown>;
     }[];
   };
 

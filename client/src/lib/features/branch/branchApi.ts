@@ -41,6 +41,18 @@ export type BranchUser = {
   account_role: string;
 };
 
+export type BranchManagerCandidate = Pick<BranchUser, "id" | "first_name" | "last_name" | "email"> & { role: "user" | "employee" };
+export type BranchManagerAssignment = {
+  user_id: string;
+  branch_id: string;
+  branch_name: string;
+  access_role: "branch_admin";
+  first_name: string;
+  last_name: string;
+  email: string;
+  previous_role: "user" | "employee";
+};
+
 type ApiResponse<T> = { data: T; message?: string };
 type BranchList = { branches: OrganizationBranch[] };
 
@@ -50,13 +62,17 @@ export const branchApi = api.injectEndpoints({
       query: () => "/api/v1/admin/branches",
       providesTags: ["Organizations", "Visitor"],
     }),
+    getBranchManagerCandidates: builder.query<ApiResponse<{ candidates: BranchManagerCandidate[] }>, string>({
+      query: (branchId) => `/api/v1/admin/branches/${branchId}/manager-candidates`,
+      providesTags: ["Employees", "Organizations"],
+    }),
     createOrganizationBranch: builder.mutation<ApiResponse<OrganizationBranch>, {
       name: string; address?: string; city?: string; state?: string; country?: string; pincode?: string; gates?: string[];
     }>({
       query: (body) => ({ url: "/api/v1/admin/branches", method: "POST", body }),
       invalidatesTags: ["Organizations"],
     }),
-    updateOrganizationBranch: builder.mutation<ApiResponse<OrganizationBranch>, { branchId: string; body: { name?: string; is_active?: boolean } }>({
+    updateOrganizationBranch: builder.mutation<ApiResponse<OrganizationBranch>, { branchId: string; body: { name?: string; address?: string | null; city?: string | null; state?: string | null; country?: string | null; pincode?: string | null; is_active?: boolean } }>({
       query: ({ branchId, body }) => ({ url: `/api/v1/admin/branches/${branchId}`, method: "PUT", body }),
       invalidatesTags: ["Organizations"],
     }),
@@ -76,8 +92,8 @@ export const branchApi = api.injectEndpoints({
       query: ({ branchId, ...body }) => ({ url: `/api/v1/admin/branches/${branchId}/manager`, method: "POST", body }),
       invalidatesTags: ["Organizations"],
     }),
-    assignExistingBranchManager: builder.mutation<ApiResponse<BranchMember>, { branchId: string; user_id: string }>({
-      query: ({ branchId, user_id }) => ({ url: `/api/v1/admin/branches/${branchId}/manager/assign`, method: "POST", body: { user_id } }),
+    assignExistingBranchManager: builder.mutation<ApiResponse<BranchManagerAssignment>, { branchId: string; user_id: string }>({
+      query: ({ branchId, ...body }) => ({ url: `/api/v1/admin/branches/${branchId}/manager/assign`, method: "POST", body }),
       invalidatesTags: ["Organizations", "Employees"],
     }),
     removeBranchMember: builder.mutation<ApiResponse<null>, { branchId: string; userId: string }>({
@@ -89,6 +105,7 @@ export const branchApi = api.injectEndpoints({
 
 export const {
   useGetOrganizationBranchesQuery,
+  useGetBranchManagerCandidatesQuery,
   useCreateOrganizationBranchMutation,
   useUpdateOrganizationBranchMutation,
   useAddBranchGateMutation,

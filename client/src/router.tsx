@@ -143,6 +143,13 @@ const router = createBrowserRouter([
           { path: "visitors/:appointmentId", element: <AppointmentDetailsPage /> },
           { path: "vehicles", element: <VehicleManagement /> },
           { path: "check-in", element: <CheckIn /> },
+          {
+            element: <ProtectedRoute requiredBranchAccessRole="branch_admin" />,
+            children: [
+              { path: "team", element: <ManageTeam /> },
+              { path: "analytics", element: <AnalyticsPage /> },
+            ],
+          },
           { path: "change-password", element: <ChangePassword /> },
           { path: "profile", element: <Profile /> },
           { path: "settings", element: <Settings /> },

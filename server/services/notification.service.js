@@ -1,7 +1,5 @@
-import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
-import ApiError from "../utils/ApiError.js";
-import { sendEmail } from "../utils/mailer.js";
+import { createUserNotification } from "./inAppNotification.service.js";
 
 const processtBirthdayService = async () => {
   const users = await sql`
@@ -26,15 +24,22 @@ const processtBirthdayService = async () => {
         AND role='user'
     `;
 
-    for(const u of users){
-        let message = `
-            🎉Wish Happy Birthday ${u.name}! 🎉 \n
-            (${u.position} - ${u.department})
-        `;
-        await sql`
-            INSERT INTO "Notifications" ("user_id", "message", "organization_id")
-            VALUES (${u.id}, ${message}, ${u.organization_id})
-        `;
+    for (const u of users) {
+      const [existing] = await sql`
+        SELECT id FROM "Notifications"
+        WHERE user_id = ${u.id} AND type = 'birthday'
+          AND created_at >= CURRENT_DATE AND created_at < CURRENT_DATE + INTERVAL '1 day'
+        LIMIT 1
+      `;
+      if (existing) continue;
+      const message = `Wish ${u.name} a happy birthday!${u.position || u.department ? ` (${[u.position, u.department].filter(Boolean).join(" · ")})` : ""}`;
+      await createUserNotification({
+        userId: u.id,
+        organizationId: u.organization_id,
+        type: "birthday",
+        title: "Birthday today",
+        message,
+      });
     }
   return users;
 };

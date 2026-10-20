@@ -14,6 +14,11 @@ export const createOrganizationSchema = z.object({
     .string()
     .min(1, "Plan is required")
     .uuid("Select a valid plan"),
+  subscriptionEndsOn: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Select a valid subscription end date")
+    .or(z.literal(""))
+    .optional(),
   email: z.string().email("Enter a valid organization email"),
   phone: z
     .string()
@@ -61,6 +66,11 @@ export const editOrganizationSchema = z.object({
     .string()
     .min(1, "Plan is required")
     .uuid("Select a valid plan"),
+  subscriptionEndsOn: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Select a valid subscription end date")
+    .or(z.literal(""))
+    .optional(),
 });
 
 /** Org admin self-service: org details only (no plan / admin user fields). */

@@ -11,7 +11,7 @@
     "dev": "node --watch index.js",
     "build": "echo \"No build step for server\"",
     "db:init": "node db/init.js",
-    "db:seed": "node Seed/seed.js",
+    "db:seed": "node Seed/seed-abc-technologies-branches.js",
     "db:seed:abc": "node Seed/seed-abc-technologies-branches.js",
     "db:setup": "npm run db:init && npm run db:seed",
     "db:encrypt-secrets": "node scripts/backfillEncryptedSecrets.js",
