@@ -4,8 +4,14 @@ import {
   CalendarDays,
   Building2,
   CreditCard,
+  CircleHelp,
+  ChevronRight,
+  ChevronDown,
+  Headset,
+  MessageSquareText,
   ShieldCheck,
   GitBranch,
+  Video,
 } from "lucide-react";
 import { useMemo, useState, lazy, Suspense } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";
@@ -28,13 +34,22 @@ type SectionKey =
   | "branches"
   | "password"
   | "calendar"
-  | "security"
-  | "subscription";
+  | "authentication"
+  | "subscription"
+  | "feedback"
+  | "videos"
+  | "faq"
+  | "expert";
 
 type NavItem = {
   key: SectionKey;
   label: string;
   icon: typeof User;
+};
+
+type SettingsGroup = {
+  label: string;
+  items: NavItem[];
 };
 
 export default function Settings() {
@@ -43,39 +58,45 @@ export default function Settings() {
   const role = user?.role;
   const isOrgAdmin = role === "admin";
   const isSuperAdmin = role === "super_admin";
+  const isBranchManager = role === "user" && user?.branch_access_role === "branch_admin";
 
-  const NAV_ITEMS = useMemo((): NavItem[] => {
-    // Platform super_admin: Profile + Password only
-    if (isSuperAdmin) {
-      return [
-        { key: "profile", label: "Profile", icon: User },
-        { key: "password", label: "Password", icon: Lock },
-        { key: "security", label: "Authentication", icon: ShieldCheck },
-      ];
-    }
-
-    // Org admin: Organization first, then Profile, Password, Google Calendar
-    if (isOrgAdmin) {
-      return [
-        { key: "organization", label: "Organization", icon: Building2 },
-        { key: "branches", label: "Branches & gates", icon: GitBranch },
-        { key: "profile", label: "Profile", icon: User },
-        { key: "password", label: "Password", icon: Lock },
-        { key: "security", label: "Authentication", icon: ShieldCheck },
-        { key: "calendar", label: "Google Calendar", icon: CalendarDays },
-        { key: "subscription", label: "Subscription", icon: CreditCard },
-      ];
-    }
-
-    // Organization staff can view branch assignments and manage locations when permitted.
+  const settingsGroups = useMemo((): SettingsGroup[] => {
     return [
-      { key: "branches", label: "Branches & gates", icon: GitBranch },
-      { key: "profile", label: "Profile", icon: User },
-      { key: "password", label: "Password", icon: Lock },
-      { key: "security", label: "Authentication", icon: ShieldCheck },
-      { key: "calendar", label: "Google Calendar", icon: CalendarDays },
+      {
+        label: "Your organization",
+        items: isOrgAdmin
+          ? [
+              { key: "organization", label: "Organization", icon: Building2 },
+              { key: "branches", label: "Branches & gates", icon: GitBranch },
+              { key: "subscription", label: "Subscription", icon: CreditCard },
+            ]
+          : user?.branch_id
+            ? [{ key: "branches", label: isBranchManager ? "Branch & gates" : "Branch details", icon: GitBranch }]
+            : [],
+      },
+      {
+        label: "My account",
+        items: [{ key: "profile", label: "Profile", icon: User }],
+      },
+      {
+        label: "Security & connections",
+        items: [
+          { key: "password", label: "Password", icon: Lock },
+          { key: "authentication", label: "Authentication", icon: ShieldCheck },
+          ...(!isSuperAdmin ? [{ key: "calendar" as const, label: "Google Calendar", icon: CalendarDays }] : []),
+        ],
+      },
+      {
+        label: "Help & support",
+        items: [
+          { key: "feedback", label: "Feedback & Reviews", icon: MessageSquareText },
+          { key: "videos", label: "YouTube Videos", icon: Video },
+          { key: "faq", label: "FAQ", icon: CircleHelp },
+          { key: "expert", label: "Talk to an Expert", icon: Headset },
+        ],
+      },
     ];
-  }, [isOrgAdmin, isSuperAdmin]);
+  }, [isBranchManager, isOrgAdmin, isSuperAdmin, user?.branch_id]);
 
   const SECTION_MAP: Record<SectionKey, React.ReactNode> = {
     organization: <OrganizationSettings />,
@@ -83,17 +104,20 @@ export default function Settings() {
     profile: <Profile />,
     password: <ChangePassword />,
     calendar: <GoogleCalendarSettings />,
-    security: <AuthenticatorSettings />,
+    authentication: <AuthenticatorSettings />,
     subscription: <SubscriptionPage embedded />,
+    feedback: null,
+    videos: null,
+    faq: null,
+    expert: null,
   };
 
-  const [active, setActive] = useState<SectionKey>(
-    searchParams.has("status")
-      ? "calendar"
-      : isOrgAdmin
-        ? "organization"
-        : "profile",
-  );
+  const initialSection = searchParams.has("status") && !isSuperAdmin
+    ? "calendar"
+    : settingsGroups.find((group) => group.items.length > 0)?.items[0]?.key ?? "profile";
+  const [active, setActive] = useState<SectionKey>(initialSection);
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const activeGroup = settingsGroups.find((group) => group.items.some((item) => item.key === active))?.label;
 
   return (
     <section>
@@ -108,39 +132,79 @@ export default function Settings() {
             : "Manage your account settings."}
       />
 
-      <div className="flex flex-col gap-4 sm:gap-6 mt-8 px-4 sm:px-6 lg:px-10">
-        <aside className="w-full min-w-0">
-          <nav
-            aria-label="Settings sections"
-            className="flex w-full flex-row gap-2 overflow-x-auto pb-2 scrollbar-hide"
+      <div className="grid grid-cols-1 gap-5 px-4 pb-10 pt-6 sm:px-6 lg:grid-cols-[16rem_minmax(0,1fr)] lg:items-start lg:gap-8 lg:px-10">
+        <div className="sticky top-18 z-20 rounded-xl border border-slate-200 bg-white/95 p-3 shadow-sm backdrop-blur lg:hidden">
+          <label htmlFor="mobile-settings-section" className="mb-1.5 block text-xs font-medium text-slate-500">Jump to settings</label>
+          <select
+            id="mobile-settings-section"
+            value={active}
+            onChange={(event) => setActive(event.target.value as SectionKey)}
+            className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-maroon focus:ring-2 focus:ring-maroon/20"
           >
-            {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
-              const isActive = active === key;
+            {settingsGroups.map((group) => group.items.length > 0 && (
+              <optgroup key={group.label} label={group.label}>
+                {group.items.map(({ key, label }) => <option key={key} value={key}>{label}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </div>
 
+        <nav
+          aria-label="Settings categories"
+          onKeyDown={(event) => { if (event.key === "Escape") setOpenGroup(null); }}
+          className="relative z-20 hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-sm lg:sticky lg:top-24 lg:block"
+        >
+          <div className="flex flex-col gap-1">
+            {settingsGroups.map((group) => {
+              const isOpen = openGroup === group.label;
+              const isActiveGroup = activeGroup === group.label;
               return (
-                <button
-                  key={key}
-                  onClick={() => setActive(key)}
-                  className={`
-                      flex shrink-0 items-center justify-center gap-2
-                      px-4 py-2.5 rounded-lg text-sm text-left whitespace-nowrap
-                      transition-all
-                      ${
-                        isActive
-                          ? "bg-maroon text-white font-medium shadow-sm"
-                          : "text-gray-600 hover:bg-gray-100"
-                      }
-                  `}
+                <div
+                  key={group.label}
+                  className="group relative"
+                  onMouseEnter={() => setOpenGroup(group.label)}
+                  onMouseLeave={() => setOpenGroup((current) => current === group.label ? null : current)}
                 >
-                  <Icon size={14} className="shrink-0" />
-                  {label}
-                </button>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenGroup(isOpen ? null : group.label)}
+                    onFocus={() => setOpenGroup(group.label)}
+                    className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/40 ${isActiveGroup || isOpen ? "bg-maroon text-white shadow-sm" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}
+                  >
+                    <span>{group.label}</span>
+                    <ChevronRight className={`size-4 shrink-0 transition-transform`} aria-hidden="true" />
+                  </button>
+                  {isOpen && (
+                    <div className="absolute left-0 top-full z-30 w-max min-w-full max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-2 shadow-lg lg:left-full lg:top-0">
+                      {group.items.length > 0 ? (
+                        <div className="space-y-1">
+                          {group.items.map(({ key, label, icon: Icon }) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => { setActive(key); setOpenGroup(null); }}
+                              aria-current={active === key ? "page" : undefined}
+                              className={`flex w-full items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/40 ${active === key ? "bg-maroon/5 font-semibold text-maroon" : "text-slate-700 hover:bg-gray-200"}`}
+                            >
+                              <Icon className="size-4 shrink-0" aria-hidden="true" />
+                              <span>{label}</span>
+                              {active === key && <ChevronRight className="ml-2 size-4 shrink-0" aria-hidden="true" />}
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="px-3 py-2 text-sm text-slate-500">No settings available for this role.</p>
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             })}
-          </nav>
-        </aside>
+          </div>
+        </nav>
 
-        <main className="flex-1 min-w-0 pb-10">
+        <main className="min-w-0 pb-4">
           <Suspense
             fallback={
               <div className="text-sm text-gray-500">Loading settings…</div>

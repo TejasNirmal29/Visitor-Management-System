@@ -340,7 +340,7 @@ export default function Profile() {
                                                             value={
                                                                 user?.email || ""
                                                             }
-                                                            // disabled
+                                                            readOnly
                                                             className="w-full h-10 rounded-md border border-[#e8e8f0] bg-muted pl-10 pr-3 text-sm text-muted-foreground"
                                                         />
 
