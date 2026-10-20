@@ -26,6 +26,7 @@ const ChangePassword = lazy(() => import("@/pages/settings/ChangePassword"));
 const Profile = lazy(() => import("@/pages/settings/Profile"));
 const CheckIn = lazy(() => import("@/pages/admin-check-in/CheckIn"));
 const Settings = lazy(() => import("@/pages/settings/Settings"));
+const HelpGuidelinesPage = lazy(() => import("@/pages/help/HelpGuidelinesPage"));
 const Audit = lazy(() => import("@/pages/audit/Audit"));
 const OrganizationsPage = lazy(
   () => import("@/pages/platform/OrganizationsPage"),
@@ -58,6 +59,7 @@ const orgOpsChildren = [
   { path: "vehicles", element: <VehicleManagement /> },
   { path: "audit", element: <Audit /> },
   { path: "settings", element: <Settings /> },
+  { path: "help", element: <HelpGuidelinesPage /> },
   { path: "check-in", element: <CheckIn /> },
   { path: "analytics", element: <AnalyticsPage /> },
   { path: "change-password", element: <ChangePassword /> },
@@ -153,6 +155,7 @@ const router = createBrowserRouter([
           { path: "change-password", element: <ChangePassword /> },
           { path: "profile", element: <Profile /> },
           { path: "settings", element: <Settings /> },
+          { path: "help", element: <HelpGuidelinesPage /> },
         ],
       },
     ],

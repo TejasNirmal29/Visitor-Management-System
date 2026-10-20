@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Bell, CheckCheck, Circle, LogOut, Settings as SettingsIcon } from "lucide-react";
 import {
   DropdownMenu,
@@ -29,6 +29,8 @@ const notificationDate = (value: string) => new Intl.DateTimeFormat(undefined, {
 
 export default function Header() {
   const user = useSelector(selectUser);
+  const { pathname } = useLocation();
+  const isDashboardHome = pathname === "/admin" || pathname === "/org" || pathname === "/user";
   const [signOut] = useSignOutMutation();
   const navigate = useNavigate();
   const { data: organization } = useGetMyOrganizationQuery(undefined, {
@@ -62,8 +64,8 @@ export default function Header() {
   };
 
   return (
-    <div className="bg-zinc-100 sticky top-0 z-50">
-      <nav className="flex h-16 w-full items-center justify-between bg-maroon px-4 shadow-lg lg:px-6">
+    <div className={`${isDashboardHome ? "" : "animate-header-slide-down"} sticky top-0 z-50`}>
+      <nav className="flex h-16 w-full items-center justify-between bg-maroon px-4 lg:px-6">
         <div className="flex items-center gap-3">
           <img
             src={getPublicAssetUrl("/app.png")}
@@ -102,9 +104,9 @@ export default function Header() {
                 type="button"
                 variant="ghost"
                 aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : "Notifications"}
-                className="relative size-10 rounded-full p-0 text-white shadow-none hover:bg-white/10 hover:text-white"
+                className="relative size-9 rounded-full p-0 text-white shadow-none bg-white/10 hover:bg-white/30 hover:text-white"
               >
-                <Bell className="size-5" aria-hidden="true" />
+                <Bell className="size-4" aria-hidden="true" />
                 {unreadCount > 0 && (
                   <span className="absolute -right-0.5 -top-0.5 flex min-w-5 items-center justify-center rounded-full border-2 border-maroon bg-amber-400 px-1 text-[10px] font-bold leading-4 text-maroon">
                     {unreadCount > 99 ? "99+" : unreadCount}

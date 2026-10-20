@@ -213,7 +213,7 @@ export default function Auth() {
                     w-full
                     max-w-sm
                     min-h-[450px]
-                    animate-fade-up
+                    animate-auth-card-zoom
                     flex flex-col justify-center
                     p-6
                 "

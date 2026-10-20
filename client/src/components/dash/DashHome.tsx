@@ -15,9 +15,11 @@ import {
 } from "@/components/ui/popover";
 
 import { Button } from "@/components/ui/button";
+import { Link } from "react-router-dom";
 
 import {
   Cake,
+  CircleHelp,
   Sparkles,
 } from "lucide-react";
 
@@ -75,7 +77,7 @@ export default function DashHome() {
   }, []);
 
   return (
-    <div className="min-h-screen p-6"
+    <div className="relative flex min-h-[calc(100dvh-4rem)] flex-col p-6 pb-16"
       style={{
         background: `
     radial-gradient(
@@ -87,6 +89,16 @@ export default function DashHome() {
       }}
     >
       <DashHomeCard tasks={tasks} />
+
+      {(role === "admin" || role === "user") && (
+        <Link
+          to={role === "admin" ? "/org/help" : "/user/help"}
+          className="absolute bottom-4 left-6 inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-white transition border border-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+        >
+          <CircleHelp className="size-4" aria-hidden="true" />
+          Help & Guidelines
+        </Link>
+      )}
 
       {birthdayNotification.length > 0 && (
         <div className="fixed bottom-5 right-5 z-50">
