@@ -40,6 +40,14 @@ const setPassId = asyncHandler(async (req, res) => {
     emitToOrganization(req.user.organization_id, "appointment_updated", {
       type: "pass_id_set",
     });
+    await notifyAppointmentStakeholders({
+      appointmentId: appointment_id,
+      organizationId: req.user.organization_id,
+      type: "visitor_pass_updated",
+      title: "Visitor pass updated",
+      message: "The visitor pass details were updated. Open the appointment to view the current pass ID.",
+      excludeUserId: req.user.id,
+    }).catch(() => {});
     sendResponse(
       res,
       200,

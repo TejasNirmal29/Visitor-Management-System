@@ -79,7 +79,12 @@ const setOrganizationAlertActive = async ({ organizationId, alertKey, active, no
     organizationId,
     ...notification,
   });
-  if (!created.some(Boolean)) return;
+  const platformCreated = await notifyPlatformSuperAdmins({
+    ...notification,
+    message: notification.message,
+    link: "/admin/organizations",
+  });
+  if (![...created, ...platformCreated].some(Boolean)) return;
 
   await sql`
     INSERT INTO "OrganizationAlertStates" (organization_id, alert_key, is_active, updated_at)
@@ -98,7 +103,7 @@ export const notifyOrganizationPlanAlerts = async () => {
            o.storage_used,
            (SELECT COUNT(*)::int FROM "Users" u
             WHERE u.organization_id = o.id AND u.is_active IS TRUE
-              AND u.role IN ('user', 'employee')
+              AND u.role IN ('user', 'employee', 'receptionist')
               AND NOT EXISTS (
                 SELECT 1 FROM "BranchMemberships" bm
                 WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
@@ -112,7 +117,8 @@ export const notifyOrganizationPlanAlerts = async () => {
            (SELECT COUNT(*)::int FROM "Branches" b
             WHERE b.organization_id = o.id AND b.is_active IS TRUE) AS branches_used,
            (SELECT COUNT(*)::int FROM "Visitors" v
-            WHERE v.organization_id = o.id) AS visitors_used
+            WHERE v.organization_id = o.id
+              AND v.created_at >= date_trunc('month', CURRENT_DATE)) AS visitors_used
     FROM "Organizations" o
     JOIN "Plans" p ON p.id = o.plan_id
     WHERE o.is_active IS TRUE AND p.is_active IS TRUE
@@ -122,7 +128,7 @@ export const notifyOrganizationPlanAlerts = async () => {
     { key: "users", label: "staff accounts", used: "users_used", limit: "no_of_users" },
     { key: "admins", label: "admin accounts", used: "admins_used", limit: "no_of_admins" },
     { key: "branches", label: "branches", used: "branches_used", limit: "no_of_branches" },
-    { key: "visitors", label: "visitor profiles", used: "visitors_used", limit: "no_of_visitors" },
+    { key: "visitors", label: "visitors this calendar month", used: "visitors_used", limit: "no_of_visitors" },
     { key: "storage", label: "storage", used: "storage_used", limit: "storage_gb", storage: true },
   ];
 
@@ -219,6 +225,8 @@ export const getBranchManagerIds = async (organizationId, branchId) => {
 export const notifyBranchAdministrators = async ({
   organizationId,
   branchId,
+  includeTeamMembers = false,
+  gateId = null,
   title,
   message,
   type = "branch_update",
@@ -243,6 +251,26 @@ export const notifyBranchAdministrators = async ({
       AND bm.access_role = 'branch_admin' AND u.is_active IS TRUE
   `;
   managers.forEach((user) => recipients.set(user.id, user));
+  if (includeTeamMembers) {
+    const members = await sql`
+      SELECT DISTINCT u.id, u.role
+      FROM "BranchMemberships" bm
+      JOIN "Users" u ON u.id = bm.user_id AND u.organization_id = bm.organization_id
+      WHERE bm.organization_id = ${organizationId} AND bm.branch_id = ${branchId}
+        AND u.is_active IS TRUE
+    `;
+    members.forEach((user) => recipients.set(user.id, user));
+  }
+  if (gateId) {
+    const gateMembers = await sql`
+      SELECT DISTINCT u.id, u.role
+      FROM "GateAssignments" ga
+      JOIN "Users" u ON u.id = ga.user_id AND u.organization_id = ga.organization_id
+      WHERE ga.organization_id = ${organizationId} AND ga.branch_id = ${branchId}
+        AND ga.gate_id = ${gateId} AND u.is_active IS TRUE
+    `;
+    gateMembers.forEach((user) => recipients.set(user.id, user));
+  }
   return Promise.all([...recipients.values()].filter((user) => user.id !== excludeUserId).map((user) => createUserNotification({
     userId: user.id,
     organizationId,
@@ -288,11 +316,12 @@ export const notifyAppointmentStakeholders = async ({
 }) => {
   if (!appointmentId || !organizationId) return [];
   const [appointment] = await sql`
-    SELECT a.id, a.branch_id, a.date_time, b.name AS branch_name,
+    SELECT a.id, a.branch_id, a.gate_id, a.date_time, b.name AS branch_name, g.name AS gate_name,
            CONCAT(COALESCE(v.first_name, vu.first_name, ''), ' ', COALESCE(v.last_name, vu.last_name, '')) AS visitor_name,
            host.id AS host_user_id, host.role AS host_role
     FROM "Appointments" a
     LEFT JOIN "Branches" b ON b.id = a.branch_id AND b.organization_id = a.organization_id
+    LEFT JOIN "Gates" g ON g.id = a.gate_id AND g.branch_id = a.branch_id AND g.organization_id = a.organization_id
     LEFT JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
     LEFT JOIN "Users" vu ON vu.id = v.user_id AND vu.organization_id = a.organization_id
     LEFT JOIN "Employee" e ON e.id = a.employee_id
@@ -335,12 +364,33 @@ export const notifyAppointmentStakeholders = async ({
     `;
     managers.forEach(addRecipient);
   }
+  if (appointment.gate_id && appointment.branch_id) {
+    const gateUsers = await sql`
+      SELECT DISTINCT u.id, u.role
+      FROM "GateAssignments" ga
+      JOIN "BranchMemberships" bm
+        ON bm.user_id = ga.user_id AND bm.organization_id = ga.organization_id AND bm.branch_id = ga.branch_id
+      JOIN "Users" u ON u.id = ga.user_id AND u.organization_id = ga.organization_id
+      JOIN "Gates" g ON g.id = ga.gate_id AND g.branch_id = ga.branch_id AND g.organization_id = ga.organization_id
+      JOIN "Branches" b ON b.id = ga.branch_id AND b.organization_id = ga.organization_id
+      WHERE ga.organization_id = ${organizationId}
+        AND ga.branch_id = ${appointment.branch_id}
+        AND ga.gate_id = ${appointment.gate_id}
+        AND bm.access_role = 'staff'
+        AND u.is_active IS TRUE AND b.is_active IS TRUE AND g.is_active IS TRUE
+        AND (${excludeEmail}::text IS NULL OR LOWER(u.email) <> LOWER(${excludeEmail}::text))
+    `;
+    gateUsers.forEach(addRecipient);
+  }
 
-  const branchText = appointment.branch_name ? ` at ${appointment.branch_name}` : "";
+  const locationText = [appointment.branch_name, appointment.gate_name].filter(Boolean).join(" · ");
+  const locationSuffix = locationText ? ` at ${locationText}` : "";
   const scheduledTime = appointment.date_time
     ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(appointment.date_time))
     : null;
-  const body = message || `${appointment.visitor_name.trim() || "A visitor"}${branchText}${scheduledTime ? ` is scheduled for ${scheduledTime}` : ""}.`;
+  const body = message
+    ? `${message}${locationSuffix ? ` (${locationText})` : ""}`
+    : `${appointment.visitor_name?.trim() || "A visitor"}${locationSuffix}${scheduledTime ? ` is scheduled for ${scheduledTime}` : ""}.`;
   return Promise.all([...recipients.values()].map((user) => createUserNotification({
     userId: user.id,
     organizationId,

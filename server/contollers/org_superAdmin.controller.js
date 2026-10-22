@@ -34,6 +34,7 @@ import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import { getAllAuditService } from "../services/org_superAdmin.service.js";
 import { auditService } from "../services/audit.service.js";
 import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
+import { createUserNotification, notifyBranchAdministrators, notifyOrganizationAdmins, notifyPlatformSuperAdmins } from "../services/inAppNotification.service.js";
 import { getOrganizationsService } from "../services/superAdmin.service.js";
 import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
 
@@ -68,6 +69,30 @@ const addEmployee = asyncHandler(async (req, res) => {
     const employee = await addEmployeeService(req.body, req.user, req.ip);
 
     if (employee) {
+        if (req.body.branch_id) {
+            const [branch] = await sql`
+              SELECT name FROM "Branches"
+              WHERE id = ${req.body.branch_id} AND organization_id = ${req.user.organization_id}
+            `;
+            await Promise.all([
+                createUserNotification({
+                    userId: employee.user_?.id,
+                    organizationId: req.user.organization_id,
+                    branchId: req.body.branch_id,
+                    type: "branch_membership",
+                    title: "Branch access assigned",
+                    message: `You were added to ${branch?.name || "a branch"}.`,
+                    link: "/user/settings",
+                }),
+                notifyBranchAdministrators({
+                    organizationId: req.user.organization_id,
+                    branchId: req.body.branch_id,
+                    title: "Branch team updated",
+                    message: `${employee.user_?.first_name || "A team member"} ${employee.user_?.last_name || ""} was added to the branch.`.trim(),
+                    type: "branch_membership",
+                }),
+            ]).catch(() => {});
+        }
         const audit_data = {
             "ip": req.ip,
             "action": 'add_employee',
@@ -273,7 +298,7 @@ const addEmployees = asyncHandler(async (req, res) => {
                 const [quota] = await tx`
                     SELECT p.no_of_users,
                            (SELECT COUNT(*)::int FROM "Users" u
-                            WHERE u.organization_id = o.id AND u.role IN ('employee', 'user') AND u.is_active = true
+                            WHERE u.organization_id = o.id AND u.role IN ('employee', 'user', 'receptionist') AND u.is_active = true
                               AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')) AS used
                     FROM "Organizations" o
                     JOIN "Plans" p ON p.id = o.plan_id
@@ -390,6 +415,26 @@ const addEmployees = asyncHandler(async (req, res) => {
         failed.length === 0
             ? `All records imported successfully`
             : `${imported.length} records imported successfully, and ${failed.length} failed.`;
+    if (branchId && imported.length) {
+        await Promise.all([
+            ...imported.map(({ user }) => user?.role === "user" ? createUserNotification({
+                userId: user.id,
+                organizationId: login_user.organization_id,
+                branchId,
+                type: "branch_membership",
+                title: "Branch access assigned",
+                message: "Your account was added to the branch during a team import.",
+                link: "/user/settings",
+            }) : null),
+            notifyBranchAdministrators({
+                organizationId: login_user.organization_id,
+                branchId,
+                title: "Branch team updated",
+                message: `${imported.length} team member${imported.length === 1 ? " was" : "s were"} added to the branch during import.`,
+                type: "branch_membership",
+            }),
+        ]).catch(() => {});
+    }
     const audit_data = {
         "ip": req.ip,
         "action": 'employee_bulk_import',
@@ -409,10 +454,32 @@ const deleteEmployee = asyncHandler(async (req, res) => {
     const { id } = req.params;
     // id logging removed
     const login_user = req.user
+    const affectedBranches = await sql`
+      SELECT b.id, b.name
+      FROM "BranchMemberships" bm
+      JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
+      WHERE bm.user_id = ${id} AND bm.organization_id = ${login_user.organization_id}
+    `;
     
     const employee = await deleteEmployeeService(id, login_user);
     if (employee) {
         disconnectUserSockets(employee.id);
+        await Promise.all([
+            notifyOrganizationAdmins({
+                organizationId: login_user.organization_id,
+                title: "Team account removed",
+                message: `${employee.first_name} ${employee.last_name}'s team account was removed.`,
+                type: "team_update",
+                link: "/org/team",
+            }),
+            ...affectedBranches.map((branch) => notifyBranchAdministrators({
+                organizationId: login_user.organization_id,
+                branchId: branch.id,
+                title: "Branch team updated",
+                message: `${employee.first_name} ${employee.last_name} was removed from ${branch.name}.`,
+                type: "branch_membership",
+            })),
+        ]).catch(() => {});
         const audit_data = {
             "ip": req.ip,
             "action": 'delete_employee',
@@ -539,6 +606,22 @@ const updateEmployee = asyncHandler(async (req, res) => {
 
 const addOrganizationAdmin = asyncHandler(async (req, res) => {
     const admin = await addOrganizationAdminService(req.body, req.user, req.ip);
+    await Promise.all([
+        notifyPlatformSuperAdmins({
+            title: "Organization admin added",
+            message: `${admin.first_name} ${admin.last_name} was added as an organization admin.`,
+            type: "organization_admin_update",
+            link: `/admin/organizations/${req.user.organization_id}`,
+        }),
+        notifyOrganizationAdmins({
+            organizationId: req.user.organization_id,
+            title: "Organization admin added",
+            message: `${admin.first_name} ${admin.last_name} was added as an organization admin.`,
+            type: "organization_admin_update",
+            link: "/org/settings",
+            excludeUserId: admin.id,
+        }),
+    ]).catch(() => {});
     await auditService({
         ip: req.ip,
         action: "add_organization_admin",
@@ -559,7 +642,24 @@ const updateOrganizationAdmin = asyncHandler(async (req, res) => {
 
 const deleteOrganizationAdmin = asyncHandler(async (req, res) => {
     const admin = await deleteOrganizationAdminService(req.params.id, req.user);
-    if (admin) disconnectUserSockets(admin.id);
+    if (admin) {
+        disconnectUserSockets(admin.id);
+        await Promise.all([
+            notifyPlatformSuperAdmins({
+                title: "Organization admin deactivated",
+                message: `${admin.first_name} ${admin.last_name} was deactivated in ${req.user.company || "an organization"}.`,
+                type: "organization_admin_update",
+                link: `/admin/organizations/${req.user.organization_id}`,
+            }),
+            notifyOrganizationAdmins({
+                organizationId: req.user.organization_id,
+                title: "Organization admin deactivated",
+                message: `${admin.first_name} ${admin.last_name}'s organization admin account was deactivated.`,
+                type: "organization_admin_update",
+                link: "/org/settings",
+            }),
+        ]).catch(() => {});
+    }
     await auditService({
         ip: req.ip,
         action: "delete_organization_admin",

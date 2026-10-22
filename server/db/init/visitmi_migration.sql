@@ -113,17 +113,6 @@ END$$;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'plan_type') THEN
-    CREATE TYPE public.plan_type AS ENUM ('basic', 'business', 'enterprise');
-  ELSE
-    BEGIN ALTER TYPE public.plan_type ADD VALUE IF NOT EXISTS 'basic'; EXCEPTION WHEN duplicate_object THEN NULL; END;
-    BEGIN ALTER TYPE public.plan_type ADD VALUE IF NOT EXISTS 'business'; EXCEPTION WHEN duplicate_object THEN NULL; END;
-    BEGIN ALTER TYPE public.plan_type ADD VALUE IF NOT EXISTS 'enterprise'; EXCEPTION WHEN duplicate_object THEN NULL; END;
-  END IF;
-END$$;
-
-DO $$
-BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'role_types') THEN
     CREATE TYPE public.role_types AS ENUM (
       'employee', 'visitor', 'receptionist', 'super_admin', 'user', 'admin'
@@ -143,7 +132,7 @@ END$$;
 CREATE TABLE IF NOT EXISTS public."Plans" (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     name character varying(100),
-    type public.plan_type,
+    type character varying(50),
     no_of_users integer,
     no_of_admins integer,
     no_of_visitors integer,
@@ -152,11 +141,14 @@ CREATE TABLE IF NOT EXISTS public."Plans" (
     description text,
     support character varying(100),
     price numeric(10,2),
+    list_price numeric(10,2),
+    billing_interval character varying(20) DEFAULT 'month' NOT NULL,
+    trial_days integer DEFAULT 0 NOT NULL,
     created_at timestamp with time zone DEFAULT now(),
     is_active boolean DEFAULT true NOT NULL
 );
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS name character varying(100);
-ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS type public.plan_type;
+ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS type character varying(50);
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS no_of_users integer;
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS no_of_admins integer;
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS no_of_visitors integer;
@@ -165,6 +157,9 @@ ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS features jsonb;
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS description text;
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS support character varying(100);
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS price numeric(10,2);
+ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS list_price numeric(10,2);
+ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS billing_interval character varying(20) DEFAULT 'month' NOT NULL;
+ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS trial_days integer DEFAULT 0 NOT NULL;
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS created_at timestamp with time zone DEFAULT now();
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS is_active boolean DEFAULT true NOT NULL;
 
@@ -677,26 +672,30 @@ SELECT public._visitmi_ensure_fk('public."Appointments"'::regclass, 'fk_appointm
 
 INSERT INTO public."Plans" (
     id, name, type, no_of_users, no_of_admins, no_of_visitors, storage_gb,
-    features, description, support, price, created_at, is_active
+    features, description, support, price, list_price, billing_interval, trial_days,
+    created_at, is_active
 ) VALUES
 (
     'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
-    'Basic', 'basic', 5, 1, 500, 10,
-    '{"walk_in_check_in": true, "email_notifications": true, "audit_logs": true, "role_based_access": true}'::jsonb,
-    'Entry plan with walk-in check-in only.', '48/hrs Support', 999.00, now(), true
+    'Basic', 'basic', 10, 1, 1000, NULL,
+    '{"walk_in_check_in": true, "pre_schedule_check_in": true, "email_notifications": true, "basic_visitor_reports": true, "role_based_access": true, "mfa_security": true}'::jsonb,
+    'Experience Visit MI firsthand with essential visitor management features before choosing the right plan for your organization.',
+    '48/hrs Support', 500.00, 1000.00, 'month', 30, now(), true
 ),
 (
     '298cca35-bfbb-4e3f-8024-d1367f8b0937',
-    'Business', 'business', 25, 5, 10000, 60,
-    '{"walk_in_check_in": true, "pre_schedule_check_in": true, "email_notifications": true, "audit_logs": true, "role_based_access": true, "mfa_security": true}'::jsonb,
-    'Mid-tier plan with pre-scheduling and MFA.', '24/hrs Support', 2999.00,
+    'Business', 'business', 50, 5, 5000, NULL,
+    '{"walk_in_check_in": true, "pre_schedule_check_in": true, "email_notifications": true, "basic_visitor_reports": true, "audit_logs": true, "role_based_access": true, "mfa_security": true, "smart_reports": true, "live_chat": true}'::jsonb,
+    'Advanced modules for growing organizations that need enhanced security, automation, and operational control.',
+    '24/hrs Support', 1000.00, 2000.00, 'month', 0,
     '2026-07-15 13:08:16.417675+05:30', true
 ),
 (
     'b2c3d4e5-f6a7-8901-bcde-f12345678901',
-    'Enterprise', 'enterprise', 100, 20, 50000, 500,
-    '{"walk_in_check_in": true, "pre_schedule_check_in": true, "email_notifications": true, "audit_logs": true, "role_based_access": true, "mfa_security": true, "smart_reports": true}'::jsonb,
-    'Full-featured plan for large organizations.', '8/5 Dedicated Support', 9999.00, now(), true
+    'Enterprise', 'enterprise', NULL, NULL, NULL, NULL,
+    '{"walk_in_check_in": true, "pre_schedule_check_in": true, "email_notifications": true, "audit_logs": true, "role_based_access": true, "mfa_security": true, "smart_reports": true, "live_chat": true}'::jsonb,
+    'A comprehensive, enterprise-grade solution with advanced integrations, analytics, customization, and maximum scalability.',
+    '8/5 Dedicated Support', 1500.00, 3000.00, 'month', 0, now(), true
 )
 ON CONFLICT (id) DO NOTHING;
 

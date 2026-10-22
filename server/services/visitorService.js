@@ -20,6 +20,9 @@ export const sendCheckInApprovalNotification = async ({
   sendApprovalNotification = sendEmail,
 }) => {
   try {
+    if (org_plan?.features?.email_notifications !== true) {
+      return { success: true, skipped: true };
+    }
     const isOtherPerson = input.employee_id === "other";
     const appointment = Array.isArray(created.appointment) ? created.appointment[0] : created.appointment;
     const appointmentId = appointment.id;
@@ -112,10 +115,13 @@ const updateStorageUsedSize = async (file_size, organizationId, db = sql) => {
     UPDATE "Organizations"
     SET storage_used = storage_used + ${file_size}
     WHERE id = ${organizationId}
-      AND storage_used + ${file_size} <= (
+      AND (
+        (SELECT p.storage_gb FROM "Plans" p WHERE p.id = "Organizations".plan_id) IS NULL
+        OR storage_used + ${file_size} <= (
         SELECT p.storage_gb * 1024
         FROM "Plans" p
         WHERE p.id = "Organizations".plan_id
+        )
       )
     RETURNING id;
   `;
@@ -320,12 +326,14 @@ const checkInService = async (
       `;
       const [quota] = await tx`
         SELECT p.no_of_visitors,
-               (SELECT COUNT(*)::int FROM "Visitors" v WHERE v.organization_id = o.id) AS used
+               (SELECT COUNT(*)::int FROM "Visitors" v
+                WHERE v.organization_id = o.id
+                  AND v.created_at >= date_trunc('month', CURRENT_DATE)) AS used
         FROM "Organizations" o
         JOIN "Plans" p ON p.id = o.plan_id
         WHERE o.id = ${org_plan.organization_id}
       `;
-      if (!quota || quota.used >= quota.no_of_visitors) {
+      if (!quota || (quota.no_of_visitors != null && quota.used >= quota.no_of_visitors)) {
         throw new ApiError(403, "Visitor limit reached, renew plan");
       }
     }

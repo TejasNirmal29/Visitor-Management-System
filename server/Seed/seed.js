@@ -73,49 +73,63 @@ async function seed() {
       {
         type: "basic",
         name: "Basic",
-        no_of_users: 5,
+        no_of_users: 10,
         no_of_admins: 1,
-        no_of_visitors: 500,
-        storage_gb: 10,
-        price: 999,
+        no_of_visitors: 1000,
+        storage_gb: null,
+        price: 500,
+        list_price: 1000,
+        billing_interval: "month",
+        trial_days: 30,
         support: "48/hrs Support",
-        description: "Entry plan with walk-in check-in only.",
-        features: {
-          walk_in_check_in: true,
-          email_notifications: true,
-          audit_logs: true,
-          role_based_access: true,
-        },
-      },
-      {
-        type: "business",
-        name: "Business",
-        no_of_users: 25,
-        no_of_admins: 5,
-        no_of_visitors: 10000,
-        storage_gb: 60,
-        price: 2999,
-        support: "24/hrs Support",
-        description: "Mid-tier plan with pre-scheduling and MFA.",
+        description: "Experience Visit MI firsthand with essential visitor management features before choosing the right plan for your organization.",
         features: {
           walk_in_check_in: true,
           pre_schedule_check_in: true,
           email_notifications: true,
-          audit_logs: true,
+          basic_visitor_reports: true,
           role_based_access: true,
           mfa_security: true,
         },
       },
       {
+        type: "business",
+        name: "Business",
+        no_of_users: 50,
+        no_of_admins: 5,
+        no_of_visitors: 5000,
+        storage_gb: null,
+        price: 1000,
+        list_price: 2000,
+        billing_interval: "month",
+        trial_days: 0,
+        support: "24/hrs Support",
+        description: "Advanced modules for growing organizations that need enhanced security, automation, and operational control.",
+        features: {
+          walk_in_check_in: true,
+          pre_schedule_check_in: true,
+          email_notifications: true,
+          basic_visitor_reports: true,
+          audit_logs: true,
+          role_based_access: true,
+          mfa_security: true,
+          smart_reports: true,
+          live_chat: true,
+        },
+      },
+      {
         type: "enterprise",
         name: "Enterprise",
-        no_of_users: 100,
-        no_of_admins: 20,
-        no_of_visitors: 50000,
-        storage_gb: 500,
-        price: 9999,
+        no_of_users: null,
+        no_of_admins: null,
+        no_of_visitors: null,
+        storage_gb: null,
+        price: 1500,
+        list_price: 3000,
+        billing_interval: "month",
+        trial_days: 0,
         support: "8/5 Dedicated Support",
-        description: "Full-featured plan for large organizations.",
+        description: "A comprehensive, enterprise-grade solution with advanced integrations, analytics, customization, and maximum scalability.",
         features: {
           walk_in_check_in: true,
           pre_schedule_check_in: true,
@@ -124,6 +138,7 @@ async function seed() {
           role_based_access: true,
           mfa_security: true,
           smart_reports: true,
+          live_chat: true,
         },
       },
     ];
@@ -143,10 +158,11 @@ async function seed() {
             INSERT INTO public."Plans"
               (
                 name, type, no_of_users, no_of_admins, no_of_visitors,
-                storage_gb, features, description, support, price, is_active
+                storage_gb, features, description, support, price, list_price,
+                billing_interval, trial_days, is_active
               )
             VALUES
-              ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, true)
+              ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, true)
             RETURNING id
           `,
           [
@@ -160,6 +176,9 @@ async function seed() {
             plan.description,
             plan.support,
             plan.price,
+            plan.list_price,
+            plan.billing_interval,
+            plan.trial_days,
           ],
         );
         if (plan.type === "business") {
@@ -179,6 +198,9 @@ async function seed() {
               description = $8,
               support = $9,
               price = $10,
+              list_price = $11,
+              billing_interval = $12,
+              trial_days = $13,
               is_active = true
             WHERE id = $1
           `,
@@ -193,6 +215,9 @@ async function seed() {
             plan.description,
             plan.support,
             plan.price,
+            plan.list_price,
+            plan.billing_interval,
+            plan.trial_days,
           ],
         );
         if (plan.type === "business") {

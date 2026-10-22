@@ -4,13 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Clock, Eye, Printer } from "lucide-rea
 import { format, parseISO } from "date-fns";
 import type { AppointmentRow } from '@/types';
 import type { ColumnDef, RowData } from "@tanstack/react-table";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { ColumnFilterMenu } from "@/components/ui/column-filter-menu";
 import {
   ActionsCell,
   ApproveBadge,
@@ -142,7 +136,14 @@ export const walkInColumns: ColumnDef<AppointmentRow>[] = [
   },
   {
     accessorKey: "is_approve",
-    header: "Status",
+    header: ({ column }) => {
+      const current = String(column.getFilterValue() ?? "all");
+      return <ColumnFilterMenu label="Status" value={current} options={[
+        { value: "all", label: "All statuses" },
+        { value: "true", label: "Approved" },
+        { value: "false", label: "Not approved" },
+      ]} onValueChange={(value) => column.setFilterValue(value === "all" ? undefined : value)} contentClassName="w-44" />;
+    },
     cell: ({ row }) => (
       <ApproveBadge
         is_approve={row.original.is_approve}
@@ -153,6 +154,8 @@ export const walkInColumns: ColumnDef<AppointmentRow>[] = [
     filterFn: (row, _, value) => {
       if (!value || value === "all") return true;
       const a: AppointmentRow = row.original;
+      if (value === "true") return a.is_approve === true;
+      if (value === "false") return a.is_approve !== true;
       if (value === "checked_out") return !!a.check_out;
       if (value === "approved") return a.is_approve && !a.check_out;
       if (value === "pending") return !a.is_approve && !a.check_out;
@@ -217,7 +220,14 @@ export const preScheduleColumns: ColumnDef<AppointmentRow>[] = [
   },
   {
     accessorKey: "is_approve",
-    header: "Status",
+    header: ({ column }) => {
+      const current = String(column.getFilterValue() ?? "all");
+      return <ColumnFilterMenu label="Status" value={current} options={[
+        { value: "all", label: "All statuses" },
+        { value: "true", label: "Approved" },
+        { value: "false", label: "Not approved" },
+      ]} onValueChange={(value) => column.setFilterValue(value === "all" ? undefined : value)} contentClassName="w-44" />;
+    },
     cell: ({ row }) => (
       <ApproveBadge
         is_approve={row.original.is_approve}
@@ -229,6 +239,8 @@ export const preScheduleColumns: ColumnDef<AppointmentRow>[] = [
       if (!value || value === "all") return true;
 
       const a: AppointmentRow = row.original;
+      if (value === "true") return a.is_approve === true;
+      if (value === "false") return a.is_approve !== true;
 
       if (value === "checked_out") {
         return !!a.check_out;
@@ -330,64 +342,12 @@ export const pastColumns: ColumnDef<AppointmentRow>[] = [
   accessorKey: "is_preschedule",
 
   header: ({ column }) => {
-    const current =
-      column.getFilterValue() || "all";
-
-    return (
-      <div className="flex items-center gap-2">
-        <span>Type</span>
-
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-6 min-w-20 text-[10px]"
-            >
-              {current === "all"
-                ? "All"
-                : current === "true"
-                ? "Pre-scheduled"
-                : "Walk-in"}
-            </Button>
-          </DropdownMenuTrigger>
-
-          <DropdownMenuContent className="w-40 bg-white border shadow-md">
-            <DropdownMenuRadioGroup
-              value={String(current)}
-              onValueChange={(v) =>
-                column.setFilterValue(
-                  v === "all"
-                    ? undefined
-                    : v
-                )
-              }
-            >
-              <DropdownMenuRadioItem
-                value="all"
-                className="text-xs"
-              >
-                All
-              </DropdownMenuRadioItem>
-
-              <DropdownMenuRadioItem
-                value="false"
-                className="text-xs"
-              >
-                Walk-in
-              </DropdownMenuRadioItem>
-
-              <DropdownMenuRadioItem
-                value="true"
-                className="text-xs"
-              >
-                Pre-scheduled
-              </DropdownMenuRadioItem>
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    );
+    const current = String(column.getFilterValue() ?? "all");
+    return <ColumnFilterMenu label="Type" value={current} options={[
+      { value: "all", label: "All types" },
+      { value: "false", label: "Walk-in" },
+      { value: "true", label: "Pre-scheduled" },
+    ]} onValueChange={(value) => column.setFilterValue(value === "all" ? undefined : value)} contentClassName="w-44" />;
   },
 
   cell: ({ row }) => (

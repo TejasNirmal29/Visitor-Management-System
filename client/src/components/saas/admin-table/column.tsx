@@ -1,12 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { ColumnFilterMenu } from "@/components/ui/column-filter-menu";
 import { Ban, Pencil } from "lucide-react";
 import { format, parseISO, formatDistanceToNow } from "date-fns";
 import { Link } from "react-router-dom";
@@ -84,46 +78,11 @@ export const platformAdminColumns = [
     accessorKey: "is_active",
     header: ({ column }: any) => {
       const current = (column.getFilterValue() as string) || "all";
-      const label =
-        current === "all"
-          ? "All status"
-          : current === "active"
-            ? "Active"
-            : "Inactive";
-      return (
-        <div className="flex items-center gap-2">
-          <span>Status</span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-6 min-w-20 text-[10px]"
-              >
-                {label}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-36 bg-white border shadow-md">
-              <DropdownMenuRadioGroup
-                value={current}
-                onValueChange={(v) =>
-                  column.setFilterValue(v === "all" ? undefined : v)
-                }
-              >
-                <DropdownMenuRadioItem value="all" className="text-xs">
-                  All status
-                </DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="active" className="text-xs">
-                  Active
-                </DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="inactive" className="text-xs">
-                  Inactive
-                </DropdownMenuRadioItem>
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      );
+      return <ColumnFilterMenu label="Status" value={current} options={[
+        { value: "all", label: "All status" },
+        { value: "active", label: "Active" },
+        { value: "inactive", label: "Inactive" },
+      ]} onValueChange={(value) => column.setFilterValue(value === "all" ? undefined : value)} contentClassName="w-40" />;
     },
     cell: ({ row }: any) => {
       const active = row.original.is_active as boolean;

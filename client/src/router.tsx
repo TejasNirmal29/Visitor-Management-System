@@ -5,6 +5,7 @@ import ProtectedRoute from "./ProtectedRoute";
 import PublicRoute from "./PublicRoute";
 
 const Auth = lazy(() => import("@/pages/Auth"));
+const CreateAccountPage = lazy(() => import("@/pages/CreateAccountPage"));
 const AuthLayout = lazy(() => import("@/layouts/AuthLayout"));
 const AdminLayout = lazy(() => import("@/layouts/AdminLayout"));
 const DashHome = lazy(() => import("@/components/dash/DashHome"));
@@ -80,6 +81,7 @@ const router = createBrowserRouter([
             index: true,
             element: <Auth />,
           },
+          { path: "create-account", element: <CreateAccountPage /> },
           { path: "forget-password",
             element: <ForgetPassword/>
           }

@@ -252,6 +252,8 @@ export const PLAN_FEATURE_KEYS = [
   "walk_in_check_in",
   "pre_schedule_check_in",
   "email_notifications",
+  "basic_visitor_reports",
+  "live_chat",
   "audit_logs",
   "role_based_access",
   "mfa_security",
@@ -283,26 +285,26 @@ export const addPlanValidator = [
 
   body("type")
     .trim()
+    .toLowerCase()
     .notEmpty()
     .withMessage("Plan type is required")
-    .isIn(["basic", "business", "enterprise"])
-    .withMessage("Plan type must be basic, business, or enterprise"),
+    .isLength({ min: 2, max: 50 })
+    .withMessage("Plan type must be between 2 and 50 characters")
+    .matches(/^[a-z][a-z0-9_-]*$/)
+    .withMessage("Plan type must start with a letter and contain only lowercase letters, numbers, hyphens, or underscores"),
 
   body("no_users")
-    .notEmpty()
-    .withMessage("Number of users is required")
+    .optional({ nullable: true })
     .isInt({ min: 1 })
     .withMessage("Number of users must be a positive integer"),
 
   body("no_visitors")
-    .notEmpty()
-    .withMessage("Number of visitors is required")
+    .optional({ nullable: true })
     .isInt({ min: 1 })
     .withMessage("Number of visitors must be a positive integer"),
 
   body("storage")
-    .notEmpty()
-    .withMessage("Storage is required")
+    .optional({ nullable: true })
     .isInt({ min: 1 })
     .withMessage("Storage must be a positive integer (GB)"),
 
@@ -310,6 +312,21 @@ export const addPlanValidator = [
     .optional()
     .isFloat({ min: 0 })
     .withMessage("Price must be a valid number"),
+
+  body("list_price")
+    .optional({ nullable: true })
+    .isFloat({ min: 0 })
+    .withMessage("List price must be a valid number"),
+
+  body("billing_interval")
+    .optional()
+    .isIn(["month", "year"])
+    .withMessage("Billing interval must be month or year"),
+
+  body("trial_days")
+    .optional()
+    .isInt({ min: 0, max: 365 })
+    .withMessage("Trial duration must be between 0 and 365 days"),
 
   body("features")
     .notEmpty()
@@ -333,7 +350,7 @@ export const addPlanValidator = [
     ),
 
   body("description").optional().isString(),
-  body("no_of_admins").optional().isInt({ min: 0 }),
+  body("no_of_admins").optional({ nullable: true }).isInt({ min: 0 }),
   body("no_of_branches").optional({ nullable: true }).isInt({ min: 1 }),
 ];
 
@@ -440,21 +457,24 @@ export const editPlanValidator = [
   body("type")
     .optional()
     .trim()
-    .isIn(["basic", "business", "enterprise"])
-    .withMessage("Plan type must be basic, business, or enterprise"),
+    .toLowerCase()
+    .isLength({ min: 2, max: 50 })
+    .withMessage("Plan type must be between 2 and 50 characters")
+    .matches(/^[a-z][a-z0-9_-]*$/)
+    .withMessage("Plan type must start with a letter and contain only lowercase letters, numbers, hyphens, or underscores"),
 
   body("no_users")
-    .optional()
+    .optional({ nullable: true })
     .isInt({ min: 1 })
     .withMessage("Number of users must be a positive integer"),
 
   body("no_visitors")
-    .optional()
+    .optional({ nullable: true })
     .isInt({ min: 1 })
     .withMessage("Number of visitors must be a positive integer"),
 
   body("storage")
-    .optional()
+    .optional({ nullable: true })
     .isInt({ min: 1 })
     .withMessage("Storage must be a positive integer"),
 
@@ -462,6 +482,21 @@ export const editPlanValidator = [
     .optional()
     .isFloat({ min: 0 })
     .withMessage("Price must be a valid number"),
+
+  body("list_price")
+    .optional({ nullable: true })
+    .isFloat({ min: 0 })
+    .withMessage("List price must be a valid number"),
+
+  body("billing_interval")
+    .optional()
+    .isIn(["month", "year"])
+    .withMessage("Billing interval must be month or year"),
+
+  body("trial_days")
+    .optional()
+    .isInt({ min: 0, max: 365 })
+    .withMessage("Trial duration must be between 0 and 365 days"),
 
   body("features")
     .optional()
@@ -485,7 +520,7 @@ export const editPlanValidator = [
     ),
 
   body("description").optional().isString(),
-  body("no_of_admins").optional().isInt({ min: 0 }),
+  body("no_of_admins").optional({ nullable: true }).isInt({ min: 0 }),
   body("no_of_branches").optional({ nullable: true }).isInt({ min: 1 }),
 
   body("is_active")

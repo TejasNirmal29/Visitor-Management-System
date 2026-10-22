@@ -119,7 +119,7 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
             control={control}
             disabled={plansLoading || activePlans.length === 0}
             options={activePlans.map((p) => ({
-              label: `${p.name} · ${p.no_users != null ? p.no_users : "Unlimited"} users · ${p.no_branches != null ? p.no_branches : "Unlimited"} branches · ${p.storage_gb != null ? `${p.storage_gb} GB` : "Custom"} storage`,
+              label: `${p.name} · ₹${Number(p.price).toLocaleString()} / user / ${p.billing_interval} · ${p.no_users != null ? p.no_users : "Unlimited"} users · ${p.no_org_admins != null ? p.no_org_admins : "Customized"} super admins · ${p.no_visitors != null ? `${p.no_visitors.toLocaleString()} visitors/month` : "Unlimited visitors"} · ${p.storage_gb != null ? `${p.storage_gb} GB` : "Custom"} storage`,
               value: p.id,
             }))}
           />

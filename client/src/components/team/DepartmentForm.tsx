@@ -136,7 +136,7 @@ export default function DepartmentForm({
                             </SheetTitle>
 
                             <SheetDescription>
-                                Add or delete departments
+                                Departments are shared across your organization, not limited to one branch.
                             </SheetDescription>
                         </div>
 
@@ -174,6 +174,10 @@ export default function DepartmentForm({
                         >
                             {/* Body */}
                             <div className="flex-1 overflow-y-auto p-4 space-y-4">
+
+                                <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+                                    Adding a department makes it available to team members and employee profiles across every branch in your organization.
+                                </div>
 
                                 <CustomInputField<DepartmentFormValues>
                                     name="name"
@@ -230,25 +234,9 @@ export default function DepartmentForm({
                     >
                         <div className="flex-1 overflow-y-auto p-4 space-y-5">
 
-                            {/* Warning */}
-                            {/* <div className="rounded-xl border border-red-200 bg-red-50 p-4">
-                                <div className="flex items-start gap-3">
-                                    <div className="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
-                                        <Trash2 className="w-5 h-5 text-red-600" />
-                                    </div>
-
-                                    <div className="space-y-1">
-                                        <h3 className="text-sm font-semibold text-red-700">
-                                            Delete Department
-                                        </h3>
-
-                                        <p className="text-sm text-red-600 leading-relaxed">
-                                            Deleting a department will also permanently delete all
-                                            employees associated with that department.
-                                        </p>
-                                    </div>
-                                </div>
-                            </div> */}
+                            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                                Deleting a department removes it for the entire organization and clears that department assignment from every employee currently using it, across all branches. Employee accounts and records are kept.
+                            </div>
 
                             {/* Department Select */}
                             <SelectField<DepartmentFormValues>

@@ -13,6 +13,8 @@ export type PlanFeatureKey =
   | "walk_in_check_in"
   | "pre_schedule_check_in"
   | "email_notifications"
+  | "basic_visitor_reports"
+  | "live_chat"
   | "audit_logs"
   | "role_based_access"
   | "mfa_security"
@@ -26,7 +28,9 @@ export const PLAN_FEATURE_OPTIONS: {
   { key: "walk_in_check_in", label: "Walk-in Check In", group: "Check-in" },
   { key: "pre_schedule_check_in", label: "Pre-Schedule Check In", group: "Check-in" },
   { key: "email_notifications", label: "Email Notifications", group: "Platform" },
+  { key: "basic_visitor_reports", label: "Basic Visitor Reports", group: "Analytics" },
   { key: "audit_logs", label: "Audit Logs", group: "Platform" },
+  { key: "live_chat", label: "Live Chat", group: "Support" },
   { key: "role_based_access", label: "Role-Based Access", group: "Security" },
   { key: "mfa_security", label: "MFA Security", group: "Security" },
   { key: "smart_reports", label: "Smart Reports", group: "Analytics" },
@@ -37,7 +41,10 @@ export type Plan = {
   code: string;
   name: string;
   description: string;
-  monthly_price: number;
+  price: number;
+  list_price: number | null;
+  billing_interval: "month" | "year";
+  trial_days: number;
   display_order: number;
   no_users: number | null;
   no_branches: number | null;

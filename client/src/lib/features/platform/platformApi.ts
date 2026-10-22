@@ -13,6 +13,8 @@ const FEATURE_KEYS = new Set<PlanFeatureKey>([
   "walk_in_check_in",
   "pre_schedule_check_in",
   "email_notifications",
+  "basic_visitor_reports",
+  "live_chat",
   "audit_logs",
   "role_based_access",
   "mfa_security",
@@ -32,6 +34,9 @@ export type ApiPlan = {
   type?: string | null;
   description?: string | null;
   price?: number | string | null;
+  list_price?: number | string | null;
+  billing_interval?: "month" | "year" | null;
+  trial_days?: number | null;
   display_order?: number | null;
   no_of_users?: number | null;
   no_of_branches?: number | null;
@@ -84,10 +89,13 @@ export type GetPlanResponse = {
 export type CreatePlanBody = {
   name: string;
   type: string;
-  no_users: number;
-  no_visitors: number;
-  storage: number;
+  no_users: number | null;
+  no_visitors: number | null;
+  storage: number | null;
   price?: number;
+  list_price?: number | null;
+  billing_interval: "month" | "year";
+  trial_days: number;
   features: Record<string, boolean>;
   no_of_admins?: number | null;
   no_of_branches?: number | null;
@@ -102,6 +110,9 @@ export type UpdatePlanBody = Partial<{
   no_visitors: number | null;
   storage: number | null;
   price: number;
+  list_price: number | null;
+  billing_interval: "month" | "year";
+  trial_days: number;
   features: Record<string, boolean>;
   no_of_admins: number | null;
   no_of_branches: number | null;
@@ -138,6 +149,7 @@ export type ApiOrganization = {
   plan_id: string;
   plan_name?: string | null;
   is_active: boolean;
+  subscription_ends_on?: string | null;
   created_at?: string;
   updated_at?: string;
   contact_person?: string | null;
@@ -373,11 +385,14 @@ export function formToCreatePlanBody(parsed: PlanFormParsed): CreatePlanBody {
   return {
     name: parsed.name,
     type: parsed.type,
-    no_users: parsed.no_users ?? 1,
+    no_users: parsed.no_users,
     no_of_branches: parsed.no_branches,
-    no_visitors: parsed.no_visitors ?? 1,
-    storage: parsed.storage_gb ?? 1,
-    price: parsed.monthly_price,
+    no_visitors: parsed.no_visitors,
+    storage: parsed.storage_gb,
+    price: parsed.price,
+    list_price: parsed.list_price,
+    billing_interval: parsed.billing_interval,
+    trial_days: parsed.trial_days,
     features: featuresToApiObject(parsed.features),
     no_of_admins: parsed.no_org_admins,
     description: parsed.description ?? "",
@@ -393,7 +408,10 @@ export function formToUpdatePlanBody(parsed: PlanFormParsed): UpdatePlanBody {
     no_of_branches: parsed.no_branches,
     no_visitors: parsed.no_visitors,
     storage: parsed.storage_gb,
-    price: parsed.monthly_price,
+    price: parsed.price,
+    list_price: parsed.list_price,
+    billing_interval: parsed.billing_interval,
+    trial_days: parsed.trial_days,
     features: featuresToApiObject(parsed.features),
     no_of_admins: parsed.no_org_admins,
     description: parsed.description ?? "",
@@ -408,7 +426,10 @@ export function mapApiPlanToFrontend(plan: ApiPlan): Plan {
     code: plan.type ?? "",
     name: plan.name,
     description: plan.description ?? "",
-    monthly_price: Number(plan.price ?? 0),
+    price: Number(plan.price ?? 0),
+    list_price: plan.list_price == null ? null : Number(plan.list_price),
+    billing_interval: plan.billing_interval === "year" ? "year" : "month",
+    trial_days: Number(plan.trial_days ?? 0),
     display_order: plan.display_order ?? 0,
     no_users: plan.no_of_users ?? null,
     no_branches: plan.no_of_branches ?? null,

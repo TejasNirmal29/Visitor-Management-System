@@ -6,7 +6,6 @@ import {
   CreditCard,
   CircleHelp,
   ChevronRight,
-  ChevronDown,
   Headset,
   MessageSquareText,
   ShieldCheck,
@@ -22,6 +21,7 @@ const GoogleCalendarSettings = lazy(() => import("./GoogleCalendarSettings"));
 const OrganizationSettings = lazy(() => import("./OrganizationSettings"));
 const BranchManagement = lazy(() => import("./BranchManagement"));
 const AuthenticatorSettings = lazy(() => import("./AuthenticatorSettings"));
+const FeedbackReviewsPage = lazy(() => import("./FeedbackReviewsPage"));
 const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
 
 import { useSelector } from "react-redux";
@@ -61,41 +61,52 @@ export default function Settings() {
   const isBranchManager = role === "user" && user?.branch_access_role === "branch_admin";
 
   const settingsGroups = useMemo((): SettingsGroup[] => {
-    return [
-      {
-        label: "Your organization",
-        items: isOrgAdmin
-          ? [
-              { key: "organization", label: "Organization", icon: Building2 },
-              { key: "branches", label: "Branches & gates", icon: GitBranch },
-              { key: "subscription", label: "Subscription", icon: CreditCard },
-            ]
-          : user?.branch_id
-            ? [{ key: "branches", label: isBranchManager ? "Branch & gates" : "Branch details", icon: GitBranch }]
-            : [],
-      },
-      {
-        label: "My account",
-        items: [{ key: "profile", label: "Profile", icon: User }],
-      },
-      {
-        label: "Security & connections",
-        items: [
-          { key: "password", label: "Password", icon: Lock },
-          { key: "authentication", label: "Authentication", icon: ShieldCheck },
-          ...(!isSuperAdmin ? [{ key: "calendar" as const, label: "Google Calendar", icon: CalendarDays }] : []),
-        ],
-      },
-      {
-        label: "Help & support",
-        items: [
-          { key: "feedback", label: "Feedback & Reviews", icon: MessageSquareText },
-          { key: "videos", label: "YouTube Videos", icon: Video },
-          { key: "faq", label: "FAQ", icon: CircleHelp },
-          { key: "expert", label: "Talk to an Expert", icon: Headset },
-        ],
-      },
+    const groups: SettingsGroup[] = [];
+
+    if (!isSuperAdmin) {
+      const organizationItems: NavItem[] = isOrgAdmin
+        ? [
+            { key: "organization", label: "Organization", icon: Building2 },
+            { key: "branches", label: "Branches & gates", icon: GitBranch },
+            { key: "subscription", label: "Subscription", icon: CreditCard },
+          ]
+        : user?.branch_id
+          ? [{ key: "branches", label: isBranchManager ? "Branch & gates" : "Branch details", icon: GitBranch }]
+          : [];
+
+      if (organizationItems.length > 0) {
+        groups.push({ label: "Your organization", items: organizationItems });
+      }
+    }
+
+    groups.push({
+      label: "My account",
+      items: [{ key: "profile", label: "Profile", icon: User }],
+    });
+
+    const securityItems: NavItem[] = [
+      { key: "password", label: "Password", icon: Lock },
+      { key: "authentication", label: "Authentication", icon: ShieldCheck },
     ];
+    if (!isSuperAdmin) {
+      securityItems.push({ key: "calendar", label: "Google Calendar", icon: CalendarDays });
+    }
+    groups.push({
+      label: isSuperAdmin ? "Security" : "Security & connections",
+      items: securityItems,
+    });
+
+    if (!isSuperAdmin) {
+      const helpItems: NavItem[] = [
+        { key: "feedback", label: "Feedback & Reviews", icon: MessageSquareText },
+        { key: "videos", label: "YouTube Videos", icon: Video },
+        { key: "faq", label: "FAQ", icon: CircleHelp },
+        { key: "expert", label: "Talk to an Expert", icon: Headset },
+      ];
+      groups.push({ label: "Help & support", items: helpItems });
+    }
+
+    return groups;
   }, [isBranchManager, isOrgAdmin, isSuperAdmin, user?.branch_id]);
 
   const SECTION_MAP: Record<SectionKey, React.ReactNode> = {
@@ -106,7 +117,7 @@ export default function Settings() {
     calendar: <GoogleCalendarSettings />,
     authentication: <AuthenticatorSettings />,
     subscription: <SubscriptionPage embedded />,
-    feedback: null,
+    feedback: <FeedbackReviewsPage />,
     videos: null,
     faq: null,
     expert: null,

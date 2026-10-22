@@ -9,6 +9,8 @@ const requirePlanFeature = (feature) => asyncHandler(async (req, _res, next) => 
 
   const [organization] = await sql`
     SELECT o.is_active AS organization_is_active,
+           o.subscription_ends_on,
+           (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
            p.is_active AS plan_is_active,
            p.features
     FROM "Organizations" o
@@ -19,7 +21,11 @@ const requirePlanFeature = (feature) => asyncHandler(async (req, _res, next) => 
   if (!organization?.organization_is_active || !organization?.plan_is_active) {
     throw new ApiError(403, "Organization or subscription plan is unavailable");
   }
-  if (organization.features?.[feature] !== true) {
+  if (organization.subscription_expired) {
+    throw new ApiError(403, "Organization subscription has expired");
+  }
+  const allowedFeatures = Array.isArray(feature) ? feature : [feature];
+  if (!allowedFeatures.some((key) => organization.features?.[key] === true)) {
     throw new ApiError(403, "This feature is not included in the organization plan");
   }
 

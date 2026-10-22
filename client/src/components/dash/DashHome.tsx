@@ -33,14 +33,27 @@ export default function DashHome() {
     if (role === "super_admin") {
       return PLATFORM_SUPER_ADMIN_TASKS;
     }
-    if (role === "admin") return ORG_ADMIN_TASKS;
+    if (role === "admin") {
+      return ORG_ADMIN_TASKS.filter((task) => {
+        if (task.key === "check-in") {
+          return user?.features?.walk_in_check_in === true || user?.features?.pre_schedule_check_in === true;
+        }
+        if (task.key === "analytics") return user?.features?.smart_reports === true;
+        if (task.key === "audit") return user?.features?.audit_logs === true;
+        return true;
+      });
+    }
     if (user?.branch_access_role === "branch_admin") {
       return ORG_ADMIN_TASKS
         .filter((task) => task.key !== "audit")
+        .filter((task) => task.key !== "check-in" || user?.features?.walk_in_check_in === true || user?.features?.pre_schedule_check_in === true)
+        .filter((task) => task.key !== "analytics" || user?.features?.smart_reports === true)
         .map((task) => ({ ...task, path: task.path.replace("/org", "/user") }));
     }
-    return RECEPTIONIST_TASKS;
-  }, [role, user?.branch_access_role]);
+    return RECEPTIONIST_TASKS.filter((task) =>
+      task.key !== "check-in" || user?.features?.walk_in_check_in === true || user?.features?.pre_schedule_check_in === true
+    );
+  }, [role, user?.branch_access_role, user?.features]);
 
   const [
     birthdayNotification,

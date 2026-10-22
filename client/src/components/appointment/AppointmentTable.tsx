@@ -56,6 +56,10 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
   const actionFallbackRef = useRef<HTMLDivElement | null>(null);
   const actionLock = useRef(false);
   const shouldFocusFallback = useRef(false);
+  const handleColumnFiltersChange = useCallback((updater: Parameters<typeof setColumnFilters>[0]) => {
+    setColumnFilters(updater);
+    setPage(1);
+  }, []);
   const user = useSelector(selectUser);
   const [approveAppointment, { isLoading: isApproving }] = useApproveAppointmentMutation();
   const [checkOutVisitor, { isLoading: isCheckingOut }] = useCheckOutMutation();
@@ -156,10 +160,7 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
       columnFilters.find((f) => f.id === id)?.value;
 
     return {
-      is_approve:
-        type === "past"
-          ? getFilterValue("is_approve")
-          : undefined,
+      is_approve: getFilterValue("is_approve"),
 
       is_preschedule:
         type === "past"
@@ -311,7 +312,7 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
           isError={isError}
           onRetry={() => void refetch()}
           columnFilters={columnFilters}
-          setColumnFilters={setColumnFilters}
+          setColumnFilters={handleColumnFiltersChange}
           onPrevious={handlePrevious}
           onNext={handleNext}
         />

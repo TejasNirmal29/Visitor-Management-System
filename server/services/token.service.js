@@ -24,6 +24,8 @@ export const getPlanDetailsService = async (org_id) => {
       o.id AS organization_id,
       o.name AS organization_name,
       o.is_active AS organization_is_active,
+      o.subscription_ends_on,
+      (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
       o.slug,
       o.plan_id,
 
@@ -31,6 +33,8 @@ export const getPlanDetailsService = async (org_id) => {
       p.name AS plan_name,
       p.features,
       p.no_of_users,
+      p.no_of_admins,
+      p.no_of_branches,
       p.no_of_visitors,
       p.storage_gb,
       p.is_active as plan_is_active
@@ -51,6 +55,8 @@ export const getPlanDetailsBySlugService = async (org_slug) => {
       o.name AS organization_name,
       o.slug,
       o.is_active AS organization_is_active,
+      o.subscription_ends_on,
+      (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
       o.storage_used,
       admin.email AS organization_admin_email,
       admin.first_name AS organization_admin_first_name,
@@ -60,6 +66,8 @@ export const getPlanDetailsBySlugService = async (org_slug) => {
       p.name AS plan_name,
       p.features,
       p.no_of_users,
+      p.no_of_admins,
+      p.no_of_branches,
       p.no_of_visitors,
       p.storage_gb,
       p.is_active as plan_is_active
@@ -75,6 +83,12 @@ export const getPlanDetailsBySlugService = async (org_slug) => {
 };
 
 export const requirePlanFeature = (plan, feature) => {
+  if (!plan?.organization_is_active || !plan?.plan_is_active) {
+    throw new ApiError(403, "Organization or subscription plan is unavailable");
+  }
+  if (plan.subscription_expired) {
+    throw new ApiError(403, "Organization subscription has expired");
+  }
   if (plan?.features?.[feature] !== true) {
     throw new ApiError(403, "This feature is not included in the organization plan");
   }

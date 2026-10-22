@@ -255,12 +255,14 @@ const preScheduleService = async (
         `;
         const [quota] = await tx`
           SELECT p.no_of_visitors,
-                 (SELECT COUNT(*)::int FROM "Visitors" v WHERE v.organization_id = o.id) AS used
+                 (SELECT COUNT(*)::int FROM "Visitors" v
+                  WHERE v.organization_id = o.id
+                    AND v.created_at >= date_trunc('month', CURRENT_DATE)) AS used
           FROM "Organizations" o
           JOIN "Plans" p ON p.id = o.plan_id
           WHERE o.id = ${plan.organization_id}
         `;
-        if (!quota || quota.used >= quota.no_of_visitors) {
+        if (!quota || (quota.no_of_visitors != null && quota.used >= quota.no_of_visitors)) {
           throw new ApiError(403, "Visitor limit reached");
         }
       }

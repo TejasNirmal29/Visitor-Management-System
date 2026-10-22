@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import { Button } from "@/components/ui/button";
+import { notify } from "@/lib/utils/toasts";
 import PlanFormFields from "@/components/saas/PlanFormFields";
 import {
   formToUpdatePlanBody,
@@ -17,12 +18,12 @@ import type { Plan } from "@/data/saasModels";
 function planToFormValues(plan: Plan): PlanFormValues {
   return {
     name: plan.name,
-    type:
-      plan.code === "business" || plan.code === "enterprise"
-        ? plan.code
-        : "basic",
+    type: plan.code || "basic",
     description: plan.description,
-    monthly_price: plan.monthly_price,
+    price: plan.price,
+    list_price: plan.list_price ?? "",
+    billing_interval: plan.billing_interval,
+    trial_days: plan.trial_days,
     display_order: plan.display_order,
     no_org_admins: plan.no_org_admins ?? "",
     no_users: plan.no_users ?? "",
@@ -39,7 +40,7 @@ function EditPlanForm({ plan }: { plan: Plan }) {
   const navigate = useNavigate();
   const [updatePlan, { isLoading: isUpdating }] = useUpdatePlanMutation();
 
-  const { control, handleSubmit, reset } = useForm<PlanFormValues>({
+  const { control, handleSubmit, reset, setValue } = useForm<PlanFormValues>({
     resolver: zodResolver(planFormSchema),
     defaultValues: planToFormValues(plan),
   });
@@ -58,6 +59,11 @@ function EditPlanForm({ plan }: { plan: Plan }) {
       navigate("/admin/plans");
     } catch (error) {
       console.error("Could not update plan", error);
+      const message = (error as { data?: { message?: unknown } })?.data?.message;
+      notify.error(
+        "Could not update plan",
+        typeof message === "string" ? message : "Please check the plan details and try again.",
+      );
     }
   };
 
@@ -66,7 +72,7 @@ function EditPlanForm({ plan }: { plan: Plan }) {
       onSubmit={handleSubmit(onSubmit)}
       className="px-4 lg:px-10 py-6 max-w-3xl mx-auto space-y-4"
     >
-      <PlanFormFields control={control} />
+      <PlanFormFields control={control} setValue={setValue} />
 
       <div className="flex justify-end gap-2">
         <Button

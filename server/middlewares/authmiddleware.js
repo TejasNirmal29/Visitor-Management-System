@@ -19,7 +19,9 @@ const protect = asyncHandler(async (req, res, next) => {
 
   const users = await sql`
         SELECT u."id", u."first_name", u."last_name", u."last_login", u."phone", u."email", u."created_at", u."role", u."organization_id", u."is_active", u.session_version,
-               o.is_active AS organization_is_active, p.is_active AS plan_is_active,
+               o.is_active AS organization_is_active, o.subscription_ends_on,
+               (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
+               p.is_active AS plan_is_active,
                branch_admin.branch_id,
                branch_admin.access_role AS branch_access_role,
                branch_admin.name AS branch_name
@@ -47,6 +49,9 @@ const protect = asyncHandler(async (req, res, next) => {
   if (users[0].organization_id && (!users[0].organization_is_active || !users[0].plan_is_active)) {
     throw new ApiError(403, "Organization access is unavailable");
   }
+  if (users[0].subscription_expired) {
+    throw new ApiError(403, "Organization subscription has expired");
+  }
 
   req.user = users[0];
   // if (users[0].user_status !== "active") {
@@ -73,7 +78,9 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
   const [user] = await sql`
     SELECT u.id, u.first_name, u.last_name, u.last_login, u.phone, u.email,
            u.created_at, u.role, u.organization_id, u.is_active, u.session_version,
-           o.is_active AS organization_is_active, p.is_active AS plan_is_active,
+           o.is_active AS organization_is_active, o.subscription_ends_on,
+           (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
+           p.is_active AS plan_is_active,
            branch_admin.branch_id, branch_admin.access_role AS branch_access_role,
            branch_admin.name AS branch_name
     FROM "Users" u
@@ -90,6 +97,9 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
   if (!user) return next();
   if (Number(decoded.sessionVersion ?? 0) !== Number(user.session_version ?? 0)) return next();
   if (user.organization_id && (!user.organization_is_active || !user.plan_is_active)) {
+    return next();
+  }
+  if (user.subscription_expired) {
     return next();
   }
   req.user = user;

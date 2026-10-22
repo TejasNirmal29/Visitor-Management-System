@@ -80,7 +80,7 @@ export default function PlansPage() {
         showBack
         to="/admin"
         heading="Subscription Plans"
-        subh="Manage Basic, Business, Enterprise and custom tiers"
+        subh="Manage per-user pricing, monthly visitor limits, features and plan availability"
       />
 
       <PlanFilters

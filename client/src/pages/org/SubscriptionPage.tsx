@@ -173,7 +173,7 @@ export default function SubscriptionPage({
             </div>
             <div>
               <p className="text-[11px] uppercase text-muted-foreground">
-                Visitors included
+                Visitors per calendar month
               </p>
               <p className="font-semibold">{formatLimit(visitorsLimit)}</p>
             </div>
@@ -193,7 +193,7 @@ export default function SubscriptionPage({
           <UsageMeter label="Users" used={usersUsed} limit={usersLimit} />
           <UsageMeter label="Admins" used={adminsUsed} limit={adminsLimit} />
           <UsageMeter
-            label="Visitors"
+            label="Visitors this calendar month"
             used={visitorsUsed}
             limit={visitorsLimit}
           />

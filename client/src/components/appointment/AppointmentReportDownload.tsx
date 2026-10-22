@@ -33,6 +33,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useDownloadAppointmentsMutation } from "@/lib/features/appointment/appointmentApi";
+import { useSelector } from "react-redux";
+import { selectUser } from "@/lib/features/auth/authSlice";
 // import { useState } from "react";
 
 // ─────────────────────────────────────
@@ -59,6 +61,7 @@ const reportSchema = z
 type ReportFormValues = z.infer<typeof reportSchema>;
 
 export default function AppointmentReportDownload() {
+  const user = useSelector(selectUser);
   // const [open, setOpen] = useState(false);
 
   const [downloadAppointments, { isLoading }] =
@@ -83,6 +86,8 @@ export default function AppointmentReportDownload() {
   const toDate = watch("toDate");
 
   const formatType = watch("format");
+
+  if (user?.features?.basic_visitor_reports !== true) return null;
 
   const onSubmit = async (values: ReportFormValues) => {
     try {

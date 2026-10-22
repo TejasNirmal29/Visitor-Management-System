@@ -109,7 +109,7 @@ export const updateBranch = asyncHandler(async (req, res) => {
   }
   const branch = await updateBranchService(req.user.organization_id, req.params.branchId, req.body);
   await auditService({ ip: req.ip, action: "branch_updated", audit_record: { updated_by: req.user, branch, message: "Branch updated" } }, req.user.organization_id);
-  await notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: branch.id, title: "Branch details updated", message: "Branch details or availability changed." }).catch(() => {});
+  await notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: branch.id, includeTeamMembers: true, title: "Branch details updated", message: "Branch details or availability changed." }).catch(() => {});
   sendResponse(res, 200, branch, "Branch updated");
 });
 
@@ -117,7 +117,7 @@ export const addGate = asyncHandler(async (req, res) => {
   await requireBranchAdmin(req, req.params.branchId);
   const gate = await addGateService(req.user.organization_id, req.params.branchId, req.body.name);
   await auditService({ ip: req.ip, action: "gate_created", audit_record: { updated_by: req.user, gate, message: "Check-in gate created" } }, req.user.organization_id);
-  await notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: gate.branch_id, title: "Gate added", message: `${gate.name} was added.`, type: "gate_update" }).catch(() => {});
+  await notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: gate.branch_id, includeTeamMembers: true, title: "Gate added", message: `${gate.name} was added.`, type: "gate_update" }).catch(() => {});
   sendResponse(res, 201, gate, "Gate created");
 });
 
@@ -125,7 +125,7 @@ export const updateGate = asyncHandler(async (req, res) => {
   await requireBranchAdmin(req, req.params.branchId);
   const gate = await updateGateService(req.user.organization_id, req.params.branchId, req.params.gateId, req.body);
   await auditService({ ip: req.ip, action: "gate_updated", audit_record: { updated_by: req.user, gate, message: "Check-in gate updated" } }, req.user.organization_id);
-  await notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: gate.branch_id, title: "Gate updated", message: `${gate.name} details or availability changed.`, type: "gate_update" }).catch(() => {});
+  await notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: gate.branch_id, gateId: gate.id, title: "Gate updated", message: `${gate.name} details or availability changed.`, type: "gate_update" }).catch(() => {});
   sendResponse(res, 200, gate, "Gate updated");
 });
 
@@ -146,7 +146,7 @@ export const assignBranchMember = asyncHandler(async (req, res) => {
   await auditService({ ip: req.ip, action: "branch_member_assigned", audit_record: { updated_by: req.user, ...result, message: "Staff assigned to branch" } }, req.user.organization_id);
   const [branch] = await sql`SELECT name FROM "Branches" WHERE id = ${req.params.branchId} AND organization_id = ${req.user.organization_id}`;
   await Promise.all([
-    createUserNotification({ userId: req.body.user_id, organizationId: req.user.organization_id, branchId: req.params.branchId, type: "branch_membership", title: "Branch access updated", message: `You were assigned to ${branch?.name || "a branch"}.`, link: "/user/visitors" }),
+    createUserNotification({ userId: req.body.user_id, organizationId: req.user.organization_id, branchId: req.params.branchId, type: "branch_membership", title: "Branch access updated", message: `Your team access and gate assignments for ${branch?.name || "a branch"} were updated.`, link: "/user/visitors" }),
     notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: req.params.branchId, title: "Branch team updated", message: "A team member was assigned to this branch.", type: "branch_membership" }),
   ]).catch(() => {});
   sendResponse(res, 200, result, "Staff assigned to branch");
@@ -162,6 +162,15 @@ export const assignExistingBranchManager = asyncHandler(async (req, res) => {
   await auditService({ ip: req.ip, action: "branch_member_assigned", audit_record: { updated_by: req.user, ...result, message: "Existing user assigned as branch manager" } }, req.user.organization_id);
   await Promise.all([
     createUserNotification({ userId: result.user_id, organizationId: req.user.organization_id, branchId: result.branch_id, type: "branch_membership", title: "You are now a branch manager", message: `You were assigned to manage ${result.branch_name}.`, link: "/user/settings" }),
+    result.previous_manager ? createUserNotification({
+      userId: result.previous_manager.user_id,
+      organizationId: req.user.organization_id,
+      branchId: result.branch_id,
+      type: "branch_membership",
+      title: "Branch manager assignment changed",
+      message: `You are no longer the branch manager for ${result.branch_name}. Your account remains active; contact your organization admin if you need access changed.`,
+      link: "/user/settings",
+    }) : null,
     notifyOrganizationAdmins({ organizationId: req.user.organization_id, title: "Branch manager changed", message: `${result.first_name} ${result.last_name} was assigned as branch manager for ${result.branch_name}.`, type: "branch_membership", link: "/org/settings" }),
   ]).catch(() => {});
   sendResponse(res, 200, result, "Existing user assigned as branch manager");
@@ -180,10 +189,10 @@ export const removeBranchMember = asyncHandler(async (req, res) => {
     if (branchManager) throw new ApiError(403, "Only the organization admin can remove a branch manager.");
   }
   const [branch] = await sql`SELECT name FROM "Branches" WHERE id = ${req.params.branchId} AND organization_id = ${req.user.organization_id}`;
-  await removeBranchMemberService(req.user.organization_id, req.params.branchId, req.params.userId);
+  const removedMembership = await removeBranchMemberService(req.user.organization_id, req.params.branchId, req.params.userId);
   await auditService({ ip: req.ip, action: "branch_member_removed", audit_record: { updated_by: req.user, branch_id: req.params.branchId, user_id: req.params.userId, message: "Staff removed from branch" } }, req.user.organization_id);
   await Promise.all([
-    createUserNotification({ userId: req.params.userId, organizationId: req.user.organization_id, branchId: req.params.branchId, type: "branch_membership", title: "Branch access removed", message: `Your access to ${branch?.name || "a branch"} was removed.`, link: "/user/settings" }),
+    createUserNotification({ userId: req.params.userId, organizationId: req.user.organization_id, branchId: req.params.branchId, type: "branch_membership", title: removedMembership.access_role === "branch_admin" ? "Branch manager assignment removed" : "Branch access removed", message: removedMembership.access_role === "branch_admin" ? `You are no longer the branch manager for ${branch?.name || "a branch"}. Your account remains active; contact your organization admin if you need access changed.` : `Your access to ${branch?.name || "a branch"} was removed.`, link: "/user/settings" }),
     notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: req.params.branchId, title: "Branch team updated", message: "A team member was removed from this branch.", type: "branch_membership" }),
   ]).catch(() => {});
   sendResponse(res, 200, null, "Staff removed from branch");

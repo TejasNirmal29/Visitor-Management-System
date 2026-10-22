@@ -95,7 +95,8 @@ const updateOrganization = asyncHandler(async (req, res) => {
           ]).catch(() => {});
         }
         if (req.body.planId !== undefined || req.body.subscriptionEndsOn !== undefined) {
-          await notifyOrganizationAdmins({
+          await Promise.all([
+          notifyOrganizationAdmins({
             organizationId: org.id,
               title: "Subscription details updated",
               message: req.body.subscriptionEndsOn !== undefined
@@ -105,7 +106,15 @@ const updateOrganization = asyncHandler(async (req, res) => {
                 : "Your organization’s subscription plan was updated. Review your available plan features.",
             type: "subscription_update",
             link: "/org/subscription",
-          }).catch(() => {});
+          }),
+          notifyPlatformSuperAdmins({
+            title: "Organization subscription updated",
+            message: `${org.name}'s plan or subscription end date was updated.`,
+            type: "subscription_update",
+            link: `/admin/organizations/${org.id}`,
+            excludeUserId: req.user.id,
+          }),
+          ]).catch(() => {});
         }
         sendResponse(res, 200, org, "Updated organization data successfully")
     }
@@ -117,6 +126,23 @@ const updateOrganization = asyncHandler(async (req, res) => {
 const addOrgAdmin = asyncHandler(async (req, res) => {
     const admin = await addOrgAdminService(req.body)
     if(admin){
+        await Promise.all([
+          notifyPlatformSuperAdmins({
+            title: "Organization admin added",
+            message: `${admin.first_name} ${admin.last_name} was added as an organization admin.`,
+            type: "organization_admin_update",
+            link: `/admin/organizations/${admin.organization_id}`,
+            excludeUserId: req.user.id,
+          }),
+          notifyOrganizationAdmins({
+            organizationId: admin.organization_id,
+            title: "Organization admin added",
+            message: `${admin.first_name} ${admin.last_name} was added as an organization admin.`,
+            type: "organization_admin_update",
+            link: "/org/settings",
+            excludeUserId: admin.id,
+          }),
+        ]).catch(() => {});
         sendResponse(res, 200, admin, "Added admin successfully")
     }else{
         throw new ApiError(400, "Bad request")
@@ -134,6 +160,16 @@ const updateOrgAdmin = asyncHandler(async (req, res) => {
     }
     if(admin){
         if (req.body.is_active === false) disconnectUserSockets(id);
+        if (req.body.is_active !== undefined) {
+          const state = admin.is_active ? "activated" : "deactivated";
+          await notifyPlatformSuperAdmins({
+            title: `Platform administrator ${state}`,
+            message: `${admin.first_name} ${admin.last_name}'s platform administrator account was ${state}.`,
+            type: "platform_admin_update",
+            link: "/admin/settings",
+            excludeUserId: req.user.id,
+          }).catch(() => {});
+        }
         sendResponse(res, 200, admin, "Admin updated successfully")
     }
     else{
@@ -152,6 +188,22 @@ const deleteOrgAdmin = asyncHandler(async (req, res) => {
 
   if (admin) {
     disconnectUserSockets(id);
+    await Promise.all([
+      notifyPlatformSuperAdmins({
+        title: "Organization admin deactivated",
+        message: `${admin.first_name} ${admin.last_name} was deactivated in their organization.`,
+        type: "organization_admin_update",
+        link: admin.organization_id ? `/admin/organizations/${admin.organization_id}` : "/admin/organizations",
+        excludeUserId: req.user.id,
+      }),
+      notifyOrganizationAdmins({
+        organizationId: admin.organization_id,
+        title: "Organization admin deactivated",
+        message: `${admin.first_name} ${admin.last_name}'s organization admin account was deactivated.`,
+        type: "organization_admin_update",
+        link: "/org/settings",
+      }),
+    ]).catch(() => {});
     sendResponse(
       res,
       200,
@@ -191,6 +243,28 @@ const editPlan = asyncHandler(async (req, res) => {
     const {id} = req.params
     const plan = await editPlanService(req.body, id)
     if(plan){
+        const activeStateChanged = req.body.is_active !== undefined;
+        if (!activeStateChanged && Object.keys(req.body).length > 0) {
+          const organizations = await sql`
+            SELECT id, name FROM "Organizations" WHERE plan_id = ${id} AND is_active IS TRUE
+          `;
+          await Promise.all([
+            notifyPlatformSuperAdmins({
+              title: "Subscription plan updated",
+              message: `${plan.name} plan details were updated. ${organizations.length} active organization(s) currently use this plan.`,
+              type: "subscription_update",
+              link: "/admin/plans",
+              excludeUserId: req.user.id,
+            }),
+            ...organizations.map((organization) => notifyOrganizationAdmins({
+              organizationId: organization.id,
+              title: "Subscription plan updated",
+              message: `The ${plan.name} plan used by ${organization.name} has been updated. Review the plan details and limits.`,
+              type: "subscription_update",
+              link: "/org/subscription",
+            })),
+          ]).catch(() => {});
+        }
         if (req.body.is_active !== undefined) {
           const organizations = await sql`
             SELECT id, name FROM "Organizations" WHERE plan_id = ${id}
