@@ -62,6 +62,8 @@ type FeaturesDto = {
     "walk_in_check_in": boolean,
     "role_based_access": boolean,
     "email_notifications": boolean,
+    "basic_visitor_reports"?: boolean,
+    "live_chat"?: boolean,
     "pre_schedule_check_in": boolean,
     "smart_reports"?: boolean,
 }

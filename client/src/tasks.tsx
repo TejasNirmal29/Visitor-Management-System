@@ -5,7 +5,6 @@ import {
   ChartNoAxesCombined,
   Layers,
   Search,
-  Settings,
   UserRound,
   UsersRound,
 } from "lucide-react";

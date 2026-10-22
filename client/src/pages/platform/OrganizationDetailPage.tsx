@@ -170,7 +170,7 @@ export default function OrganizationDetailPage() {
           <UsageMeter label="Active branches" used={branchesUsed} limit={branchesLimit} />
           <UsageMeter label="Admins" used={adminsUsed} limit={adminsLimit} />
           <UsageMeter
-            label="Visitors"
+            label="Visitors this calendar month"
             used={visitorsUsed}
             limit={visitorsLimit}
           />

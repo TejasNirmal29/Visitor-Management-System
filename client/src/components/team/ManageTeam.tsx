@@ -129,6 +129,7 @@ export default function ManageTeam() {
         onCreate={handleAddEmployee}
         onAddDept={handleAddDepartment}
         onAddOrgAdmin={() => setOrgAdminModalOpen(true)}
+        canManageDepartments={user?.role === "admin" || (user?.role === "user" && user?.branch_access_role === "branch_admin")}
         canManageOrganizationSettings={user?.role === "admin"}
       />
 

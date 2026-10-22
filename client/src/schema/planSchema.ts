@@ -5,6 +5,8 @@ const FEATURE_KEYS = [
   "walk_in_check_in",
   "pre_schedule_check_in",
   "email_notifications",
+  "basic_visitor_reports",
+  "live_chat",
   "audit_logs",
   "role_based_access",
   "mfa_security",
@@ -23,11 +25,21 @@ const optionalLimit = z
 
 export const planFormSchema = z.object({
   name: z.string().min(2, "Plan name is required"),
-  type: z.enum(["basic", "business", "enterprise"], {
-    message: "Select a supported plan type",
-  }),
+  type: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(2, "Plan type must be at least 2 characters")
+    .max(50, "Plan type cannot exceed 50 characters")
+    .regex(
+      /^[a-z][a-z0-9_-]*$/,
+      "Use lowercase letters, numbers, hyphens, or underscores; start with a letter",
+    ),
   description: z.string().optional(),
-  monthly_price: z.coerce.number().min(0, "Price cannot be negative"),
+  price: z.coerce.number().min(0, "Price cannot be negative"),
+  list_price: optionalLimit,
+  billing_interval: z.enum(["month", "year"]),
+  trial_days: z.coerce.number().int().min(0, "Trial days cannot be negative").max(365),
   display_order: z.coerce.number().int().min(0),
   no_org_admins: optionalLimit,
   no_users: optionalLimit,
@@ -43,7 +55,10 @@ export const planFormSchema = z.object({
     .array(z.enum(FEATURE_KEYS))
     .min(1, "Select at least one feature"),
   is_public: z.boolean(),
-});
+}).refine(
+  (plan) => plan.list_price == null || plan.list_price >= plan.price,
+  { path: ["list_price"], message: "List price should be equal to or higher than the plan price" },
+);
 
 export type PlanFormValues = z.input<typeof planFormSchema>;
 export type PlanFormParsed = z.output<typeof planFormSchema>;

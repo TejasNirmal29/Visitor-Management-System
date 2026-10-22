@@ -43,7 +43,7 @@ const addOrganizationService = async (data) => {
   const result = await sql.begin(async (tx) => {
 
     const [activePlan] = await tx`
-      SELECT id, no_of_admins, no_of_branches FROM "Plans" WHERE id = ${planId} AND is_active = true
+      SELECT id, no_of_admins, no_of_branches, trial_days FROM "Plans" WHERE id = ${planId} AND is_active = true
     `;
     if (!activePlan) throw new ApiError(400, "Select an active subscription plan");
     if (activePlan.no_of_admins != null && activePlan.no_of_admins < 1) {
@@ -52,6 +52,9 @@ const addOrganizationService = async (data) => {
     if (activePlan.no_of_branches != null && activePlan.no_of_branches < 1) {
       throw new ApiError(400, "The selected plan must allow at least one branch");
     }
+    const subscriptionEnd = subscriptionEndsOn || (Number(activePlan.trial_days) > 0
+      ? (await tx`SELECT (CURRENT_DATE + ${Number(activePlan.trial_days)})::date AS end_date`)[0].end_date
+      : null);
 
     const [existingOrganization] = await tx`
       SELECT id FROM "Organizations"
@@ -138,7 +141,7 @@ const addOrganizationService = async (data) => {
         ${planId},
         ${org_admin.id},
         ${normalizedSlug},
-        ${subscriptionEndsOn || null}
+        ${subscriptionEnd}
       )
       RETURNING *;
     `;
@@ -284,11 +287,14 @@ const addPlanService = async (data) => {
     no_visitors,
     storage,
     price,
+    list_price,
+    billing_interval,
+    trial_days,
     features,
   } = data;
 
-  if (!['basic', 'business', 'enterprise'].includes(type)) {
-    throw new ApiError(400, "Plan type must be basic, business, or enterprise");
+  if (typeof type !== "string" || !/^[a-z][a-z0-9_-]{1,49}$/.test(type.trim().toLowerCase())) {
+    throw new ApiError(400, "Plan type must be a valid lowercase identifier between 2 and 50 characters");
   }
 
   const [plan] = await sql`
@@ -301,6 +307,9 @@ const addPlanService = async (data) => {
       storage_gb,
       features,
       price,
+      list_price,
+      billing_interval,
+      trial_days,
       no_of_admins,
       description,
       support
@@ -314,6 +323,9 @@ const addPlanService = async (data) => {
       ${storage},
       ${sql.json(features ?? {})},
       ${price ?? null},
+      ${list_price ?? null},
+      ${billing_interval ?? "month"},
+      ${trial_days ?? 0},
       ${no_of_admins ?? null},
       ${description ?? null},
       ${support ?? null}
@@ -385,6 +397,9 @@ const editPlanService = async (data, id) => {
     no_visitors,
     storage,
     price,
+    list_price,
+    billing_interval,
+    trial_days,
     features,
     is_active,
     no_of_admins,
@@ -395,13 +410,23 @@ const editPlanService = async (data, id) => {
   const updateData = {};
 
   if (name !== undefined) updateData.name = name;
-  if (type !== undefined) updateData.type = type;
+  if (type !== undefined) {
+    if (typeof type !== "string" || !/^[a-z][a-z0-9_-]{1,49}$/.test(type.trim().toLowerCase())) {
+      throw new ApiError(400, "Plan type must be a valid lowercase identifier between 2 and 50 characters");
+    }
+    updateData.type = type.trim().toLowerCase();
+  }
   if (no_users !== undefined) updateData.no_of_users = no_users;
   if (no_of_branches !== undefined) updateData.no_of_branches = no_of_branches;
   if (no_visitors !== undefined) updateData.no_of_visitors = no_visitors;
   if (storage !== undefined) updateData.storage_gb = storage;
   if (price !== undefined) updateData.price = price;
-  if (features !== undefined) updateData.features = features;
+  if (list_price !== undefined) updateData.list_price = list_price;
+  if (billing_interval !== undefined) updateData.billing_interval = billing_interval;
+  if (trial_days !== undefined) updateData.trial_days = trial_days;
+  // Use the same explicit JSON parameter handling as plan creation so the
+  // feature object is always serialized as a JSON value for the jsonb column.
+  if (features !== undefined) updateData.features = sql.json(features ?? {});
   if (is_active !== undefined) updateData.is_active = is_active;
   if (no_of_admins !== undefined) updateData.no_of_admins = no_of_admins;
   if (support !== undefined) updateData.support = support;
@@ -839,10 +864,13 @@ const getAllOrganizationsService = async ({
       p.features,
       p.type,
 
-      COUNT(DISTINCT v.id) FILTER (WHERE v.email IS NOT NULL OR v.user_id IS NOT NULL)::INT AS total_visitors,
+      COUNT(DISTINCT v.id) FILTER (
+        WHERE (v.email IS NOT NULL OR v.user_id IS NOT NULL)
+          AND v.created_at >= date_trunc('month', CURRENT_DATE)
+      )::INT AS total_visitors,
       COUNT(DISTINCT u.id) FILTER (WHERE u.is_active = true AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')))::INT AS total_admins,
       COUNT(DISTINCT u.id) FILTER (
-        WHERE u.role IN ('user', 'employee') AND u.is_active = true
+        WHERE u.role IN ('user', 'employee', 'receptionist') AND u.is_active = true
           AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
       )::INT AS total_users,
       COUNT(DISTINCT b.id) FILTER (WHERE b.is_active IS TRUE)::INT AS total_branches
@@ -924,10 +952,13 @@ const getOrganizationsService = async (id) => {
 
       COUNT(DISTINCT u.id) FILTER (WHERE u.is_active = true AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')))::INT AS total_admins,
       COUNT(DISTINCT u.id) FILTER (
-        WHERE u.role IN ('user', 'employee') AND u.is_active = true
+        WHERE u.role IN ('user', 'employee', 'receptionist') AND u.is_active = true
           AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
       )::INT AS total_users,
-      COUNT(DISTINCT v.id) FILTER (WHERE v.email IS NOT NULL OR v.user_id IS NOT NULL)::INT AS total_visitors,
+      COUNT(DISTINCT v.id) FILTER (
+        WHERE (v.email IS NOT NULL OR v.user_id IS NOT NULL)
+          AND v.created_at >= date_trunc('month', CURRENT_DATE)
+      )::INT AS total_visitors,
       COUNT(DISTINCT b.id) FILTER (WHERE b.is_active IS TRUE)::INT AS total_branches
 
     FROM "Organizations" o
@@ -1144,13 +1175,13 @@ export const getPlatformOverviewService = async () => {
       o.id,
       o.name,
       COUNT(DISTINCT u.id) FILTER (
-        WHERE u.is_active = true AND u.role IN ('user', 'employee')
+        WHERE u.is_active = true AND u.role IN ('user', 'employee', 'receptionist')
           AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
       )::int AS users_used,
       p.no_of_users AS user_limit,
       ROUND(
         100.0 * COUNT(DISTINCT u.id) FILTER (
-          WHERE u.is_active = true AND u.role IN ('user', 'employee')
+          WHERE u.is_active = true AND u.role IN ('user', 'employee', 'receptionist')
             AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
         ) / NULLIF(p.no_of_users, 0)
       )::int AS usage_percentage
@@ -1160,7 +1191,7 @@ export const getPlatformOverviewService = async () => {
     WHERE o.is_active = true AND p.is_active = true AND p.no_of_users > 0
     GROUP BY o.id, p.no_of_users
     HAVING 100.0 * COUNT(DISTINCT u.id) FILTER (
-      WHERE u.is_active = true AND u.role IN ('user', 'employee')
+      WHERE u.is_active = true AND u.role IN ('user', 'employee', 'receptionist')
         AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
     ) >= p.no_of_users * 80
     ORDER BY usage_percentage DESC, o.name ASC

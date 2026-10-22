@@ -147,7 +147,7 @@ export default function CreateOrganizationPage() {
               control={control}
               disabled={plansLoading || activePlans.length === 0}
               options={activePlans.map((p) => ({
-                label: `${p.name} · ${p.no_users != null ? p.no_users : "Unlimited"} users · ${p.no_branches != null ? p.no_branches : "Unlimited"} branches · ${p.storage_gb != null ? `${p.storage_gb} GB` : "Custom"} storage`,
+                label: `${p.name} · ₹${Number(p.price).toLocaleString()} / user / ${p.billing_interval} · ${p.no_users != null ? p.no_users : "Unlimited"} users · ${p.no_org_admins != null ? p.no_org_admins : "Customized"} super admins · ${p.no_visitors != null ? `${p.no_visitors.toLocaleString()} visitors/month` : "Unlimited visitors"} · ${p.storage_gb != null ? `${p.storage_gb} GB` : "Custom"} storage`,
                 value: p.id,
               }))}
             />
@@ -160,7 +160,7 @@ export default function CreateOrganizationPage() {
                 required={false}
               />
               <p className="mt-1 text-[11px] text-muted-foreground">
-                Set an end date to send renewal reminders. Leave blank for no scheduled end date.
+                Enter a date to override the plan trial. If the selected plan has trial days, leaving this blank applies that trial automatically.
               </p>
             </div>
             <CustomInputField

@@ -16,13 +16,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useState } from "react";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { ColumnFilterMenu } from "@/components/ui/column-filter-menu";
 
 export interface AuditRecord {
   id: string;
@@ -333,46 +327,16 @@ export const auditColumns = [
         "checkout_failed",
       ];
 
-      return (
-        <div className="flex items-center gap-2">
-          <span>Action</span>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-6 min-w-24 text-[10px]"
-              >
-                {action ? formatActionText(action) : "All actions"}
-              </Button>
-            </DropdownMenuTrigger>
-
-            <DropdownMenuContent className="w-52 bg-white border shadow-md">
-              <DropdownMenuRadioGroup
-                value={action || "all"}
-                onValueChange={(value) => {
-                  setAction(value === "all" ? "" : value);
-                }}
-              >
-                <DropdownMenuRadioItem value="all" className="text-xs">
-                  All actions
-                </DropdownMenuRadioItem>
-
-                {actions.map((action) => (
-                  <DropdownMenuRadioItem
-                    key={action}
-                    value={action}
-                    className="text-xs"
-                  >
-                    {formatActionText(action)}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      );
+      return <ColumnFilterMenu
+        label="Action"
+        value={action || "all"}
+        options={[
+          { value: "all", label: "All actions" },
+          ...actions.map((value) => ({ value, label: formatActionText(value) })),
+        ]}
+        onValueChange={(value) => setAction(value === "all" ? "" : value)}
+        contentClassName="w-56"
+      />;
     },
 
     cell: ({ row }: any) => {

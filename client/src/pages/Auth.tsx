@@ -322,6 +322,16 @@ export default function Auth() {
               </Button>
             </form>
 
+            <div className="mt-5 border-t border-gray-100 pt-4 text-center text-sm text-gray-600">
+              New to Iravya?{" "}
+              <Link
+                to="/create-account"
+                className="font-semibold text-maroon hover:underline"
+              >
+                Create an account
+              </Link>
+            </div>
+
             
 
 

@@ -223,7 +223,7 @@ export const listBranchManagerCandidatesService = async (organizationId, branchI
     SELECT u.id, u.first_name, u.last_name, u.email, u.role
     FROM "Users" u
     WHERE u.organization_id = ${organizationId}
-      AND u.is_active IS TRUE AND u.role IN ('user', 'employee')
+      AND u.is_active IS TRUE AND u.role IN ('user', 'employee', 'receptionist')
       AND NOT EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
@@ -245,7 +245,7 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
   const [candidate] = await tx`
     SELECT id, first_name, last_name, email, role FROM "Users"
     WHERE id = ${userId} AND organization_id = ${organizationId}
-      AND is_active IS TRUE AND role IN ('user', 'employee')
+      AND is_active IS TRUE AND role IN ('user', 'employee', 'receptionist')
     FOR UPDATE
   `;
   if (!candidate) throw new ApiError(404, "Select an active user account in this organization");
@@ -258,20 +258,29 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
   `;
   if (otherManagerBranch) throw new ApiError(409, `This user already manages ${otherManagerBranch.name}.`);
   const [currentManager] = await tx`
-    SELECT user_id FROM "BranchMemberships"
-    WHERE organization_id = ${organizationId} AND branch_id = ${branchId}
-      AND access_role = 'branch_admin'
+    SELECT bm.user_id, u.first_name, u.last_name, u.email
+    FROM "BranchMemberships" bm
+    JOIN "Users" u ON u.id = bm.user_id AND u.organization_id = bm.organization_id
+    WHERE bm.organization_id = ${organizationId} AND bm.branch_id = ${branchId}
+      AND bm.access_role = 'branch_admin'
     LIMIT 1
-    FOR UPDATE
+    FOR UPDATE OF bm
   `;
   const [quota] = await tx`
-    SELECT p.no_of_admins,
+    SELECT p.no_of_admins, p.no_of_users,
       (SELECT count(*)::int FROM "Users" u
        WHERE u.organization_id = o.id AND u.is_active IS TRUE
          AND (u.role = 'admin' OR EXISTS (
            SELECT 1 FROM "BranchMemberships" bm
            WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
-         ))) AS used_admin_accounts
+         ))) AS used_admin_accounts,
+      (SELECT count(*)::int FROM "Users" u
+        WHERE u.organization_id = o.id AND u.is_active IS TRUE
+          AND u.role IN ('user', 'employee', 'receptionist')
+          AND NOT EXISTS (
+            SELECT 1 FROM "BranchMemberships" bm
+            WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
+          )) AS used_user_accounts
     FROM "Organizations" o JOIN "Plans" p ON p.id = o.plan_id
     WHERE o.id = ${organizationId} AND o.is_active IS TRUE AND p.is_active IS TRUE
   `;
@@ -279,6 +288,18 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
   const alreadyManagerHere = currentManager?.user_id === userId;
   if (!alreadyManagerHere && !currentManager && quota.no_of_admins != null && quota.used_admin_accounts >= quota.no_of_admins) {
     throw new ApiError(403, "Admin account limit reached. Upgrade your plan to assign another branch manager.");
+  }
+  if (currentManager && !alreadyManagerHere && quota.no_of_users != null &&
+      quota.used_user_accounts >= quota.no_of_users) {
+    const [managerHasOtherBranchAdminAccess] = await tx`
+      SELECT 1 FROM "BranchMemberships"
+      WHERE user_id = ${currentManager.user_id} AND access_role = 'branch_admin'
+        AND branch_id <> ${branchId}
+      LIMIT 1
+    `;
+    if (!managerHasOtherBranchAdminAccess) {
+      throw new ApiError(403, "The current branch manager would use a staff seat after replacement, but the staff limit is full. Increase the user limit or remove another staff account first.");
+    }
   }
   if (currentManager && !alreadyManagerHere) {
     await tx`
@@ -296,17 +317,59 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
       SET access_role = 'branch_admin', updated_at = now()
   `;
   await tx`DELETE FROM "GateAssignments" WHERE user_id = ${userId} AND branch_id = ${branchId}`;
-  return { user_id: userId, branch_id: branchId, branch_name: branch.name, access_role: 'branch_admin', first_name: candidate.first_name, last_name: candidate.last_name, email: candidate.email, previous_role: candidate.role };
+  return {
+    user_id: userId,
+    branch_id: branchId,
+    branch_name: branch.name,
+    access_role: 'branch_admin',
+    first_name: candidate.first_name,
+    last_name: candidate.last_name,
+    email: candidate.email,
+    previous_role: candidate.role,
+    previous_manager: currentManager && !alreadyManagerHere ? {
+      user_id: currentManager.user_id,
+      first_name: currentManager.first_name,
+      last_name: currentManager.last_name,
+      email: currentManager.email,
+    } : null,
+  };
 });
 
-export const removeBranchMemberService = async (organizationId, branchId, userId) => {
-  const deleted = await sql`
-    DELETE FROM "BranchMemberships" bm
-    USING "Users" u
+export const removeBranchMemberService = async (organizationId, branchId, userId) => sql.begin(async (tx) => {
+  await tx`SELECT id FROM "Organizations" WHERE id = ${organizationId} FOR UPDATE`;
+  const [membership] = await tx`
+    SELECT bm.user_id, bm.access_role
+    FROM "BranchMemberships" bm
+    JOIN "Users" u ON u.id = bm.user_id AND u.organization_id = bm.organization_id
     WHERE bm.user_id = ${userId} AND bm.branch_id = ${branchId}
       AND bm.organization_id = ${organizationId}
-      AND u.id = bm.user_id AND u.organization_id = ${organizationId}
-    RETURNING bm.user_id
+    FOR UPDATE OF bm, u
   `;
-  if (!deleted.length) throw new ApiError(404, "Branch membership not found");
-};
+  if (!membership) throw new ApiError(404, "Branch membership not found");
+  if (membership.access_role === "branch_admin") {
+    const [quota] = await tx`
+      SELECT p.no_of_users,
+        (SELECT count(*)::int FROM "Users" staff
+         WHERE staff.organization_id = o.id AND staff.is_active IS TRUE
+           AND staff.role IN ('user', 'employee', 'receptionist')
+           AND NOT EXISTS (
+             SELECT 1 FROM "BranchMemberships" manager
+             WHERE manager.user_id = staff.id AND manager.access_role = 'branch_admin'
+               AND manager.branch_id <> ${branchId}
+           )) AS used_user_accounts
+      FROM "Organizations" o JOIN "Plans" p ON p.id = o.plan_id
+      WHERE o.id = ${organizationId} AND o.is_active IS TRUE AND p.is_active IS TRUE
+    `;
+    if (!quota) throw new ApiError(403, "Organization plan is unavailable");
+    if (quota.no_of_users != null && quota.used_user_accounts >= quota.no_of_users) {
+      throw new ApiError(403, "Removing this branch manager would exceed the staff seat limit. Increase the user limit or remove another staff account first.");
+    }
+  }
+  const [deleted] = await tx`
+    DELETE FROM "BranchMemberships"
+    WHERE user_id = ${userId} AND branch_id = ${branchId}
+      AND organization_id = ${organizationId}
+    RETURNING user_id, access_role
+  `;
+  return deleted;
+});

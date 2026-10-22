@@ -57,6 +57,8 @@ const branchSubscriptionLimitsMigrationFilePath = path.resolve("db/migrations/01
 const usualGateAssignmentsMigrationFilePath = path.resolve("db/migrations/015_usual_gate_assignments.sql");
 const notificationInboxMigrationFilePath = path.resolve("db/migrations/016_notification_inbox.sql");
 const organizationPlanAlertsMigrationFilePath = path.resolve("db/migrations/017_organization_plan_alerts.sql");
+const planCatalogMigrationFilePath = path.resolve("db/migrations/018_plan_catalog_billing.sql");
+const customPlanTypesMigrationFilePath = path.resolve("db/migrations/019_custom_plan_types.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -75,6 +77,8 @@ const branchSubscriptionLimitsMigrationSql = fs.readFileSync(branchSubscriptionL
 const usualGateAssignmentsMigrationSql = fs.readFileSync(usualGateAssignmentsMigrationFilePath, "utf8");
 const notificationInboxMigrationSql = fs.readFileSync(notificationInboxMigrationFilePath, "utf8");
 const organizationPlanAlertsMigrationSql = fs.readFileSync(organizationPlanAlertsMigrationFilePath, "utf8");
+const planCatalogMigrationSql = fs.readFileSync(planCatalogMigrationFilePath, "utf8");
+const customPlanTypesMigrationSql = fs.readFileSync(customPlanTypesMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -140,6 +144,8 @@ const run = async () => {
     await client.query(usualGateAssignmentsMigrationSql);
     await client.query(notificationInboxMigrationSql);
     await client.query(organizationPlanAlertsMigrationSql);
+    await client.query(planCatalogMigrationSql);
+    await client.query(customPlanTypesMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

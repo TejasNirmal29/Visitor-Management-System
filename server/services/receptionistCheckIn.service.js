@@ -310,8 +310,11 @@ export const checkInPrescheduledAppointmentService = async (tx, { appointmentId,
     UPDATE "Organizations"
     SET storage_used = storage_used + ${fileSizeMb}
     WHERE id = ${organizationId}
-      AND storage_used + ${fileSizeMb} <= (
-        SELECT p.storage_gb * 1024 FROM "Plans" p WHERE p.id = "Organizations".plan_id
+      AND (
+        (SELECT p.storage_gb FROM "Plans" p WHERE p.id = "Organizations".plan_id) IS NULL
+        OR storage_used + ${fileSizeMb} <= (
+          SELECT p.storage_gb * 1024 FROM "Plans" p WHERE p.id = "Organizations".plan_id
+        )
       )
     RETURNING id
   `;

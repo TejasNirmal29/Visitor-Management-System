@@ -15,27 +15,24 @@ export default function CreatePlanPage() {
   const navigate = useNavigate();
   const [createPlan, { isLoading: isCreating }] = useCreatePlanMutation();
 
-  const { control, handleSubmit } = useForm<PlanFormValues>({
+  const { control, handleSubmit, setValue } = useForm<PlanFormValues>({
     resolver: zodResolver(planFormSchema),
     defaultValues: {
-      name: "",
+      name: "Basic",
       type: "basic",
-      description: "",
-      monthly_price: 0,
+      description: "Experience Visit MI firsthand with essential visitor management features before choosing the right plan for your organization.",
+      price: 500,
+      list_price: 1000,
+      billing_interval: "month",
+      trial_days: 30,
       display_order: 1,
-      no_org_admins: 2,
-      no_users: 5,
-      no_branches: 1,
+      no_org_admins: 1,
+      no_users: 10,
+      no_branches: "",
       no_visitors: 1000,
-      storage_gb: 10,
+      storage_gb: "",
       support: "48/hrs Support",
-      features: [
-        "walk_in_check_in",
-        "email_notifications",
-        "audit_logs",
-        "role_based_access",
-        "mfa_security",
-      ],
+      features: ["walk_in_check_in", "pre_schedule_check_in", "email_notifications", "basic_visitor_reports", "role_based_access", "mfa_security"],
       is_public: true,
     },
   });
@@ -63,7 +60,7 @@ export default function CreatePlanPage() {
         onSubmit={handleSubmit(onSubmit)}
         className="px-4 lg:px-10 py-6 max-w-3xl mx-auto space-y-4"
       >
-        <PlanFormFields control={control} />
+        <PlanFormFields control={control} setValue={setValue} />
 
         <div className="flex justify-end gap-2">
           <Button

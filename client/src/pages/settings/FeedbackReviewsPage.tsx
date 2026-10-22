@@ -1,0 +1,170 @@
+import { useState } from "react";
+import {
+  Bug,
+  Check,
+  ChevronRight,
+  CircleHelp,
+  Lightbulb,
+  MessageSquareText,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Star,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+
+const feedbackTypes = [
+  { label: "Share an idea", value: "idea", icon: Lightbulb },
+  { label: "Report a problem", value: "issue", icon: Bug },
+  { label: "General feedback", value: "general", icon: MessageSquareText },
+];
+
+export default function FeedbackReviewsPage() {
+  const [feedbackType, setFeedbackType] = useState("idea");
+  const [rating, setRating] = useState(0);
+
+  return (
+    <div className="mx-auto w-full max-w-6xl space-y-6">
+      <header className="space-y-2">
+        <div className="inline-flex items-center gap-2 rounded-full border border-maroon/10 bg-maroon/5 px-3 py-1 text-xs font-semibold text-maroon">
+          <Sparkles className="size-3.5" aria-hidden="true" />
+          We’re listening
+        </div>
+        <h1 className="font-heading text-2xl font-semibold text-slate-900 sm:text-3xl">Feedback &amp; Reviews</h1>
+        <p className="max-w-2xl text-sm leading-6 text-slate-600">
+          Tell us what is working well or how we can make Iravya better for your team.
+        </p>
+      </header>
+
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(17rem,0.8fr)]">
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-100 bg-gradient-to-r from-maroon/[0.06] via-white to-white px-5 py-5 sm:px-7">
+            <div className="flex items-start gap-3">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-maroon text-white shadow-sm">
+                <MessageSquareText className="size-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Share your feedback</h2>
+                <p className="mt-1 text-sm text-slate-600">A little detail helps us understand what matters to you.</p>
+              </div>
+            </div>
+          </div>
+
+          <form className="space-y-6 p-5 sm:p-7" onSubmit={(event) => event.preventDefault()}>
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-semibold text-slate-800">What would you like to share?</legend>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {feedbackTypes.map(({ label, value, icon: Icon }) => {
+                  const selected = feedbackType === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setFeedbackType(value)}
+                      aria-pressed={selected}
+                      className={`flex min-h-12 items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/30 ${selected ? "border-maroon bg-maroon/[0.05] text-maroon" : "border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50"}`}
+                    >
+                      <Icon className="size-4 shrink-0" aria-hidden="true" />
+                      <span>{label}</span>
+                      {selected && <Check className="ml-auto size-4 shrink-0" aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-semibold text-slate-800">How would you rate your experience?</legend>
+              <div className="flex items-center gap-1" role="radiogroup" aria-label="Rate your experience">
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={rating === value}
+                    aria-label={`${value} ${value === 1 ? "star" : "stars"}`}
+                    onClick={() => setRating(value)}
+                    className="rounded-md p-1 text-amber-500 transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                  >
+                    <Star className={`size-6 ${rating >= value ? "fill-amber-400" : "fill-transparent text-slate-300"}`} aria-hidden="true" />
+                  </button>
+                ))}
+                <span className="ml-2 text-xs text-slate-500">{rating ? `${rating} out of 5` : "Select a rating"}</span>
+              </div>
+            </fieldset>
+
+            <div className="space-y-2">
+              <Label htmlFor="feedback-subject" className="text-sm font-semibold text-slate-800">Subject</Label>
+              <Input id="feedback-subject" name="subject" placeholder="A short summary" className="h-11 rounded-xl border-slate-200 bg-white" />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="feedback-details" className="text-sm font-semibold text-slate-800">Your feedback</Label>
+              <Textarea
+                id="feedback-details"
+                name="details"
+                placeholder="Share what happened, what you expected, or what would make your experience better…"
+                className="min-h-36 resize-y rounded-xl border-slate-200 bg-white"
+              />
+              <p className="text-xs text-slate-500">Please avoid including passwords or other sensitive information.</p>
+            </div>
+
+            <div className="flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
+              <p className="flex items-center gap-2 text-xs text-slate-500">
+                <ShieldCheck className="size-4 text-emerald-700" aria-hidden="true" />
+                Your feedback is used to improve Iravya.
+              </p>
+              <Button type="submit" className="bg-maroon text-white hover:bg-maroon-dark">
+                <Send className="mr-2 size-4" aria-hidden="true" />
+                Submit feedback
+              </Button>
+            </div>
+          </form>
+        </section>
+
+        <aside className="space-y-4">
+          <section className="rounded-2xl bg-gradient-to-br from-[#701a40] to-[#4b102c] p-5 text-white shadow-sm sm:p-6">
+            <div className="mb-5 flex size-11 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/15">
+              <Sparkles className="size-5" aria-hidden="true" />
+            </div>
+            <h2 className="text-lg font-semibold">Your feedback moves us forward</h2>
+            <p className="mt-2 text-sm leading-6 text-white/75">
+              Your ideas and comments help us make visitor management simpler for every team.
+            </p>
+            <div className="mt-5 space-y-3">
+              {[
+                "Tell us which page or feature you used.",
+                "For a problem, include the steps that led to it.",
+                "Share what outcome you expected.",
+              ].map((item) => (
+                <div key={item} className="flex items-start gap-2.5 text-sm text-white/90">
+                  <Check className="mt-0.5 size-4 shrink-0 text-rose-200" aria-hidden="true" />
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex items-start gap-3">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                <CircleHelp className="size-4" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">Need help right now?</h2>
+                <p className="mt-1 text-sm leading-5 text-slate-600">For account or access questions, visit Help &amp; support.</p>
+                <button type="button" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-maroon hover:underline">
+                  Explore help options
+                  <ChevronRight className="size-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

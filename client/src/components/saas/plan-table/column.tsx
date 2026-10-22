@@ -1,12 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { ColumnFilterMenu } from "@/components/ui/column-filter-menu";
 import { Pencil } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
@@ -34,10 +28,14 @@ export const planColumns = [
   },
   {
     accessorKey: "no_org_admins",
-    header: "Admins",
-    cell: ({ row }: any) => (
-      <span className="text-sm">{formatLimit(row.original.no_org_admins)}</span>
-    ),
+    header: "Super admins",
+    cell: ({ row }: any) => {
+      const plan: Plan = row.original;
+      const limit = plan.code === "enterprise" && plan.no_org_admins == null
+        ? "Customized"
+        : formatLimit(plan.no_org_admins);
+      return <span className="text-sm">{limit}</span>;
+    },
   },
   {
     accessorKey: "no_users",
@@ -55,10 +53,15 @@ export const planColumns = [
   },
   {
     accessorKey: "no_visitors",
-    header: "Visitors",
-    cell: ({ row }: any) => (
-      <span className="text-sm">{formatLimit(row.original.no_visitors)}</span>
-    ),
+    header: "Visitor quota",
+    cell: ({ row }: any) => {
+      const plan: Plan = row.original;
+      const limit = formatLimit(plan.no_visitors);
+      const period = plan.no_visitors == null
+        ? plan.code === "enterprise" ? " / year" : ""
+        : " / month";
+      return <span className="text-sm">{limit}{period}</span>;
+    },
   },
   {
     accessorKey: "storage_gb",
@@ -75,58 +78,34 @@ export const planColumns = [
     ),
   },
   {
-    accessorKey: "monthly_price",
-    header: "Monthly",
+    accessorKey: "price",
+    header: "Price",
     cell: ({ row }: any) => (
-      <span className="text-sm font-medium">
-        ₹{Number(row.original.monthly_price).toLocaleString()}
-      </span>
+      <div className="text-sm font-medium">
+        {row.original.list_price != null && row.original.list_price > row.original.price && (
+          <span className="mr-1 text-xs text-gray-400 line-through">₹{Number(row.original.list_price).toLocaleString()}</span>
+        )}
+        ₹{Number(row.original.price).toLocaleString()}
+        <span className="ml-1 text-xs font-normal text-gray-500">/ user / {row.original.billing_interval === "year" ? "year" : "month"}</span>
+      </div>
+    ),
+  },
+  {
+    accessorKey: "trial_days",
+    header: "Trial",
+    cell: ({ row }: any) => (
+      <span className="text-sm">{row.original.trial_days > 0 ? `${row.original.trial_days} days` : "—"}</span>
     ),
   },
   {
     accessorKey: "is_active",
     header: ({ column }: any) => {
       const current = (column.getFilterValue() as string) || "all";
-      const label =
-        current === "all"
-          ? "All status"
-          : current === "active"
-            ? "Active"
-            : "Inactive";
-      return (
-        <div className="flex items-center gap-2">
-          <span>Status</span>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-6 min-w-20 text-[10px]"
-              >
-                {label}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-36 bg-white border shadow-md">
-              <DropdownMenuRadioGroup
-                value={current}
-                onValueChange={(v) =>
-                  column.setFilterValue(v === "all" ? undefined : v)
-                }
-              >
-                <DropdownMenuRadioItem value="all" className="text-xs">
-                  All status
-                </DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="active" className="text-xs">
-                  Active
-                </DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="inactive" className="text-xs">
-                  Inactive
-                </DropdownMenuRadioItem>
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      );
+      return <ColumnFilterMenu label="Status" value={current} options={[
+        { value: "all", label: "All status" },
+        { value: "active", label: "Active" },
+        { value: "inactive", label: "Inactive" },
+      ]} onValueChange={(value) => column.setFilterValue(value === "all" ? undefined : value)} contentClassName="w-40" />;
     },
     cell: ({ row }: any) => {
       const active = row.original.is_active as boolean;

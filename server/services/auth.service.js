@@ -101,6 +101,7 @@ const loginUserService = async (email, password, ip) => {
             u.*,
             o.slug,
             o.is_active AS organization_is_active,
+            (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
             p.is_active AS plan_is_active
         FROM "Users" u
         LEFT JOIN "Organizations" o
@@ -173,7 +174,7 @@ const loginUserService = async (email, password, ip) => {
     throw new ApiError(409, "Unable to select an account for these credentials. Contact support.");
   }
   const user = passwordMatches[0];
-  if (!user.is_active || (user.organization_id && (!user.organization_is_active || !user.plan_is_active))) {
+  if (!user.is_active || (user.organization_id && (!user.organization_is_active || !user.plan_is_active || user.subscription_expired))) {
     throw new ApiError(403, "Account or organization access is unavailable");
   }
 

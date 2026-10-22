@@ -2,6 +2,7 @@ import express, { Router } from "express";
 import {protect} from "../middlewares/authmiddleware.js";
 import { authorize } from "../middlewares/authoriseRoleMiddleware.js";
 import validate from "../middlewares/validate.js";
+import requirePlanFeature from "../middlewares/requirePlanFeature.js";
 import { organizationAdminOnly } from "../middlewares/organizationAdminOnly.js";
 import { branchManagerOrOrganizationAdmin } from "../middlewares/organizationStaffManagement.js";
 // import upload from "../utils/upload.js";
@@ -68,13 +69,13 @@ router.post('/organization-admins', protect, organizationAdminOnly, organization
 router.put('/organization-admins/:id', protect, organizationAdminOnly, updateOrganizationAdminValidators, validate, updateOrganizationAdmin)
 router.delete('/organization-admins/:id', protect, organizationAdminOnly, deleteOrganizationAdmin)
 router.post('/add-employees', protect, authorize('admin', 'user'), branchManagerOrOrganizationAdmin, memoryUpload.single('file'), addEmployees)
-router.post('/add-departmemt', protect, authorize('admin'), addDepartment)
+router.post('/add-departmemt', protect, authorize('admin', 'user'), branchManagerOrOrganizationAdmin, addDepartment)
 router.put('/update-employee/:id', protect, authorize('admin', 'user'), branchManagerOrOrganizationAdmin, updateEmployeeValidator, validate, updateEmployee)
 router.put('/update-user/:id', protect, authorize('admin'), updateUser)
-router.delete('/delete-dept/:id', protect,authorize('admin'),deleteDeparment)
+router.delete('/delete-dept/:id', protect, authorize('admin', 'user'), branchManagerOrOrganizationAdmin, deleteDeparment)
 router.delete('/delete-emp/:id', protect,authorize('admin'), deleteEmployee)
 router.get("/employee", protect, authorize("admin", "user", "receptionist"), getEmpbySearch)
-router.get("/audits",protect, authorize('admin'),getAllAudits) //
+router.get("/audits",protect, authorize('admin'), requirePlanFeature("audit_logs"), getAllAudits) //
 router.get('/vehicles/employees', protect, authorize('admin', 'user'), getEmployeeVehicles)
 router.get('/vehicles/employees/:userId', protect, authorize('admin', 'user'), getEmployeeVehiclesForUser)
 router.get('/vehicles/visitors', protect, authorize('admin', 'user'), getVisitorVehicles)

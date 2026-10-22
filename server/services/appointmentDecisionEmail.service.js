@@ -58,11 +58,15 @@ export const sendAppointmentDecisionEmails = async ({ appointment, visitor, orga
   let location;
   try {
     [organization] = await sql`
-      SELECT name FROM "Organizations" WHERE id = ${organizationId}
+      SELECT o.name, p.features
+      FROM "Organizations" o
+      JOIN "Plans" p ON p.id = o.plan_id
+      WHERE o.id = ${organizationId}
     `;
   } catch (error) {
     logSafeError("appointment_email_context_failed", error, { operation: "load_organization_name" });
   }
+  if (!organization || organization.features?.email_notifications !== true) return;
   if (appointment.branch_id || appointment.gate_id) {
     try {
       [location] = await sql`

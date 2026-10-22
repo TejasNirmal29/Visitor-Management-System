@@ -55,19 +55,6 @@ BEGIN
     END IF;
 END$$;
 
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'plan_type') THEN
-        CREATE TYPE plan_type AS ENUM (
-            'basic',
-            'buisness',
-            'costmise'
-        );
-    END IF;
-END$$;
-
-
-
-
 -- =========================================
 -- TABLE: Plans
 -- =========================================
@@ -77,7 +64,7 @@ CREATE TABLE IF NOT EXISTS public."Plans"(
 
     name VARCHAR(100),
 
-    type plan_type,
+    type VARCHAR(50),
 
     no_of_users INT,
 

@@ -432,7 +432,7 @@ const addEmployeeService = async (
       const [quota] = await tx`
       SELECT p.no_of_users,
              (SELECT COUNT(*)::int FROM "Users" u
-              WHERE u.organization_id = o.id AND u.role IN ('employee', 'user') AND u.is_active = true
+              WHERE u.organization_id = o.id AND u.role IN ('employee', 'user', 'receptionist') AND u.is_active = true
                 AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')) AS used
       FROM "Organizations" o
       JOIN "Plans" p ON p.id = o.plan_id
