@@ -8,12 +8,12 @@ const listNotifications = asyncHandler(async (req, res) => {
   const [unread] = await sql`
     SELECT COUNT(*)::int AS count
     FROM "Notifications"
-    WHERE user_id = ${req.user.id} AND read_at IS NULL
+    WHERE user_id = ${req.user.id} AND read_at IS NULL AND type <> 'birthday'
   `;
   const notifications = await sql`
     SELECT id, type, title, message, link, organization_id, branch_id, read_at, created_at
     FROM "Notifications"
-    WHERE user_id = ${req.user.id}
+    WHERE user_id = ${req.user.id} AND type <> 'birthday'
     ORDER BY created_at DESC
     LIMIT ${limit}
   `;

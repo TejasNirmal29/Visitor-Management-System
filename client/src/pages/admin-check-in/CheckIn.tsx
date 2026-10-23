@@ -1210,18 +1210,19 @@ export default function CheckIn() {
                                     </Suspense>
                                 ) : (
                                     <div className="space-y-4">
-                                        <div className={`grid max-w-xl gap-3 rounded-xl border bg-white p-4 ${isBranchManager ? "" : "sm:grid-cols-2"}`}>
-                                            {!isBranchManager && <label className="space-y-1 text-sm font-medium">Branch
+                                        <div className={`grid max-w-xl gap-3 rounded-xl border bg-white p-4 ${!isBranchManager && branches.length > 0 && activeGates.length > 0 ? "sm:grid-cols-2" : ""}`}>
+                                            {!isBranchManager && branches.length > 0 && <label className="space-y-1 text-sm font-medium">Branch
                                                 <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={currentBranch?.id ?? ""} onChange={(event) => { setBranchId(event.target.value); setGateId(""); }}>
                                                     {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                                                 </select>
                                             </label>}
-                                            <label className="space-y-1 text-sm font-medium">Check-in gate (optional)
+                                            {activeGates.length > 0 && <label className="space-y-1 text-sm font-medium">Check-in gate (optional)
                                                 <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={gateId} onChange={(event) => setGateId(event.target.value)}>
                                                     <option value="">Select gate</option>
                                                     {activeGates.map((gate) => <option key={gate.id} value={gate.id}>{gate.name}</option>)}
                                                 </select>
-                                            </label>
+                                            </label>}
+                                            {branches.length === 0 && <p role="alert" className="text-sm text-destructive">No active branches are available for check-in. Ask an organization admin to add a branch.</p>}
                                         </div>
                                         {/* Captured preview */}
                                         {capturedImage && (

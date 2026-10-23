@@ -11,6 +11,7 @@ const readCookie = (header, name) => {
 
 export const createSocketAuthMiddleware = ({
   getUserById,
+  isSessionActive,
   jwtSecret = process.env.JWT_SECRET,
 }) => async (socket, next) => {
   try {
@@ -23,11 +24,15 @@ export const createSocketAuthMiddleware = ({
     if (!sessionVersionMatches(decoded.sessionVersion, user.session_version)) {
       return next(new Error("Session has been revoked"));
     }
+    if (isSessionActive && (!decoded.sessionId || !(await isSessionActive(decoded.sessionId, decoded.id, user.session_version)))) {
+      return next(new Error("Device session has ended"));
+    }
     if (user.organization_id && (!user.organization_is_active || !user.plan_is_active)) {
       return next(new Error("Organization subscription is unavailable"));
     }
 
     socket.data.user = user;
+    socket.data.sessionId = decoded.sessionId;
     return next();
   } catch {
     return next(new Error("Authentication required"));

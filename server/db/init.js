@@ -59,6 +59,11 @@ const notificationInboxMigrationFilePath = path.resolve("db/migrations/016_notif
 const organizationPlanAlertsMigrationFilePath = path.resolve("db/migrations/017_organization_plan_alerts.sql");
 const planCatalogMigrationFilePath = path.resolve("db/migrations/018_plan_catalog_billing.sql");
 const customPlanTypesMigrationFilePath = path.resolve("db/migrations/019_custom_plan_types.sql");
+const gateDeleteMigrationFilePath = path.resolve("db/migrations/020_gate_deletion_audit.sql");
+const singleBranchMembershipMigrationFilePath = path.resolve("db/migrations/021_single_branch_membership.sql");
+const deviceSessionsMigrationFilePath = path.resolve("db/migrations/022_device_sessions.sql");
+const razorpayPlanCatalogMigrationFilePath = path.resolve("db/migrations/023_razorpay_plan_catalog.sql");
+const saasSubscriptionCheckoutMigrationFilePath = path.resolve("db/migrations/024_saas_subscription_checkout.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -79,6 +84,11 @@ const notificationInboxMigrationSql = fs.readFileSync(notificationInboxMigration
 const organizationPlanAlertsMigrationSql = fs.readFileSync(organizationPlanAlertsMigrationFilePath, "utf8");
 const planCatalogMigrationSql = fs.readFileSync(planCatalogMigrationFilePath, "utf8");
 const customPlanTypesMigrationSql = fs.readFileSync(customPlanTypesMigrationFilePath, "utf8");
+const gateDeleteMigrationSql = fs.readFileSync(gateDeleteMigrationFilePath, "utf8");
+const singleBranchMembershipMigrationSql = fs.readFileSync(singleBranchMembershipMigrationFilePath, "utf8");
+const deviceSessionsMigrationSql = fs.readFileSync(deviceSessionsMigrationFilePath, "utf8");
+const razorpayPlanCatalogMigrationSql = fs.readFileSync(razorpayPlanCatalogMigrationFilePath, "utf8");
+const saasSubscriptionCheckoutMigrationSql = fs.readFileSync(saasSubscriptionCheckoutMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -146,6 +156,11 @@ const run = async () => {
     await client.query(organizationPlanAlertsMigrationSql);
     await client.query(planCatalogMigrationSql);
     await client.query(customPlanTypesMigrationSql);
+    await client.query(gateDeleteMigrationSql);
+    await client.query(singleBranchMembershipMigrationSql);
+    await client.query(deviceSessionsMigrationSql);
+    await client.query(razorpayPlanCatalogMigrationSql);
+    await client.query(saasSubscriptionCheckoutMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

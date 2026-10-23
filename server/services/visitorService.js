@@ -105,6 +105,68 @@ export const sendCheckInApprovalNotification = async ({
   }
 };
 
+export const sendPreScheduleApprovalNotification = async ({ appointment, visitor, host, orgPlan }) => {
+  const hostEmail = String(host?.email ?? appointment?.employee_email ?? "").trim().toLowerCase();
+  if (!appointment?.id || !visitor?.email || !hostEmail) return { success: false };
+  try {
+    const [approveToken, rejectToken] = await sql.begin(async (tx) => {
+      const approve = await issueAppointmentApprovalToken(appointment.id, orgPlan.organization_id, true, tx);
+      const reject = await issueAppointmentApprovalToken(appointment.id, orgPlan.organization_id, false, tx);
+      return [approve, reject];
+    });
+    const makeDecisionUrl = (decision, token) => {
+      const url = new URL(`/api/v1/employee/is-approve/${appointment.id}`, getBackendUrl());
+      url.searchParams.set("is_approve", String(decision));
+      url.searchParams.set("token", token);
+      return url.toString();
+    };
+    const approveUrl = makeDecisionUrl(true, approveToken);
+    const rejectUrl = makeDecisionUrl(false, rejectToken);
+    const [location] = appointment.branch_id ? await sql`
+      SELECT b.name AS branch_name, g.name AS gate_name
+      FROM "Branches" b
+      LEFT JOIN "Gates" g ON g.id = ${appointment.gate_id ?? null}::uuid
+        AND g.branch_id = b.id AND g.organization_id = ${orgPlan.organization_id}
+      WHERE b.id = ${appointment.branch_id} AND b.organization_id = ${orgPlan.organization_id}
+      LIMIT 1
+    ` : [];
+    const visitDate = new Date(appointment.date_time).toLocaleString("en-IN", {
+      timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short",
+    });
+    const hostName = [host?.first_name, host?.last_name].filter(Boolean).join(" ") || "Host";
+    const visitorName = [visitor.first_name, visitor.last_name].filter(Boolean).join(" ");
+    const details = [
+      ["Visitor", visitorName], ["Company", visitor.company], ["Email", visitor.email],
+      ["Phone", visitor.phone], ["Date and time", visitDate],
+      ["Branch", location?.branch_name], ["Gate", location?.gate_name || (location?.branch_name ? "No gate assigned" : null)],
+    ].filter(([, value]) => value);
+    const text = `Hi ${hostName}, ${visitorName} requested a scheduled visit with you.\n\n${details.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\nApprove: ${approveUrl}\nDecline: ${rejectUrl}`;
+    const html = buildBrandedEmail({
+      title: "Visitor appointment approval required",
+      preheader: `${visitorName} requested a scheduled visit with you.`,
+      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hi ${escapeHtml(hostName)}, <strong>${escapeHtml(visitorName)}</strong> requested a visit with you. Review the details and approve or decline the request.</p>${emailDetailsTable(details)}<div style="margin-top:24px;"><a href="${escapeHtml(approveUrl)}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 20px;border-radius:8px;background:#147d55;color:#fff;text-decoration:none;font-size:14px;font-weight:700;">Approve appointment</a><a href="${escapeHtml(rejectUrl)}" style="display:inline-block;margin:0 0 8px;padding:12px 20px;border-radius:8px;background:#a62a35;color:#fff;text-decoration:none;font-size:14px;font-weight:700;">Decline</a></div><p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#7b7174;">For security, opening a button asks you to confirm your decision.</p>`,
+      footer: `This request was submitted through ${escapeHtml(orgPlan.organization_name || "your organization")}’s public appointment form.`,
+    });
+    await notifyApprovalRecipient({
+      email: hostEmail,
+      organizationId: orgPlan.organization_id,
+      branchId: appointment.branch_id,
+      visitorName,
+      appointmentId: appointment.id,
+    }).catch(() => {});
+    const result = await sendEmail({
+      to: hostEmail,
+      subject: `${orgPlan.organization_name || "Iravya"} | Visitor appointment approval required`,
+      text,
+      html,
+    });
+    return { success: Boolean(result.success) };
+  } catch (error) {
+    logSafeError("preschedule_approval_notification_failed", error, { operation: "send_preschedule_approval" });
+    return { success: false };
+  }
+};
+
 
 const updateStorageUsedSize = async (file_size, organizationId, db = sql) => {
   // if (organization.storage_used + fileSizeMB > org_plan.storage_mb) {
@@ -213,10 +275,10 @@ const checkInService = async (
   [employee] = await sql`
     SELECT
       e.id AS employee_id,
-      e.user_id,
       e.department,
       e.position,
-      u.id AS user_id,
+      u.role AS account_role,
+      COALESCE(e.user_id, u.id) AS user_id,
       u.first_name,
       u.last_name,
       u.email,
@@ -280,15 +342,15 @@ const checkInService = async (
         WHERE user_id = ${loggedin_user.id} AND organization_id = ${org_plan.organization_id} AND branch_id = ${branch.id}
       `;
       if (!branchMembership) throw new ApiError(403, "You do not have access to check in visitors at this branch.");
-      if (!isOtherPerson && employee?.user_id) {
-        const [hostMembership] = await tx`
-          SELECT 1 FROM "BranchMemberships"
-          WHERE user_id = ${employee.user_id}
-            AND organization_id = ${org_plan.organization_id}
-            AND branch_id = ${branch.id}
-        `;
-        if (!hostMembership) throw new ApiError(404, "The selected host is not assigned to this branch.");
-      }
+    }
+    if (!isOtherPerson && employee?.user_id && employee.account_role !== "admin") {
+      const [hostMembership] = await tx`
+        SELECT 1 FROM "BranchMemberships"
+        WHERE user_id = ${employee.user_id}
+          AND organization_id = ${org_plan.organization_id}
+          AND branch_id = ${branch.id}
+      `;
+      if (!hostMembership) throw new ApiError(404, "The selected host is not assigned to this branch.");
     }
     if (gate_id) {
       const [gate] = await tx`SELECT id FROM "Gates" WHERE id = ${gate_id} AND branch_id = ${branch.id} AND organization_id = ${org_plan.organization_id} AND is_active IS TRUE`;
@@ -523,6 +585,46 @@ const getEmployeesService = async (dept_id, organizationId) => {
   `;
 };
 
+const getPublicBranchHostsService = async (branchId, organizationId, search) => {
+  if (!organizationId || !branchId) throw new ApiError(400, "Branch and organization are required");
+  const term = `%${String(search ?? "").trim()}%`;
+  return sql`
+    SELECT
+      COALESCE(e.id, u.id) AS employee_id,
+      u.first_name,
+      u.last_name,
+      u.email,
+      u.phone::text AS phone,
+      COALESCE(e.position, '') AS position,
+      e.department AS department_id,
+      d.name AS department_name
+    FROM "Users" u
+    LEFT JOIN "Employee" e ON e.user_id = u.id
+    LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = ${organizationId}
+    WHERE u.organization_id = ${organizationId}
+      AND u.is_active IS TRUE
+      AND u.role IN ('employee', 'user', 'admin', 'receptionist')
+      AND (
+        u.role = 'admin'
+        OR EXISTS (
+          SELECT 1 FROM "BranchMemberships" bm
+          WHERE bm.user_id = u.id
+            AND bm.organization_id = u.organization_id
+            AND bm.branch_id = ${branchId}
+        )
+      )
+      AND (
+        CONCAT(u.first_name, ' ', u.last_name) ILIKE ${term}
+        OR u.first_name ILIKE ${term}
+        OR u.last_name ILIKE ${term}
+        OR u.email ILIKE ${term}
+        OR u.phone::text ILIKE ${term}
+      )
+    ORDER BY u.first_name ASC, u.last_name ASC
+    LIMIT 10
+  `;
+};
+
 const visitorInfoService = async (appointment_id, login_user) => {
   return await sql`
     SELECT
@@ -558,6 +660,7 @@ export {
   checkInService,
   getOrganizationDepartmentsService,
   getEmployeesService,
+  getPublicBranchHostsService,
   visitorInfoService,
   canAccessVisitorPhotoService,
 };

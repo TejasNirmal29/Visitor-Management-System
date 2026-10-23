@@ -19,6 +19,13 @@ export const createCsrfProtection = (allowedOrigins) => {
       return next();
     }
 
+    // Razorpay webhooks are authenticated with their HMAC signature in the
+    // webhook controller. They originate outside the browser and cannot send
+    // the app's trusted Origin/CSRF context.
+    if (req.method === "POST" && req.path === "/api/v1/webhooks/razorpay") {
+      return next();
+    }
+
     const origin = req.get("origin");
     const fetchSite = req.get("sec-fetch-site");
     if (

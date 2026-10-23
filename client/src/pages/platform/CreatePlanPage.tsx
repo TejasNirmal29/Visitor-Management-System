@@ -10,6 +10,7 @@ import {
   useCreatePlanMutation,
 } from "@/lib/features/platform/platformApi";
 import { planFormSchema, type PlanFormValues } from "@/schema/planSchema";
+import { notify } from "@/lib/utils/toasts";
 
 export default function CreatePlanPage() {
   const navigate = useNavigate();
@@ -44,6 +45,11 @@ export default function CreatePlanPage() {
       navigate("/admin/plans");
     } catch (error) {
       console.error("Could not create plan", error);
+      const message = (error as { data?: { message?: unknown } })?.data?.message;
+      notify.error(
+        "Could not create plan",
+        typeof message === "string" ? message : "Razorpay could not link this plan. Check the details and try again.",
+      );
     }
   };
 
@@ -55,6 +61,11 @@ export default function CreatePlanPage() {
         heading="Create subscription plan"
         subh="Define limits, support and included features"
       />
+      <div className="mx-auto mt-4 max-w-3xl px-4 lg:px-10">
+        <p className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+          Saving creates both the VisitMI plan and its Razorpay billing plan. Razorpay receives the per-user price in paise; your limits and feature access remain in VisitMI.
+        </p>
+      </div>
 
       <form
         onSubmit={handleSubmit(onSubmit)}
@@ -77,7 +88,7 @@ export default function CreatePlanPage() {
             className="bg-maroon hover:bg-maroon-dark text-white"
           >
             {isCreating && <Loader2 className="animate-spin" />}
-            Create plan
+            {isCreating ? "Creating Razorpay plan…" : "Create plan"}
           </Button>
         </div>
       </form>

@@ -4,8 +4,6 @@ import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
     usePortalPreScheduleVisitorMutation,
-    useSendPortalPreScheduleOtpMutation,
-    useVerifyPortalPreScheduleOtpMutation,
 } from "@/lib/features/visitor-check-in/visitorApi";
 import z from "zod";
 import { useEffect, useMemo, useState } from "react";
@@ -38,7 +36,6 @@ import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import VisitorCard from "@/pages/employee/VisitorCard";
 import { notify as toast } from "@/lib/utils/toasts";
-import OTPVerification from "@/components/OTPVerification";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 
@@ -98,11 +95,6 @@ export default function PreScheduleForm() {
     const [otherHost, setOtherHost] = useState({ name: "", phone: "", email: "" });
     const [otherHostErrors, setOtherHostErrors] = useState<{ name?: string; phone?: string; email?: string }>({});
     const [otherHostTouched, setOtherHostTouched] = useState<{ name: boolean; phone: boolean; email: boolean }>({ name: false, phone: false, email: false });
-    const [otp, setOtp] = useState(["", "", "", "", "", ""]);
-    const [otpSent, setOtpSent] = useState(false);
-    const [otpVerified, setOtpVerified] = useState(false);
-    const [resendLoading, setResendLoading] = useState(false);
-    const [resendTimer, setResendTimer] = useState(30);
 
     // Employee search
     const [employeeSearch, setEmployeeSearch] = useState("");
@@ -113,8 +105,6 @@ export default function PreScheduleForm() {
     // const status = queryParams.get("status");
 
     const [preScheduleVisitor, { isLoading: isSubmitting }] = usePortalPreScheduleVisitorMutation();
-    const [sendOtp, { isLoading: sendOtpLoading }] = useSendPortalPreScheduleOtpMutation();
-    const [verifyOtp, { isLoading: verifyOtpLoading }] = useVerifyPortalPreScheduleOtpMutation();
 
     const {
         control,
@@ -161,27 +151,14 @@ export default function PreScheduleForm() {
     });
 
     const employees = employeeData?.data || [];
-    const otpEmail = isOtherHost
-        ? user?.email?.trim() ?? ""
-        : selectedEmployee?.email?.trim() ?? "";
-
-    const resetOtpState = () => {
-        setOtp(["", "", "", "", "", ""]);
-        setOtpSent(false);
-        setOtpVerified(false);
-        setResendTimer(30);
-    };
-
     const handleEmployeeSelection: Dispatch<SetStateAction<SearchEmployee | null>> = (nextEmployee) => {
         const employee = typeof nextEmployee === "function"
             ? nextEmployee(selectedEmployee)
             : nextEmployee;
-        if (employee?.email !== selectedEmployee?.email) resetOtpState();
         setSelectedEmployee(employee);
     };
 
     const handleOtherHostSelection = (selected: boolean) => {
-        if (selected !== isOtherHost) resetOtpState();
         setIsOtherHost(selected);
         if (!selected) {
             setOtherHostErrors({});
@@ -213,63 +190,8 @@ export default function PreScheduleForm() {
     };
 
     const updateOtherHostField = (field: "name" | "phone" | "email", value: string) => {
-        if (field === "email" && value.trim() !== otherHost.email.trim()) resetOtpState();
         setOtherHost((previous) => ({ ...previous, [field]: value }));
         if (otherHostTouched[field]) validateOtherHostField(field, value);
-    };
-
-    useEffect(() => {
-        if (!otpSent || resendTimer <= 0) return;
-        const timer = setTimeout(() => setResendTimer((remaining) => remaining - 1), 1000);
-        return () => clearTimeout(timer);
-    }, [otpSent, resendTimer]);
-
-    const handleSendOtp = async () => {
-        if (!otpEmail) return;
-        try {
-            await sendOtp({
-                slug: user?.slug ?? "",
-                ...(isOtherHost ? {} : { employee_email: otpEmail }),
-            }).unwrap();
-            setOtpSent(true);
-            setOtpVerified(false);
-            setResendTimer(30);
-        } catch (error) {
-            console.error(error);
-            toast.error("Could not send the verification code.");
-        }
-    };
-
-    const handleResendOtp = async () => {
-        if (!otpEmail) return;
-        try {
-            setResendLoading(true);
-            await sendOtp({
-                slug: user?.slug ?? "",
-                ...(isOtherHost ? {} : { employee_email: otpEmail }),
-            }).unwrap();
-            setOtp(["", "", "", "", "", ""]);
-            setResendTimer(30);
-        } catch (error) {
-            console.error(error);
-            toast.error("Could not resend the verification code.");
-        } finally {
-            setResendLoading(false);
-        }
-    };
-
-    const handleVerifyOtp = async () => {
-        try {
-            await verifyOtp({
-                slug: user?.slug ?? "",
-                otp: otp.join(""),
-                ...(isOtherHost ? {} : { employee_email: otpEmail }),
-            }).unwrap();
-            setOtpVerified(true);
-        } catch (error) {
-            console.error(error);
-            toast.error("The verification code is invalid or expired.");
-        }
     };
 
     // Form submission
@@ -302,10 +224,6 @@ export default function PreScheduleForm() {
             const isEmailValid = validateOtherHostField("email", otherHost.email);
             if (!isNameValid || !isPhoneValid || !isEmailValid) return;
         }
-        if (!otpVerified) {
-            toast.error("Verify the selected host email before scheduling.");
-            return;
-        }
         // if (!slug) {
         //     console.error("Organization slug is required for pre-schedule");
         //     return;
@@ -328,8 +246,6 @@ export default function PreScheduleForm() {
                         email: otherHost.email.trim() || null,
                     },
                 } : {}),
-                otp_email: otpEmail,
-                otp: otp.join(""),
             }).unwrap();
 
             const delivery = result.data?.invitation_delivery;
@@ -349,9 +265,6 @@ export default function PreScheduleForm() {
             setSelectedEmployee(null);
             setIsOtherHost(false);
             setOtherHost({ name: "", phone: "", email: "" });
-            setOtp(["", "", "", "", "", ""]);
-            setOtpSent(false);
-            setOtpVerified(false);
             reset();
         } catch (err) {
             console.log(err);
@@ -455,7 +368,7 @@ export default function PreScheduleForm() {
                 </div>
 
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <label className="space-y-2 text-sm font-medium">
+                    {branches.length > 0 ? <label className="space-y-2 text-sm font-medium">
                         <span>Branch <span className="text-red-600">*</span></span>
                         <SearchableSelect
                             value={selectedBranchId}
@@ -467,9 +380,9 @@ export default function PreScheduleForm() {
                             ariaLabel="Appointment branch"
                             disabled={branchesLoading || isBranchManager}
                         />
-                    </label>
-                    <label className="space-y-2 text-sm font-medium">
-                        <span>Gate {activeGates.length > 0 && <span className="text-red-600">*</span>}</span>
+                    </label> : null}
+                    {activeGates.length > 0 && <label className="space-y-2 text-sm font-medium">
+                        <span>Gate <span className="text-red-600">*</span></span>
                         <SearchableSelect
                             value={selectedGateId}
                             options={activeGates.map((gate) => ({ value: gate.id, label: gate.name }))}
@@ -480,7 +393,8 @@ export default function PreScheduleForm() {
                             ariaLabel="Appointment gate"
                             disabled={!selectedBranchId || activeGates.length === 0}
                         />
-                    </label>
+                    </label>}
+                    {!branchesLoading && branches.length === 0 && <p role="alert" className="text-sm text-destructive sm:col-span-2">No active branches are available for scheduling.</p>}
                 </div>
             </div>
 
@@ -573,21 +487,6 @@ export default function PreScheduleForm() {
                 </div>
             )}
 
-            {canScheduleBase && otpSent && !otpVerified && (
-                <div className="rounded-2xl border bg-white p-5 space-y-4">
-                    <p className="text-sm text-muted-foreground">Enter the verification code sent to {otpEmail}.</p>
-                    <OTPVerification
-                        otp={otp}
-                        setOtp={setOtp}
-                        handleVerifyOtp={handleVerifyOtp}
-                        handleResendOtp={handleResendOtp}
-                        verifyOtpLoading={verifyOtpLoading}
-                        resendLoading={resendLoading}
-                        resendTimer={resendTimer}
-                    />
-                </div>
-            )}
-
             {/* Footer */}
             <div className="border-t p-4 flex justify-end">
                 {!canScheduleBase ? (
@@ -600,13 +499,7 @@ export default function PreScheduleForm() {
                                 ? "Enter Other Host Details"
                             : !isStep3Complete
                                 ? "Add Visitor Details First"
-                                : !otpVerified
-                                    ? "Verify Host Email First"
-                                    : "Complete Form"}
-                    </Button>
-                ) : !otpVerified ? (
-                    <Button type="button" onClick={otpSent ? undefined : handleSendOtp} disabled={sendOtpLoading || otpSent} className="bg-maroon hover:bg-maroon-dark">
-                        {otpSent ? "Enter Verification Code" : sendOtpLoading ? "Sending OTP..." : "Send OTP"}
+                                : "Complete Form"}
                     </Button>
                 ) : (
                     <Button

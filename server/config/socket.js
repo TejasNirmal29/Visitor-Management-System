@@ -1,7 +1,5 @@
 import { Server } from "socket.io";
 import sql from "../db/database.js";
-import { processtBirthday } from "../contollers/notificationController.js";
-import { notifyBirthday } from "../sockets/notify.socket.js";
 import { notifyOrganizationPlanAlerts } from "../services/inAppNotification.service.js";
 import { logSafeError } from "../utils/safeLogger.js";
 import cron from "node-cron";
@@ -34,14 +32,22 @@ const initSocket = (server) => {
       `;
       return user;
     },
+    isSessionActive: async (sessionId, userId, sessionVersion) => {
+      const [session] = await sql`
+        SELECT 1 FROM "AuthSessions"
+        WHERE id = ${sessionId}::uuid AND user_id = ${userId}
+          AND session_version = ${sessionVersion}
+          AND revoked_at IS NULL AND expires_at > now()
+      `;
+      return Boolean(session);
+    },
   }));
 
   io.on("connection", (socket) => {
     const { id, organization_id } = socket.data.user;
-    registerUserSocket(id, socket);
+    registerUserSocket(id, socket, socket.data.sessionId);
     socket.join(userRoom(id));
     if (organization_id) socket.join(organizationRoom(organization_id));
-    void notifyBirthday(socket);
     socket.on("disconnect", (reason) => {
       // connection closed
     });
@@ -63,20 +69,6 @@ if (process.env.NODE_ENV !== "test") {
     await notifyOrganizationPlanAlerts().catch((error) => {
       logSafeError("organization_plan_alerts_failed", error, { operation: "daily_plan_alerts" });
     });
-    // cron.schedule("*/25 * * * * *", async () => {
-
-  // Running scheduled birthday cron
-
-  console.log("cron");
-  
-
-  const users = await processtBirthday();
-    for (const user of users || []) {
-      emitToUser(user.id, "birthdayNotification", {
-        title: "🎉 Happy Birthday!",
-        message: `🎉 Wish Happy Birthday ${user.name}! 🎉 (${user.position || ""} - ${user.department || ""})`,
-      });
-    }
   }, { timezone: "Asia/Kolkata" });
 }
 

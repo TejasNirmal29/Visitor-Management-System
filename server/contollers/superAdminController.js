@@ -24,6 +24,7 @@ import { addOrganizationService,
  } from "../services/superAdmin.service.js";
 import { log } from "console";
 import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
+import { createRazorpayPlan, fetchRazorpayPlan } from "../services/razorpayPlan.service.js";
 import {
   notifyOrganizationAdmins,
   notifyPlatformSuperAdmins,
@@ -241,6 +242,43 @@ const addPlan = asyncHandler(async (req, res) => {
 
 const editPlan = asyncHandler(async (req, res) => {
     const {id} = req.params
+    const currentPlan = await getPlanByIdService(id);
+    const nextBillingDetails = {
+      name: req.body.name ?? currentPlan.name,
+      type: req.body.type ?? currentPlan.type,
+      price: req.body.price ?? currentPlan.price,
+      billing_interval: req.body.billing_interval ?? currentPlan.billing_interval ?? "month",
+      description: req.body.description ?? currentPlan.description,
+    };
+    const razorpayBillingDetailsChanged =
+      String(nextBillingDetails.name) !== String(currentPlan.name) ||
+      String(nextBillingDetails.type).toLowerCase() !== String(currentPlan.type).toLowerCase() ||
+      Number(nextBillingDetails.price) !== Number(currentPlan.price) ||
+      nextBillingDetails.billing_interval !== (currentPlan.billing_interval ?? "month") ||
+      String(nextBillingDetails.description ?? "") !== String(currentPlan.description ?? "");
+    const activatingUnlinkedPlan = !currentPlan.razorpay_plan_id && req.body.is_active === true;
+
+    const requestedRazorpayPlanId = typeof req.body.razorpay_plan_id === "string"
+      ? req.body.razorpay_plan_id.trim()
+      : "";
+    if (requestedRazorpayPlanId && requestedRazorpayPlanId !== currentPlan.razorpay_plan_id) {
+      const existingRazorpayPlan = await fetchRazorpayPlan(requestedRazorpayPlanId);
+      const expectedAmount = Math.round(Number(nextBillingDetails.price) * 100);
+      const expectedPeriod = nextBillingDetails.billing_interval === "year" ? "yearly" : "monthly";
+      if (
+        Number(existingRazorpayPlan.item?.amount) !== expectedAmount ||
+        existingRazorpayPlan.item?.currency !== "INR" ||
+        existingRazorpayPlan.period !== expectedPeriod ||
+        Number(existingRazorpayPlan.interval) !== 1
+      ) {
+        throw new ApiError(400, "That Razorpay plan must match this VisitMI plan’s price, INR currency, and billing interval.");
+      }
+      req.body.razorpay_plan_id = requestedRazorpayPlanId;
+    } else if (razorpayBillingDetailsChanged || activatingUnlinkedPlan || (!currentPlan.razorpay_plan_id && req.body.is_active !== false)) {
+      const razorpayPlan = await createRazorpayPlan(nextBillingDetails);
+      req.body.razorpay_plan_id = razorpayPlan.id;
+    }
+
     const plan = await editPlanService(req.body, id)
     if(plan){
         const activeStateChanged = req.body.is_active !== undefined;

@@ -1,5 +1,3 @@
-import ApiResponse from "../utils/ApiResponse.js";
-import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
@@ -7,18 +5,18 @@ import sendResponse from "../utils/sendResponse.js";
 import {
   chekIsApproveService,
   preScheduleService,
-  allSuperAdminService,
   employeeEsistService,
+  sendPrescheduledCalendarInvitation,
 } from "../services/employeeServices.js";
 import { emitToOrganization } from "../config/socket.js";
-import { sendEmail, sendVerificationCodeEmail } from "../utils/mailer.js";
+import { sendVerificationCodeEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
-import { buildBrandedEmail, emailDetailsTable } from "../utils/emailTemplate.js";
 import { auditService } from "../services/audit.service.js";
 import { getPlanDetailsBySlugService, requirePlanFeature } from "../services/token.service.js";
 import { getBackendUrl } from "../config/runtimeUrls.js";
 import { issueEmailOtp, releaseUndeliveredEmailOtp, extendEmailOtp, consumeEmailOtp, generateEmailOtp } from "../services/emailOtp.service.js";
 import { sendAppointmentDecisionEmails } from "../services/appointmentDecisionEmail.service.js";
+import { sendPreScheduleApprovalNotification } from "../services/visitorService.js";
 import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
 import {
   consumeAppointmentApproval,
@@ -29,27 +27,17 @@ import {
   notifyAppointmentsScheduled,
 } from "../services/inAppNotification.service.js";
 
-const sendEmailToOrganizationAdmin = async (visitor, organizationId) => {
-  const admins = await allSuperAdminService(organizationId);
-  const visitorDetails = [
-    ["Name", visitor.full_name || [visitor.first_name, visitor.last_name].filter(Boolean).join(" ")],
-    ["Email", visitor.email],
-    ["Phone", visitor.phone],
-    ["Company", visitor.company],
-    ["Position", visitor.position],
-  ].filter(([, value]) => value);
-
-  await Promise.all(admins.map(({ email }) => sendEmail({
-    to: email,
-    subject: "Iravya visitor request | Host not found",
-    text: `A visitor tried to schedule a visit, but the selected employee could not be found in your organization. Please contact the visitor or check the employee directory.\n\n${visitorDetails.map(([label, value]) => `${label}: ${value}`).join("\n")}`,
-    html: buildBrandedEmail({
-      title: "Visitor could not find a host",
-      preheader: "A visitor needs help finding the right host in your organization.",
-      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">A visitor tried to schedule a visit, but the selected employee could not be found in your organization. Please contact the visitor or check your employee directory.</p>${emailDetailsTable(visitorDetails)}`,
-      footer: "Iravya sent this notification to your organization administrators.",
-    }),
-  })));
+const requirePublicScheduleBranch = async (branchId, organizationId) => {
+  const normalizedId = String(branchId ?? "").trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(normalizedId)) {
+    throw new ApiError(400, "Select a valid branch before scheduling.");
+  }
+  const [branch] = await sql`
+    SELECT id FROM "Branches"
+    WHERE id = ${normalizedId} AND organization_id = ${organizationId} AND is_active IS TRUE
+  `;
+  if (!branch) throw new ApiError(404, "The selected branch is unavailable.");
+  return branch.id;
 };
 
 const approvalPage = (title, message, form = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escapeHtml(title)} | Iravya</title><style>*{box-sizing:border-box}body{font:16px/1.55 Arial,Helvetica,sans-serif;background:#f5f3f4;color:#30252a;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px}.card{width:min(100%,480px);background:white;border:1px solid #e8dfe2;border-radius:16px;overflow:hidden;box-shadow:0 12px 36px #42101c16}.brand{padding:22px 28px;background:#6f142b;color:white;font-size:19px;font-weight:800;letter-spacing:.16em}.content{padding:30px 28px;text-align:center}h1{margin:0 0 12px;font-size:24px;line-height:1.25;color:#24151a}p{margin:0 0 24px;color:#62575b}.confirm{display:inline-block;border:0;border-radius:8px;padding:13px 22px;color:white;background:#147d55;font-size:15px;font-weight:700;cursor:pointer}.confirm.reject{background:#a62a35}.footer{padding:14px 28px;border-top:1px solid #eee9eb;color:#82777b;font-size:12px;text-align:center}</style></head><body><main class="card"><div class="brand">IRAVYA</div><div class="content"><h1>${escapeHtml(title)}</h1><p>${message}</p>${form}</div><div class="footer">Visitor management · Powered by Iravya</div></main></body></html>`;
@@ -99,6 +87,9 @@ const submitApproval = asyncHandler(async (req, res) => {
   emitToOrganization(org.id, "appointment_updated", {
     type: is_approve ? "approved" : "denied",
   });
+  if (is_approve && amp.is_preschedule) {
+    await sendPrescheduledCalendarInvitation({ appointment: amp, visitor, organizationId: org.id });
+  }
   await sendAppointmentDecisionEmails({ appointment: amp, visitor, organizationId: org.id, approved: is_approve });
   await notifyAppointmentStakeholders({
     appointmentId: amp.id,
@@ -116,65 +107,65 @@ const submitApproval = asyncHandler(async (req, res) => {
 
 const sendOtp = asyncHandler(async (req, res) => {
   const employee_email = String(req.body.employee_email || "").trim().toLowerCase();
+  const visitor_email = String(req.body.visitor_email || "").trim().toLowerCase();
   const slug = String(req.body.slug || "").trim().toLowerCase();
   if (!employee_email) throw new ApiError(400, "Host email is required");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(visitor_email)) throw new ApiError(400, "Enter a valid visitor email address");
   if (!slug) throw new ApiError(400, "Organization is required");
   const plan = await getPlanDetailsBySlugService(slug);
   if (!plan || !plan.organization_is_active || !plan.plan_is_active) throw new ApiError(404, "Organization is unavailable");
   requirePlanFeature(plan, "pre_schedule_check_in");
+  requirePlanFeature(plan, "email_notifications");
+  const branchId = await requirePublicScheduleBranch(req.body.branch_id, plan.organization_id);
 
-  const userExist = await employeeEsistService(employee_email, plan.organization_id);
-
-  if (userExist) {
-    const otp = generateEmailOtp();
-    const otpIssue = await issueEmailOtp(employee_email, otp, plan.organization_id, "employee_preschedule");
-
-    const emailResult = await sendVerificationCodeEmail({
-      to: employee_email,
-      code: otp,
-      purpose: "employee_preschedule",
-    });
-    if (!emailResult.success) {
-      await releaseUndeliveredEmailOtp(otpIssue);
-      throw new ApiError(503, "Could not send a verification code. Please try again.");
-    }
-
-    sendResponse(res, 200, [], "OTP sent successfully");
-  } else {
-    await sendEmailToOrganizationAdmin(req.body, plan.organization_id);
-
-    sendResponse(res, 404, [], "Host account not found in this organization");
+  const organizationHost = await employeeEsistService(employee_email, plan.organization_id);
+  if (!organizationHost) {
+    throw new ApiError(404, "Host account not found in this organization");
   }
+  const branchHost = await employeeEsistService(employee_email, plan.organization_id, null, branchId);
+  if (!branchHost) {
+    throw new ApiError(400, "This host is not assigned to the selected branch. Choose another host or branch.");
+  }
+
+  const otp = generateEmailOtp();
+  const otpIssue = await issueEmailOtp(visitor_email, otp, plan.organization_id, "visitor_preschedule");
+
+  const emailResult = await sendVerificationCodeEmail({
+    to: visitor_email,
+    code: otp,
+    purpose: "visitor_preschedule",
+  });
+  if (!emailResult.success) {
+    await releaseUndeliveredEmailOtp(otpIssue);
+    throw new ApiError(503, "Could not send a verification code. Please try again.");
+  }
+
+  sendResponse(res, 200, [], "OTP sent successfully");
 });
 
 const verifyOtp = asyncHandler(async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
+  const employee_email = String(req.body.employee_email || "").trim().toLowerCase();
   const otp = String(req.body.otp || "").trim();
   const slug = String(req.body.slug || "").trim().toLowerCase();
   if (!slug) throw new ApiError(400, "Organization is required");
   const plan = await getPlanDetailsBySlugService(slug);
   if (!plan || !plan.organization_is_active || !plan.plan_is_active) throw new ApiError(404, "Organization is unavailable");
   requirePlanFeature(plan, "pre_schedule_check_in");
-  const employee = await employeeEsistService(email, plan.organization_id);
-  if (!employee) throw new ApiError(404, "Host not found in this organization");
-  const verifiedOtp = await extendEmailOtp(email, otp, plan.organization_id, "employee_preschedule");
+  requirePlanFeature(plan, "email_notifications");
+  const branchId = await requirePublicScheduleBranch(req.body.branch_id, plan.organization_id);
+  const employee = await employeeEsistService(employee_email, plan.organization_id, null, branchId);
+  if (!employee) throw new ApiError(404, "Host is not assigned to the selected branch.");
+  const verifiedOtp = await extendEmailOtp(email, otp, plan.organization_id, "visitor_preschedule", { verifiedTtlSeconds: 15 * 60 });
 
   if (!verifiedOtp) {
-    await sendEmailToOrganizationAdmin({
-      full_name: `${employee.first_name} ${employee.last_name}`,
-      email: employee.email,
-      phone: employee.phone,
-      company: employee.company,
-      position: employee.position,
-    }, plan.organization_id);
-    throw new ApiError(401, "OTP is invalid or Expired");
+    throw new ApiError(401, "Visitor email verification code is invalid or expired");
   }
   return sendResponse(
     res,
     200,
     {
       otpVerified: true,
-      google_calendar_connected: employee.google_calendar_connected,
     },
     "OTP is verified",
   );
@@ -187,22 +178,40 @@ const preSchedule = asyncHandler(async (req, res) => {
   const plan = await getPlanDetailsBySlugService(slug)
   if (!plan || !plan.organization_is_active || !plan.plan_is_active) throw new ApiError(404, "Organization is unavailable");
   requirePlanFeature(plan, "pre_schedule_check_in");
+  requirePlanFeature(plan, "email_notifications");
+  req.body.branch_id = await requirePublicScheduleBranch(req.body.branch_id, plan.organization_id);
   if (req.body.other_host) {
     throw new ApiError(403, "Other host scheduling is only available in the authenticated organization portal");
   }
   // removed debug log for employee_email
 
-  if (String(req.body.otp_email || "").trim().toLowerCase() !== String(employee_email || "").trim().toLowerCase()) {
-    throw new ApiError(400, "Verify the selected employee email before scheduling");
+  const visitorOtpEmail = String(req.body.visitor_otp_email || "").trim().toLowerCase();
+  const primaryVisitorEmail = String(req.body.visitors?.[0]?.email || "").trim().toLowerCase();
+  const visitorOtp = String(req.body.visitor_otp || "").trim();
+  if (!visitorOtpEmail || visitorOtpEmail !== primaryVisitorEmail) {
+    throw new ApiError(400, "Verify the primary visitor email before submitting the appointment request");
   }
-  const verifiedCode = await consumeEmailOtp(req.body.otp_email, req.body.otp, plan.organization_id, "employee_preschedule");
-  if (!verifiedCode) throw new ApiError(401, "Email verification code is invalid or expired");
-  const preschedule_by = employee_email;
+  if (!/^\d{6}$/.test(visitorOtp)) throw new ApiError(400, "Enter the 6-digit visitor verification code");
+  const branchHost = await employeeEsistService(employee_email, plan.organization_id, null, req.body.branch_id);
+  if (!branchHost) throw new ApiError(400, "This host is not assigned to the selected branch. Choose another host or branch.");
+  const verifiedCode = await consumeEmailOtp(visitorOtpEmail, visitorOtp, plan.organization_id, "visitor_preschedule");
+  if (!verifiedCode) throw new ApiError(401, "Visitor email verification code is invalid or expired");
+  const preschedule_by = visitorOtpEmail;
   const { login_user: _ignoredClientActor, ...publicScheduleData } = req.body;
-  const { otp, otp_email, visitor_otp, ...auditScheduleData } = publicScheduleData;
+  const { otp, otp_email, visitor_otp, visitor_otp_email, ...auditScheduleData } = publicScheduleData;
   
   const appoinment = await preScheduleService(publicScheduleData, req.ip, plan);
   if (appoinment) {
+    const approvalResults = await Promise.all(appoinment.amp.map((appointment, index) =>
+      sendPreScheduleApprovalNotification({
+        appointment,
+        visitor: appoinment.vs[index],
+        host: appoinment.employee,
+        orgPlan: plan,
+      }),
+    ));
+    appoinment.approval_required = true;
+    appoinment.approval_notification_sent = approvalResults.every((result) => result.success);
     const audit_data = {
       ip: req.ip,
       action: "preschedule",
@@ -220,7 +229,7 @@ const preSchedule = asyncHandler(async (req, res) => {
     emitToOrganization(plan.organization_id, "appointment_updated", {
       type: "preschedule_created",
     });
-    sendResponse(res, 200, appoinment, "Appointment schedule successfully");
+    sendResponse(res, 200, appoinment, "Appointment request submitted for host approval");
   } else {
     const audit_data = {
       ip: req.ip,
@@ -239,50 +248,6 @@ const preSchedule = asyncHandler(async (req, res) => {
   }
 });
 
-const sendPortalPreScheduleOtp = asyncHandler(async (req, res) => {
-  const slug = String(req.body.slug || "").trim().toLowerCase();
-  const plan = await getPlanDetailsBySlugService(slug);
-  if (!plan || !plan.organization_is_active || !plan.plan_is_active) throw new ApiError(404, "Organization is unavailable");
-  requirePlanFeature(plan, "pre_schedule_check_in");
-  if (req.user.organization_id !== plan.organization_id || !req.user.email) throw new ApiError(403, "You cannot verify for this organization");
-  const requestedHostEmail = String(req.body.employee_email || "").trim().toLowerCase();
-  let email = String(req.user.email).trim().toLowerCase();
-  if (requestedHostEmail) {
-    const host = await employeeEsistService(requestedHostEmail, plan.organization_id, req.user);
-    if (!host) throw new ApiError(404, "Selected host was not found in this organization");
-    email = host.email.trim().toLowerCase();
-  }
-  const otp = generateEmailOtp();
-  const otpIssue = await issueEmailOtp(email, otp, plan.organization_id, "employee_preschedule");
-  const result = await sendVerificationCodeEmail({
-    to: email,
-    code: otp,
-    purpose: "employee_preschedule",
-  });
-  if (!result.success) {
-    await releaseUndeliveredEmailOtp(otpIssue);
-    throw new ApiError(503, "Could not send a verification code. Please try again.");
-  }
-  return sendResponse(res, 200, [], "OTP sent successfully");
-});
-
-const verifyPortalPreScheduleOtp = asyncHandler(async (req, res) => {
-  const slug = String(req.body.slug || "").trim().toLowerCase();
-  const plan = await getPlanDetailsBySlugService(slug);
-  if (!plan || !plan.organization_is_active || !plan.plan_is_active) throw new ApiError(404, "Organization is unavailable");
-  requirePlanFeature(plan, "pre_schedule_check_in");
-  if (req.user.organization_id !== plan.organization_id || !req.user.email) throw new ApiError(403, "You cannot verify for this organization");
-  const requestedHostEmail = String(req.body.employee_email || "").trim().toLowerCase();
-  let email = String(req.user.email).trim().toLowerCase();
-  if (requestedHostEmail) {
-    const host = await employeeEsistService(requestedHostEmail, plan.organization_id, req.user);
-    if (!host) throw new ApiError(404, "Selected host was not found in this organization");
-    email = host.email.trim().toLowerCase();
-  }
-  const verified = await extendEmailOtp(email, req.body.otp, plan.organization_id, "employee_preschedule");
-  if (!verified) throw new ApiError(401, "Email verification code is invalid or expired");
-  return sendResponse(res, 200, { otpVerified: true }, "OTP verified");
-});
 const preScheduleFromPortal = asyncHandler(async (req, res) => {
   const { slug } = req.params;
   const plan = await getPlanDetailsBySlugService(slug);
@@ -311,22 +276,16 @@ const preScheduleFromPortal = asyncHandler(async (req, res) => {
   }
 
 
-  const otpTarget = String(scheduleData.other_host ? req.user.email : scheduleData.employee_email || "").trim().toLowerCase();
   if (!scheduleData.other_host) {
-    const selectedHost = await employeeEsistService(otpTarget, plan.organization_id, req.user);
-    if (!selectedHost) throw new ApiError(404, "Selected host was not found in this organization");
+    const selectedHost = await employeeEsistService(scheduleData.employee_email, plan.organization_id, req.user);
+    if (!selectedHost) throw new ApiError(404, "Selected host is not available in your organization or branch");
   }
-  if (String(scheduleData.otp_email || "").trim().toLowerCase() !== String(otpTarget || "").trim().toLowerCase()) {
-    throw new ApiError(400, "Verify the selected host email before scheduling");
-  }
-  const verifiedCode = await consumeEmailOtp(scheduleData.otp_email, scheduleData.otp, plan.organization_id, "employee_preschedule");
-  if (!verifiedCode) throw new ApiError(401, "Email verification code is invalid or expired");
 
   const authenticatedScheduleData = {
     ...scheduleData,
     login_user: req.user,
   };
-  const { otp, otp_email, visitor_otp, ...auditScheduleData } = authenticatedScheduleData;
+  const { otp, otp_email, visitor_otp, visitor_otp_email, ...auditScheduleData } = authenticatedScheduleData;
   const appointment = await preScheduleService(authenticatedScheduleData, req.ip, plan);
   if (!appointment) throw new ApiError(400, "Failed to schedule");
 
@@ -360,14 +319,13 @@ export const getGoogleCalendarStatus = async (req, res) => {
   }
   requirePlanFeature(plan, "pre_schedule_check_in");
 
-  // Preserve the response shape for older clients without exposing whether a
-  // supplied email belongs to a host or whether that host connected OAuth.
-  // Null communicates "not disclosed" without claiming the calendar is off.
-  // Host verification is performed by the OTP and preschedule endpoints.
+  // Do not disclose host membership or calendar connection state through this
+  // public endpoint. The OTP routes verify the visitor's email and check the
+  // selected host's branch membership.
   return res.status(200).json({
     success: true,
     data: { google_calendar_connected: null },
   });
 };
 
-export { chekIsApprove, submitApproval, preSchedule, preScheduleFromPortal, sendOtp, verifyOtp, sendPortalPreScheduleOtp, verifyPortalPreScheduleOtp };
+export { chekIsApprove, submitApproval, preSchedule, preScheduleFromPortal, sendOtp, verifyOtp };

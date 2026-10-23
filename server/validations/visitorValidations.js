@@ -48,11 +48,20 @@ const checkInValidations = [
     .customSanitizer((value) => value.toLowerCase())
     .isEmail().withMessage("Enter a valid email address"),
 
+  body("branch_id")
+    .isUUID().withMessage("Select an active branch for check-in"),
+
+  body("gate_id")
+    .optional({ nullable: true, checkFalsy: true })
+    .isUUID().withMessage("Select a valid gate for the chosen branch"),
+
   body("visitor_otp")
-    .isString().withMessage("Visitor verification code is required")
+    .optional({ nullable: true, checkFalsy: true })
+    .isString().withMessage("Visitor verification code must be text")
     .bail()
     .trim()
-    .matches(/^\d{6}$/).withMessage("Enter the 6-digit visitor verification code"),
+    .matches(/^\d{6}$/)
+    .withMessage("Enter the 6-digit visitor verification code"),
 
   body("company")
     .custom((value, { req }) => {

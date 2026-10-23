@@ -34,6 +34,7 @@ export type ApiPlan = {
   type?: string | null;
   description?: string | null;
   price?: number | string | null;
+  razorpay_plan_id?: string | null;
   list_price?: number | string | null;
   billing_interval?: "month" | "year" | null;
   trial_days?: number | null;
@@ -92,7 +93,7 @@ export type CreatePlanBody = {
   no_users: number | null;
   no_visitors: number | null;
   storage: number | null;
-  price?: number;
+  price: number;
   list_price?: number | null;
   billing_interval: "month" | "year";
   trial_days: number;
@@ -118,6 +119,7 @@ export type UpdatePlanBody = Partial<{
   no_of_branches: number | null;
   description: string;
   support: string;
+  razorpay_plan_id: string;
   is_active: boolean;
   subscription_ends_on?: string | null;
 }>;
@@ -416,6 +418,7 @@ export function formToUpdatePlanBody(parsed: PlanFormParsed): UpdatePlanBody {
     no_of_admins: parsed.no_org_admins,
     description: parsed.description ?? "",
     support: parsed.support,
+    ...(parsed.razorpay_plan_id ? { razorpay_plan_id: parsed.razorpay_plan_id } : {}),
   };
 }
 
@@ -427,6 +430,7 @@ export function mapApiPlanToFrontend(plan: ApiPlan): Plan {
     name: plan.name,
     description: plan.description ?? "",
     price: Number(plan.price ?? 0),
+    razorpay_plan_id: plan.razorpay_plan_id ?? null,
     list_price: plan.list_price == null ? null : Number(plan.list_price),
     billing_interval: plan.billing_interval === "year" ? "year" : "month",
     trial_days: Number(plan.trial_days ?? 0),

@@ -96,6 +96,16 @@ export interface AuthenticatorSetupResponse {
     };
 }
 
+export interface DeviceSession {
+  id: string;
+  user_agent: string | null;
+  ip_address: string | null;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  is_current: boolean;
+}
+
 export interface AuthenticatorVerifyPayload {
     loginToken: string;
     otp: string;
@@ -111,6 +121,56 @@ export interface SignUpPayload {
     role?: "super_admin";
 }
 
+export type CheckoutPlan = {
+  id: string;
+  name: string;
+  type: string;
+  description: string;
+  price: number;
+  list_price: number | null;
+  billing_interval: "month" | "year";
+  trial_days: number;
+  no_of_users: number | null;
+  no_of_admins: number | null;
+  no_of_visitors: number | null;
+  storage_gb: number | null;
+  support: string | null;
+  features: Record<string, boolean> | string[];
+};
+
+export type SignupCheckoutPayload = {
+  name: string;
+  slug: string;
+  email: string;
+  phone: string;
+  gstin?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  country?: string;
+  pincode?: string;
+  planId: string;
+  quantity: number;
+  admin_first_name: string;
+  admin_last_name: string;
+  admin_email: string;
+  admin_phone: string;
+  admin_password: string;
+};
+
+export type SignupCheckoutResponse = {
+  signup_id: string;
+  subscription_id: string;
+  key_id: string;
+  organization_name: string;
+  plan_name: string;
+  price: number;
+  billing_interval: "month" | "year";
+  quantity: number;
+  trial_days: number;
+  prefill: { name: string; email: string; contact: string };
+};
+
 interface AuthenticationWaysData {
   user_id: string;
   is_otp_authentication_email?: boolean;
@@ -118,6 +178,28 @@ interface AuthenticationWaysData {
 
 export const authApi = api.injectEndpoints({
     endpoints: (builder) => ({
+        getSignupPlans: builder.query<CheckoutPlan[], void>({
+            query: () => ({ url: "/api/v1/auth/signup/plans" }),
+            transformResponse: (response: AuthApiResponse<CheckoutPlan[]>) => response.data,
+            extraOptions: { skipToast: true },
+        }),
+
+        createSignupCheckout: builder.mutation<SignupCheckoutResponse, SignupCheckoutPayload>({
+            query: (body) => ({ url: "/api/v1/auth/signup/checkout", method: "POST", body }),
+            transformResponse: (response: AuthApiResponse<SignupCheckoutResponse>) => response.data,
+            extraOptions: { skipToast: true },
+        }),
+
+        verifySignupPayment: builder.mutation<{ completed: boolean }, {
+            signup_id: string;
+            razorpay_payment_id: string;
+            razorpay_subscription_id: string;
+            razorpay_signature: string;
+        }>({
+            query: (body) => ({ url: "/api/v1/auth/signup/verify", method: "POST", body }),
+            transformResponse: (response: AuthApiResponse<{ completed: boolean }>) => response.data,
+            extraOptions: { skipToast: true },
+        }),
         signIn: builder.mutation<AuthApiResponse<User & { otpRequired?: boolean; requires2FA?: boolean; loginToken?: string }>, { email: string; password: string }>({
             query: (credentials) => ({
                 url: "/api/v1/auth/signin",
@@ -145,6 +227,30 @@ export const authApi = api.injectEndpoints({
                 skipToast: true
             },
             providesTags: ['Auth']
+        }),
+
+        getDeviceSessions: builder.query<AuthApiResponse<{ sessions: DeviceSession[] }>, void>({
+            query: () => ({ url: "/api/v1/auth/sessions" }),
+            providesTags: ["Auth"],
+        }),
+
+        revokeDeviceSession: builder.mutation<AuthApiResponse<{ current_session_revoked: boolean }>, string>({
+            query: (sessionId) => ({ url: `/api/v1/auth/sessions/${sessionId}`, method: "DELETE" }),
+            invalidatesTags: ["Auth"],
+        }),
+
+        logoutAllDevices: builder.mutation<AuthApiResponse<unknown>, { password: string; otp?: string }>({
+            query: (body) => ({ url: "/api/v1/auth/sessions/logout-all", method: "POST", body }),
+            extraOptions: { skipToast: true },
+            async onQueryStarted(_, { dispatch, queryFulfilled }) {
+                try {
+                    await queryFulfilled;
+                    dispatch(clearUser());
+                    dispatch(api.util.resetApiState());
+                } catch {
+                    // Keep the current page and credentials intact when verification fails.
+                }
+            },
         }),
 
         signOut: builder.mutation<unknown, void>({
@@ -321,9 +427,15 @@ export const authApi = api.injectEndpoints({
 })
 
 export const {
+    useGetSignupPlansQuery,
+    useCreateSignupCheckoutMutation,
+    useVerifySignupPaymentMutation,
     useSignInMutation,
     useSignUpMutation,
     useGetMeQuery,
+    useGetDeviceSessionsQuery,
+    useRevokeDeviceSessionMutation,
+    useLogoutAllDevicesMutation,
     useSignOutMutation,
     useChangePasswordMutation,
     useUpdateMeMutation,

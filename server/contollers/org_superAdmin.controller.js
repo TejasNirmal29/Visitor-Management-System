@@ -297,9 +297,14 @@ const addEmployees = asyncHandler(async (req, res) => {
                 if (!lockedOrganization) throw new ApiError(403, "Organization is unavailable");
                 const [quota] = await tx`
                     SELECT p.no_of_users,
+                           (SELECT os.quantity FROM "OrganizationSubscriptions" os
+                            WHERE os.organization_id = o.id
+                            ORDER BY os.created_at DESC LIMIT 1) AS paid_seat_limit,
                            (SELECT COUNT(*)::int FROM "Users" u
                             WHERE u.organization_id = o.id AND u.role IN ('employee', 'user', 'receptionist') AND u.is_active = true
-                              AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')) AS used
+                              AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')) AS used,
+                           (SELECT COUNT(*)::int FROM "Users" u
+                            WHERE u.organization_id = o.id AND u.is_active IS TRUE) AS used_paid_seats
                     FROM "Organizations" o
                     JOIN "Plans" p ON p.id = o.plan_id
                     WHERE o.id = ${login_user.organization_id}
@@ -308,6 +313,9 @@ const addEmployees = asyncHandler(async (req, res) => {
                 if (!quota) throw new ApiError(403, "Organization plan is unavailable");
                 if (quota.no_of_users != null && quota.used >= quota.no_of_users) {
                     throw new ApiError(403, "Staff seat limit reached. Upgrade your plan to add more staff.");
+                }
+                if (quota.paid_seat_limit != null && quota.used_paid_seats >= quota.paid_seat_limit) {
+                    throw new ApiError(403, "Paid user-seat limit reached. Add seats to your subscription before importing more team members.");
                 }
 
                 const [user] = await tx`

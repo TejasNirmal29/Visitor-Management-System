@@ -9,6 +9,7 @@ import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidat
 import { createUserNotification, notifyBranchAdministrators, notifyOrganizationAdmins } from "../services/inAppNotification.service.js";
 import {
   addGateService,
+  deleteGateService,
   assignExistingBranchManagerService,
   assignBranchMemberService,
   createBranchService,
@@ -52,6 +53,7 @@ export const updateGateValidators = [
   body("name").optional().isString().trim().isLength({ min: 1, max: 120 }).withMessage("Gate name must be 1–120 characters."),
   body("is_active").optional().isBoolean().toBoolean(),
 ];
+export const deleteGateValidators = [branchIdParam, gateIdParam];
 export const assignMemberValidators = [
   branchIdParam,
   body("user_id").isUUID().withMessage("Select an organization user."),
@@ -129,6 +131,14 @@ export const updateGate = asyncHandler(async (req, res) => {
   sendResponse(res, 200, gate, "Gate updated");
 });
 
+export const deleteGate = asyncHandler(async (req, res) => {
+  await requireBranchAdmin(req, req.params.branchId);
+  const gate = await deleteGateService(req.user.organization_id, req.params.branchId, req.params.gateId);
+  await auditService({ ip: req.ip, action: "gate_deleted", audit_record: { updated_by: req.user, gate, message: "Check-in gate deleted" } }, req.user.organization_id);
+  await notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: gate.branch_id, title: "Gate deleted", message: `${gate.name} was deleted.`, type: "gate_update" }).catch(() => {});
+  sendResponse(res, 200, null, "Gate deleted");
+});
+
 export const assignBranchMember = asyncHandler(async (req, res) => {
   await requireBranchAdmin(req, req.params.branchId);
   if (req.user.role !== "admin") {
@@ -146,8 +156,9 @@ export const assignBranchMember = asyncHandler(async (req, res) => {
   await auditService({ ip: req.ip, action: "branch_member_assigned", audit_record: { updated_by: req.user, ...result, message: "Staff assigned to branch" } }, req.user.organization_id);
   const [branch] = await sql`SELECT name FROM "Branches" WHERE id = ${req.params.branchId} AND organization_id = ${req.user.organization_id}`;
   await Promise.all([
-    createUserNotification({ userId: req.body.user_id, organizationId: req.user.organization_id, branchId: req.params.branchId, type: "branch_membership", title: "Branch access updated", message: `Your team access and gate assignments for ${branch?.name || "a branch"} were updated.`, link: "/user/visitors" }),
+    createUserNotification({ userId: req.body.user_id, organizationId: req.user.organization_id, branchId: req.params.branchId, type: "branch_membership", title: result.moved_from_branch_name ? "Branch access moved" : "Branch access updated", message: result.moved_from_branch_name ? `Your access moved from ${result.moved_from_branch_name} to ${branch?.name || "another branch"}. Your old gate assignments were cleared.` : `Your team access and gate assignments for ${branch?.name || "a branch"} were updated.`, link: "/user/visitors" }),
     notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: req.params.branchId, title: "Branch team updated", message: "A team member was assigned to this branch.", type: "branch_membership" }),
+    ...(result.moved_from_branch_id ? [notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: result.moved_from_branch_id, title: "Branch team updated", message: "A team member was moved to another branch.", type: "branch_membership" })] : []),
   ]).catch(() => {});
   sendResponse(res, 200, result, "Staff assigned to branch");
 });
@@ -162,6 +173,7 @@ export const assignExistingBranchManager = asyncHandler(async (req, res) => {
   await auditService({ ip: req.ip, action: "branch_member_assigned", audit_record: { updated_by: req.user, ...result, message: "Existing user assigned as branch manager" } }, req.user.organization_id);
   await Promise.all([
     createUserNotification({ userId: result.user_id, organizationId: req.user.organization_id, branchId: result.branch_id, type: "branch_membership", title: "You are now a branch manager", message: `You were assigned to manage ${result.branch_name}.`, link: "/user/settings" }),
+    ...(result.moved_from_branch_id ? [notifyBranchAdministrators({ organizationId: req.user.organization_id, branchId: result.moved_from_branch_id, title: "Branch team updated", message: "A team member was moved to another branch as its manager.", type: "branch_membership" })] : []),
     result.previous_manager ? createUserNotification({
       userId: result.previous_manager.user_id,
       organizationId: req.user.organization_id,

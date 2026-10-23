@@ -8,7 +8,7 @@ import { useMemo } from "react";
 interface TeamTableProps {
   members: Employee[];
   departments: Department[];
-  branches: Pick<OrganizationBranch, "id" | "name" | "is_active">[];
+  branches: Pick<OrganizationBranch, "id" | "name" | "is_active" | "gates">[];
   setPage: (p: number) => void;
   columnFilters: any[];
   setColumnFilters: (f: any) => void;

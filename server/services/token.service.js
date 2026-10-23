@@ -2,9 +2,9 @@ import jwt from "jsonwebtoken"
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
 
-const generateToken = (id, email, role, sessionVersion = 0) =>{
+const generateToken = (id, email, role, sessionVersion = 0, sessionId) =>{
     return jwt.sign(
-        { id, email, role, sessionVersion: Number(sessionVersion) || 0 },
+        { id, email, role, sessionVersion: Number(sessionVersion) || 0, ...(sessionId ? { sessionId } : {}) },
         process.env.JWT_SECRET,
         {
             expiresIn : '30h',

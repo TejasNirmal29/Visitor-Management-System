@@ -426,14 +426,31 @@ const addEmployeeService = async (
       `;
       if (validGates.length !== new Set(gate_ids).size) throw new ApiError(400, "Select active gates in the selected branch");
     }
+    const [paidSeatQuota] = await tx`
+      SELECT
+        (SELECT os.quantity FROM "OrganizationSubscriptions" os
+         WHERE os.organization_id = ${user.organization_id}
+         ORDER BY os.created_at DESC LIMIT 1) AS paid_seat_limit,
+        (SELECT count(*)::int FROM "Users" active_user
+         WHERE active_user.organization_id = ${user.organization_id} AND active_user.is_active IS TRUE) AS used_paid_seats
+    `;
+    if (paidSeatQuota?.paid_seat_limit != null && paidSeatQuota.used_paid_seats >= paidSeatQuota.paid_seat_limit) {
+      throw new ApiError(403, "Paid user-seat limit reached. Add seats to your subscription before adding another account.");
+    }
+
     if (role === "admin" || branch_access_role === "branch_admin") {
       await assertAdminCapacity(tx, user.organization_id);
     } else {
       const [quota] = await tx`
       SELECT p.no_of_users,
+             (SELECT os.quantity FROM "OrganizationSubscriptions" os
+              WHERE os.organization_id = o.id
+              ORDER BY os.created_at DESC LIMIT 1) AS paid_seat_limit,
              (SELECT COUNT(*)::int FROM "Users" u
               WHERE u.organization_id = o.id AND u.role IN ('employee', 'user', 'receptionist') AND u.is_active = true
                 AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')) AS used
+             ,(SELECT COUNT(*)::int FROM "Users" u
+               WHERE u.organization_id = o.id AND u.is_active IS TRUE) AS used_paid_seats
       FROM "Organizations" o
       JOIN "Plans" p ON p.id = o.plan_id
       WHERE o.id = ${user.organization_id} AND o.is_active = true AND p.is_active = true
@@ -681,6 +698,9 @@ const updateEmployeeService = async (
     `;
 
     if (!updatedUser) throw new ApiError(404, "Employee not found");
+    if (role !== "user") {
+      await tx`DELETE FROM "GateAssignments" WHERE user_id = ${id} AND organization_id = ${user.organization_id}`;
+    }
     if (currentUser.role === "admin" && role !== "admin") {
       await tx`
         UPDATE "Organizations" o
@@ -692,13 +712,31 @@ const updateEmployeeService = async (
         WHERE o.id = ${user.organization_id} AND o.org_admin_id = ${id}
       `;
     }
-    return { user: updatedUser, employee: updatedEmployee };
+    return { user: updatedUser, employee: updatedEmployee, previousRole: currentUser.role };
     });
   } catch (error) {
     if (error?.code === "23505") throw mapStaffUniqueConflict(error);
     throw error;
   }
-  return updated;
+  if (updated.previousRole === "employee" && updated.user.role === "user") {
+    const publicAppUrl = getPublicAppUrl();
+    const fullName = `${updated.user.first_name} ${updated.user.last_name}`.trim();
+    try {
+      await sendEmail({
+        to: updated.user.email,
+        subject: "Your VisitMI dashboard access is enabled",
+        text: `Hello ${fullName}. You can now sign in to VisitMI with ${updated.user.email}. Your account is the same account you already use. If you have not set a password or have forgotten it, choose Forgot password on the sign-in page: ${publicAppUrl}`,
+        html: buildBrandedEmail({
+          title: "Your dashboard access is enabled",
+          preheader: "Your VisitMI account can now sign in to the dashboard.",
+          content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hello ${escapeHtml(fullName)}, dashboard access has been enabled for your VisitMI account. Your employee profile and account stay together, so your existing profile remains available for visitor check-in and prescheduled visits.</p>${emailDetailsTable([["Name", fullName], ["Sign-in email", updated.user.email]])}<p style="margin:20px 0;font-size:14px;line-height:1.6;color:#51464a;">Your existing password continues to work. If you have not set a password or have forgotten it, choose <strong>Forgot password</strong> on the sign-in page.</p><div style="margin-top:24px;">${emailButton(publicAppUrl, "Sign in to VisitMI")}</div>`,
+        }),
+      });
+    } catch (error) {
+      logSafeError("staff_dashboard_access_email_failed", error, { operation: "notify_role_promotion" });
+    }
+  }
+  return { user: updated.user, employee: updated.employee };
 };
 
 const updateOrganizationAdminService = async (id, data, user) => {

@@ -606,7 +606,7 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
     }
     lock.current = true;
     const formData = new FormData();
-    formData.append("visitor_otp", otp.join(""));
+    if (mode !== "returning") formData.append("visitor_otp", otp.join(""));
     formData.append("visitor_photo", capturedFile);
     if (mode === "returning" && branchId) formData.append("branch_id", branchId);
     if (gateId) formData.append("gate_id", gateId);
@@ -647,6 +647,12 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
           : "Prescheduled visitor checked in.",
       );
       setSelectedVisitor(null);
+      setSearch("");
+      setDebouncedSearch("");
+      setVisitorMatches([]);
+      setVisitorPage(1);
+      setVisitorTotal(0);
+      setHasSearched(false);
       setCurrentVisitorEmail("");
       setAppointment(null);
       setVerified(false);
@@ -657,6 +663,14 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
       setOtp(["", "", "", "", "", ""]);
       idempotencyKey.current = crypto.randomUUID();
     } catch (error) {
+      const message = errorMessage(error, "");
+      if (mode === "returning" && message.toLowerCase().includes("email verification expired")) {
+        setVerified(false);
+        setOtpSent(false);
+        setOtp(["", "", "", "", "", ""]);
+        notify.error(`${message} Your entered details and captured photo are still here.`);
+        return;
+      }
       notify.error(
         errorMessage(
           error,
@@ -730,50 +744,59 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
           )}
           {visitorData.length > 0 && !selectedVisitor && (
             <div className="space-y-2" aria-label="Visitor matches">
-              {visitorData.map((visitor) => (
-                <button
-                  key={visitor.visitor_id}
-                  type="button"
-                  onClick={() => selectVisitor(visitor)}
-                  className="flex w-full items-center gap-3 rounded-lg border bg-white p-3 text-left hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {resolveImageUrl(visitor.photo)? (
-                    <img
-                      className="size-12 rounded-full object-cover"
-                      src={resolveImageUrl(visitor.photo)}
-                      alt=""
-                    />
-                  ) : (
-                    <span className="grid size-12 place-items-center rounded-full bg-muted">
-                      <UserRoundCheck aria-hidden="true" />
-                    </span>
-                  )}
-                  <span className="min-w-0 flex-1">
-                    <strong className="block">
-                      {visitor.first_name} {visitor.last_name}
-                    </strong>
-                    <span className="block text-sm text-muted-foreground">
-                      Phone {visitor.phone_masked} ·{" "}
-                      {visitor.last_appointment_status.replaceAll("_", " ")}
-                    </span>
-                    {visitor.last_visit_at && (
-                      <span className="text-xs text-muted-foreground">
-                        Last visit{" "}
-                        {new Date(visitor.last_visit_at).toLocaleString()}
+              <p className="px-1 text-xs font-medium text-muted-foreground" aria-live="polite">
+                Showing {visitorMatches.length} of {visitorTotal} matching {visitorTotal === 1 ? "visitor" : "visitors"}
+              </p>
+              <ul className="max-h-96 space-y-2 overflow-y-auto overscroll-contain rounded-lg border border-slate-200 bg-slate-50/60 p-2 sm:max-h-[28rem]" aria-label="Matching visitors">
+                {visitorData.map((visitor) => (
+                  <li key={visitor.visitor_id} className="list-none">
+                    <button
+                      type="button"
+                      onClick={() => selectVisitor(visitor)}
+                      className="flex w-full min-w-0 items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 text-left transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:items-center"
+                    >
+                    {resolveImageUrl(visitor.photo) ? (
+                      <img
+                        className="size-12 shrink-0 rounded-full object-cover"
+                        src={resolveImageUrl(visitor.photo)}
+                        alt=""
+                      />
+                    ) : (
+                      <span className="grid size-12 shrink-0 place-items-center rounded-full bg-muted">
+                        <UserRoundCheck aria-hidden="true" />
                       </span>
                     )}
-                  </span>
-                  <span className="text-sm text-primary">Select</span>
-                </button>
-              ))}
+                    <span className="min-w-0 flex-1 break-words">
+                      <strong className="block break-words">
+                        {visitor.first_name} {visitor.last_name}
+                      </strong>
+                      <span className="block break-all text-sm text-muted-foreground">{visitor.email}</span>
+                      <span className="block break-words text-sm text-muted-foreground">
+                        Phone {visitor.phone_masked} · {visitor.last_appointment_status.replaceAll("_", " ")}
+                      </span>
+                      {visitor.last_visit_at && (
+                        <span className="block break-words text-xs text-muted-foreground">
+                          Last visit {new Date(visitor.last_visit_at).toLocaleString()}
+                        </span>
+                      )}
+                    </span>
+                    <span className="shrink-0 self-center text-sm font-medium text-primary">Select</span>
+                    </button>
+                  </li>
+                ))}
+                {searchState.isLoading && visitorMatches.length > 0 && (
+                  <li className="list-none px-3 py-2 text-center text-sm text-muted-foreground" role="status">Loading more matches…</li>
+                )}
+              </ul>
               {visitorMatches.length < visitorTotal && (
                 <Button
                   type="button"
                   variant="outline"
+                  className="w-full"
                   disabled={searchState.isLoading}
                   onClick={() => void doVisitorSearch(visitorPage + 1)}
                 >
-                  Load more matches ({visitorMatches.length} of {visitorTotal})
+                  {searchState.isLoading ? "Loading matches…" : `Load more matches (${visitorMatches.length} of ${visitorTotal})`}
                 </Button>
               )}
             </div>
@@ -857,6 +880,11 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                 {identity?.first_name ?? scheduledIdentity?.visitor_first_name}{" "}
                 {identity?.last_name ?? scheduledIdentity?.visitor_last_name}
               </h3>
+              {identity?.email && (
+                <p className="break-all text-sm text-muted-foreground">
+                  {identity.email}
+                </p>
+              )}
               <p className="text-sm text-muted-foreground">
                 Phone{" "}
                 {identity?.phone_masked ??

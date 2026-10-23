@@ -3,7 +3,7 @@ const socketsByUser = new Map();
 export const sessionVersionMatches = (tokenVersion, databaseVersion) =>
   Number(tokenVersion ?? 0) === Number(databaseVersion ?? 0);
 
-export const registerUserSocket = (userId, socket) => {
+export const registerUserSocket = (userId, socket, sessionId) => {
   const key = String(userId);
   let sockets = socketsByUser.get(key);
   if (!sockets) {
@@ -11,6 +11,7 @@ export const registerUserSocket = (userId, socket) => {
     socketsByUser.set(key, sockets);
   }
   sockets.add(socket);
+  socket.data.sessionId = sessionId;
 
   const remove = () => {
     sockets.delete(socket);
@@ -18,6 +19,14 @@ export const registerUserSocket = (userId, socket) => {
   };
   socket.once("disconnect", remove);
   return remove;
+};
+
+export const disconnectSessionSockets = (userId, sessionId) => {
+  const sockets = socketsByUser.get(String(userId));
+  if (!sockets) return 0;
+  const matching = [...sockets].filter((socket) => String(socket.data.sessionId) === String(sessionId));
+  for (const socket of matching) socket.disconnect(true);
+  return matching.length;
 };
 
 export const disconnectUserSockets = (userId) => {

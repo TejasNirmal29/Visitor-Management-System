@@ -179,7 +179,31 @@ export const updateGateService = async (organizationId, branchId, gateId, input)
   return gate;
 };
 
+export const deleteGateService = async (organizationId, branchId, gateId) => sql.begin(async (tx) => {
+  const [gate] = await tx`
+    SELECT id, name, branch_id
+    FROM "Gates"
+    WHERE id = ${gateId} AND branch_id = ${branchId} AND organization_id = ${organizationId}
+    FOR UPDATE
+  `;
+  if (!gate) throw new ApiError(404, "Gate not found");
+
+  const [appointmentUse] = await tx`
+    SELECT 1 FROM "Appointments"
+    WHERE organization_id = ${organizationId} AND branch_id = ${branchId} AND gate_id = ${gateId}
+    LIMIT 1
+  `;
+  if (appointmentUse) {
+    throw new ApiError(409, "This gate is linked to appointment history and cannot be deleted. Archive it to keep those records intact.");
+  }
+
+  await tx`DELETE FROM "GateAssignments" WHERE organization_id = ${organizationId} AND branch_id = ${branchId} AND gate_id = ${gateId}`;
+  await tx`DELETE FROM "Gates" WHERE id = ${gateId} AND branch_id = ${branchId} AND organization_id = ${organizationId}`;
+  return gate;
+});
+
 export const assignBranchMemberService = async (organizationId, branchId, { userId, accessRole, gateIds = [] }) => sql.begin(async (tx) => {
+  await tx`SELECT id FROM "Organizations" WHERE id = ${organizationId} FOR UPDATE`;
   if (accessRole === "branch_admin") throw new ApiError(400, "Create a new branch manager account instead of assigning an existing account");
   const [branch] = await tx`SELECT id FROM "Branches" WHERE id = ${branchId} AND organization_id = ${organizationId} AND is_active IS TRUE`;
   if (!branch) throw new ApiError(404, "Active branch not found");
@@ -198,6 +222,24 @@ export const assignBranchMemberService = async (organizationId, branchId, { user
     `;
     if (validGates.length !== new Set(gateIds).size) throw new ApiError(400, "One or more selected gates are not active in this branch.");
   }
+  const [existingMembership] = await tx`
+    SELECT bm.branch_id, bm.access_role, b.name AS branch_name
+    FROM "BranchMemberships" bm
+    JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
+    WHERE bm.organization_id = ${organizationId} AND bm.user_id = ${userId}
+      AND bm.branch_id <> ${branchId}
+    FOR UPDATE OF bm
+  `;
+  if (existingMembership?.access_role === "branch_admin") {
+    throw new ApiError(409, `Remove this person as branch manager for ${existingMembership.branch_name} before assigning them to another branch.`);
+  }
+  if (existingMembership) {
+    await tx`
+      DELETE FROM "BranchMemberships"
+      WHERE organization_id = ${organizationId} AND user_id = ${userId}
+        AND branch_id <> ${branchId}
+    `;
+  }
   await tx`
     INSERT INTO "BranchMemberships" (user_id, organization_id, branch_id, access_role)
     VALUES (${userId}, ${organizationId}, ${branchId}, 'staff')
@@ -210,7 +252,14 @@ export const assignBranchMemberService = async (organizationId, branchId, { user
       VALUES (${userId}, ${organizationId}, ${branchId}, ${gateId})
     `;
   }
-  return { user_id: userId, branch_id: branchId, access_role: "staff", gate_ids: gateIds };
+  return {
+    user_id: userId,
+    branch_id: branchId,
+    access_role: "staff",
+    gate_ids: gateIds,
+    moved_from_branch_id: existingMembership?.branch_id ?? null,
+    moved_from_branch_name: existingMembership?.branch_name ?? null,
+  };
 });
 
 export const listBranchManagerCandidatesService = async (organizationId, branchId) => {
@@ -220,8 +269,12 @@ export const listBranchManagerCandidatesService = async (organizationId, branchI
   `;
   if (!branch) throw new ApiError(404, "Active branch not found");
   const candidates = await sql`
-    SELECT u.id, u.first_name, u.last_name, u.email, u.role
+    SELECT u.id, u.first_name, u.last_name, u.email, u.role, current_branch.name AS current_branch_name
     FROM "Users" u
+    LEFT JOIN "BranchMemberships" current_membership
+      ON current_membership.user_id = u.id AND current_membership.organization_id = u.organization_id
+    LEFT JOIN "Branches" current_branch
+      ON current_branch.id = current_membership.branch_id AND current_branch.organization_id = current_membership.organization_id
     WHERE u.organization_id = ${organizationId}
       AND u.is_active IS TRUE AND u.role IN ('user', 'employee', 'receptionist')
       AND NOT EXISTS (
@@ -257,6 +310,14 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
     LIMIT 1
   `;
   if (otherManagerBranch) throw new ApiError(409, `This user already manages ${otherManagerBranch.name}.`);
+  const [previousMembership] = await tx`
+    SELECT bm.branch_id, bm.access_role, b.name AS branch_name
+    FROM "BranchMemberships" bm
+    JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
+    WHERE bm.organization_id = ${organizationId} AND bm.user_id = ${userId}
+      AND bm.branch_id <> ${branchId}
+    FOR UPDATE OF bm
+  `;
   const [currentManager] = await tx`
     SELECT bm.user_id, u.first_name, u.last_name, u.email
     FROM "BranchMemberships" bm
@@ -309,6 +370,13 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
     `;
     await tx`DELETE FROM "GateAssignments" WHERE user_id = ${currentManager.user_id} AND branch_id = ${branchId}`;
   }
+  if (previousMembership) {
+    await tx`
+      DELETE FROM "BranchMemberships"
+      WHERE organization_id = ${organizationId} AND user_id = ${userId}
+        AND branch_id <> ${branchId}
+    `;
+  }
   await tx`UPDATE "Users" SET role = 'user' WHERE id = ${userId} AND organization_id = ${organizationId}`;
   await tx`
     INSERT INTO "BranchMemberships" (user_id, organization_id, branch_id, access_role)
@@ -326,6 +394,8 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
     last_name: candidate.last_name,
     email: candidate.email,
     previous_role: candidate.role,
+    moved_from_branch_id: previousMembership?.branch_id ?? null,
+    moved_from_branch_name: previousMembership?.branch_name ?? null,
     previous_manager: currentManager && !alreadyManagerHere ? {
       user_id: currentManager.user_id,
       first_name: currentManager.first_name,

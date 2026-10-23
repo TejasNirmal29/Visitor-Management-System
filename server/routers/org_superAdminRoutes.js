@@ -45,6 +45,8 @@ import {
     updateBranchValidators,
     updateGate,
     updateGateValidators,
+    deleteGate,
+    deleteGateValidators,
     createBranchManager,
     createBranchManagerValidators,
 } from "../contollers/branch.controller.js";
@@ -57,6 +59,7 @@ router.post('/branches', protect, organizationAdminOnly, createBranchValidators,
 router.put('/branches/:branchId', protect, authorize('admin', 'user', 'employee', 'receptionist'), updateBranchValidators, validate, updateBranch)
 router.post('/branches/:branchId/gates', protect, authorize('admin', 'user', 'employee', 'receptionist'), addGateValidators, validate, addGate)
 router.put('/branches/:branchId/gates/:gateId', protect, authorize('admin', 'user', 'employee', 'receptionist'), updateGateValidators, validate, updateGate)
+router.delete('/branches/:branchId/gates/:gateId', protect, authorize('admin', 'user', 'employee', 'receptionist'), deleteGateValidators, validate, deleteGate)
 router.post('/branches/:branchId/members', protect, authorize('admin', 'user', 'employee', 'receptionist'), assignMemberValidators, validate, assignBranchMember)
 router.post('/branches/:branchId/manager', protect, organizationAdminOnly, createBranchManagerValidators, validate, createBranchManager)
 router.get('/branches/:branchId/manager-candidates', protect, organizationAdminOnly, branchManagerCandidatesValidators, validate, listBranchManagerCandidates)

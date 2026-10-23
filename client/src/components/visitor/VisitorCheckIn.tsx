@@ -58,10 +58,11 @@ function VisitorCheckInContent({
       <div
         className="
         relative z-10
-        flex min-h-[80vh] w-full max-w-xl flex-col
+        flex w-full max-w-xl flex-col
         overflow-hidden rounded-2xl border border-gray-200
         bg-white shadow-2xl
     "
+        style={{ minHeight: phase === "form" ? undefined : "80vh" }}
       >
         <div className="flex h-full flex-col">
           <div

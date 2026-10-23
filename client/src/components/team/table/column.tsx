@@ -9,7 +9,7 @@ import TeamActionsCell from "./TeamActionsCell";
 
 type TeamTableMeta = {
   departments?: { id: string; name: string }[];
-  branches?: { id: string; name: string; is_active: boolean }[];
+  branches?: { id: string; name: string; is_active: boolean; gates: { id: string; name: string; is_active: boolean }[] }[];
 };
 
 const ROLE_LABELS: Record<string, string> = {
@@ -147,27 +147,39 @@ export const teamColumns: ColumnDef<Employee, unknown>[] = [
     header: ({ column, table }) => {
       const current = (column.getFilterValue() as string) || "all";
       const branches = (table.options.meta as TeamTableMeta | undefined)?.branches || [];
-      return <ColumnFilterMenu label="Branch(es)" value={current} options={[
+      return <ColumnFilterMenu label="Branch / gate" value={current} options={[
         { value: "all", label: "All branches" },
         ...branches.map((branch) => ({ value: branch.id, label: `${branch.name}${branch.is_active ? "" : " (Archived)"}` })),
       ]} onValueChange={(value) => column.setFilterValue(value === "all" ? undefined : value)} contentClassName="w-52" />;
     },
-    cell: ({ row }) => {
+    cell: ({ row, table }) => {
       const member = row.original;
       if (member.role === "admin") {
         return <Badge className="border-0 bg-maroon/10 text-maroon text-xs font-medium">All branches</Badge>;
       }
-      const branchNames = member.branch_names ?? [];
-      if (branchNames.length === 0) {
+      const assignments = member.branch_assignments ?? [];
+      if (assignments.length === 0) {
+        const branchNames = member.branch_names ?? [];
+        if (branchNames.length) return <div className="flex min-w-32 flex-wrap gap-1">{branchNames.map((name) => <Badge key={name} className="border-0 bg-gray-100 text-gray-700 text-xs font-medium">{name}</Badge>)}</div>;
         return <span className="text-xs text-gray-400">Unassigned</span>;
       }
+      const branches = (table.options.meta as TeamTableMeta | undefined)?.branches ?? [];
       return (
-        <div className="flex min-w-32 flex-wrap gap-1">
-          {branchNames.map((name) => (
-            <Badge key={name} className="border-0 bg-gray-100 text-gray-700 text-xs font-medium">
-              {name}
-            </Badge>
-          ))}
+        <div className="min-w-40 space-y-1.5">
+          {assignments.map((assignment) => {
+            const branch = branches.find((item) => item.id === assignment.branch_id);
+            const gateNames = branch?.gates
+              .filter((gate) => assignment.gate_ids.includes(gate.id))
+              .map((gate) => gate.name) ?? [];
+            return <div key={assignment.branch_id} className="flex flex-col items-start gap-0.5">
+              <Badge className={`border-0 text-xs font-medium ${assignment.access_role === "branch_admin" ? "bg-maroon/10 text-maroon" : "bg-gray-100 text-gray-700"}`}>
+                {assignment.branch_name}{assignment.access_role === "branch_admin" ? " · Manager" : ""}
+              </Badge>
+              {assignment.access_role !== "branch_admin" && <span className="pl-1 text-[11px] text-gray-500">
+                {gateNames.length ? `Usual gate${gateNames.length > 1 ? "s" : ""}: ${gateNames.join(", ")}` : "No usual gate"}
+              </span>}
+            </div>;
+          })}
         </div>
       );
     },
