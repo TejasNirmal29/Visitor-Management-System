@@ -309,9 +309,8 @@ export const addPlanValidator = [
     .withMessage("Storage must be a positive integer (GB)"),
 
   body("price")
-    .optional()
-    .isFloat({ min: 0 })
-    .withMessage("Price must be a valid number"),
+    .isFloat({ min: 1, max: 42949672.95 })
+    .withMessage("Price must be at least ₹1 and within Razorpay’s supported amount range"),
 
   body("list_price")
     .optional({ nullable: true })
@@ -480,8 +479,13 @@ export const editPlanValidator = [
 
   body("price")
     .optional()
-    .isFloat({ min: 0 })
-    .withMessage("Price must be a valid number"),
+    .isFloat({ min: 1, max: 42949672.95 })
+    .withMessage("Price must be at least ₹1 and within Razorpay’s supported amount range"),
+
+  body("razorpay_plan_id")
+    .optional({ nullable: true, checkFalsy: true })
+    .matches(/^plan_[A-Za-z0-9]+$/)
+    .withMessage("Enter a valid Razorpay plan ID"),
 
   body("list_price")
     .optional({ nullable: true })

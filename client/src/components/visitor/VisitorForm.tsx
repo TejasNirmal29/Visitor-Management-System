@@ -11,9 +11,8 @@ import {
   ArrowRight,
   ArrowLeft,
   Check,
-  // CalendarCheck,
+  MapPin,
   // Clock,
-  // MapPin,
   // Clock3,
   // CalendarIcon,
   QrCode,
@@ -27,17 +26,19 @@ import {
   useVisitorCheckInMutation,
   useVisitorSendOtpMutation,
   useVisitorVerifyOtpMutation,
+  useGetPublicCheckInBranchesQuery,
+  useSearchPublicBranchHostsQuery,
+  type ExistingVisitorProfile,
 } from "@/lib/features/visitor-check-in/visitorApi";
 import type { LucideIcon } from "lucide-react";
 import { visitorSchema } from "@/schema/visitorSchema";
-import { useSearchEmployeesQuery } from "@/lib/features/employee/employeeApi";
 import EmployeeSearchSelect from "../EmployeeSearchSelect";
 import OTPVerification from "../OTPVerification";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { notify as toast } from "@/lib/utils/toasts";
 import type { SearchEmployee } from "@/lib/features/employee/employeeApi";
-import type { ExistingVisitorProfile } from "@/lib/features/visitor-check-in/visitorApi";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 
 type VisitorFormValues = z.infer<typeof visitorSchema>;
 //
@@ -61,7 +62,7 @@ interface VisitorFormProps {
 function SectionHeader({ icon, heading, description }: SectionHeaderItem) {
   const Icon = icon;
   return (
-    <div className="mb-6 flex items-start gap-3">
+    <div className="mb-4 flex items-start gap-3">
       <div
         className={`flex h-10 w-10 md:w-10 items-center justify-center rounded-full bg-maroon shadow-lg`}
       >
@@ -80,7 +81,7 @@ function SectionHeader({ icon, heading, description }: SectionHeaderItem) {
 }
 
 const steps = [
-  { title: "Whom to Meet", subtitle: "Choose department & employee" },
+  { title: "Location & host", subtitle: "Choose branch, gate, and host" },
   { title: "Personal", subtitle: "Your contact information" },
   { title: "Company", subtitle: "Organization details" },
   { title: "Additional", subtitle: "Laptop & vehicle info" },
@@ -94,7 +95,10 @@ export default function VisitorForm({
   capturedFile,
 }: VisitorFormProps) {
   const user = useSelector(selectUser);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(-1);
+  const [visitorType, setVisitorType] = useState<"new" | "returning" | null>(null);
+  const [branchId, setBranchId] = useState("");
+  const [gateId, setGateId] = useState("");
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [selectedEmployee, setSelectedEmployee] = useState<SearchEmployee | null>(null);
   const [isOtherHost, setIsOtherHost] = useState(false);
@@ -110,6 +114,8 @@ export default function VisitorForm({
   const [visitorResendLoading, setVisitorResendLoading] = useState(false);
   const [visitorResendTimer, setVisitorResendTimer] = useState(30);
   const submitLock = useRef(false);
+  const isReturningLookup = visitorType === "returning";
+  const isReturningProfileFlow = visitorType === "returning" && returningVisitorFound;
 
   const {
     register,
@@ -150,16 +156,36 @@ export default function VisitorForm({
   const visitorEmail = useWatch({ control, name: "email" });
   // const watchedDepartment = watch("department_id");
 
-  const { data, isLoading } = useSearchEmployeesQuery({
-    search: debounced,
-    slug
+  const { data: branchResponse, isLoading: branchesLoading, isError: branchesError } =
+    useGetPublicCheckInBranchesQuery(slug);
+  const branches = branchResponse?.data ?? [];
+  const currentBranch = branches.find((branch) => branch.id === branchId);
+  const gates = currentBranch?.gates ?? [];
+  const { data, isLoading } = useSearchPublicBranchHostsQuery({
+    search: debounced.trim(),
+    slug,
+    branchId,
   }, {
-    skip: !debounced.trim(),
+    skip: !branchId || debounced.trim().length < 2,
   });
 
   //   console.log(data);
 
   const employees = data?.data || [];
+
+  useEffect(() => {
+    if (branches.length && !branches.some((branch) => branch.id === branchId)) {
+      setBranchId(branches[0].id);
+    }
+  }, [branchId, branches]);
+
+  useEffect(() => {
+    if (gates.length && !gates.some((gate) => gate.id === gateId)) {
+      setGateId(gates[0].id);
+    } else if (!gates.length && gateId) {
+      setGateId("");
+    }
+  }, [gateId, gates]);
 
   const [checkInVisitor, { isLoading: isCheckingIn }] = useVisitorCheckInMutation();
   const [sendVisitorOtp, { isLoading: sendVisitorOtpLoading }] =
@@ -178,12 +204,25 @@ export default function VisitorForm({
   }, [employeeSearch, selectedEmployee, isOtherHost]);
   // ── Navigation ────────────────────────────────────────────────────────────
   const nextStep = async () => {
+    if (step === 0) {
+      if (!branchId) {
+        toast.error("Choose the branch where you are checking in.");
+        return;
+      }
+      if (gates.length > 0 && !gateId) {
+        toast.error("Choose the gate where you are checking in.");
+        return;
+      }
+    }
+
     const fieldMap: Record<number, (keyof VisitorFormValues)[]> = {
       0: isOtherHost
         ? ["employee_id", "purpose", "other_person_name", "other_person_phone", "other_person_email"]
         : ["employee_id", "purpose"],
-      1: ["first_name", "last_name", "phone", "email"],
-      2: ["company"],
+      1: isReturningLookup ? ["email"] : ["first_name", "last_name", "phone", "email"],
+      2: isReturningProfileFlow
+        ? ["first_name", "last_name", "phone", "company"]
+        : ["company"],
     };
 
     const fields = fieldMap[step];
@@ -196,15 +235,18 @@ export default function VisitorForm({
       return;
     }
 
-    if (step === 1 && returningVisitorFound && !returningProfileConfirmed) {
+    if (step === 1 && isReturningProfileFlow && !returningProfileConfirmed) {
       toast.error("Confirm that the saved visitor profile belongs to you before continuing.");
       return;
     }
 
-    // Company is the only required profile field after email verification.
-    // Skip that page when a verified returning profile already has it.
-    if (step === 1 && returningVisitorFound && !updateReturningProfile && getValues("company").trim()) {
-      setStep(3);
+    if (step === 1 && isReturningProfileFlow && existingVisitor) {
+      setValue("first_name", existingVisitor.first_name, { shouldValidate: true });
+      setValue("last_name", existingVisitor.last_name, { shouldValidate: true });
+      setValue("phone", existingVisitor.phone, { shouldValidate: true });
+      setValue("position", existingVisitor.position || "", { shouldValidate: true });
+      setValue("company", existingVisitor.company || "", { shouldValidate: true });
+      setStep(2);
       return;
     }
 
@@ -250,7 +292,8 @@ export default function VisitorForm({
       formData.append("last_name", data.last_name);
       formData.append("email", data.email);
       formData.append("phone", data.phone);
-      formData.append("visitor_otp", visitorOtp.join(""));
+      formData.append("branch_id", branchId);
+      if (gateId) formData.append("gate_id", gateId);
       formData.append("company", data.company || "");
       formData.append("position", data.position || "");
       formData.append("purpose", data.purpose || "");
@@ -306,9 +349,27 @@ export default function VisitorForm({
       if (profileUpdated) toast.success("Your saved visitor profile was updated.");
 
       reset();
-      setStep(0);
+      setStep(-1);
+      setVisitorType(null);
+      setVisitorEmailVerified(false);
+      setReturningVisitorFound(false);
+      setExistingVisitor(null);
+      setReturningProfileConfirmed(false);
+      setUpdateReturningProfile(false);
       setPhase("done");
-    } catch {
+    } catch (error) {
+      const message = error && typeof error === "object" && "data" in error
+        ? String((error as { data?: { message?: string } }).data?.message ?? "")
+        : "";
+      if (message.toLowerCase().includes("email verification expired")) {
+        setVisitorEmailVerified(false);
+        setVisitorOtpSent(false);
+        setVisitorOtp(["", "", "", "", "", ""]);
+        setVisitorResendTimer(0);
+        setStep(1);
+        toast.error(`${message} Your entered details and photo are still here.`);
+        return;
+      }
       toast.error("Unable to complete check-in. Verify the details and try again.");
     } finally {
       submitLock.current = false;
@@ -340,14 +401,19 @@ export default function VisitorForm({
     if (!email) return;
 
     try {
-      const result = await verifyVisitorOtp({ email, otp: visitorOtp.join(""), slug }).unwrap();
-      const saved = result.data?.existingVisitor;
-      if (saved) {
-        setValue("first_name", saved.first_name, { shouldValidate: true });
-        setValue("last_name", saved.last_name, { shouldValidate: true });
-        setValue("phone", saved.phone, { shouldValidate: true });
-        setValue("position", saved.position || "", { shouldValidate: true });
-        setValue("company", saved.company || "", { shouldValidate: true });
+      const lookupExistingProfile = visitorType === "returning";
+      const result = await verifyVisitorOtp({
+        email,
+        otp: visitorOtp.join(""),
+        slug,
+        lookup_existing_profile: lookupExistingProfile,
+      }).unwrap();
+      const saved = lookupExistingProfile ? result.data?.existingVisitor : null;
+      if (lookupExistingProfile) {
+        if (!saved) {
+          setVisitorType("new");
+          toast.success("No saved profile was found. Continue by entering your details.");
+        }
       }
       // Equipment and vehicle declarations apply to this visit; a previous
       // check-in's choices must never silently carry over.
@@ -358,13 +424,18 @@ export default function VisitorForm({
       setValue("is_vehicle", false);
       setValue("vehicle_no", "");
       setExistingVisitor(saved || null);
-      // Email OTP verification confirms ownership of the saved visitor profile.
-      // Reuse its saved phone and allow the visitor to continue with a new appointment.
-      setReturningProfileConfirmed(Boolean(saved));
+      // Require explicit confirmation before revealing saved details on the next step.
+      setReturningProfileConfirmed(false);
       setUpdateReturningProfile(false);
       setReturningVisitorFound(Boolean(saved));
       setVisitorEmailVerified(true);
-      toast.success(saved ? "Email verified. Your saved visitor details are ready." : "Email verified.");
+      if (lookupExistingProfile && saved) {
+        toast.success("Email verified. Confirm the matching profile to continue.");
+      } else if (!lookupExistingProfile) {
+        toast.success("Email verified. Enter your personal details to continue.");
+      } else {
+        toast.success("Email verified.");
+      }
     } catch {
       toast.error("The code is invalid or expired. Check it or request a new code.");
     }
@@ -410,15 +481,50 @@ export default function VisitorForm({
   }, [visitorOtpSent, visitorResendTimer]);
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-3xl flex-col">
+    <div className="mx-auto w-full max-w-3xl">
       <form
-        className="flex min-h-full flex-col"
+        className="flex flex-col"
         onKeyDown={(e) => {
           if (e.key === "Enter") e.preventDefault();
         }}
       >
-        <div className="flex-1 flex items-center justify-center">
+        <div className="flex items-start justify-center">
           <AnimatePresence mode="wait">
+            {step === -1 && (
+              <motion.div
+                key="visitor-type"
+                initial={{ opacity: 0, x: 40 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -40 }}
+                transition={{ duration: 0.25 }}
+                className="w-full rounded-xl border bg-card p-4 shadow-sm md:p-6"
+              >
+                <SectionHeader
+                  icon={User}
+                  heading="Welcome"
+                  description="Have you visited this organization before?"
+                  color="bg-gradient-to-br from-[#8b1a30] to-[#6b1223]"
+                />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => { setVisitorType("new"); setStep(0); }}
+                    className="rounded-lg border p-4 text-left transition hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <strong className="block">I’m a new visitor</strong>
+                    <span className="mt-1 block text-sm text-muted-foreground">Enter your details for your first visit.</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setVisitorType("returning"); setStep(0); }}
+                    className="rounded-lg border p-4 text-left transition hover:border-primary hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <strong className="block">I’ve visited before</strong>
+                    <span className="mt-1 block text-sm text-muted-foreground">Verify your email to fill in your saved details.</span>
+                  </button>
+                </div>
+              </motion.div>
+            )}
             {/* STEP 0 — Whom to Meet */}
             {step === 0 && (
               <motion.div
@@ -429,46 +535,99 @@ export default function VisitorForm({
                 transition={{ duration: 0.25 }}
                 className="
     w-full
-    min-h-[250px]
     rounded-xl border bg-card
     p-4 md:p-6
     shadow-sm
 "
               >
                 <SectionHeader
-                  icon={User}
+                  icon={MapPin}
                   heading="Whom to Meet & Purpose"
-                  description="Select the person to meet and purpose of the meet"
+                  description="Select the visit location and host"
                   color="bg-gradient-to-br from-[#8b1a30] to-[#6b1223]"
                 />
 
-                <EmployeeSearchSelect<VisitorFormValues>
-                  employees={employees}
-                  isLoading={isLoading}
-                  setValue={setValue}
-                  employeeSearch={employeeSearch}
-                  setEmployeeSearch={setEmployeeSearch}
-                  selectedEmployee={selectedEmployee}
-                  setSelectedEmployee={setSelectedEmployee}
-                  debounced={debounced}
-                  setDebounced={setDebounced}
-                  errorMsg={errors?.employee_id?.message ?? null}
-                  onSelectOther={setIsOtherHost}
-                />
+                <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                  {branches.length > 0 ? <div className="space-y-1.5">
+                    <label className="text-sm font-medium">Branch <span className="text-destructive">*</span></label>
+                    <SearchableSelect
+                      value={branchId}
+                      options={branches.map((branch) => ({
+                        value: branch.id,
+                        label: branch.name,
+                        description: [branch.city, branch.state].filter(Boolean).join(", ") || undefined,
+                      }))}
+                      onValueChange={(value) => {
+                        setBranchId(value);
+                        setGateId("");
+                        setSelectedEmployee(null);
+                        setEmployeeSearch("");
+                        setDebounced("");
+                        setValue("employee_id", "", { shouldValidate: true });
+                      }}
+                      placeholder={branchesLoading ? "Loading branches…" : "Choose a branch"}
+                      searchPlaceholder="Search branches…"
+                      emptyMessage="No active branches are available."
+                      ariaLabel="Choose check-in branch"
+                      disabled={branchesLoading || branches.length === 0}
+                    />
+                    {branchesError && <p role="alert" className="text-xs text-destructive">Could not load branches. Refresh this page or ask reception for help.</p>}
+                  </div> : branchesError ? <p role="alert" className="text-sm text-destructive sm:col-span-2">Could not load branches. Refresh this page or ask reception for help.</p> : !branchesLoading ? <p role="alert" className="text-sm text-destructive sm:col-span-2">This organization has no active branches set up for check-in yet.</p> : null}
+                  {gates.length > 0 && <div className="space-y-1.5">
+                    <label className="text-sm font-medium">Gate {gates.length > 0 && <span className="text-destructive">*</span>}</label>
+                    <SearchableSelect
+                      value={gateId}
+                      options={gates.map((gate) => ({ value: gate.id, label: gate.name }))}
+                      onValueChange={setGateId}
+                      placeholder={gates.length ? "Choose a gate" : "No gates configured"}
+                      searchPlaceholder="Search gates…"
+                      emptyMessage="No active gates are available for this branch."
+                      ariaLabel="Choose check-in gate"
+                      disabled={!branchId || gates.length === 0}
+                    />
+                  </div>}
+                </div>
 
+                <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
+                  <div className="space-y-1.5">
+                    <label className="text-sm font-medium">Host <span className="text-destructive">*</span></label>
+                    <EmployeeSearchSelect<VisitorFormValues>
+                      employees={employees}
+                      isLoading={isLoading}
+                      setValue={setValue}
+                      employeeSearch={employeeSearch}
+                      setEmployeeSearch={setEmployeeSearch}
+                      selectedEmployee={selectedEmployee}
+                      setSelectedEmployee={setSelectedEmployee}
+                      selectedOther={isOtherHost}
+                      debounced={debounced}
+                      setDebounced={setDebounced}
+                      errorMsg={errors?.employee_id?.message ?? null}
+                      onSelectOther={setIsOtherHost}
+                      placeholder="Search by name or email"
+                    />
+                  </div>
+                  <CustomInputField<VisitorFormValues>
+                    name="purpose"
+                    label="Purpose of visit"
+                    placeholder="e.g. Project meeting"
+                    control={control}
+                    required={false}
+                  />
+                </div>
                 {isOtherHost && (
-                  <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                     <CustomInputField<VisitorFormValues>
                       name="other_person_name"
                       label="Person to meet"
-                      placeholder="Enter the person's name"
+                      placeholder="Name"
                       control={control}
                       rules={{ required: "Enter the name of the person you are meeting." }}
                     />
                     <CustomInputField<VisitorFormValues>
                       name="other_person_phone"
                       label="Phone"
-                      placeholder="Enter their phone number"
+                      placeholder="Phone number"
                       type="tel"
                       control={control}
                       rules={{ required: "Enter the person's phone number." }}
@@ -476,7 +635,7 @@ export default function VisitorForm({
                     <CustomInputField<VisitorFormValues>
                       name="other_person_email"
                       label="Email"
-                      placeholder="Enter their email address"
+                      placeholder="Email address"
                       type="email"
                       control={control}
                       required={false}
@@ -486,16 +645,6 @@ export default function VisitorForm({
                     />
                   </div>
                 )}
-
-                <div className="mt-4">
-                  <CustomInputField<VisitorFormValues>
-                    name="purpose"
-                    label="Purpose of visit"
-                    placeholder="Meeting with local clients"
-                    control={control}
-                    required={false}
-                  />
-                </div>
               </motion.div>
             )}
 
@@ -509,7 +658,6 @@ export default function VisitorForm({
                 transition={{ duration: 0.25 }}
                 className="
     w-full
-    min-h-[250px]
     rounded-xl border bg-card
     p-4 md:p-6
     shadow-sm
@@ -517,60 +665,58 @@ export default function VisitorForm({
               >
                 <SectionHeader
                   icon={User}
-                  heading="Personal Information"
-                  description="Enter your personal contact details"
+                  heading={isReturningLookup ? "Verify your saved profile" : "Personal Information"}
+                  description={isReturningLookup ? "Verify your email, then confirm the matching visitor profile" : "Enter your personal contact details"}
                   color="bg-cyan-700"
                 />
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {!isReturningLookup && <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <CustomInputField<VisitorFormValues>
                     name="first_name"
                     label="First Name"
                     placeholder="Rahul"
                     control={control}
-                    disabled={returningVisitorFound && !updateReturningProfile}
                   />
                   <CustomInputField<VisitorFormValues>
                     name="last_name"
                     label="Last Name"
                     placeholder="Sharma"
                     control={control}
-                    disabled={returningVisitorFound && !updateReturningProfile}
                   />
-                </div>
-                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <CustomInputField<VisitorFormValues>
+                </div>}
+                <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${isReturningLookup ? "" : "mt-3"}`}>
+                  {!isReturningLookup && <CustomInputField<VisitorFormValues>
                     name="phone"
                     label="Phone Number"
                     placeholder="+91 9876543210"
                     control={control}
-                    disabled={returningVisitorFound && !updateReturningProfile}
-                  />
-                  <CustomInputField<VisitorFormValues>
-                    name="email"
-                    type="email"
-                    label="Email Address"
-                    placeholder="rahul@gmail.com"
-                    control={control}
-                    onChange={() => {
-                      setVisitorOtp(["", "", "", "", "", ""]);
-                      setVisitorOtpSent(false);
-                      setVisitorEmailVerified(false);
-                      if (returningVisitorFound) {
-                        setValue("first_name", "");
-                        setValue("last_name", "");
-                        setValue("phone", "");
-                        setValue("company", "");
-                        setValue("position", "");
-                        setExistingVisitor(null);
-                      }
-                      setReturningProfileConfirmed(false);
-                      setUpdateReturningProfile(false);
-                      setReturningVisitorFound(false);
-                      setVisitorResendTimer(30);
-                    }}
-                  />
-
-                  <div className="mt-4">
+                  />}
+                  <div className={`flex min-w-0 items-start gap-2 ${isReturningLookup ? "sm:col-span-2" : ""}`}>
+                    <CustomInputField<VisitorFormValues>
+                      name="email"
+                      type="email"
+                      label="Email Address"
+                      placeholder="rahul@gmail.com"
+                      control={control}
+                      className="min-w-0 flex-1"
+                      onChange={() => {
+                        const hadMatchedProfile = returningVisitorFound || existingVisitor !== null;
+                        setVisitorOtp(["", "", "", "", "", ""]);
+                        setVisitorOtpSent(false);
+                        setVisitorEmailVerified(false);
+                        if (hadMatchedProfile) {
+                          setValue("first_name", "");
+                          setValue("last_name", "");
+                          setValue("phone", "");
+                          setValue("company", "");
+                          setValue("position", "");
+                          setExistingVisitor(null);
+                        }
+                        setReturningProfileConfirmed(false);
+                        setUpdateReturningProfile(false);
+                        setReturningVisitorFound(false);
+                        setVisitorResendTimer(30);
+                      }}
+                    />
                     {!visitorEmailVerified && !visitorOtpSent ? (
                       <Button
                         type="button"
@@ -580,27 +726,27 @@ export default function VisitorForm({
                           !!errors.email ||
                           sendVisitorOtpLoading
                         }
-                        className="bg-maroon hover:bg-maroon-dark"
+                        className="mt-6 h-9 shrink-0 bg-maroon px-3 hover:bg-maroon-dark"
                       >
                         {sendVisitorOtpLoading
-                          ? "Sending OTP..."
-                          : "Verify Email"}
+                          ? "Sending…"
+                          : "Verify"}
                       </Button>
                     ) : visitorEmailVerified ? (
-                      <div role="status" className="text-sm font-medium text-success">
-                        ✓ Email verified{returningVisitorFound ? " · Saved details filled in" : ""}
+                      <div role="status" className="mt-6 flex h-9 shrink-0 items-center text-xs font-medium text-success">
+                        ✓ Verified
                       </div>
                     ) : null}
                   </div>
                 </div>
 
-                {returningVisitorFound && existingVisitor && (
+                {isReturningProfileFlow && existingVisitor && visitorEmailVerified && (
                   <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3" aria-label="Saved visitor profile">
-                    <p className="text-sm font-semibold text-blue-950">Returning visitor profile found</p>
+                    <p className="text-sm font-semibold text-blue-950">We found a matching visitor profile</p>
                     <p className="mt-1 text-sm text-blue-900">
                       {existingVisitor.first_name} {existingVisitor.last_name} · {existingVisitor.phone.replace(/\d(?=\d{4})/g, "•")}
                     </p>
-                    <p className="mt-1 text-xs text-blue-800">Your saved name and phone are reused. Equipment details are specific to this visit. Select the update option only if you want verified profile details changed.</p>
+                    <p className="mt-1 text-xs text-blue-800">Confirm this is your profile. Your saved details will appear on the next step.</p>
                     <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-blue-950">
                       <input
                         type="checkbox"
@@ -608,28 +754,17 @@ export default function VisitorForm({
                         onChange={(event) => setReturningProfileConfirmed(event.target.checked)}
                         className="mt-1 size-4 accent-primary"
                       />
-                      <span>I confirm this saved visitor profile is mine.</span>
-                    </label>
-                    <label className="mt-2 flex cursor-pointer items-start gap-2 text-sm text-blue-950">
-                      <input
-                        type="checkbox"
-                        checked={updateReturningProfile}
-                        onChange={(event) => setUpdateReturningProfile(event.target.checked)}
-                        className="mt-1 size-4 accent-primary"
-                      />
-                      <span>Update my saved name, phone, company and position with the details I submit.</span>
+                      <span>This is my saved visitor profile.</span>
                     </label>
                   </div>
                 )}
 
                 {visitorOtpSent && !visitorEmailVerified && (
-                  <div className=" rounded-2xl border bg-white p-5 space-y-5">
-                    <div>
-                      <h3 className="text-center sm:text-start font-semibold text-lg">
-                        Verify Email OTP
-                      </h3>
+                  <div className="mt-3 rounded-xl border bg-white p-3 sm:p-4">
+                    <div className="mb-3">
+                      <h3 className="font-semibold">Verify your email</h3>
 
-                      <p className="text-center sm:text-start text-sm text-muted-foreground">
+                      <p className="mt-1 text-sm text-muted-foreground">
                         Enter the six-digit code sent to your email. Check your spam folder if it is missing.
                       </p>
                     </div>
@@ -642,6 +777,7 @@ export default function VisitorForm({
                       resendTimer={visitorResendTimer}
                       handleVerifyOtp={handleVerifyVisitorOtp}
                       handleResendOtp={handleResendVisitorOtp}
+                      className="mt-3"
                     />
                   </div>
                 )}
@@ -658,18 +794,47 @@ export default function VisitorForm({
                 transition={{ duration: 0.25 }}
                 className="
     w-full
-    min-h-[250px]
     rounded-xl border bg-card
     p-4 md:p-6
     shadow-sm
 "
               >
                 <SectionHeader
-                  icon={Building2}
-                  heading="Company Information"
-                  description="Tell us about your organization"
+                  icon={isReturningProfileFlow ? User : Building2}
+                  heading={isReturningProfileFlow ? "Your visitor details" : "Company Information"}
+                  description={isReturningProfileFlow ? "Review your saved details for this visit" : "Tell us about your organization"}
                   color="bg-indigo-700"
                 />
+                {isReturningProfileFlow && (
+                  <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <CustomInputField<VisitorFormValues>
+                      name="first_name"
+                      label="First Name"
+                      placeholder="Rahul"
+                      control={control}
+                    />
+                    <CustomInputField<VisitorFormValues>
+                      name="last_name"
+                      label="Last Name"
+                      placeholder="Sharma"
+                      control={control}
+                    />
+                    <CustomInputField<VisitorFormValues>
+                      name="phone"
+                      label="Phone Number"
+                      placeholder="+91 9876543210"
+                      control={control}
+                    />
+                    <CustomInputField<VisitorFormValues>
+                      name="email"
+                      type="email"
+                      label="Email Address"
+                      placeholder="rahul@gmail.com"
+                      control={control}
+                      disabled
+                    />
+                  </div>
+                )}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <CustomInputField<VisitorFormValues>
                     name="company"
@@ -686,6 +851,17 @@ export default function VisitorForm({
                     required={false}
                   />
                 </div>
+                {isReturningProfileFlow && (
+                  <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-lg border bg-muted/30 p-3 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={updateReturningProfile}
+                      onChange={(event) => setUpdateReturningProfile(event.target.checked)}
+                      className="mt-0.5 size-4 accent-primary"
+                    />
+                    <span>Save changes to my visitor profile for future visits.</span>
+                  </label>
+                )}
               </motion.div>
             )}
 
@@ -704,7 +880,6 @@ export default function VisitorForm({
                 <div
                   className="
     w-full
-    min-h-[250px]
     rounded-xl border bg-card
     p-4 md:p-6
     shadow-sm
@@ -841,8 +1016,18 @@ export default function VisitorForm({
         </div>
 
         {/* ── Navigation bar ───────────────────────────────────────────── */}
-        <div className="mt-auto pt-8 flex items-center justify-between">
-          {step === 0 ? (
+        <div className="mt-6 flex items-center justify-between">
+          {step < 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setPhase("camera")}
+              className="min-h-10 rounded-lg border-border px-4 text-foreground hover:bg-muted"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Photo
+            </Button>
+          ) : step === 0 ? (
             <Button
               type="button"
               variant="outline"
@@ -866,16 +1051,20 @@ export default function VisitorForm({
             </Button>
           )}
 
-          {step !== steps.length - 1 ? (
+          {step < 0 ? null : step !== steps.length - 1 ? (
             /* ✅ type="button" — cannot trigger form submission */
-            <Button
+              <Button
               type="button"
               onClick={nextStep}
               disabled={step === 1 && (!visitorEmailVerified || (returningVisitorFound && !returningProfileConfirmed))}
-              className="min-h-10 bg-maroon text-white shadow-sm hover:bg-maroon-dark"
+              className="min-h-10 bg-maroon text-white shadow-sm hover:bg-maroon-dark disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
             >
               <ArrowRight className="h-4 w-4" />
-              Continue
+              {step === 1 && !visitorEmailVerified
+                ? "Verify email first"
+                : step === 1 && returningVisitorFound && !returningProfileConfirmed
+                  ? "Confirm profile to continue"
+                  : "Continue"}
             </Button>
           ) : (
             /*

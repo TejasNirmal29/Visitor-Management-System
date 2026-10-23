@@ -1,4 +1,5 @@
 import express from "express";
+import rateLimit from "express-rate-limit";
 
 import { protect } from "../middlewares/authmiddleware.js";
 
@@ -13,6 +14,9 @@ import {
     loginUser,
     logoutUser,
     revokeSessions,
+    listSessions,
+    revokeDeviceSession,
+    logoutAllDevices,
     changePassword,
     updateMe,
     sendOtp,verifyOtp,
@@ -36,8 +40,29 @@ import {
     setAuthWaysValidation,
     updateMeValidation,
 } from "../validations/authValidations.js";
+import { getCheckoutPlans, createSignupCheckout, verifySignupPayment } from "../contollers/saasSignup.controller.js";
+import { startSignupCheckoutValidation, verifySignupPaymentValidation } from "../validations/saasSignupValidations.js";
+
+const signupCheckoutLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: "Too many signup attempts. Try again in a few minutes." },
+});
+const signupVerifyLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: "Too many payment verification attempts. Try again later." },
+});
 
 const router = express.Router();
+
+router.get("/signup/plans", getCheckoutPlans);
+router.post("/signup/checkout", signupCheckoutLimiter, startSignupCheckoutValidation, validate, createSignupCheckout);
+router.post("/signup/verify", signupVerifyLimiter, verifySignupPaymentValidation, validate, verifySignupPayment);
 
 router.get("/me", protect, getMe)
 router.post(
@@ -50,6 +75,9 @@ router.post(
 );
 router.post("/signin", loginValidation, validate, loginUser)
 router.post("/signout", protect, logoutUser);
+router.get("/sessions", protect, listSessions);
+router.delete("/sessions/:sessionId", protect, revokeDeviceSession);
+router.post("/sessions/logout-all", protect, logoutAllDevices);
 router.post("/sessions/revoke", protect, revokeSessions);
 router.post("/change-password", protect, changePassValidation, validate, changePassword)
 router.put(

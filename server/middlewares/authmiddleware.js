@@ -22,6 +22,12 @@ const protect = asyncHandler(async (req, res, next) => {
                o.is_active AS organization_is_active, o.subscription_ends_on,
                (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
                p.is_active AS plan_is_active,
+               EXISTS (
+                 SELECT 1 FROM "AuthSessions" s
+                 WHERE s.id = ${decoded.sessionId ?? null}::uuid AND s.user_id = u.id
+                   AND s.revoked_at IS NULL AND s.expires_at > now()
+                   AND s.session_version = u.session_version
+               ) AS session_active,
                branch_admin.branch_id,
                branch_admin.access_role AS branch_access_role,
                branch_admin.name AS branch_name
@@ -45,6 +51,15 @@ const protect = asyncHandler(async (req, res, next) => {
   if (Number(decoded.sessionVersion ?? 0) !== Number(users[0].session_version ?? 0)) {
     throw new ApiError(401, "Session has been revoked. Please sign in again.");
   }
+  if (!decoded.sessionId || !users[0].session_active) {
+    throw new ApiError(401, "This device session has ended. Please sign in again.");
+  }
+
+  await sql`
+    UPDATE "AuthSessions" SET last_seen_at = now()
+    WHERE id = ${decoded.sessionId}::uuid AND user_id = ${decoded.id}
+      AND last_seen_at < now() - interval '5 minutes'
+  `;
 
   if (users[0].organization_id && (!users[0].organization_is_active || !users[0].plan_is_active)) {
     throw new ApiError(403, "Organization access is unavailable");
@@ -53,7 +68,7 @@ const protect = asyncHandler(async (req, res, next) => {
     throw new ApiError(403, "Organization subscription has expired");
   }
 
-  req.user = users[0];
+  req.user = { ...users[0], session_id: decoded.sessionId };
   // if (users[0].user_status !== "active") {
   //   throw new ApiError(403, "Account is inactive");
   // }
@@ -81,6 +96,12 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
            o.is_active AS organization_is_active, o.subscription_ends_on,
            (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
            p.is_active AS plan_is_active,
+           EXISTS (
+             SELECT 1 FROM "AuthSessions" s
+             WHERE s.id = ${decoded.sessionId ?? null}::uuid AND s.user_id = u.id
+               AND s.revoked_at IS NULL AND s.expires_at > now()
+               AND s.session_version = u.session_version
+           ) AS session_active,
            branch_admin.branch_id, branch_admin.access_role AS branch_access_role,
            branch_admin.name AS branch_name
     FROM "Users" u
@@ -96,6 +117,7 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
   `;
   if (!user) return next();
   if (Number(decoded.sessionVersion ?? 0) !== Number(user.session_version ?? 0)) return next();
+  if (!decoded.sessionId || !user.session_active) return next();
   if (user.organization_id && (!user.organization_is_active || !user.plan_is_active)) {
     return next();
   }

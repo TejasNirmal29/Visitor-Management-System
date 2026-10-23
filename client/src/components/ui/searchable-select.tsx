@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 export type SearchableSelectOption = {
   value: string;
   label: string;
+  description?: string;
 };
 
 type SearchableSelectProps = {
@@ -20,6 +21,10 @@ type SearchableSelectProps = {
   disabled?: boolean;
   invalid?: boolean;
   triggerClassName?: string;
+  minContentWidth?: number;
+  onSearchChange?: (search: string) => void;
+  isLoading?: boolean;
+  loadingMessage?: string;
 };
 
 export function SearchableSelect({
@@ -33,6 +38,10 @@ export function SearchableSelect({
   disabled = false,
   invalid = false,
   triggerClassName = "",
+  minContentWidth,
+  onSearchChange,
+  isLoading = false,
+  loadingMessage = "Searching…",
 }: SearchableSelectProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -42,12 +51,17 @@ export function SearchableSelect({
   const filteredOptions = useMemo(() => {
     const query = search.trim().toLocaleLowerCase();
     if (!query) return options;
-    return options.filter((option) => option.label.toLocaleLowerCase().includes(query));
+    return options.filter((option) =>
+      `${option.label} ${option.description ?? ""}`.toLocaleLowerCase().includes(query),
+    );
   }, [options, search]);
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) setMenuWidth(triggerRef.current?.getBoundingClientRect().width);
-    else setSearch("");
+    else {
+      setSearch("");
+      onSearchChange?.("");
+    }
     setOpen(nextOpen);
   };
 
@@ -74,8 +88,11 @@ export function SearchableSelect({
       <PopoverContent
         align="start"
         sideOffset={4}
-        style={menuWidth ? { width: menuWidth } : undefined}
-        className="z-[70] gap-1 rounded-md border border-[#e8e8f0] bg-white p-1 shadow-lg"
+        style={menuWidth ? {
+          width: Math.max(menuWidth, minContentWidth ?? 0),
+          maxWidth: "calc(100vw - 2rem)",
+        } : undefined}
+        className="z-[70] max-w-[calc(100vw-2rem)] gap-1 rounded-md border border-[#e8e8f0] bg-white p-1 shadow-lg"
       >
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -83,13 +100,18 @@ export function SearchableSelect({
             autoFocus
             aria-label={searchPlaceholder}
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              const nextSearch = event.target.value;
+              setSearch(nextSearch);
+              onSearchChange?.(nextSearch);
+            }}
             placeholder={searchPlaceholder}
             className="h-8 border-0 bg-transparent pl-8 text-sm shadow-none focus-visible:ring-0"
           />
         </div>
         <div role="listbox" aria-label={ariaLabel} className="max-h-56 overflow-y-auto">
-          {filteredOptions.length ? filteredOptions.map((option) => (
+          {isLoading ? <p className="px-2 py-3 text-center text-sm text-muted-foreground">{loadingMessage}</p>
+            : filteredOptions.length ? filteredOptions.map((option) => (
             <button
               key={option.value}
               type="button"
@@ -99,10 +121,13 @@ export function SearchableSelect({
                 onValueChange(option.value);
                 handleOpenChange(false);
               }}
-              className="flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+              className={`flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none ${option.description ? "items-start" : ""}`}
             >
               <Check className={`size-4 shrink-0 ${option.value === value ? "opacity-100" : "opacity-0"}`} />
-              <span className="truncate">{option.label}</span>
+              <span className={`min-w-0 flex-1 ${option.description ? "" : "truncate"}`}>
+                <span className="block">{option.label}</span>
+                {option.description && <span className="block break-all text-xs text-muted-foreground">{option.description}</span>}
+              </span>
             </button>
           )) : <p className="px-2 py-3 text-center text-sm text-muted-foreground">{emptyMessage}</p>}
         </div>

@@ -41,7 +41,7 @@ export type BranchUser = {
   account_role: string;
 };
 
-export type BranchManagerCandidate = Pick<BranchUser, "id" | "first_name" | "last_name" | "email"> & { role: "user" | "employee" };
+export type BranchManagerCandidate = Pick<BranchUser, "id" | "first_name" | "last_name" | "email"> & { role: "user" | "employee" | "receptionist"; current_branch_name: string | null };
 export type BranchManagerAssignment = {
   user_id: string;
   branch_id: string;
@@ -84,6 +84,10 @@ export const branchApi = api.injectEndpoints({
       query: ({ branchId, gateId, body }) => ({ url: `/api/v1/admin/branches/${branchId}/gates/${gateId}`, method: "PUT", body }),
       invalidatesTags: ["Organizations"],
     }),
+    deleteBranchGate: builder.mutation<ApiResponse<null>, { branchId: string; gateId: string }>({
+      query: ({ branchId, gateId }) => ({ url: `/api/v1/admin/branches/${branchId}/gates/${gateId}`, method: "DELETE" }),
+      invalidatesTags: ["Organizations", "Visitor"],
+    }),
   assignBranchMember: builder.mutation<ApiResponse<BranchMember>, { branchId: string; user_id: string; access_role: "staff"; gate_ids?: string[] }>({
       query: ({ branchId, ...body }) => ({ url: `/api/v1/admin/branches/${branchId}/members`, method: "POST", body }),
       invalidatesTags: ["Organizations"],
@@ -110,6 +114,7 @@ export const {
   useUpdateOrganizationBranchMutation,
   useAddBranchGateMutation,
   useUpdateBranchGateMutation,
+  useDeleteBranchGateMutation,
   useAssignBranchMemberMutation,
   useRemoveBranchMemberMutation,
   useCreateBranchManagerMutation,

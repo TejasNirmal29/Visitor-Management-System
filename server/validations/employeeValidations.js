@@ -124,14 +124,16 @@ const preScheduleValidations = [
     .customSanitizer(normalizeEmail)
     .isEmail().withMessage("Enter a valid other host email address"),
 
-  body("otp_email")
-    .isString().withMessage("Verified host email is required")
+  body("visitor_otp_email")
+    .optional({ nullable: true, checkFalsy: true })
+    .isString().withMessage("Verified visitor email must be text")
     .bail()
     .customSanitizer(normalizeEmail)
-    .isEmail().withMessage("Enter a valid verified host email address"),
+    .isEmail().withMessage("Enter a valid verified visitor email address"),
 
-  body("otp")
-    .isString().withMessage("Verification code is required")
+  body("visitor_otp")
+    .optional({ nullable: true, checkFalsy: true })
+    .isString().withMessage("Visitor verification code must be text")
     .bail()
     .trim()
     .matches(/^\d{6}$/).withMessage("Enter the 6-digit verification code"),

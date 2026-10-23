@@ -12,6 +12,7 @@ const PURPOSES = new Set([
   "email_login",
   "password_reset",
   "visitor_check_in",
+  "visitor_preschedule",
   "employee_preschedule",
 ]);
 
@@ -106,7 +107,7 @@ export const verifyEmailOtp = async (
   enteredOtp,
   organizationId = null,
   purpose,
-  { consume = false, onConsumed } = {},
+  { consume = false, onConsumed, verifiedTtlSeconds = 0 } = {},
 ) => {
   const normalizedEmail = validateScope(email, purpose);
   const rawOtp = String(enteredOtp ?? "").trim();
@@ -152,6 +153,14 @@ export const verifyEmailOtp = async (
       await tx`DELETE FROM "EmailOtp" WHERE id = ${candidate.id}`;
       const value = onConsumed ? await onConsumed(tx) : undefined;
       return { status: "SUCCESS", id: candidate.id, value };
+    } else if (Number.isInteger(verifiedTtlSeconds) && verifiedTtlSeconds > 0) {
+      // After successful OTP entry, keep a short-lived one-time action grant.
+      await tx`
+        UPDATE "EmailOtp"
+        SET verified_at = NOW(),
+            expires_at = NOW() + (${verifiedTtlSeconds} * INTERVAL '1 second')
+        WHERE id = ${candidate.id}
+      `;
     } else {
       await tx`UPDATE "EmailOtp" SET verified_at = NOW() WHERE id = ${candidate.id}`;
     }
@@ -168,12 +177,41 @@ export const verifyEmailOtp = async (
 export const consumeEmailOtp = (email, otp, organizationId = null, purpose, onConsumed) =>
   verifyEmailOtp(email, otp, organizationId, purpose, { consume: true, onConsumed });
 
+/** Consume a previously verified, scoped OTP as a one-time action grant. */
+export const consumeVerifiedEmailOtp = async (email, organizationId = null, purpose, onConsumed) => {
+  const normalizedEmail = validateScope(email, purpose);
+  const result = await sql.begin(async (tx) => {
+    const [grant] = await tx`
+      SELECT id, verified_at, expires_at
+      FROM "EmailOtp"
+      WHERE lower(email) = ${normalizedEmail}
+        AND organization_id IS NOT DISTINCT FROM ${organizationId}
+        AND purpose = ${purpose}
+      FOR UPDATE
+    `;
+
+    if (!grant) return { status: "NOT_FOUND" };
+    if (new Date(grant.expires_at) <= new Date()) {
+      await tx`DELETE FROM "EmailOtp" WHERE id = ${grant.id}`;
+      return { status: "EXPIRED" };
+    }
+    if (!grant.verified_at) return { status: "NOT_VERIFIED" };
+
+    await tx`DELETE FROM "EmailOtp" WHERE id = ${grant.id}`;
+    const value = onConsumed ? await onConsumed(tx) : undefined;
+    return { status: "SUCCESS", id: grant.id, value };
+  });
+
+  if (result.status !== "SUCCESS") return null;
+  return { id: result.id, verified: true, value: result.value };
+};
+
 // Compatibility name for existing two-step UIs. The action endpoint must
 // still consume the same scoped code before making the protected change.
-export const extendEmailOtp = (email, otp, organizationId = null, purpose) =>
-  verifyEmailOtp(email, otp, organizationId, purpose);
+export const extendEmailOtp = (email, otp, organizationId = null, purpose, options = {}) =>
+  verifyEmailOtp(email, otp, organizationId, purpose, options);
 
-const TOTP_PURPOSES = new Set(["totp_login", "totp_setup", "totp_disable", "totp_revoke"]);
+const TOTP_PURPOSES = new Set(["totp_login", "totp_setup", "totp_disable", "totp_revoke", "totp_revoke_all_devices"]);
 const TOTP_MAX_ATTEMPTS = 5;
 const TOTP_LOCK_SECONDS = 5 * 60;
 const TOTP_STEP_SECONDS = 30;
@@ -201,7 +239,7 @@ export const verifyAuthenticatorOtp = async (userId, enteredOtp, purpose, onVeri
     if (user.totp_locked_until && new Date(user.totp_locked_until) > new Date()) {
       return { status: "LOCKED" };
     }
-    if ((purpose === "totp_login" || purpose === "totp_disable" || purpose === "totp_revoke") && !user.is_2fa_enabled) {
+    if ((purpose === "totp_login" || purpose === "totp_disable" || purpose === "totp_revoke" || purpose === "totp_revoke_all_devices") && !user.is_2fa_enabled) {
       return { status: "NOT_ENABLED" };
     }
     if (purpose === "totp_setup" && user.is_2fa_enabled) {

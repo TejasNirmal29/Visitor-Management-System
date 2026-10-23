@@ -28,7 +28,8 @@ CREATE TYPE public.audit_type AS ENUM (
     'change_password_failed',
     'checkin_approval_failed',
     'preschedule_failed',
-    'checkout_failed'
+    'checkout_failed',
+    'gate_deleted'
 );
 
 CREATE TYPE public.role_types AS ENUM (
@@ -59,6 +60,7 @@ CREATE TABLE public."Plans" (
     list_price numeric(10,2),
     billing_interval character varying(20) DEFAULT 'month' NOT NULL,
     trial_days integer DEFAULT 0 NOT NULL,
+    razorpay_plan_id character varying(100),
     created_at timestamp with time zone DEFAULT now(),
     is_active boolean DEFAULT true NOT NULL
 );

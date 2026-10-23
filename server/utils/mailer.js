@@ -15,6 +15,10 @@ const OTP_COPY = Object.freeze({
     subject: "Your VisitMI check-in verification code",
     action: "verify your email and continue your visitor check-in",
   },
+  visitor_preschedule: {
+    subject: "Your VisitMI appointment request verification code",
+    action: "verify your email and submit a visitor appointment request",
+  },
   employee_preschedule: {
     subject: "Your VisitMI pre-schedule verification code",
     action: "verify your email for a visitor pre-schedule",

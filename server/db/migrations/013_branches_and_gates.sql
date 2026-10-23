@@ -128,6 +128,10 @@ FROM public."Users" u
 JOIN public."Branches" b ON b.organization_id = u.organization_id
 WHERE u.organization_id IS NOT NULL
   AND lower(b.name) = 'main branch'
+  AND NOT EXISTS (
+    SELECT 1 FROM public."BranchMemberships" existing
+    WHERE existing.user_id = u.id AND existing.organization_id = u.organization_id
+  )
 ON CONFLICT (user_id, branch_id) DO NOTHING;
 
 CREATE OR REPLACE FUNCTION public.visitmi_create_default_branch()

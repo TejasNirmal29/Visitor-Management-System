@@ -36,7 +36,15 @@ export const planFormSchema = z.object({
       "Use lowercase letters, numbers, hyphens, or underscores; start with a letter",
     ),
   description: z.string().optional(),
-  price: z.coerce.number().min(0, "Price cannot be negative"),
+  razorpay_plan_id: z.string().trim().optional(),
+  price: z.coerce
+    .number()
+    .min(1, "Razorpay plans must cost at least ₹1")
+    .max(42949672.95, "Price is above Razorpay’s supported amount range")
+    .refine(
+      (price) => Math.abs(price * 100 - Math.round(price * 100)) < 0.000001,
+      "Price can have at most two decimal places",
+    ),
   list_price: optionalLimit,
   billing_interval: z.enum(["month", "year"]),
   trial_days: z.coerce.number().int().min(0, "Trial days cannot be negative").max(365),

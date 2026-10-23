@@ -42,6 +42,7 @@ export type Plan = {
   name: string;
   description: string;
   price: number;
+  razorpay_plan_id?: string | null;
   list_price: number | null;
   billing_interval: "month" | "year";
   trial_days: number;

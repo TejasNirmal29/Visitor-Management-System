@@ -9,9 +9,10 @@ import escapeHtml from "../utils/escapeHtml.js";
 import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { logSafeError } from "../utils/safeLogger.js";
 import { assertPasswordPolicy } from "../utils/passwordPolicy.js";
+import { createRazorpayPlan } from "./razorpayPlan.service.js";
 
 
-const addOrganizationService = async (data) => {
+const addOrganizationService = async (data, paidSubscription = null) => {
   const {
     name,
     slug,
@@ -30,6 +31,7 @@ const addOrganizationService = async (data) => {
     admin_email,
     admin_phone,
     admin_password,
+    admin_password_hash,
     admin_address,
     admin_city,
     admin_state,
@@ -41,6 +43,39 @@ const addOrganizationService = async (data) => {
   const normalizedSlug = String(slug ?? "").trim().toLowerCase();
   const normalizedAdminEmail = String(admin_email ?? "").trim().toLowerCase();
   const result = await sql.begin(async (tx) => {
+
+    if (paidSubscription?.signupId) {
+      const [pendingSignup] = await tx`
+        SELECT id, status, plan_id, organization_id FROM "PendingOrganizationSignups"
+        WHERE id = ${paidSubscription.signupId}::uuid
+        FOR UPDATE
+      `;
+      if (pendingSignup?.status === "completed" && pendingSignup.organization_id) {
+        const [existing] = await tx`
+          SELECT o.*, u.id AS admin_id, u.first_name AS admin_first_name,
+                 u.last_name AS admin_last_name, u.email AS admin_email,
+                 u.phone AS admin_phone, u.role AS admin_role
+          FROM "Organizations" o JOIN "Users" u ON u.id = o.org_admin_id
+          WHERE o.id = ${pendingSignup.organization_id}
+        `;
+        if (existing) return {
+          organization: existing,
+          org_admin: {
+            id: existing.admin_id,
+            first_name: existing.admin_first_name,
+            last_name: existing.admin_last_name,
+            email: existing.admin_email,
+            phone: existing.admin_phone,
+            role: existing.admin_role,
+            organization_id: existing.id,
+          },
+          alreadyCompleted: true,
+        };
+      }
+      if (!pendingSignup || pendingSignup.status !== "pending" || pendingSignup.plan_id !== planId) {
+        throw new ApiError(409, "This signup checkout is no longer pending.");
+      }
+    }
 
     const [activePlan] = await tx`
       SELECT id, no_of_admins, no_of_branches, trial_days FROM "Plans" WHERE id = ${planId} AND is_active = true
@@ -72,7 +107,7 @@ const addOrganizationService = async (data) => {
       throw new ApiError(409, "Email already exists"); 
     } 
     const password = admin_password || crypto.randomBytes(32).toString("hex");
-    const hashedPassword = await bcrypt.hash(password, 10);
+    const hashedPassword = admin_password_hash || await bcrypt.hash(password, 10);
     const [org_admin] = await tx`
       INSERT INTO "Users" (
         first_name,
@@ -179,22 +214,52 @@ const addOrganizationService = async (data) => {
         organization_id
     `;
 
+    if (paidSubscription) {
+      const currentEnd = paidSubscription.currentEnd
+        ? new Date(Number(paidSubscription.currentEnd) * 1000)
+        : null;
+      await tx`
+        INSERT INTO "OrganizationSubscriptions" (
+          organization_id, plan_id, razorpay_plan_id,
+          razorpay_subscription_id, razorpay_payment_id, quantity,
+          status, start_at, current_start, current_end
+        ) VALUES (
+          ${organization.id}, ${planId}, ${paidSubscription.razorpayPlanId},
+          ${paidSubscription.subscriptionId}, ${paidSubscription.paymentId},
+          ${paidSubscription.quantity}, ${paidSubscription.status},
+          ${paidSubscription.startAt ? new Date(Number(paidSubscription.startAt) * 1000) : null},
+          ${paidSubscription.currentStart ? new Date(Number(paidSubscription.currentStart) * 1000) : null},
+          ${currentEnd}
+        )
+      `;
+      await tx`
+        UPDATE "PendingOrganizationSignups"
+        SET status = 'completed', organization_id = ${organization.id},
+            razorpay_payment_id = ${paidSubscription.paymentId}, updated_at = now()
+        WHERE id = ${paidSubscription.signupId}::uuid AND status = 'pending'
+      `;
+    }
+
     return {
       organization,
       org_admin: updatedAdmin,
+      alreadyCompleted: false,
     };
   });
 
 // Transaction has now committed successfully
 
-  await sendEmail({
+  const welcomeMessage = paidSubscription
+    ? "Your organization account is active. Sign in with the password you created during signup."
+    : "Use Forgot password on the sign-in page to set a secure password.";
+  if (!result.alreadyCompleted) await sendEmail({
     to: normalizedAdminEmail,
     subject: "Welcome to Iravya | Account created",
-    text: `Welcome ${admin_first_name}. Your organization admin account for ${result.organization.name} has been created. Use Forgot password on the sign-in page to set a secure password: ${getPublicAppUrl()}`,
+    text: `Welcome ${admin_first_name}. Your organization admin account for ${result.organization.name} has been created. ${welcomeMessage} ${getPublicAppUrl()}`,
     html: buildBrandedEmail({
       title: `Welcome, ${admin_first_name}`,
       preheader: `Your ${result.organization.name} organization admin account is ready.`,
-      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your organization admin account for <strong>${escapeHtml(result.organization.name)}</strong> has been created. Use <strong>Forgot password</strong> on the sign-in page to set a secure password.</p>${emailDetailsTable([["Name", `${admin_first_name} ${admin_last_name}`], ["Email", normalizedAdminEmail]])}<div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Open Iravya")}</div>`,
+      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your organization admin account for <strong>${escapeHtml(result.organization.name)}</strong> has been created. ${escapeHtml(welcomeMessage)}</p>${emailDetailsTable([["Name", `${admin_first_name} ${admin_last_name}`], ["Email", normalizedAdminEmail]])}<div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Open Iravya")}</div>`,
     }),
   }).catch((error) => {
     logSafeError("organization_welcome_email_failed", error, { operation: "send_welcome_email" });
@@ -217,7 +282,12 @@ const addOrgAdminService = async (data) => {
     if (!lockedOrganization) throw new ApiError(404, "Organization not found");
 
     const [organization] = await tx`
-      SELECT p.no_of_admins, p.is_active AS plan_is_active
+      SELECT p.no_of_admins, p.is_active AS plan_is_active,
+        (SELECT os.quantity FROM "OrganizationSubscriptions" os
+         WHERE os.organization_id = o.id
+         ORDER BY os.created_at DESC LIMIT 1) AS paid_seat_limit,
+        (SELECT count(*)::int FROM "Users" u
+         WHERE u.organization_id = o.id AND u.is_active IS TRUE) AS used_paid_seats
       FROM "Organizations" o JOIN "Plans" p ON p.id = o.plan_id
       WHERE o.id = ${organization_id}
     `;
@@ -233,6 +303,9 @@ const addOrgAdminService = async (data) => {
     `;
     if (organization.no_of_admins != null && quota.used >= organization.no_of_admins) {
       throw new ApiError(403, `Admin limit reached. This plan allows ${organization.no_of_admins} organization admins.`);
+    }
+    if (organization.paid_seat_limit != null && organization.used_paid_seats >= organization.paid_seat_limit) {
+      throw new ApiError(403, "Paid user-seat limit reached. Add seats to your subscription before creating another admin account.");
     }
 
     const [createdAdmin] = await tx`
@@ -297,7 +370,17 @@ const addPlanService = async (data) => {
     throw new ApiError(400, "Plan type must be a valid lowercase identifier between 2 and 50 characters");
   }
 
-  const [plan] = await sql`
+  const razorpayPlan = await createRazorpayPlan({
+    name,
+    type,
+    price,
+    billing_interval: billing_interval ?? "month",
+    description,
+  });
+
+  let plan;
+  try {
+    [plan] = await sql`
     INSERT INTO "Plans" (
       name,
       type,
@@ -310,6 +393,7 @@ const addPlanService = async (data) => {
       list_price,
       billing_interval,
       trial_days,
+      razorpay_plan_id,
       no_of_admins,
       description,
       support
@@ -326,12 +410,20 @@ const addPlanService = async (data) => {
       ${list_price ?? null},
       ${billing_interval ?? "month"},
       ${trial_days ?? 0},
+      ${razorpayPlan.id},
       ${no_of_admins ?? null},
       ${description ?? null},
       ${support ?? null}
     )
     RETURNING *;
   `;
+  } catch (error) {
+    logSafeError("local_plan_save_after_razorpay_create_failed", error, {
+      operation: "save_plan_after_razorpay_create",
+      razorpayPlanId: razorpayPlan.id,
+    });
+    throw new ApiError(500, "Razorpay created the billing plan, but VisitMI could not save the local plan. Contact support before retrying.");
+  }
 
   return plan;
 };
@@ -405,6 +497,7 @@ const editPlanService = async (data, id) => {
     no_of_admins,
     description,
     support,
+    razorpay_plan_id,
   } = data;
 
   const updateData = {};
@@ -431,6 +524,7 @@ const editPlanService = async (data, id) => {
   if (no_of_admins !== undefined) updateData.no_of_admins = no_of_admins;
   if (support !== undefined) updateData.support = support;
   if (description !== undefined) updateData.description = description;
+  if (razorpay_plan_id !== undefined) updateData.razorpay_plan_id = razorpay_plan_id;
 
   const [plan] = await sql`
     UPDATE "Plans"

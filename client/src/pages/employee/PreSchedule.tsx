@@ -8,6 +8,7 @@ import {
   useEmpoyeeSendOtpMutation,
   useEmpoyeeVerifyOtpMutation,
   usePreScheduleVisitorMutation,
+  useGetPublicCheckInBranchesQuery,
 } from "@/lib/features/visitor-check-in/visitorApi";
 import z from "zod";
 import { useEffect, useState } from "react";
@@ -41,9 +42,11 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import VisitorCard from "./VisitorCard";
 import { visitorFieldsSchema } from "@/schema/visitorSchema";
 import OTPVerification from "@/components/OTPVerification";
+import { notify as toast } from "@/lib/utils/toasts";
 
 const singleVisitorSchema = visitorFieldsSchema.pick({
   first_name: true,
@@ -70,10 +73,18 @@ export default function PreSchedule() {
   } = useCheckSlugQuery(trimmedSlug, { skip: !trimmedSlug });
   const org = slugCheck?.organization ?? null;
   const employeeBasePath = trimmedSlug ? `/employee/${trimmedSlug}` : "/employee";
+  const { data: branchesResponse, isLoading: branchesLoading, isError: branchesError } = useGetPublicCheckInBranchesQuery(
+    { slug: trimmedSlug, feature: "pre_schedule_check_in" },
+    { skip: !org },
+  );
+  const branches = branchesResponse?.data ?? [];
 
   const [date, setDate] = useState<Date>();
   const [time, setTime] = useState("");
+  const [branchId, setBranchId] = useState("");
+  const [gateId, setGateId] = useState("");
   const [empEmail, setEmpEmail] = useState("");
+  const [otpEmail, setOtpEmail] = useState("");
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [otpSent, setOtpSent] = useState(false);
   const [otpVerified, setOtpVerified] = useState(false);
@@ -87,6 +98,21 @@ export default function PreSchedule() {
     useEmpoyeeVerifyOtpMutation();
 
   const isHostEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(empEmail.trim());
+  const selectedBranch = branches.find((branch) => branch.id === branchId);
+  const gates = selectedBranch?.gates ?? [];
+  const isLocationComplete = Boolean(selectedBranch) && (gates.length === 0 || gates.some((gate) => gate.id === gateId));
+
+  useEffect(() => {
+    if (branches.length && !branches.some((branch) => branch.id === branchId)) {
+      setBranchId(branches.length === 1 ? branches[0].id : "");
+      setGateId("");
+    }
+  }, [branchId, branches]);
+
+  useEffect(() => {
+    if (gates.length && !gates.some((gate) => gate.id === gateId)) setGateId("");
+    else if (!gates.length && gateId) setGateId("");
+  }, [gateId, gates]);
 
   const {
     control,
@@ -111,8 +137,20 @@ export default function PreSchedule() {
     },
   });
 
+  const primaryVisitorEmail = String(watch("visitors.0.email") ?? "").trim().toLowerCase();
+  const isVisitorEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(primaryVisitorEmail);
   const isScheduleDisabled =
-    !date || !time || !empEmail || !isValid || isSubmitting;
+    !date || !time || !isLocationComplete || !isHostEmailValid || !isValid || isSubmitting;
+
+  useEffect(() => {
+    if (otpEmail && primaryVisitorEmail !== otpEmail) {
+      setOtpEmail("");
+      setOtp(["", "", "", "", "", ""]);
+      setOtpSent(false);
+      setOtpVerified(false);
+      setResendTimer(30);
+    }
+  }, [otpEmail, primaryVisitorEmail]);
 
   const { fields, append, remove } = useFieldArray({
     control,
@@ -123,6 +161,10 @@ export default function PreSchedule() {
 
   const onSubmit = async (data: FormValues) => {
     if (!date || !time) return;
+    if (!otpVerified || otpEmail !== String(data.visitors[0]?.email ?? "").trim().toLowerCase()) {
+      toast.error("Verify the primary visitor’s email before submitting the appointment request.");
+      return;
+    }
     if (!trimmedSlug) {
       console.error("Organization slug is required for pre-schedule");
       return;
@@ -133,21 +175,32 @@ export default function PreSchedule() {
     ).toISOString();
 
     try {
-      await preScheduleVisitor({
+      const result = await preScheduleVisitor({
         slug: trimmedSlug ?? null,
         date_time,
+        branch_id: branchId,
+        gate_id: gateId || null,
         employee_email: empEmail,
         visitors: data.visitors,
         login_user: "",
-        otp_email: empEmail,
-        otp: otp.join(""),
+        visitor_otp_email: otpEmail,
+        visitor_otp: otp.join(""),
       }).unwrap();
+
+      if (result.data?.approval_notification_sent === false) {
+        toast.error("Your request was saved, but we could not email the host. Please contact the organization to confirm it.");
+      } else {
+        toast.success("Appointment request sent to the host for approval.");
+      }
 
       reset();
 
       setDate(undefined);
       setTime("");
+      setGateId("");
+      if (branches.length > 1) setBranchId("");
       setEmpEmail("");
+      setOtpEmail("");
 
       setOtp(["", "", "", "", "", ""]);
       setOtpSent(false);
@@ -155,24 +208,31 @@ export default function PreSchedule() {
 
       setResendTimer(30);
     } catch (err) {
-      console.log(err);
+      console.error(err);
+      toast.error("Could not submit the appointment request. Please review the form and try again.");
     }
   };
 
   const handleSendOtp = async () => {
+    if (!isVisitorEmailValid) {
+      toast.error("Enter a valid email for the primary visitor first.");
+      return;
+    }
     try {
-      // call backend api here
       await sendOtp({
         employee_email: empEmail,
+        visitor_email: primaryVisitorEmail,
         slug: trimmedSlug,
+        branch_id: branchId,
       }).unwrap();
 
+      setOtpEmail(primaryVisitorEmail);
       setOtpSent(true);
-
-      // reset timer
       setResendTimer(30);
+      toast.success("A verification code was sent to the primary visitor’s email.");
     } catch (error) {
-      console.log(error);
+      console.error(error);
+      toast.error("Could not send the visitor verification code. Check the host and branch, then try again.");
     }
   };
 
@@ -182,11 +242,14 @@ export default function PreSchedule() {
 
       await sendOtp({
         employee_email: empEmail,
+        visitor_email: primaryVisitorEmail,
         slug: trimmedSlug,
+        branch_id: branchId,
       }).unwrap();
 
       // reset otp boxes
       setOtp(["", "", "", "", "", ""]);
+      setOtpEmail(primaryVisitorEmail);
 
       // restart timer
       setResendTimer(30);
@@ -196,7 +259,8 @@ export default function PreSchedule() {
 
       firstInput?.focus();
     } catch (error) {
-      console.log(error);
+      console.error(error);
+      toast.error("Could not resend the visitor verification code.");
     } finally {
       setResendLoading(false);
     }
@@ -207,13 +271,17 @@ export default function PreSchedule() {
       const enteredOtp = otp.join("");
 
       await verifyOtp({
-        email: empEmail,
+        email: otpEmail,
         otp: enteredOtp,
         slug: trimmedSlug,
+        employee_email: empEmail,
+        branch_id: branchId,
       }).unwrap();
       setOtpVerified(true);
+      toast.success("Visitor email verified. The appointment request will be sent to the host for approval.");
     } catch (error) {
-      console.log(error);
+      console.error(error);
+      toast.error("The visitor verification code is invalid or expired.");
     }
   };
 
@@ -241,7 +309,7 @@ export default function PreSchedule() {
     }
   }, [status, navigate, employeeBasePath]);
 
-  const canSchedule = otpVerified;
+  const canSchedule = otpVerified && otpEmail === primaryVisitorEmail;
 
   if (!trimmedSlug) {
     return <Navigate to="/404" replace />;
@@ -321,7 +389,7 @@ export default function PreSchedule() {
                 <h2 className="text-lg font-semibold">Schedule Visit</h2>
 
                 <p className="text-sm text-muted-foreground">
-                  Select the visit date, time, and an active organization host.
+                  Select the visit date, time, branch, gate, and host.
                 </p>
               </div>
 
@@ -411,8 +479,55 @@ export default function PreSchedule() {
                   </Select>
                 </div>
 
+                <div className="grid grid-cols-1 gap-4 sm:col-span-2 sm:grid-cols-2">
+                  {branches.length > 0 ? <label className="space-y-2 text-sm font-medium">
+                    <span>Branch <span className="text-red-600">*</span></span>
+                    <SearchableSelect
+                      value={branchId}
+                      options={branches.map((branch) => ({
+                        value: branch.id,
+                        label: branch.name,
+                        description: [branch.city, branch.state].filter(Boolean).join(", ") || undefined,
+                      }))}
+                      onValueChange={(value) => {
+                        if (value !== branchId) {
+                          setOtp(["", "", "", "", "", ""]);
+                          setOtpSent(false);
+                          setOtpVerified(false);
+                          setResendTimer(30);
+                        }
+                        setBranchId(value);
+                        setGateId("");
+                      }}
+                      placeholder={branchesLoading ? "Loading branches…" : "Choose a branch"}
+                      searchPlaceholder="Search branches…"
+                      emptyMessage="No active branches are available."
+                      ariaLabel="Choose appointment branch"
+                      disabled={branchesLoading || branches.length === 0}
+                    />
+                  </label> : null}
+                  {gates.length > 0 && <label className="space-y-2 text-sm font-medium">
+                    <span>Gate <span className="text-red-600">*</span></span>
+                    <SearchableSelect
+                      value={gateId}
+                      options={gates.map((gate) => ({ value: gate.id, label: gate.name }))}
+                      onValueChange={setGateId}
+                      placeholder={!branchId ? "Choose a branch first" : gates.length ? "Choose a gate" : "No active gates"}
+                      searchPlaceholder="Search gates…"
+                      emptyMessage="No active gates are available for this branch."
+                      ariaLabel="Choose appointment gate"
+                      disabled={!branchId || gates.length === 0}
+                    />
+                  </label>}
+                  {branchesError ? (
+                    <p role="alert" className="text-xs text-red-700 sm:col-span-2">Could not load this organization’s branches. Refresh the page and try again.</p>
+                  ) : !branchesLoading && branches.length === 0 ? (
+                    <p role="alert" className="text-xs text-red-700 sm:col-span-2">No active branches are available for scheduling.</p>
+                  ) : null}
+                </div>
+
                 {/* Host email */}
-                <div className="space-y-2">
+                <div className="space-y-2 sm:col-span-2">
                   <FormLabel
                     htmlFor="host_email"
                     label="Host email"
@@ -442,16 +557,18 @@ export default function PreSchedule() {
                     )}
                     {isHostEmailValid && (
                       <p className="text-xs text-muted-foreground">
-                        Host membership is verified when you request the email code. Invitations are sent by email.
+                        The host must be an active organization member assigned to this branch. After you submit, they’ll receive an approval request by email.
                       </p>
                     )}
                   </div>
                 </div>
+
               </div>
             </div>
 
-            {date && time && empEmail && isHostEmailValid && (
+            {date && time && isLocationComplete && empEmail && isHostEmailValid && (
               <div className="space-y-5">
+                <p className="text-sm text-muted-foreground">The first visitor is the booking contact. We’ll send the verification code to that visitor’s email, then ask the selected host to approve the request.</p>
                 {fields.map((field, index) => (
                   <VisitorCard
                     key={field.id}
@@ -497,22 +614,16 @@ export default function PreSchedule() {
             `}
               >
                 <div>
-                  <h3 className={`font-semibold text-lg`}>Verify OTP</h3>
+                  <h3 className="font-semibold text-lg">Verify visitor email</h3>
 
                   <p className={`text-sm text-muted-foreground leading-5`}>
-                    Enter the 6 digit code sent to the host email
+                    Enter the 6 digit code sent to {otpEmail || "the primary visitor email"}
                   </p>
                 </div>
 
                 <OTPVerification
                   otp={otp}
                   setOtp={setOtp}
-                  //                     title="Verify OTP"
-
-                  //                     description="
-                  // Enter the 6 digit OTP sent to employee email
-                  // "
-
                   handleVerifyOtp={handleVerifyOtp}
                   handleResendOtp={handleResendOtp}
                   verifyOtpLoading={verifyOtpLoading}
@@ -520,6 +631,11 @@ export default function PreSchedule() {
                   resendTimer={resendTimer}
                 />
               </div>
+            )}
+            {canSchedule && (
+              <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                Visitor email verified. Submitting will send this appointment request to the host for approval.
+              </p>
             )}
 
             {/* {otpVerified && (
@@ -560,16 +676,16 @@ export default function PreSchedule() {
                         )} */}
 
             <div className="border-t p-4 flex justify-end">
-              {/* SEND OTP TO ANY ACTIVE HOST ACCOUNT IN THIS ORGANIZATION */}
+              {/* Verify the primary visitor's email before sending the request to the host. */}
               {isHostEmailValid &&
-                !otpSent && (
+                !otpSent && !otpVerified && (
                   <Button
                     type="button"
                     disabled={isScheduleDisabled}
                     onClick={handleSendOtp}
                     className="bg-maroon hover:bg-maroon-dark"
                   >
-                    {sendOtpLoading ? "Sending OTP..." : "Send OTP"}
+                    {sendOtpLoading ? "Sending code..." : "Verify visitor email"}
                   </Button>
                 )}
 
@@ -580,7 +696,7 @@ export default function PreSchedule() {
                   disabled
                   className="bg-maroon hover:bg-maroon-dark"
                 >
-                  Verify OTP First
+                  Verify visitor email first
                 </Button>
               )}
 
@@ -588,10 +704,10 @@ export default function PreSchedule() {
               {canSchedule && (
                 <Button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isScheduleDisabled}
                   className="bg-maroon hover:bg-maroon-dark"
                 >
-                  {isSubmitting ? "Submitting..." : "Schedule Visit"}
+                  {isSubmitting ? "Submitting..." : "Submit appointment request"}
                 </Button>
               )}
             </div>

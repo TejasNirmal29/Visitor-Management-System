@@ -98,6 +98,21 @@ export const planColumns = [
     ),
   },
   {
+    accessorKey: "razorpay_plan_id",
+    header: "Razorpay",
+    cell: ({ row }: any) => {
+      const razorpayPlanId = row.original.razorpay_plan_id as string | null | undefined;
+      return razorpayPlanId ? (
+        <div className="space-y-0.5">
+          <Badge className="border-0 bg-green-100 text-xs font-medium text-green-700">Linked</Badge>
+          <p className="max-w-32 truncate font-mono text-[10px] text-gray-500" title={razorpayPlanId}>{razorpayPlanId}</p>
+        </div>
+      ) : (
+        <Badge className="border-0 bg-amber-100 text-xs font-medium text-amber-800">Not linked</Badge>
+      );
+    },
+  },
+  {
     accessorKey: "is_active",
     header: ({ column }: any) => {
       const current = (column.getFilterValue() as string) || "all";

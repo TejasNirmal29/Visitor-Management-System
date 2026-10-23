@@ -10,6 +10,7 @@ import type { PlanFormValues } from "@/schema/planSchema";
 type Props = {
   control: Control<PlanFormValues>;
   setValue: UseFormSetValue<PlanFormValues>;
+  showRazorpayLinkField?: boolean;
 };
 
 function FeatureCheckboxes({ control }: Pick<Props, "control">) {
@@ -66,7 +67,7 @@ function FeatureCheckboxes({ control }: Pick<Props, "control">) {
   );
 }
 
-export default function PlanFormFields({ control, setValue }: Props) {
+export default function PlanFormFields({ control, setValue, showRazorpayLinkField = false }: Props) {
   const applyTierPreset = (tier: "basic" | "business" | "enterprise") => {
     const presets = {
       basic: {
@@ -224,6 +225,10 @@ export default function PlanFormFields({ control, setValue }: Props) {
           <p className="sm:col-span-2 text-[11px] text-muted-foreground">
             The configured price is charged for each billable user for every selected billing interval.
           </p>
+          {showRazorpayLinkField && <div className="sm:col-span-2">
+            <CustomInputField name="razorpay_plan_id" label="Existing Razorpay plan ID (optional)" control={control} placeholder="plan_..." required={false} />
+            <p className="mt-1 text-xs text-muted-foreground">Paste a plan created in your Razorpay Dashboard to link it instead of creating a duplicate. VisitMI checks its amount, currency, and billing interval before saving.</p>
+          </div>}
           {/* <CustomInputField
             name="display_order"
             label="Display order"

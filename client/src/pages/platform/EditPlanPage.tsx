@@ -20,6 +20,7 @@ function planToFormValues(plan: Plan): PlanFormValues {
     name: plan.name,
     type: plan.code || "basic",
     description: plan.description,
+    razorpay_plan_id: plan.razorpay_plan_id ?? "",
     price: plan.price,
     list_price: plan.list_price ?? "",
     billing_interval: plan.billing_interval,
@@ -72,7 +73,7 @@ function EditPlanForm({ plan }: { plan: Plan }) {
       onSubmit={handleSubmit(onSubmit)}
       className="px-4 lg:px-10 py-6 max-w-3xl mx-auto space-y-4"
     >
-      <PlanFormFields control={control} setValue={setValue} />
+      <PlanFormFields control={control} setValue={setValue} showRazorpayLinkField />
 
       <div className="flex justify-end gap-2">
         <Button
@@ -167,6 +168,17 @@ export default function EditPlanPage() {
         heading="Edit subscription plan"
         subh={`Update ${plan.name} limits and features`}
       />
+      <div className="mx-auto mt-4 max-w-3xl px-4 lg:px-10">
+        {plan.razorpay_plan_id ? (
+          <p className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+            Razorpay plan linked: <span className="font-mono">{plan.razorpay_plan_id}</span>. Razorpay plan definitions cannot be edited; changing the name, price, or billing interval creates a new Razorpay plan for future subscriptions. Existing subscriptions keep their original billing plan.
+          </p>
+        ) : (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            This plan is not linked to Razorpay yet. Save it to create its Razorpay billing plan before offering it at checkout.
+          </p>
+        )}
+      </div>
       <EditPlanForm key={plan.id} plan={plan} />
     </section>
   );

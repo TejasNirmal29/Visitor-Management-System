@@ -24,6 +24,8 @@ import {
   releaseUndeliveredEmailOtp,
 } from "../services/emailOtp.service.js";
 
+const RECEPTIONIST_VERIFIED_GRANT_SECONDS = 15 * 60;
+
 const getEnabledOrgPlan = async (organizationId, feature = "walk_in_check_in") => {
   const [organization] = await sql`
     SELECT slug FROM "Organizations" WHERE id = ${organizationId} AND is_active IS TRUE
@@ -96,7 +98,7 @@ export const sendReceptionistCheckInOtp = asyncHandler(async (req, res) => {
   const kind = req.params.visitor_id ? "visitor" : "appointment";
   const reference = req.params.visitor_id || req.params.appointment_id;
   await getEnabledOrgPlan(req.user.organization_id, kind === "appointment" ? "pre_schedule_check_in" : "walk_in_check_in");
-  const email = await getTargetEmail(kind, reference, req.user.organization_id, kind === "visitor" ? req.body.email : "", req.user);
+  const email = await getTargetEmail(kind, reference, req.user.organization_id, kind === "visitor" ? req.body?.email : "", req.user);
   if (!email) throw new ApiError(400, "A verified visitor email is required for check-in");
   const otp = generateEmailOtp();
   const purpose = getOtpPurpose(kind, reference);
@@ -113,8 +115,14 @@ export const verifyReceptionistCheckInOtp = asyncHandler(async (req, res) => {
   const kind = req.params.visitor_id ? "visitor" : "appointment";
   const reference = req.params.visitor_id || req.params.appointment_id;
   await getEnabledOrgPlan(req.user.organization_id, kind === "appointment" ? "pre_schedule_check_in" : "walk_in_check_in");
-  const email = await getTargetEmail(kind, reference, req.user.organization_id, kind === "visitor" ? req.body.email : "", req.user);
-  const verified = await extendEmailOtp(email, req.body.otp, req.user.organization_id, getOtpPurpose(kind, reference));
+  const email = await getTargetEmail(kind, reference, req.user.organization_id, kind === "visitor" ? req.body?.email : "", req.user);
+  const verified = await extendEmailOtp(
+    email,
+    req.body.otp,
+    req.user.organization_id,
+    getOtpPurpose(kind, reference),
+    kind === "visitor" ? { verifiedTtlSeconds: RECEPTIONIST_VERIFIED_GRANT_SECONDS } : {},
+  );
   if (!verified) throw new ApiError(401, "Verification code is invalid or expired");
   sendResponse(res, 200, { otpVerified: true }, "Visitor email verified");
 });

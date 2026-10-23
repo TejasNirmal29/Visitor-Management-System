@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useSelector } from "react-redux";
-import { Building2, Loader2, Plus, Shield, DoorOpen, UserPlus, Archive, RotateCcw, Pencil } from "lucide-react";
+import { Building2, Loader2, Plus, Shield, DoorOpen, UserPlus, Archive, RotateCcw, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -15,6 +15,7 @@ import {
   useCreateBranchManagerMutation,
   useAssignBranchMemberMutation,
   useCreateOrganizationBranchMutation,
+  useDeleteBranchGateMutation,
   useGetOrganizationBranchesQuery,
   useGetBranchManagerCandidatesQuery,
   useRemoveBranchMemberMutation,
@@ -49,6 +50,7 @@ export default function BranchManagement() {
   const [updateBranch, updateBranchState] = useUpdateOrganizationBranchMutation();
   const [addGate] = useAddBranchGateMutation();
   const [updateGate] = useUpdateBranchGateMutation();
+  const [deleteGate, deleteGateState] = useDeleteBranchGateMutation();
   const [assignMember] = useAssignBranchMemberMutation();
   const [removeMember] = useRemoveBranchMemberMutation();
   const [createManager, createManagerState] = useCreateBranchManagerMutation();
@@ -65,6 +67,7 @@ export default function BranchManagement() {
   const [branchDraft, setBranchDraft] = useState({ name: "", address: "", city: "", state: "", country: "", pincode: "" });
   const [renameError, setRenameError] = useState("");
   const [gateToEdit, setGateToEdit] = useState<{ branch: OrganizationBranch; gateId: string; name: string } | null>(null);
+  const [gateToDelete, setGateToDelete] = useState<{ branch: OrganizationBranch; gate: { id: string; name: string } } | null>(null);
   const [branchName, setBranchName] = useState("");
   const [branchAddress, setBranchAddress] = useState("");
   const [branchLocation, setBranchLocation] = useState({ city: "", state: "", country: "", pincode: "" });
@@ -188,6 +191,17 @@ export default function BranchManagement() {
     }
   };
 
+  const confirmDeleteGate = async () => {
+    if (!gateToDelete) return;
+    try {
+      await deleteGate({ branchId: gateToDelete.branch.id, gateId: gateToDelete.gate.id }).unwrap();
+      toast.success("Gate deleted.");
+      setGateToDelete(null);
+    } catch (error) {
+      toast.error(errorText(error, "Could not delete this gate."));
+    }
+  };
+
   const saveManager = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const branch = activeBranches.find((item) => item.id === managerBranchId);
@@ -248,7 +262,7 @@ export default function BranchManagement() {
         <label className="space-y-1 text-sm font-medium sm:col-span-2">Branch <span className="text-red-600">*</span><SearchableSelect value={managerBranchId} options={activeBranches.map((branch) => ({ value: branch.id, label: branch.name }))} onValueChange={(value) => { setManagerBranchId(value); setManagerCandidateId(""); setManagerErrors((current) => ({ ...current, branch: "", candidate: "" })); }} placeholder="Choose an active branch" searchPlaceholder="Search branches" emptyMessage="No matching branches." ariaLabel="Branch" invalid={Boolean(managerErrors.branch)} />{managerErrors.branch && <span role="alert" className="block text-xs font-normal text-red-600">{managerErrors.branch}</span>}</label>
         {!activeBranches.length && <p className="text-sm text-muted-foreground sm:col-span-2">Create an active branch before adding its manager.</p>}
         <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2"><input type="checkbox" className="accent-maroon" checked={managerMode === "existing"} onChange={(event) => { setManagerMode(event.target.checked ? "existing" : "new"); setManagerCandidateId(""); setManagerErrors({}); }} />Assign an existing team member as branch manager</label>
-        {managerMode === "existing" ? <div className="space-y-2 sm:col-span-2"><label className="block space-y-1 text-sm font-medium">Team member <span className="text-red-600">*</span><SearchableSelect value={managerCandidateId} options={managerCandidates.map((candidate) => ({ value: candidate.id, label: `${candidate.first_name} ${candidate.last_name} · ${candidate.email} (${candidate.role === "employee" ? "employee" : "user"})` }))} onValueChange={(value) => { setManagerCandidateId(value); setManagerErrors((current) => ({ ...current, candidate: "" })); }} placeholder={candidatesLoading ? "Loading team members…" : "Choose a team member"} searchPlaceholder="Search team members" emptyMessage="No matching team members." ariaLabel="Team member" disabled={!managerBranchId || candidatesLoading} />{managerErrors.candidate && <span role="alert" className="block text-xs font-normal text-red-600">{managerErrors.candidate}</span>}<span className="block text-xs font-normal text-muted-foreground">The selected account gets branch manager access and the User dashboard. If you select an employee, their Employee profile stays active so they remain available as a host for visitor check-ins and prescheduled visits. If they do not have sign-in access, they can set a password with Forgot password.</span>{managerBranchId && !candidatesLoading && managerCandidates.length === 0 && <span className="block text-xs font-normal text-amber-800">No eligible team members found for this branch.</span>}</label></div> : <>
+        {managerMode === "existing" ? <div className="space-y-2 sm:col-span-2"><label className="block space-y-1 text-sm font-medium">Team member <span className="text-red-600">*</span><SearchableSelect value={managerCandidateId} options={managerCandidates.map((candidate) => ({ value: candidate.id, label: `${candidate.first_name} ${candidate.last_name} · ${candidate.email} (${candidate.role === "employee" ? "employee" : candidate.role})${candidate.current_branch_name ? ` · Current branch: ${candidate.current_branch_name}` : " · No branch assigned"}` }))} onValueChange={(value) => { setManagerCandidateId(value); setManagerErrors((current) => ({ ...current, candidate: "" })); }} placeholder={candidatesLoading ? "Loading team members…" : "Choose a team member"} searchPlaceholder="Search team members" emptyMessage="No matching team members." ariaLabel="Team member" disabled={!managerBranchId || candidatesLoading} />{managerErrors.candidate && <span role="alert" className="block text-xs font-normal text-red-600">{managerErrors.candidate}</span>}<span className="block text-xs font-normal text-muted-foreground">The selected account gets branch manager access and the User dashboard. If you select an employee, their Employee profile stays active so they remain available as a host for visitor check-ins and prescheduled visits. If they do not have sign-in access, they can set a password with Forgot password. Assigning someone from another branch moves them here and clears their old gate assignments.</span>{managerBranchId && !candidatesLoading && managerCandidates.length === 0 && <span className="block text-xs font-normal text-amber-800">No eligible team members found for this branch.</span>}</label></div> : <>
           <label htmlFor="manager-first-name" className="space-y-1 text-sm font-medium">First name <span className="text-red-600">*</span><Input className={formControlClass} id="manager-first-name" autoComplete="given-name" maxLength={100} aria-invalid={Boolean(managerErrors.first_name)} aria-describedby={managerErrors.first_name ? "manager-first-name-error" : undefined} value={managerDraft.first_name} onChange={(event) => { setManagerDraft((current) => ({ ...current, first_name: event.target.value })); setManagerErrors((current) => ({ ...current, first_name: "" })); }} />{managerErrors.first_name && <span id="manager-first-name-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.first_name}</span>}</label>
           <label htmlFor="manager-last-name" className="space-y-1 text-sm font-medium">Last name <span className="text-red-600">*</span><Input className={formControlClass} id="manager-last-name" autoComplete="family-name" maxLength={100} aria-invalid={Boolean(managerErrors.last_name)} aria-describedby={managerErrors.last_name ? "manager-last-name-error" : undefined} value={managerDraft.last_name} onChange={(event) => { setManagerDraft((current) => ({ ...current, last_name: event.target.value })); setManagerErrors((current) => ({ ...current, last_name: "" })); }} />{managerErrors.last_name && <span id="manager-last-name-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.last_name}</span>}</label>
           <label htmlFor="manager-email" className="space-y-1 text-sm font-medium">Email <span className="text-red-600">*</span><Input className={formControlClass} id="manager-email" type="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(managerErrors.email)} aria-describedby={managerErrors.email ? "manager-email-error" : undefined} value={managerDraft.email} onChange={(event) => { setManagerDraft((current) => ({ ...current, email: event.target.value })); setManagerErrors((current) => ({ ...current, email: "" })); }} placeholder="name@example.com" />{managerErrors.email && <span id="manager-email-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.email}</span>}</label>
@@ -325,7 +339,7 @@ export default function BranchManagement() {
                         <TableCell className="font-medium"><div className="flex items-center gap-2">{gate.name}{canManage && <Button type="button" size="sm" variant="ghost" aria-label={`Edit ${gate.name}`} onClick={() => setGateToEdit({ branch, gateId: gate.id, name: gate.name })}><Pencil className="size-3.5" /><span className="sr-only">Edit gate</span></Button>}</div></TableCell>
                         <TableCell className="text-sm">{gateMembers.length ? <div className="flex flex-wrap gap-1">{gateMembers.map((member) => <span key={member.user_id} className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1">{member.first_name} {member.last_name}{canManage && <button type="button" className="ml-1 text-slate-500 hover:text-red-700" aria-label={`Remove ${member.first_name} ${member.last_name} from ${gate.name}`} onClick={() => void removeUsualGate(branch, member, gate.id)}>×</button>}</span>)}</div> : <span className="text-muted-foreground">No one assigned</span>}</TableCell>
                         <TableCell><span className={`rounded-full px-2 py-1 text-xs ${gate.is_active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>{gate.is_active ? "Active" : "Archived"}</span></TableCell>
-                        <TableCell><div className="flex items-center justify-end gap-2">{canManage && gate.is_active && branch.is_active && <SearchableSelect value="" options={branchUserAccounts.map((member) => ({ value: member.user_id, label: `${member.first_name} ${member.last_name} · ${member.email}` }))} onValueChange={(userId) => void assignUsualGate(branch, gate.id, userId)} placeholder="Choose branch user" searchPlaceholder="Search branch users" emptyMessage="No matching users." ariaLabel={`Assign a usual gate user to ${gate.name}`} triggerClassName="h-9 max-w-56 min-w-40 px-2" />}{canManage && <Button type="button" size="sm" variant="ghost" disabled={!branch.is_active} onClick={() => void updateGate({ branchId: branch.id, gateId: gate.id, body: { is_active: !gate.is_active } }).unwrap().then(() => toast.success(gate.is_active ? "Gate archived." : "Gate restored.")).catch((error) => toast.error(errorText(error, "Could not update gate.")))}>{gate.is_active ? "Archive" : "Restore"}</Button>}</div></TableCell>
+                        <TableCell><div className="flex items-center justify-end gap-2">{canManage && gate.is_active && branch.is_active && <SearchableSelect value="" options={branchUserAccounts.map((member) => ({ value: member.user_id, label: `${member.first_name} ${member.last_name}`, description: member.email }))} onValueChange={(userId) => void assignUsualGate(branch, gate.id, userId)} placeholder="Choose branch user" searchPlaceholder="Search branch users" emptyMessage="No matching users." ariaLabel={`Assign a usual gate user to ${gate.name}`} minContentWidth={320} triggerClassName="h-9 max-w-56 min-w-40 px-2" />}{canManage && <Button type="button" size="sm" variant="ghost" disabled={!branch.is_active} onClick={() => void updateGate({ branchId: branch.id, gateId: gate.id, body: { is_active: !gate.is_active } }).unwrap().then(() => toast.success(gate.is_active ? "Gate archived." : "Gate restored.")).catch((error) => toast.error(errorText(error, "Could not update gate.")))}>{gate.is_active ? "Archive" : "Restore"}</Button>}{canManage && <Button type="button" size="sm" variant="ghost" className="text-red-700 hover:bg-red-50 hover:text-red-800" aria-label={`Delete ${gate.name}`} onClick={() => setGateToDelete({ branch, gate })}><Trash2 className="size-4" /><span className="sr-only">Delete gate</span></Button>}</div></TableCell>
                       </TableRow>;
                       }) : <TableRow><TableCell colSpan={4} className="py-5 text-center text-sm text-muted-foreground">No gates added.</TableCell></TableRow>}</TableBody>
                     </Table>
@@ -394,6 +408,23 @@ export default function BranchManagement() {
             <label className="block space-y-1 text-sm font-medium">Gate name<Input className={formControlClass} maxLength={120} value={gateToEdit?.name ?? ""} onChange={(event) => setGateToEdit((current) => current ? { ...current, name: event.target.value } : current)} /></label>
             <DialogFooter><Button type="button" variant="outline" onClick={() => setGateToEdit(null)}>Cancel</Button><Button type="submit" className="bg-maroon text-white hover:bg-maroon-dark">Save gate</Button></DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={Boolean(gateToDelete)} onOpenChange={(open) => { if (!open && !deleteGateState.isLoading) setGateToDelete(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete gate?</DialogTitle>
+            <DialogDescription>
+              Delete {gateToDelete?.gate.name} from {gateToDelete?.branch.name}? Its usual gate assignments will be removed. If appointments use this gate, deletion will be blocked so appointment history stays intact; archive it instead.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setGateToDelete(null)} disabled={deleteGateState.isLoading}>Cancel</Button>
+            <Button type="button" variant="destructive" onClick={() => void confirmDeleteGate()} disabled={deleteGateState.isLoading}>
+              {deleteGateState.isLoading && <Loader2 className="mr-2 size-4 animate-spin" />}
+              Delete gate
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </section>

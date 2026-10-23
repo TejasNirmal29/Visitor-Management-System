@@ -6,6 +6,30 @@ export interface Department {
   name: string;
 }
 
+export interface PublicCheckInGate {
+  id: string;
+  name: string;
+}
+
+export interface PublicCheckInBranch {
+  id: string;
+  name: string;
+  city: string | null;
+  state: string | null;
+  gates: PublicCheckInGate[];
+}
+
+export interface PublicCheckInHost {
+  employee_id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone?: string;
+  position: string;
+  department_id: string | null;
+  department_name: string | null;
+}
+
 export interface Employee {
   id: string;
   position: string;
@@ -58,9 +82,11 @@ export interface PreSchedulePayload {
     phone: string;
     email?: string | null;
   };
-  otp_email: string;
-  otp: string;
-  /** Logged-in admin user object, or empty for public employee self-serve */
+  otp_email?: string;
+  otp?: string;
+  visitor_otp_email?: string;
+  visitor_otp?: string;
+  /** Authenticated actor for the dashboard flow; the public flow sends an empty string. */
   login_user:
     | string
     | {
@@ -82,17 +108,26 @@ export type VisitorCheckInArgs = {
 
 type SendOtpPayload = {
   employee_email: string;
+  visitor_email: string;
   slug: string;
+  branch_id?: string;
 };
 
 type VerifyOtpPayload = {
   email: string;
   otp: string;
   slug: string;
+  employee_email: string;
+  branch_id?: string;
 };
 
 type VisitorOtpPayload = { email: string; slug: string };
-type VisitorVerifyOtpPayload = { email: string; otp: string; slug: string };
+type VisitorVerifyOtpPayload = {
+  email: string;
+  otp: string;
+  slug: string;
+  lookup_existing_profile?: boolean;
+};
 
 export interface ExistingVisitorProfile {
   first_name: string;
@@ -113,6 +148,7 @@ export interface ReceptionistVisitorMatch {
   first_name: string;
   last_name: string;
   phone_masked: string;
+  email: string;
   company: string | null;
   position: string | null;
   photo: string | null;
@@ -164,9 +200,11 @@ export interface ApiResponse<T = unknown> {
 }
 
 export interface PreScheduleResult {
+  approval_required?: boolean;
+  approval_notification_sent?: boolean;
   host_invitation?: "missing_email" | "included";
   invitation_delivery?: {
-    channel: "google_calendar" | "email";
+    channel: "google_calendar" | "email" | "approval";
     total: number;
     sent: number;
     failed: number;
@@ -187,7 +225,6 @@ export type CheckSlugResult = {
 
 interface VerifyOtpResponse {
   otpVerified: boolean;
-  google_calendar_connected: boolean;
 }
 
 export const visitorApi = api.injectEndpoints({
@@ -260,6 +297,23 @@ export const visitorApi = api.injectEndpoints({
       transformResponse: (response: ApiResponse<Department[]>) => response.data,
     }),
 
+    getPublicCheckInBranches: builder.query<ApiResponse<PublicCheckInBranch[]>, string | { slug: string; feature?: "walk_in_check_in" | "pre_schedule_check_in" }>({
+      query: (arg) => {
+        const slug = typeof arg === "string" ? arg : arg.slug;
+        const feature = typeof arg === "string" ? "walk_in_check_in" : arg.feature ?? "walk_in_check_in";
+        return `/api/v1/visitors/public/branches/${encodeURIComponent(slug)}?feature=${feature}`;
+      },
+      extraOptions: { skipToast: true },
+    }),
+
+    searchPublicBranchHosts: builder.query<ApiResponse<PublicCheckInHost[]>, { slug: string; branchId: string; search: string }>({
+      query: ({ slug, branchId, search }) => ({
+        url: `/api/v1/visitors/public/branches/${encodeURIComponent(slug)}/hosts`,
+        params: { branch_id: branchId, search },
+      }),
+      extraOptions: { skipToast: true },
+    }),
+
     // GET EMPLOYEES BY DEPARTMENT
     getEmployees: builder.query<Employee[], { dept_id: string; slug: string }>({
       query: ({ dept_id, slug }) => ({
@@ -286,15 +340,6 @@ export const visitorApi = api.injectEndpoints({
       extraOptions: { skipToast: true },
     }),
 
-    sendPortalPreScheduleOtp: builder.mutation<ApiResponse, { slug: string; employee_email?: string }>({
-      query: (body) => ({ url: "/api/v1/employee/preschedule/portal/otp/send", method: "POST", body }),
-      extraOptions: { skipToast: true },
-    }),
-
-    verifyPortalPreScheduleOtp: builder.mutation<ApiResponse<{ otpVerified: boolean }>, { slug: string; otp: string; employee_email?: string }>({
-      query: (body) => ({ url: "/api/v1/employee/preschedule/portal/otp/verify", method: "POST", body }),
-      extraOptions: { skipToast: true },
-    }),
     portalPreScheduleVisitor: builder.mutation<ApiResponse<PreScheduleResult>, PortalPreSchedulePayload>({
       query: ({ slug, ...body }) => ({
         url: `/api/v1/employee/preschedule/portal/${slug}`,
@@ -379,12 +424,12 @@ export const {
   useCheckSlugQuery,
   useGetOrganizationDepartmentsQuery,
   useGetPublicOrganizationDepartmentsQuery,
+  useGetPublicCheckInBranchesQuery,
+  useSearchPublicBranchHostsQuery,
   useGetEmployeesQuery,
   useVisitorCheckInMutation,
   usePreScheduleVisitorMutation,
   usePortalPreScheduleVisitorMutation,
-  useSendPortalPreScheduleOtpMutation,
-  useVerifyPortalPreScheduleOtpMutation,
   useEmpoyeeSendOtpMutation,
   useEmpoyeeVerifyOtpMutation,
   useVisitorSendOtpMutation,

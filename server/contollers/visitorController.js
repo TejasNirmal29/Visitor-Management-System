@@ -9,6 +9,7 @@ import {
   checkInService,
   sendCheckInApprovalNotification,
   getOrganizationDepartmentsService,
+  getPublicBranchHostsService,
   getEmployeesService,
   visitorInfoService,
   canAccessVisitorPhotoService,
@@ -17,7 +18,7 @@ import { emitToOrganization } from "../config/socket.js";
 import { sendVerificationCodeEmail } from "../utils/mailer.js";
 import { auditService } from "../services/audit.service.js";
 import { getPlanDetailsBySlugService, requirePlanFeature } from "../services/token.service.js";
-import { issueEmailOtp, releaseUndeliveredEmailOtp, extendEmailOtp, consumeEmailOtp, generateEmailOtp } from "../services/emailOtp.service.js";
+import { issueEmailOtp, releaseUndeliveredEmailOtp, extendEmailOtp, consumeVerifiedEmailOtp, generateEmailOtp } from "../services/emailOtp.service.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { getCheckInRequestIdentity } from "../utils/checkInIdempotency.js";
@@ -63,22 +64,31 @@ const verifyOtp = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Organization is unavailable");
   }
   requirePlanFeature(orgPlan, "walk_in_check_in");
-  const verifiedOtp = await extendEmailOtp(email, otp, orgPlan.organization_id, "visitor_check_in");
+  const verifiedOtp = await extendEmailOtp(
+    email,
+    otp,
+    orgPlan.organization_id,
+    "visitor_check_in",
+    { verifiedTtlSeconds: 15 * 60 },
+  );
 
   if (!verifiedOtp) throw new ApiError(401, "OTP is invalid or expired");
-  // Reveal saved visitor details only after proving control of the email, and
-  // only from this organization so repeat visits can be filled quickly.
-  const [existingVisitor] = await sql`
-    SELECT first_name, last_name, phone, position, company,
-           COALESCE(is_laptop, false) AS is_laptop,
-           laptop_make, laptop_model, laptop_serial_no,
-           COALESCE(is_vehicle, false) AS is_vehicle, vehicle_no
-    FROM "Visitors"
-    WHERE organization_id = ${orgPlan.organization_id}
-      AND lower(email) = ${email}
-    ORDER BY created_at, id
-    LIMIT 1
-  `;
+  // Only returning-visitor flow needs to discover a saved profile. The new-
+  // visitor path verifies email without querying profile data.
+  let existingVisitor = null;
+  if (req.body.lookup_existing_profile !== false) {
+    [existingVisitor] = await sql`
+      SELECT first_name, last_name, phone, position, company,
+             COALESCE(is_laptop, false) AS is_laptop,
+             laptop_make, laptop_model, laptop_serial_no,
+             COALESCE(is_vehicle, false) AS is_vehicle, vehicle_no
+      FROM "Visitors"
+      WHERE organization_id = ${orgPlan.organization_id}
+        AND lower(email) = ${email}
+      ORDER BY created_at, id
+      LIMIT 1
+    `;
+  }
   sendResponse(res, 200, { otpVerified: true, existingVisitor: existingVisitor || null }, "OTP is verified");
 });
 
@@ -145,22 +155,30 @@ const checkIn = asyncHandler(async (req, res) => {
 
   let appointment;
   try {
-    const verifiedOtp = await consumeEmailOtp(
-      email,
-      req.body.visitor_otp,
-      org_plan.organization_id,
-      req.body.visitor_profile_id
-        ? `receptionist_visitor_check_in:${req.body.visitor_profile_id}`
-        : "visitor_check_in",
-      (tx) => checkInService(
+    const purpose = req.body.visitor_profile_id
+      ? `receptionist_visitor_check_in:${req.body.visitor_profile_id}`
+      : "visitor_check_in";
+    const onVerified = (tx) => checkInService(
         { ...req.body, loggedin_user },
         req.file ?? null,
         req.ip,
         org_plan,
         tx,
-      ),
     );
-    if (!verifiedOtp) throw new ApiError(401, "Email verification code is invalid or expired");
+    const verifiedOtp = await consumeVerifiedEmailOtp(
+      email,
+      org_plan.organization_id,
+      purpose,
+      onVerified,
+    );
+    if (!verifiedOtp) {
+      throw new ApiError(
+        401,
+        req.body.visitor_profile_id
+          ? "Visitor email verification expired. Send and verify a new code to continue check-in."
+          : "Email verification expired. Request and verify a new code to continue check-in.",
+      );
+    }
     appointment = verifiedOtp.value;
   } catch (error) {
     if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
@@ -243,6 +261,58 @@ const getPublicOrganizationDepartments = asyncHandler(async (req, res) => {
   sendResponse(res, 200, departments, "Organization departments");
 });
 
+const getPublicOrganizationBranches = asyncHandler(async (req, res) => {
+  const slug = String(req.params.slug ?? "").trim().toLowerCase();
+  const plan = await getPlanDetailsBySlugService(slug);
+  if (!plan || !plan.organization_is_active || !plan.plan_is_active) {
+    throw new ApiError(404, "Organization is unavailable");
+  }
+  const feature = String(req.query.feature ?? "walk_in_check_in");
+  if (!["walk_in_check_in", "pre_schedule_check_in"].includes(feature)) {
+    throw new ApiError(400, "Unsupported public location feature");
+  }
+  requirePlanFeature(plan, feature);
+  const branches = await sql`
+    SELECT b.id, b.name, b.city, b.state,
+      COALESCE(
+        json_agg(json_build_object('id', g.id, 'name', g.name) ORDER BY lower(g.name))
+          FILTER (WHERE g.id IS NOT NULL),
+        '[]'::json
+      ) AS gates
+    FROM "Branches" b
+    LEFT JOIN "Gates" g
+      ON g.branch_id = b.id AND g.organization_id = b.organization_id AND g.is_active IS TRUE
+    WHERE b.organization_id = ${plan.organization_id} AND b.is_active IS TRUE
+    GROUP BY b.id
+    ORDER BY b.created_at, b.id
+  `;
+  sendResponse(res, 200, branches, "Active check-in locations loaded");
+});
+
+const searchPublicBranchHosts = asyncHandler(async (req, res) => {
+  const slug = String(req.params.slug ?? "").trim().toLowerCase();
+  const branchId = String(req.query.branch_id ?? "").trim();
+  const search = String(req.query.search ?? "").trim();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branchId)) {
+    throw new ApiError(400, "Select a valid branch first");
+  }
+  if (search.length < 2 || search.length > 80) {
+    throw new ApiError(400, "Search must contain between 2 and 80 characters");
+  }
+  const plan = await getPlanDetailsBySlugService(slug);
+  if (!plan || !plan.organization_is_active || !plan.plan_is_active) {
+    throw new ApiError(404, "Organization is unavailable");
+  }
+  requirePlanFeature(plan, "walk_in_check_in");
+  const [branch] = await sql`
+    SELECT id FROM "Branches"
+    WHERE id = ${branchId} AND organization_id = ${plan.organization_id} AND is_active IS TRUE
+  `;
+  if (!branch) throw new ApiError(404, "Active branch not found");
+  const users = await getPublicBranchHostsService(branch.id, plan.organization_id, search);
+  sendResponse(res, 200, users, "Branch hosts found");
+});
+
 const getEmployees = asyncHandler(async (req, res) => {
   const { dept_id } = req.params;
   const { slug } = req.query;
@@ -283,6 +353,8 @@ export {
   checkIn,
   getOrganizationDepartments,
     getPublicOrganizationDepartments,
+    getPublicOrganizationBranches,
+    searchPublicBranchHosts,
   getEmployees,
     getVisitorPhoto,
   verifyOtp,

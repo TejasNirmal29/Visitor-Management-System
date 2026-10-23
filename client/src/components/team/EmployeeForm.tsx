@@ -64,7 +64,7 @@ import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import type { Department } from "@/lib/features/visitor-check-in/visitorApi";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
-import { useAssignBranchMemberMutation, useGetOrganizationBranchesQuery, useRemoveBranchMemberMutation } from "@/lib/features/branch/branchApi";
+import { useAssignBranchMemberMutation, useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 import { employeeVehicleNumberSchema } from "@/schema/staffFields";
 import { notify as toast } from "@/lib/utils/toasts";
 
@@ -120,8 +120,9 @@ export default function EmployeeForm({
       setBranchId(existingManagerAssignment.branch_id);
       setEditGateIds([]);
     } else if (isEdit && existingPrimaryAssignment) {
-      setBranchId(existingPrimaryAssignment.branch_id);
-      setEditGateIds(existingPrimaryAssignment.gate_ids ?? []);
+      const primaryBranchIsActive = activeBranches.some((branch) => branch.id === existingPrimaryAssignment.branch_id);
+      setBranchId(primaryBranchIsActive ? existingPrimaryAssignment.branch_id : "");
+      setEditGateIds(primaryBranchIsActive ? existingPrimaryAssignment.gate_ids ?? [] : []);
     } else if (isEdit) {
       setBranchId("");
       setEditGateIds([]);
@@ -162,7 +163,6 @@ export default function EmployeeForm({
     { isLoading: isUpdating },
   ] = useUpdateEmployeeMutation();
   const [assignBranchMember] = useAssignBranchMemberMutation();
-  const [removeBranchMember] = useRemoveBranchMemberMutation();
   const [addEmployeeVehicle, { isLoading: isAddingVehicle }] = useAddEmployeeVehicleMutation();
   const [vehicleDialogOpen, setVehicleDialogOpen] = useState(false);
   const [pendingVehicles, setPendingVehicles] = useState<VehiclePayload[]>([]);
@@ -215,9 +215,6 @@ export default function EmployeeForm({
         if (branchId && activeBranches.some((branch) => branch.id === branchId) && selectedAccountType !== "admin" && !existingAssignments.some((assignment) => assignment.access_role === "branch_admin")) {
           const gateIds = selectedAccountType === "user" ? editGateIds : [];
           await assignBranchMember({ branchId, user_id: employee.id, access_role: "staff", gate_ids: gateIds }).unwrap();
-          if (existingPrimaryAssignment && existingPrimaryAssignment.branch_id !== branchId && existingAssignments.length === 1) {
-            await removeBranchMember({ branchId: existingPrimaryAssignment.branch_id, userId: employee.id }).unwrap();
-          }
         }
       } else {
         const created = await addEmployee(
@@ -431,7 +428,11 @@ export default function EmployeeForm({
                 { label: "User account · can sign in", value: "user" },
               ]}
             />
-            <p className="-mt-3 text-xs text-muted-foreground">Choose whether this person needs their own dashboard login.</p>
+            <p className="-mt-3 text-xs text-muted-foreground">
+              {isEdit && employee?.role === "employee" && selectedAccountType === "user"
+                ? "This keeps their employee profile and enables a dashboard login. We’ll email sign-in instructions; their existing password works, or they can use Forgot password to set a new one."
+                : "Choose whether this person needs their own dashboard login."}
+            </p>
 
             {activeBranches.length > 0 && (isEdit || activeBranches.length > 1) && (
               <label className="block space-y-1 text-sm font-medium">
@@ -440,14 +441,19 @@ export default function EmployeeForm({
                   aria-label="Employee branch"
                   className="h-10 w-full rounded-md border bg-white px-3 text-sm font-normal"
                   value={branchId}
-                  disabled={Boolean(user?.branch_id) || (isEdit && existingAssignments.length > 1) || (isEdit && existingAssignments.some((assignment) => assignment.access_role === "branch_admin"))}
-                  onChange={(event) => { setBranchId(event.target.value); setUsualGateId(""); setEditGateIds([]); }}
+                  disabled={Boolean(user?.branch_id) || (isEdit && existingAssignments.some((assignment) => assignment.access_role === "branch_admin"))}
+                  onChange={(event) => {
+                    const nextBranchId = event.target.value;
+                    setBranchId(nextBranchId);
+                    setUsualGateId("");
+                    setEditGateIds(existingAssignments.find((assignment) => assignment.branch_id === nextBranchId)?.gate_ids ?? []);
+                  }}
                   required={!isEdit || existingAssignments.length === 0}
                 >
-                  {!user?.branch_id && (!isEdit || existingAssignments.length === 0) && <option value="">Choose a branch</option>}
+                  {!user?.branch_id && (!isEdit || existingAssignments.length === 0 || !activeBranches.some((branch) => branch.id === branchId)) && <option value="">Choose a branch</option>}
                   {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                 </select>
-                <span className="block text-xs font-normal text-muted-foreground">{isEdit ? existingAssignments.some((assignment) => assignment.access_role === "branch_admin") ? "Branch manager access is managed by the organization admin in Branch settings." : existingAssignments.length > 1 ? "This employee has multiple branch assignments; manage them in Settings → Branches and gates." : existingAssignments.length === 0 ? "Assign this employee to a branch." : "Change this employee's branch assignment here." : "This person will be added to this branch automatically."}</span>
+                <span className="block text-xs font-normal text-muted-foreground">{isEdit ? existingAssignments.some((assignment) => assignment.access_role === "branch_admin") ? "Branch manager access is managed by the organization admin in Branch settings." : existingAssignments.length === 0 ? "Assign this employee to a branch." : "Each person can belong to one branch. Changing the branch moves them and clears their usual gate assignments at the previous branch." : "This person will be added to this branch automatically."}</span>
               </label>
             )}
 

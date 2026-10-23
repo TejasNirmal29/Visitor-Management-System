@@ -9,6 +9,7 @@ import {
   Headset,
   MessageSquareText,
   ShieldCheck,
+  Laptop,
   GitBranch,
   Video,
 } from "lucide-react";
@@ -21,6 +22,7 @@ const GoogleCalendarSettings = lazy(() => import("./GoogleCalendarSettings"));
 const OrganizationSettings = lazy(() => import("./OrganizationSettings"));
 const BranchManagement = lazy(() => import("./BranchManagement"));
 const AuthenticatorSettings = lazy(() => import("./AuthenticatorSettings"));
+const DeviceSessionsSettings = lazy(() => import("./DeviceSessionsSettings"));
 const FeedbackReviewsPage = lazy(() => import("./FeedbackReviewsPage"));
 const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
 
@@ -35,6 +37,7 @@ type SectionKey =
   | "password"
   | "calendar"
   | "authentication"
+  | "devices"
   | "subscription"
   | "feedback"
   | "videos"
@@ -87,6 +90,7 @@ export default function Settings() {
     const securityItems: NavItem[] = [
       { key: "password", label: "Password", icon: Lock },
       { key: "authentication", label: "Authentication", icon: ShieldCheck },
+      { key: "devices", label: "Devices & sessions", icon: Laptop },
     ];
     if (!isSuperAdmin) {
       securityItems.push({ key: "calendar", label: "Google Calendar", icon: CalendarDays });
@@ -116,6 +120,7 @@ export default function Settings() {
     password: <ChangePassword />,
     calendar: <GoogleCalendarSettings />,
     authentication: <AuthenticatorSettings />,
+    devices: <DeviceSessionsSettings />,
     subscription: <SubscriptionPage embedded />,
     feedback: <FeedbackReviewsPage />,
     videos: null,

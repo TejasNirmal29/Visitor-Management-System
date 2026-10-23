@@ -131,6 +131,7 @@ const preScheduleService = async (
     }
   }
   let employee = null;
+  const hostBranchId = login_user?.branch_id ?? branch_id ?? null;
   if (!other_host) [employee] = await sql`
         SELECT
             e.id AS employee_id,
@@ -151,12 +152,12 @@ const preScheduleService = async (
           AND u.is_active = true
           AND u.role IN ('employee', 'admin', 'user', 'receptionist')
           AND (
-            ${login_user?.branch_id ?? null}::uuid IS NULL
+            ${hostBranchId}::uuid IS NULL
             OR EXISTS (
               SELECT 1 FROM "BranchMemberships" host_membership
               WHERE host_membership.user_id = u.id
                 AND host_membership.organization_id = u.organization_id
-                AND host_membership.branch_id = ${login_user?.branch_id ?? null}::uuid
+                AND host_membership.branch_id = ${hostBranchId}::uuid
             )
           )
     `;
@@ -205,31 +206,30 @@ const preScheduleService = async (
         `
       : await sql`
           SELECT id, name FROM "Branches" WHERE organization_id = ${plan.organization_id} AND is_active IS TRUE
+          AND (${requestedBranchId}::uuid IS NULL OR id = ${requestedBranchId}::uuid)
           ORDER BY created_at, id LIMIT 1
         `;
   if (!branch) throw new ApiError(403, "Select a branch you are assigned to before scheduling this visit.");
 
   let appointmentGateId = null;
   let appointmentGateName = null;
-  if (login_user) {
-    if (gate_id) {
-      const [gate] = await sql`
-        SELECT id, name FROM "Gates"
-        WHERE id = ${gate_id} AND organization_id = ${plan.organization_id}
-          AND branch_id = ${branch.id} AND is_active IS TRUE
-      `;
-      if (!gate) throw new ApiError(400, "Select an active gate in the chosen branch.");
-      appointmentGateId = gate.id;
-      appointmentGateName = gate.name;
-    } else {
-      const [availableGate] = await sql`
-        SELECT id, name FROM "Gates"
-        WHERE organization_id = ${plan.organization_id} AND branch_id = ${branch.id}
-          AND is_active IS TRUE
-        LIMIT 1
-      `;
-      if (availableGate) throw new ApiError(400, "Select an active gate for this branch.");
-    }
+  if (gate_id) {
+    const [gate] = await sql`
+      SELECT id, name FROM "Gates"
+      WHERE id = ${gate_id} AND organization_id = ${plan.organization_id}
+        AND branch_id = ${branch.id} AND is_active IS TRUE
+    `;
+    if (!gate) throw new ApiError(400, "Select an active gate in the chosen branch.");
+    appointmentGateId = gate.id;
+    appointmentGateName = gate.name;
+  } else {
+    const [availableGate] = await sql`
+      SELECT id, name FROM "Gates"
+      WHERE organization_id = ${plan.organization_id} AND branch_id = ${branch.id}
+        AND is_active IS TRUE
+      LIMIT 1
+    `;
+    if (availableGate) throw new ApiError(400, "Select an active gate for this branch.");
   }
   const locationDescription = `Branch: ${branch.name}\nGate: ${appointmentGateName || "No gate assigned"}`;
 
@@ -294,7 +294,7 @@ const preScheduleService = async (
         INSERT INTO "Appointments"
           ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email", "branch_id", "gate_id")
         VALUES (
-          ${employee?.employee_id ?? null}, ${visitor.id}, ${true}, ${date_time}, ${true},
+          ${employee?.employee_id ?? null}, ${visitor.id}, ${true}, ${date_time}, ${Boolean(login_user)},
           ${visitorInput.company}, ${visitorInput.position}, ${plan.organization_id},
           ${other_host?.name ?? (employee && !employee.employee_id ? `${employee.first_name} ${employee.last_name}`.trim() : null)}, ${null},
           ${other_host?.phone ?? (employee && !employee.employee_id ? employee.phone : null)},
@@ -356,41 +356,45 @@ const preScheduleService = async (
   // the admin who created it and may not have a connected calendar.
   const invitationRecipients = [...new Set([...(hostEmail ? [hostEmail] : []), ...visitors.map((visitor) => visitor.email)])];
   let invitation_delivery;
-  try {
-    if (other_host) throw new Error("Other hosts do not have a connected calendar account");
-    await scheduleEvent(event, employee.user_id);
-    invitation_delivery = {
-      channel: "google_calendar",
-      total: invitationRecipients.length,
-      sent: invitationRecipients.length,
-      failed: 0,
-    };
-  } catch (calendarError) {
-    logSafeError("calendar_invitation_unavailable", calendarError, { operation: "schedule_preschedule" });
-    const emailResults = await Promise.all(
-      invitationRecipients.map((to) =>
-        sendEmail({
-          to,
-          subject: `${plan.organization_name} | Visitor meeting invitation`,
-          text: `${plan.organization_name} has scheduled a visitor meeting with ${hostName} for ${formattedMeetingTime}.\n\n${locationDescription}\n\nVisitors:\n${visitorListText}`,
-          html: buildBrandedEmail({
-            title: "Visitor meeting scheduled",
-            preheader: `Your visit to ${plan.organization_name} is scheduled for ${formattedMeetingTime}.`,
-            content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">${escapeHtml(plan.organization_name)} has scheduled a visitor meeting. Keep these details handy for arrival.</p>${emailDetailsTable([["Meeting with", hostName], ["Host email", hostEmail], ["Date and time", formattedMeetingTime], ["Branch", branch.name], ["Gate", appointmentGateName || "No gate assigned"], ...(other_host?.phone ? [["Host phone", other_host.phone]] : [])])}<h2 style="margin:24px 0 10px;font-size:15px;line-height:1.4;color:#24151a;">Visitor${visitors.length === 1 ? "" : "s"}</h2><ul style="margin:0;padding:0 0 0 20px;">${visitorListHtml}</ul>`,
-            footer: `This visitor meeting was scheduled through ${plan.organization_name}.`,
+  if (!login_user) {
+    invitation_delivery = { channel: "approval", total: 0, sent: 0, failed: 0 };
+  } else {
+    try {
+      if (other_host) throw new Error("Other hosts do not have a connected calendar account");
+      await scheduleEvent(event, employee.user_id);
+      invitation_delivery = {
+        channel: "google_calendar",
+        total: invitationRecipients.length,
+        sent: invitationRecipients.length,
+        failed: 0,
+      };
+    } catch (calendarError) {
+      logSafeError("calendar_invitation_unavailable", calendarError, { operation: "schedule_preschedule" });
+      const emailResults = await Promise.all(
+        invitationRecipients.map((to) =>
+          sendEmail({
+            to,
+            subject: `${plan.organization_name} | Visitor meeting invitation`,
+            text: `${plan.organization_name} has scheduled a visitor meeting with ${hostName} for ${formattedMeetingTime}.\n\n${locationDescription}\n\nVisitors:\n${visitorListText}`,
+            html: buildBrandedEmail({
+              title: "Visitor meeting scheduled",
+              preheader: `Your visit to ${plan.organization_name} is scheduled for ${formattedMeetingTime}.`,
+              content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">${escapeHtml(plan.organization_name)} has scheduled a visitor meeting. Keep these details handy for arrival.</p>${emailDetailsTable([["Meeting with", hostName], ["Host email", hostEmail], ["Date and time", formattedMeetingTime], ["Branch", branch.name], ["Gate", appointmentGateName || "No gate assigned"], ...(other_host?.phone ? [["Host phone", other_host.phone]] : [])])}<h2 style="margin:24px 0 10px;font-size:15px;line-height:1.4;color:#24151a;">Visitor${visitors.length === 1 ? "" : "s"}</h2><ul style="margin:0;padding:0 0 0 20px;">${visitorListHtml}</ul>`,
+              footer: `This visitor meeting was scheduled through ${plan.organization_name}.`,
+            }),
           }),
-        }),
-      ),
-    );
-    const sent = emailResults.filter((result) => result.success).length;
-    invitation_delivery = {
-      channel: "email",
-      total: invitationRecipients.length,
-      sent,
-      failed: invitationRecipients.length - sent,
-    };
-    if (emailResults.some((result) => !result.success)) {
-      logSafeError("preschedule_email_delivery_failed", null, { operation: "send_preschedule_emails" });
+        ),
+      );
+      const sent = emailResults.filter((result) => result.success).length;
+      invitation_delivery = {
+        channel: "email",
+        total: invitationRecipients.length,
+        sent,
+        failed: invitationRecipients.length - sent,
+      };
+      if (emailResults.some((result) => !result.success)) {
+        logSafeError("preschedule_email_delivery_failed", null, { operation: "send_preschedule_emails" });
+      }
     }
   }
 
@@ -403,7 +407,7 @@ const preScheduleService = async (
   };
 };
 
-const employeeEsistService = async (email, organizationId, loginUser = null) => {
+const employeeEsistService = async (email, organizationId, loginUser = null, requiredBranchId = null) => {
   const [emp] = await sql`
         SELECT
             u.id AS user_id,
@@ -427,6 +431,15 @@ const employeeEsistService = async (email, organizationId, loginUser = null) => 
           AND u.is_active = true
           AND u.role IN ('employee', 'admin', 'user', 'receptionist')
           AND (
+            ${requiredBranchId}::uuid IS NULL
+            OR EXISTS (
+              SELECT 1 FROM "BranchMemberships" host_membership
+              WHERE host_membership.user_id = u.id
+                AND host_membership.organization_id = u.organization_id
+                AND host_membership.branch_id = ${requiredBranchId}::uuid
+            )
+          )
+          AND (
             ${!loginUser || loginUser.role === "admin" || !loginUser.branch_id}
             OR EXISTS (
               SELECT 1 FROM "BranchMemberships" host_membership
@@ -437,6 +450,41 @@ const employeeEsistService = async (email, organizationId, loginUser = null) => 
           )
     `;
   return emp;
+};
+
+export const sendPrescheduledCalendarInvitation = async ({ appointment, visitor, organizationId }) => {
+  if (!appointment?.is_preschedule || !appointment?.date_time || !visitor?.email) return false;
+  const hostEmail = String(appointment.employee_email || appointment.other_person_email || "").trim().toLowerCase();
+  if (!hostEmail) return false;
+  try {
+    const [[host], [organization], [location]] = await Promise.all([
+      sql`SELECT id, google_calendar_connected FROM "Users"
+          WHERE organization_id = ${organizationId} AND LOWER(email) = ${hostEmail} AND is_active IS TRUE LIMIT 1`,
+      sql`SELECT name FROM "Organizations" WHERE id = ${organizationId}`,
+      sql`SELECT b.name AS branch_name, g.name AS gate_name
+          FROM "Branches" b
+          LEFT JOIN "Gates" g ON g.id = ${appointment.gate_id ?? null}::uuid
+            AND g.branch_id = b.id AND g.organization_id = ${organizationId}
+          WHERE b.id = ${appointment.branch_id ?? null}::uuid AND b.organization_id = ${organizationId}
+          LIMIT 1`,
+    ]);
+    const organizationName = organization?.name || "Visitor management";
+    const branchName = location?.branch_name || "Not provided";
+    const gateName = location?.gate_name || "No gate assigned";
+    const event = {
+      summary: `${organizationName} Visitor Meeting`,
+      description: `Visitor: ${visitor.full_name || "Visitor"}\nEmail: ${visitor.email}\nPhone: ${visitor.phone || "Not provided"}\nBranch: ${branchName}\nGate: ${gateName}`,
+      startDateTime: new Date(appointment.date_time).toISOString(),
+      endDateTime: new Date(new Date(appointment.date_time).getTime() + 30 * 60 * 1000).toISOString(),
+      attendees: [...new Set([hostEmail, visitor.email].filter(Boolean))],
+    };
+    if (!host?.google_calendar_connected) return false;
+    await scheduleEvent(event, host.id);
+    return true;
+  } catch (error) {
+    logSafeError("approved_preschedule_calendar_invitation_failed", error, { operation: "approve_preschedule" });
+    return false;
+  }
 };
 
 const allSuperAdminService = async (organizationId) => {

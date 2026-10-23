@@ -26,6 +26,7 @@ import sql from "./db/database.js";
 import path from "path";
 import { encryptSecret } from "./utils/cryptoSecrets.js";
 import { logSafeError } from "./utils/safeLogger.js";
+import { razorpaySubscriptionWebhook } from "./contollers/saasSignup.controller.js";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -52,7 +53,10 @@ app.use(
   }),
 );
 
-app.use(express.json({ limit: "16kb" }));
+app.use(express.json({
+  limit: "16kb",
+  verify: (req, _res, buffer) => { req.rawBody = Buffer.from(buffer); },
+}));
 app.use(express.urlencoded({ extended: true, limit: "16kb" }));
 app.use(express.static("public"));
 app.use(cookieParser());
@@ -87,6 +91,8 @@ app.get("/api/v1/health", async (_req, res) => {
     res.status(503).json({ status: "DB unavailable" });
   }
 });
+
+app.post("/api/v1/webhooks/razorpay", razorpaySubscriptionWebhook);
 
 // ─── API Routes ───────────────────────────────────────────────────────────────
 

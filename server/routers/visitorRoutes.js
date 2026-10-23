@@ -5,6 +5,8 @@ import validate from "../middlewares/validate.js";
 import { checkIn, 
     getOrganizationDepartments,
     getPublicOrganizationDepartments,
+    getPublicOrganizationBranches,
+    searchPublicBranchHosts,
     getEmployees,
     getVisitorPhoto,
     visitorInfo,
@@ -36,6 +38,8 @@ router.post(
     )
 router.get("/admin/departments", protect, getOrganizationDepartments)
 router.get("/departments/:slug", getPublicOrganizationDepartments)
+router.get("/public/branches/:slug", getPublicOrganizationBranches)
+router.get("/public/branches/:slug/hosts", searchPublicBranchHosts)
 router.get("/employees/:dept_id", getEmployees)
 router.get("/files/visitor-photos/:filename", protect, authorize("admin", "user", "receptionist"), getVisitorPhoto)
 router.get("/visitor/:appointment_id",protect, authorize('admin', "user"), visitorInfo)

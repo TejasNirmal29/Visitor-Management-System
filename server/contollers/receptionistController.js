@@ -16,6 +16,7 @@ import { auditService } from "../services/audit.service.js";
 import { sendAppointmentDecisionEmails } from "../services/appointmentDecisionEmail.service.js";
 import { getAppointmentByIdService } from "../services/appointmentService.js";
 import { notifyAppointmentStakeholders } from "../services/inAppNotification.service.js";
+import { sendPrescheduledCalendarInvitation } from "../services/employeeServices.js";
 
 const setPassId = asyncHandler(async (req, res) => {
   const { appointment_id } = req.params;
@@ -122,6 +123,13 @@ const checkIsApprove = asyncHandler(async (req, res) => {
     };
 
     await auditService(audit_data, req.user.organization_id);
+    if (is_approve && appoinment.amp?.is_preschedule) {
+      await sendPrescheduledCalendarInvitation({
+        appointment: appoinment.amp,
+        visitor: appoinment.visitor,
+        organizationId: req.user.organization_id,
+      });
+    }
     await sendAppointmentDecisionEmails({
       appointment: appoinment.amp,
       visitor: appoinment.visitor,
