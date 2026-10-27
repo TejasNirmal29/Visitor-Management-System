@@ -17,8 +17,13 @@ export const planColumns = [
     cell: ({ row }: any) => {
       const plan: Plan = row.original;
       return (
-        <div className="-space-y-0.5">
-          <p className="font-medium text-sm">{plan.name}</p>
+        <div>
+          <div className="flex items-center gap-2">
+            <p className="font-medium text-sm">{plan.name}</p>
+            <Badge className={plan.is_public ? "border-0 bg-blue-50 text-[10px] text-blue-700" : "border-0 bg-violet-50 text-[10px] text-violet-700"}>
+              {plan.is_public ? "Public" : "Private"}
+            </Badge>
+          </div>
           <p className="text-xs text-gray-400 text-wrap max-w-56 truncate">
             {plan.description}
           </p>
@@ -40,9 +45,13 @@ export const planColumns = [
   {
     accessorKey: "no_users",
     header: "Users",
-    cell: ({ row }: any) => (
-      <span className="text-sm">{formatLimit(row.original.no_users)}</span>
-    ),
+    cell: ({ row }: any) => {
+      const plan: Plan = row.original;
+      const limit = plan.code === "enterprise" && plan.no_users == null
+        ? "Customized"
+        : formatLimit(plan.no_users);
+      return <span className="text-sm">{limit}</span>;
+    },
   },
   {
     accessorKey: "no_branches",
@@ -67,7 +76,7 @@ export const planColumns = [
     accessorKey: "storage_gb",
     header: "Storage",
     cell: ({ row }: any) => (
-      <span className="text-sm">{formatStorage(row.original.storage_gb)}</span>
+      <span className="text-sm">{row.original.storage_gb == null ? "Customized secure storage" : formatStorage(row.original.storage_gb)}</span>
     ),
   },
   {
@@ -85,8 +94,10 @@ export const planColumns = [
         {row.original.list_price != null && row.original.list_price > row.original.price && (
           <span className="mr-1 text-xs text-gray-400 line-through">₹{Number(row.original.list_price).toLocaleString()}</span>
         )}
-        ₹{Number(row.original.price).toLocaleString()}
-        <span className="ml-1 text-xs font-normal text-gray-500">/ user / {row.original.billing_interval === "year" ? "year" : "month"}</span>
+        {String(row.original.type ?? row.original.code ?? "").toLowerCase() === "enterprise"
+          ? `From ₹${Number(row.original.price).toLocaleString()}+`
+          : `₹${Number(row.original.price).toLocaleString()}`}
+        <span className="ml-1 text-xs font-normal text-gray-500">/ organization / {row.original.billing_interval === "year" ? "year" : "month"}</span>
       </div>
     ),
   },
@@ -102,6 +113,9 @@ export const planColumns = [
     header: "Razorpay",
     cell: ({ row }: any) => {
       const razorpayPlanId = row.original.razorpay_plan_id as string | null | undefined;
+      if (!razorpayPlanId && row.original.code === "enterprise" && row.original.is_public) {
+        return <Badge className="border-0 bg-blue-50 text-xs font-medium text-blue-700">Quote-based</Badge>;
+      }
       return razorpayPlanId ? (
         <div className="space-y-0.5">
           <Badge className="border-0 bg-green-100 text-xs font-medium text-green-700">Linked</Badge>

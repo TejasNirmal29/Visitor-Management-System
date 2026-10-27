@@ -9,7 +9,7 @@ import escapeHtml from "../utils/escapeHtml.js";
 import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { logSafeError } from "../utils/safeLogger.js";
 import { assertPasswordPolicy } from "../utils/passwordPolicy.js";
-import { createRazorpayPlan } from "./razorpayPlan.service.js";
+import { createOrReuseRazorpayPlan, fetchRazorpayPlan } from "./razorpayPlan.service.js";
 
 
 const addOrganizationService = async (data, paidSubscription = null) => {
@@ -78,7 +78,9 @@ const addOrganizationService = async (data, paidSubscription = null) => {
     }
 
     const [activePlan] = await tx`
-      SELECT id, no_of_admins, no_of_branches, trial_days FROM "Plans" WHERE id = ${planId} AND is_active = true
+      SELECT id, name, description, price, billing_interval,
+             no_of_admins, no_of_branches, trial_days
+      FROM "Plans" WHERE id = ${planId} AND is_active = true
     `;
     if (!activePlan) throw new ApiError(400, "Select an active subscription plan");
     if (activePlan.no_of_admins != null && activePlan.no_of_admins < 1) {
@@ -88,7 +90,7 @@ const addOrganizationService = async (data, paidSubscription = null) => {
       throw new ApiError(400, "The selected plan must allow at least one branch");
     }
     const subscriptionEnd = subscriptionEndsOn || (Number(activePlan.trial_days) > 0
-      ? (await tx`SELECT (CURRENT_DATE + ${Number(activePlan.trial_days)})::date AS end_date`)[0].end_date
+      ? (await tx`SELECT (CURRENT_DATE + ${Number(activePlan.trial_days)}::int)::date AS end_date`)[0].end_date
       : null);
 
     const [existingOrganization] = await tx`
@@ -243,6 +245,7 @@ const addOrganizationService = async (data, paidSubscription = null) => {
     return {
       organization,
       org_admin: updatedAdmin,
+      subscriptionPlan: activePlan,
       alreadyCompleted: false,
     };
   });
@@ -250,20 +253,85 @@ const addOrganizationService = async (data, paidSubscription = null) => {
 // Transaction has now committed successfully
 
   const welcomeMessage = paidSubscription
-    ? "Your organization account is active. Sign in with the password you created during signup."
+    ? "Your organization account is ready. Sign in with the password you created during signup."
     : "Use Forgot password on the sign-in page to set a secure password.";
-  if (!result.alreadyCompleted) await sendEmail({
-    to: normalizedAdminEmail,
-    subject: "Welcome to Iravya | Account created",
-    text: `Welcome ${admin_first_name}. Your organization admin account for ${result.organization.name} has been created. ${welcomeMessage} ${getPublicAppUrl()}`,
-    html: buildBrandedEmail({
-      title: `Welcome, ${admin_first_name}`,
-      preheader: `Your ${result.organization.name} organization admin account is ready.`,
-      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your organization admin account for <strong>${escapeHtml(result.organization.name)}</strong> has been created. ${escapeHtml(welcomeMessage)}</p>${emailDetailsTable([["Name", `${admin_first_name} ${admin_last_name}`], ["Email", normalizedAdminEmail]])}<div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Open Iravya")}</div>`,
-    }),
-  }).catch((error) => {
-    logSafeError("organization_welcome_email_failed", error, { operation: "send_welcome_email" });
-  });
+  if (!result.alreadyCompleted) {
+    const plan = result.subscriptionPlan;
+    const billingUnit = plan?.billing_interval === "year" ? "year" : "month";
+    const formatCurrency = (amount) => new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: "INR",
+      maximumFractionDigits: 2,
+    }).format(Number(amount) || 0);
+    const formatEmailDate = (value) => {
+      if (!value) return "";
+      const raw = String(value);
+      const date = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+        ? new Date(`${raw}T12:00:00+05:30`)
+        : new Date(value);
+      return Number.isNaN(date.getTime())
+        ? ""
+        : new Intl.DateTimeFormat("en-IN", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            timeZone: "Asia/Kolkata",
+          }).format(date);
+    };
+    const trialDays = Number(plan?.trial_days ?? 0);
+    const billingDate = formatEmailDate(paidSubscription?.startAt
+      ? new Date(Number(paidSubscription.startAt) * 1000)
+      : paidSubscription?.currentEnd
+        ? new Date(Number(paidSubscription.currentEnd) * 1000)
+        : null);
+    const trialEndDate = formatEmailDate(result.organization.subscription_ends_on);
+    const isSubscriptionSignup = Boolean(paidSubscription && plan);
+    const subscriptionRows = isSubscriptionSignup ? [
+      ["Organization", result.organization.name],
+      ["Plan", plan.name],
+      ["Billing", "One organization subscription"],
+      ["Monthly price", `${formatCurrency(plan.price)} / ${billingUnit}`],
+      ...(trialDays > 0 ? [["Free trial", `${trialDays} days · ends ${trialEndDate}`]] : []),
+      [trialDays > 0 ? "First billing date" : "Next billing date", billingDate],
+      ["Account email", normalizedAdminEmail],
+    ] : [
+      ["Organization", result.organization.name],
+      ["Admin name", `${admin_first_name} ${admin_last_name}`],
+      ["Account email", normalizedAdminEmail],
+    ];
+    const subscriptionIntro = isSubscriptionSignup
+      ? trialDays > 0
+        ? `Your <strong>${escapeHtml(plan.name)}</strong> plan and organization admin account are ready. Your ${trialDays}-day trial is active; recurring billing is scheduled to begin on <strong>${escapeHtml(billingDate || trialEndDate)}</strong>. Your payment method was authorized securely by Razorpay.`
+        : `Your <strong>${escapeHtml(plan.name)}</strong> subscription and organization admin account are ready. Your payment method was authorized securely by Razorpay.`
+      : `Your organization admin account for <strong>${escapeHtml(result.organization.name)}</strong> has been created. ${escapeHtml(welcomeMessage)}`;
+    const plainSubscriptionIntro = isSubscriptionSignup
+      ? trialDays > 0
+        ? `Your ${plan.name} plan and organization admin account are ready. Your ${trialDays}-day trial is active; recurring billing is scheduled to begin on ${billingDate || trialEndDate}. Your payment method was authorized securely by Razorpay.`
+        : `Your ${plan.name} subscription and organization admin account are ready. Your payment method was authorized securely by Razorpay.`
+      : `Your organization admin account for ${result.organization.name} has been created. ${welcomeMessage}`;
+    const emailTitle = isSubscriptionSignup ? "Your VisitMI subscription is ready" : `Welcome, ${admin_first_name}`;
+    const emailSubject = isSubscriptionSignup
+      ? `Your VisitMI ${plan.name} plan is ready`
+      : "Welcome to Iravya | Account created";
+    await sendEmail({
+      to: normalizedAdminEmail,
+      subject: emailSubject,
+      text: `${plainSubscriptionIntro}\n\n${welcomeMessage}\n\nSign in: ${getPublicAppUrl()}`,
+      html: buildBrandedEmail({
+        title: emailTitle,
+        preheader: isSubscriptionSignup
+          ? `${plan.name} plan setup is complete for ${result.organization.name}.`
+          : `Your ${result.organization.name} organization admin account is ready.`,
+        content: `<p style="margin:0 0 22px;font-size:15px;line-height:1.65;color:#51464a;">${subscriptionIntro}</p><div style="margin:0 0 22px;padding:18px 20px;border:1px solid #eadde1;border-radius:12px;background:#fbf7f8;"><div style="margin:0 0 10px;color:#6f142b;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;">${isSubscriptionSignup ? "Subscription summary" : "Account details"}</div>${emailDetailsTable(subscriptionRows)}</div><p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#51464a;">${escapeHtml(welcomeMessage)}</p><div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Sign in to VisitMI")}</div>`,
+      }),
+    }).then((delivery) => {
+      if (!delivery?.success) {
+        logSafeError("organization_welcome_email_failed", new Error("Email delivery returned unsuccessful"), { operation: "send_welcome_email" });
+      }
+    }).catch((error) => {
+      logSafeError("organization_welcome_email_failed", error, { operation: "send_welcome_email" });
+    });
+  }
 
   return result;
 };
@@ -282,12 +350,7 @@ const addOrgAdminService = async (data) => {
     if (!lockedOrganization) throw new ApiError(404, "Organization not found");
 
     const [organization] = await tx`
-      SELECT p.no_of_admins, p.is_active AS plan_is_active,
-        (SELECT os.quantity FROM "OrganizationSubscriptions" os
-         WHERE os.organization_id = o.id
-         ORDER BY os.created_at DESC LIMIT 1) AS paid_seat_limit,
-        (SELECT count(*)::int FROM "Users" u
-         WHERE u.organization_id = o.id AND u.is_active IS TRUE) AS used_paid_seats
+      SELECT p.no_of_admins, p.is_active AS plan_is_active
       FROM "Organizations" o JOIN "Plans" p ON p.id = o.plan_id
       WHERE o.id = ${organization_id}
     `;
@@ -304,10 +367,6 @@ const addOrgAdminService = async (data) => {
     if (organization.no_of_admins != null && quota.used >= organization.no_of_admins) {
       throw new ApiError(403, `Admin limit reached. This plan allows ${organization.no_of_admins} organization admins.`);
     }
-    if (organization.paid_seat_limit != null && organization.used_paid_seats >= organization.paid_seat_limit) {
-      throw new ApiError(403, "Paid user-seat limit reached. Add seats to your subscription before creating another admin account.");
-    }
-
     const [createdAdmin] = await tx`
       INSERT INTO "Users" (first_name, last_name, email, phone, password, role, organization_id)
       VALUES (${first_name}, ${last_name}, ${email}, ${phone}, ${temporaryHash}, 'admin', ${organization_id})
@@ -364,13 +423,14 @@ const addPlanService = async (data) => {
     billing_interval,
     trial_days,
     features,
+    is_public,
   } = data;
 
   if (typeof type !== "string" || !/^[a-z][a-z0-9_-]{1,49}$/.test(type.trim().toLowerCase())) {
     throw new ApiError(400, "Plan type must be a valid lowercase identifier between 2 and 50 characters");
   }
 
-  const razorpayPlan = await createRazorpayPlan({
+  const razorpayPlan = await createOrReuseRazorpayPlan({
     name,
     type,
     price,
@@ -394,6 +454,7 @@ const addPlanService = async (data) => {
       billing_interval,
       trial_days,
       razorpay_plan_id,
+      is_public,
       no_of_admins,
       description,
       support
@@ -411,6 +472,7 @@ const addPlanService = async (data) => {
       ${billing_interval ?? "month"},
       ${trial_days ?? 0},
       ${razorpayPlan.id},
+      ${is_public ?? true},
       ${no_of_admins ?? null},
       ${description ?? null},
       ${support ?? null}
@@ -493,12 +555,21 @@ const editPlanService = async (data, id) => {
     billing_interval,
     trial_days,
     features,
+    is_public,
     is_active,
     no_of_admins,
     description,
     support,
     razorpay_plan_id,
   } = data;
+
+  const [existingPlan] = await sql`
+    SELECT id, name, type, price, billing_interval, description, razorpay_plan_id
+    FROM "Plans"
+    WHERE id = ${id}
+    LIMIT 1
+  `;
+  if (!existingPlan) throw new ApiError(404, "Plan not found");
 
   const updateData = {};
 
@@ -520,11 +591,46 @@ const editPlanService = async (data, id) => {
   // Use the same explicit JSON parameter handling as plan creation so the
   // feature object is always serialized as a JSON value for the jsonb column.
   if (features !== undefined) updateData.features = sql.json(features ?? {});
+  if (is_public !== undefined) updateData.is_public = is_public;
   if (is_active !== undefined) updateData.is_active = is_active;
   if (no_of_admins !== undefined) updateData.no_of_admins = no_of_admins;
   if (support !== undefined) updateData.support = support;
   if (description !== undefined) updateData.description = description;
-  if (razorpay_plan_id !== undefined) updateData.razorpay_plan_id = razorpay_plan_id;
+  const requestedRazorpayPlanId = String(razorpay_plan_id ?? "").trim();
+  const nextName = name ?? existingPlan.name;
+  const nextPrice = price ?? existingPlan.price;
+  const nextInterval = billing_interval ?? existingPlan.billing_interval ?? "month";
+  const nextDescription = description ?? existingPlan.description;
+  const billingDefinitionChanged =
+    String(nextName) !== String(existingPlan.name) ||
+    Number(nextPrice) !== Number(existingPlan.price) ||
+    nextInterval !== (existingPlan.billing_interval ?? "month");
+
+  const explicitlySelectedDifferentProviderPlan =
+    requestedRazorpayPlanId && requestedRazorpayPlanId !== existingPlan.razorpay_plan_id;
+
+  if (explicitlySelectedDifferentProviderPlan) {
+    const linkedPlan = await fetchRazorpayPlan(requestedRazorpayPlanId);
+    const linkedAmount = Number(linkedPlan?.item?.amount);
+    const expectedAmount = Math.round(Number(nextPrice) * 100);
+    const expectedPeriod = nextInterval === "year" ? "yearly" : "monthly";
+    if (linkedAmount !== expectedAmount || linkedPlan?.period !== expectedPeriod || Number(linkedPlan?.interval ?? 1) !== 1) {
+      throw new ApiError(400, "The linked Razorpay plan must match this plan’s price and billing interval.");
+    }
+    updateData.razorpay_plan_id = requestedRazorpayPlanId;
+  } else if (!existingPlan.razorpay_plan_id || billingDefinitionChanged) {
+    // Razorpay plan definitions are immutable. When this catalog plan is new
+    // or its price/interval/name changes, create a provider plan for future
+    // subscriptions and leave already-created subscriptions on their old ID.
+    const razorpayPlan = await createOrReuseRazorpayPlan({
+      name: nextName,
+      type: type ?? existingPlan.type,
+      price: nextPrice,
+      billing_interval: nextInterval,
+      description: nextDescription,
+    });
+    updateData.razorpay_plan_id = razorpayPlan.id;
+  }
 
   const [plan] = await sql`
     UPDATE "Plans"
@@ -626,6 +732,36 @@ const updateOrganizationService = async (data, id) => {
   }
 
   if (planId !== undefined) {
+    const [currentOrganization] = await sql`
+      SELECT o.plan_id, o.subscription_ends_on,
+        (o.subscription_ends_on >= CURRENT_DATE) AS has_unexpired_manual_period,
+        EXISTS (
+          SELECT 1
+          FROM "OrganizationSubscriptions" os
+          WHERE os.organization_id = o.id
+            AND os.status IN ('authenticated', 'active')
+            AND (
+              os.current_end >= now()
+              OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
+            )
+        ) AS has_current_provider_period
+      FROM "Organizations" o
+      WHERE o.id = ${id}
+    `;
+    if (!currentOrganization) throw new ApiError(404, "Organization not found");
+
+    const changesPlan = String(planId) !== String(currentOrganization.plan_id);
+    if (changesPlan && (currentOrganization.has_unexpired_manual_period || currentOrganization.has_current_provider_period)) {
+      const currentEnd = currentOrganization.subscription_ends_on
+        ? String(currentOrganization.subscription_ends_on).slice(0, 10)
+        : null;
+      const endDetail = currentEnd ? ` through ${currentEnd}` : " through its current billing period";
+      throw new ApiError(
+        409,
+        `This organization’s current plan is still active${endDetail}. Assign a different package after it expires.`,
+      );
+    }
+
     const [activePlan] = await sql`
       SELECT id FROM "Plans" WHERE id = ${planId} AND is_active = true
     `;
@@ -1034,8 +1170,18 @@ const getOrganizationsService = async (id) => {
   const [organization] = await sql`
     SELECT
       o.*,
+      (SELECT os.status FROM "OrganizationSubscriptions" os
+       WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1) AS subscription_status,
+      (SELECT os.current_end FROM "OrganizationSubscriptions" os
+       WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1) AS subscription_current_end,
+      (SELECT os.cancel_at_cycle_end FROM "OrganizationSubscriptions" os
+       WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1) AS subscription_cancel_at_cycle_end,
+      (SELECT os.quantity FROM "OrganizationSubscriptions" os
+       WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1) AS subscription_quantity,
 
       p.name AS plan_name,
+      p.price AS plan_price,
+      p.billing_interval,
       p.no_of_users,
       p.no_of_branches,
       p.no_of_admins,

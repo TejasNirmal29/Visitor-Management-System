@@ -4,11 +4,28 @@ import ApiError from "../utils/ApiError.js";
 import { addOrganizationService } from "./superAdmin.service.js";
 import {
   createRazorpaySubscription,
+  createRazorpayOrder,
+  cancelRazorpaySubscription,
   fetchRazorpaySubscription,
+  updateRazorpaySubscription,
+  fetchRazorpayScheduledSubscriptionChanges,
+  fetchRazorpayPayment,
+  fetchRazorpayOrder,
+  listRazorpayOrderPayments,
+  refundRazorpayPayment,
+  fetchRazorpayPaymentCard,
+  listRazorpaySubscriptionInvoices,
   getRazorpayKeyId,
   verifySubscriptionCheckoutSignature,
+  verifyOrderCheckoutSignature,
   verifyRazorpayWebhookSignature,
 } from "./razorpaySubscription.service.js";
+import { createOrReuseRazorpayPlan, fetchRazorpayPlan } from "./razorpayPlan.service.js";
+import {
+  isTerminalRazorpaySubscriptionStatus,
+  normalizeRazorpaySubscriptionEvent,
+} from "../utils/razorpaySubscriptionState.js";
+import { notifyPlatformSuperAdmins } from "./inAppNotification.service.js";
 
 const publicPlanFields = (plan) => ({
   id: plan.id,
@@ -31,12 +48,81 @@ export const listCheckoutPlans = async () => {
   const plans = await sql`
     SELECT id, name, type, description, price, list_price, billing_interval,
            trial_days, no_of_users, no_of_admins, no_of_visitors, storage_gb,
-           support, features
+           support, features, is_public, razorpay_plan_id
     FROM "Plans"
-    WHERE is_active IS TRUE AND razorpay_plan_id IS NOT NULL
-    ORDER BY created_at ASC, name ASC
+    WHERE is_active IS TRUE AND is_public IS TRUE
+      AND lower(type) IN ('basic', 'business', 'enterprise')
+    ORDER BY (razorpay_plan_id IS NOT NULL) DESC, created_at DESC, name ASC
   `;
-  return plans.map(publicPlanFields);
+  const uniquePlans = new Map();
+  for (const plan of plans) {
+    const featureSignature = Object.entries(plan.features ?? {})
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, enabled]) => `${key}:${Boolean(enabled)}`)
+      .join(",");
+    const signature = [
+      String(plan.name ?? "").trim().toLowerCase(),
+      String(plan.type ?? "").trim().toLowerCase(),
+      plan.billing_interval,
+      Number(plan.price),
+      plan.no_of_users,
+      plan.no_of_admins,
+      plan.no_of_visitors,
+      plan.storage_gb,
+      featureSignature,
+    ].join("|");
+    if (!uniquePlans.has(signature)) uniquePlans.set(signature, plan);
+  }
+  return [...uniquePlans.values()].map((plan) => ({
+    ...publicPlanFields(plan),
+    requires_quote: String(plan.type).toLowerCase() === "enterprise",
+  }));
+};
+
+export const createEnterpriseQuoteRequest = async (details) => {
+  const [request] = await sql`
+    INSERT INTO "EnterpriseQuoteRequests" (
+      organization_name, contact_name, contact_email, phone,
+      requested_users, requested_admins, expected_visitors_per_month,
+      requested_storage_gb, billing_interval, requirements
+    ) VALUES (
+      ${String(details.organization_name).trim()},
+      ${String(details.contact_name).trim()},
+      ${String(details.contact_email).trim().toLowerCase()},
+      ${details.phone}, ${details.requested_users}, ${details.requested_admins},
+      ${details.expected_visitors_per_month}, ${details.requested_storage_gb},
+      ${details.billing_interval}, ${String(details.requirements ?? "").trim() || null}
+    )
+    RETURNING id
+  `;
+  await notifyPlatformSuperAdmins({
+    title: "New Enterprise quote request",
+    message: `${String(details.organization_name).trim()} requested a customized package.`,
+    type: "subscription_update",
+    link: "/admin/plans",
+  }).catch(() => {});
+  return { request_id: request.id };
+};
+
+export const getEnterpriseQuoteRequests = async () => sql`
+  SELECT id, organization_name, contact_name, contact_email, phone,
+         requested_users, requested_admins, expected_visitors_per_month,
+         requested_storage_gb, billing_interval, requirements, status, created_at
+  FROM "EnterpriseQuoteRequests"
+  ORDER BY CASE status WHEN 'new' THEN 0 WHEN 'contacted' THEN 1 WHEN 'quoted' THEN 2 ELSE 3 END,
+           created_at DESC
+  LIMIT 500
+`;
+
+export const updateEnterpriseQuoteRequestStatus = async (id, status) => {
+  const [request] = await sql`
+    UPDATE "EnterpriseQuoteRequests"
+    SET status = ${status}, updated_at = now()
+    WHERE id = ${id}::uuid
+    RETURNING id, status
+  `;
+  if (!request) throw new ApiError(404, "Enterprise quote request not found.");
+  return request;
 };
 
 const checkSignupAvailability = async ({ slug, admin_email, planId }) => {
@@ -45,32 +131,92 @@ const checkSignupAvailability = async ({ slug, admin_email, planId }) => {
   const [organization] = await sql`
     SELECT id FROM "Organizations" WHERE LOWER(BTRIM(slug)) = ${normalizedSlug} LIMIT 1
   `;
-  if (organization) throw new ApiError(409, "This organization URL is already in use.");
+  if (organization)
+    throw new ApiError(409, "This organization URL is already in use.");
   const [existingUser] = await sql`
     SELECT id FROM "Users" WHERE LOWER(email) = ${normalizedAdminEmail} LIMIT 1
   `;
-  if (existingUser) throw new ApiError(409, "This admin email is already registered.");
+  if (existingUser)
+    throw new ApiError(409, "This admin email is already registered.");
   const [plan] = await sql`
     SELECT id, name, type, price, list_price, billing_interval, trial_days,
            no_of_users, no_of_admins, no_of_visitors, storage_gb, support,
-           features, razorpay_plan_id
+           features, razorpay_plan_id, is_public
     FROM "Plans"
-    WHERE id = ${planId}::uuid AND is_active IS TRUE AND razorpay_plan_id IS NOT NULL
+    WHERE id = ${planId}::uuid AND is_active IS TRUE AND is_public IS TRUE
+      AND lower(type) IN ('basic', 'business')
   `;
-  if (!plan) throw new ApiError(400, "That plan is unavailable for online signup. Choose another plan.");
-  return { plan, normalizedSlug, normalizedAdminEmail };
+  if (!plan)
+    throw new ApiError(
+      400,
+      "That plan is unavailable for online signup. Choose another plan.",
+    );
+  const [priorTrialSignup] = await sql`
+    SELECT signup.id, signup.status, signup.razorpay_subscription_id
+    FROM "PendingOrganizationSignups" signup
+    LEFT JOIN "Plans" previous_plan ON previous_plan.id = signup.plan_id
+    WHERE (
+        signup.status = 'completed'
+        OR (signup.status = 'pending' AND signup.expires_at > now()
+            AND signup.razorpay_subscription_id IS NOT NULL)
+      )
+      AND LOWER(BTRIM(signup.details->>'admin_email')) = ${normalizedAdminEmail}
+      AND (
+        CASE
+          WHEN signup.details ? 'trial_days_for_checkout'
+            THEN COALESCE(NULLIF(signup.details->>'trial_days_for_checkout', '')::integer, 0) > 0
+          ELSE COALESCE(previous_plan.trial_days, 0) > 0
+            OR LOWER(COALESCE(previous_plan.type, '')) = 'basic'
+        END
+      )
+    ORDER BY (signup.status = 'completed') DESC, signup.created_at DESC
+    LIMIT 1
+  `;
+  let trialPreviouslyUsed = priorTrialSignup?.status === "completed";
+  if (!trialPreviouslyUsed && priorTrialSignup?.razorpay_subscription_id) {
+    const priorSubscription = await fetchRazorpaySubscription(priorTrialSignup.razorpay_subscription_id);
+    trialPreviouslyUsed = ["authenticated", "active"].includes(priorSubscription.status);
+  }
+  return {
+    plan,
+    normalizedSlug,
+    normalizedAdminEmail,
+    trialPreviouslyUsed,
+  };
+};
+
+const ensureRazorpayPlanLinked = async (plan) => {
+  if (plan.razorpay_plan_id) return plan.razorpay_plan_id;
+  const providerPlan = await createOrReuseRazorpayPlan({
+    name: plan.name,
+    type: plan.type,
+    price: plan.price,
+    billing_interval: plan.billing_interval,
+    description: plan.description,
+  });
+  const [saved] = await sql`
+    UPDATE "Plans"
+    SET razorpay_plan_id = COALESCE(razorpay_plan_id, ${providerPlan.id})
+    WHERE id = ${plan.id}::uuid
+    RETURNING razorpay_plan_id
+  `;
+  return saved?.razorpay_plan_id ?? providerPlan.id;
 };
 
 export const startOrganizationCheckout = async (data) => {
-  const quantity = Number(data.quantity);
-  const { plan, normalizedSlug, normalizedAdminEmail } = await checkSignupAvailability(data);
-  const maxSeats = plan.no_of_users == null || plan.no_of_admins == null
-    ? null
-    : Number(plan.no_of_users) + Number(plan.no_of_admins);
-  if (!Number.isInteger(quantity) || quantity < 1 || (maxSeats != null && quantity > maxSeats)) {
-    throw new ApiError(400, `Choose between 1 and ${maxSeats ?? "the permitted"} user seats for this plan.`);
-  }
-  if (Number(plan.no_of_admins ?? 0) < 1) throw new ApiError(400, "This plan does not include an organization admin account.");
+  // Plan prices are organization-level monthly charges. Account limits are
+  // enforced separately from Razorpay subscription quantity.
+  const quantity = 1;
+  const { plan, normalizedSlug, normalizedAdminEmail, trialPreviouslyUsed } =
+    await checkSignupAvailability(data);
+  const trialSuppressed = trialPreviouslyUsed && Number(plan.trial_days ?? 0) > 0;
+  const trialDays = trialSuppressed ? 0 : Number(plan.trial_days ?? 0);
+  const razorpayPlanId = await ensureRazorpayPlanLinked(plan);
+  if (plan.no_of_admins != null && Number(plan.no_of_admins) < 1)
+    throw new ApiError(
+      400,
+      "This plan does not include an organization admin account.",
+    );
 
   await sql`DELETE FROM "PendingOrganizationSignups" WHERE status IN ('pending', 'failed') AND expires_at < now()`;
   const adminPasswordHash = await bcrypt.hash(data.admin_password, 12);
@@ -86,6 +232,7 @@ export const startOrganizationCheckout = async (data) => {
     country: data.country || "India",
     pincode: data.pincode || null,
     planId: plan.id,
+    trial_days_for_checkout: trialDays,
     admin_first_name: String(data.admin_first_name).trim(),
     admin_last_name: String(data.admin_last_name).trim(),
     admin_email: normalizedAdminEmail,
@@ -100,9 +247,9 @@ export const startOrganizationCheckout = async (data) => {
 
   try {
     const subscription = await createRazorpaySubscription({
-      planId: plan.razorpay_plan_id,
+      planId: razorpayPlanId,
       quantity,
-      trialDays: plan.trial_days,
+      trialDays,
       signupId: pending.id,
       billingInterval: plan.billing_interval,
     });
@@ -120,7 +267,8 @@ export const startOrganizationCheckout = async (data) => {
       price: Number(plan.price),
       billing_interval: plan.billing_interval,
       quantity,
-      trial_days: Number(plan.trial_days ?? 0),
+      trial_days: trialDays,
+      trial_previously_used: trialSuppressed,
       prefill: {
         name: `${details.admin_first_name} ${details.admin_last_name}`,
         email: details.admin_email,
@@ -133,92 +281,1743 @@ export const startOrganizationCheckout = async (data) => {
   }
 };
 
-const finalizePendingSignup = async ({ signupId, subscription, paymentId = null }) => {
+const finalizePendingSignup = async ({
+  signupId,
+  subscription,
+  paymentId = null,
+}) => {
   const [pending] = await sql`
     SELECT id, plan_id, quantity, details, admin_password_hash,
            razorpay_subscription_id, status, expires_at
     FROM "PendingOrganizationSignups" WHERE id = ${signupId}::uuid
   `;
-  if (!pending) throw new ApiError(404, "Signup checkout was not found. Start signup again.");
+  if (!pending)
+    throw new ApiError(
+      404,
+      "Signup checkout was not found. Start signup again.",
+    );
+  if (
+    subscription.id !== pending.razorpay_subscription_id ||
+    subscription.notes?.visitmi_signup_id !== pending.id
+  ) {
+    throw new ApiError(
+      400,
+      "The Razorpay subscription does not match this signup.",
+    );
+  }
   if (pending.status === "completed") {
+    if (paymentId) {
+      await sql`
+        UPDATE "OrganizationSubscriptions"
+        SET razorpay_payment_id = COALESCE(razorpay_payment_id, ${paymentId}), updated_at = now()
+        WHERE razorpay_subscription_id = ${subscription.id}
+      `;
+      await sql`
+        UPDATE "PendingOrganizationSignups"
+        SET razorpay_payment_id = COALESCE(razorpay_payment_id, ${paymentId}), updated_at = now()
+        WHERE id = ${pending.id}::uuid
+      `;
+    }
     return { completed: true, organization: null };
   }
-  if (pending.status !== "pending" || new Date(pending.expires_at).getTime() < Date.now()) {
-    throw new ApiError(410, "This signup checkout expired. Start signup again.");
+  if (
+    pending.status !== "pending" ||
+    new Date(pending.expires_at).getTime() < Date.now()
+  ) {
+    throw new ApiError(
+      410,
+      "This signup checkout expired. Start signup again.",
+    );
   }
-  if (subscription.id !== pending.razorpay_subscription_id || subscription.notes?.visitmi_signup_id !== pending.id) {
-    throw new ApiError(400, "The Razorpay subscription does not match this signup.");
-  }
-  if (!(["authenticated", "active"].includes(subscription.status))) {
-    throw new ApiError(409, "Razorpay has not authorized this subscription yet. Complete the payment authorization and try again.");
+  if (!["authenticated", "active"].includes(subscription.status)) {
+    throw new ApiError(
+      409,
+      "Razorpay has not authorized this subscription yet. Complete the payment authorization and try again.",
+    );
   }
 
   const planId = pending.plan_id;
-  const [plan] = await sql`SELECT razorpay_plan_id, trial_days FROM "Plans" WHERE id = ${planId}::uuid`;
-  if (!plan?.razorpay_plan_id || subscription.plan_id !== plan.razorpay_plan_id || Number(subscription.quantity ?? 1) !== Number(pending.quantity)) {
-    throw new ApiError(400, "The subscription plan or user quantity does not match the selected VisitMI plan.");
+  const [plan] =
+    await sql`SELECT razorpay_plan_id, trial_days FROM "Plans" WHERE id = ${planId}::uuid`;
+  const trialDaysForCheckout = Number(
+    pending.details?.trial_days_for_checkout ?? plan?.trial_days ?? 0,
+  );
+  if (
+    !plan?.razorpay_plan_id ||
+    subscription.plan_id !== plan.razorpay_plan_id ||
+    Number(subscription.quantity ?? 1) !== Number(pending.quantity)
+  ) {
+    throw new ApiError(
+      400,
+      "The subscription plan does not match the selected VisitMI plan.",
+    );
   }
 
-  const org = await addOrganizationService({
-    ...pending.details,
-    planId,
-    subscriptionEndsOn: Number(plan.trial_days) === 0 && subscription.current_end
-      ? new Date(Number(subscription.current_end) * 1000).toISOString().slice(0, 10)
-      : null,
-    admin_password_hash: pending.admin_password_hash,
-  }, {
-    signupId: pending.id,
-    subscriptionId: subscription.id,
-    paymentId,
-    razorpayPlanId: plan.razorpay_plan_id,
-    quantity: pending.quantity,
-    status: subscription.status,
-    startAt: subscription.start_at,
-    currentStart: subscription.current_start,
-    currentEnd: subscription.current_end,
-  });
+  const org = await addOrganizationService(
+    {
+      ...pending.details,
+      planId,
+      subscriptionEndsOn:
+        trialDaysForCheckout === 0 && subscription.current_end
+          ? new Date(Number(subscription.current_end) * 1000)
+              .toISOString()
+              .slice(0, 10)
+          : null,
+      admin_password_hash: pending.admin_password_hash,
+    },
+    {
+      signupId: pending.id,
+      subscriptionId: subscription.id,
+      paymentId,
+      razorpayPlanId: plan.razorpay_plan_id,
+      quantity: pending.quantity,
+      status: subscription.status,
+      startAt: subscription.start_at,
+      currentStart: subscription.current_start,
+      currentEnd: subscription.current_end,
+    },
+  );
   return {
     completed: true,
-    organization: { id: org.organization.id, name: org.organization.name, slug: org.organization.slug },
+    organization: {
+      id: org.organization.id,
+      name: org.organization.name,
+      slug: org.organization.slug,
+    },
   };
 };
 
-export const verifySignupCheckout = async ({ signupId, paymentId, subscriptionId, signature }) => {
-  if (!verifySubscriptionCheckoutSignature({ paymentId, subscriptionId, signature })) {
-    throw new ApiError(400, "Razorpay could not verify this payment authorization.");
+export const verifySignupCheckout = async ({
+  signupId,
+  paymentId,
+  subscriptionId,
+  signature,
+}) => {
+  if (
+    !verifySubscriptionCheckoutSignature({
+      paymentId,
+      subscriptionId,
+      signature,
+    })
+  ) {
+    throw new ApiError(
+      400,
+      "Razorpay could not verify this payment authorization.",
+    );
   }
   const subscription = await fetchRazorpaySubscription(subscriptionId);
   return finalizePendingSignup({ signupId, subscription, paymentId });
 };
 
+const finalizeOrganizationSubscriptionStart = async ({ startId, subscription, paymentId = null }) => {
+  const [pending] = await sql`
+    SELECT id, organization_id, plan_id, razorpay_subscription_id, status, expires_at
+    FROM "PendingOrganizationSubscriptionStarts"
+    WHERE id = ${startId}::uuid
+  `;
+  if (!pending) throw new ApiError(404, "Subscription checkout was not found.");
+  if (pending.status === "completed") return { completed: true };
+  if (pending.status !== "pending" || new Date(pending.expires_at).getTime() < Date.now()) {
+    throw new ApiError(410, "This subscription checkout expired. Start again from Billing.");
+  }
+  const [plan] = await sql`
+    SELECT razorpay_plan_id, billing_interval, trial_days
+    FROM "Plans" WHERE id = ${pending.plan_id}::uuid AND is_active IS TRUE
+  `;
+  if (!plan?.razorpay_plan_id || subscription.id !== pending.razorpay_subscription_id ||
+      subscription.notes?.visitmi_subscription_start_id !== pending.id ||
+      subscription.plan_id !== plan.razorpay_plan_id ||
+      !["authenticated", "active"].includes(subscription.status) ||
+      Number(subscription.quantity ?? 1) !== 1) {
+    throw new ApiError(409, "Razorpay has not authorized the assigned organization plan.");
+  }
+
+  await sql.begin(async (tx) => {
+    const [claimed] = await tx`
+      UPDATE "PendingOrganizationSubscriptionStarts"
+      SET status = 'completed', razorpay_payment_id = ${paymentId}, updated_at = now()
+      WHERE id = ${pending.id}::uuid AND status = 'pending'
+      RETURNING id
+    `;
+    if (!claimed) return;
+    await tx`
+      INSERT INTO "OrganizationSubscriptions" (
+        organization_id, plan_id, razorpay_plan_id, razorpay_subscription_id,
+        razorpay_payment_id, quantity, status, start_at, current_start, current_end
+      ) VALUES (
+        ${pending.organization_id}, ${pending.plan_id}, ${plan.razorpay_plan_id},
+        ${subscription.id}, ${paymentId}, 1, ${subscription.status},
+        ${subscription.start_at ? new Date(Number(subscription.start_at) * 1000) : null},
+        ${subscription.current_start ? new Date(Number(subscription.current_start) * 1000) : null},
+        ${subscription.current_end ? new Date(Number(subscription.current_end) * 1000) : null}
+      )
+    `;
+    await tx`
+      UPDATE "Organizations" SET subscription_ends_on = NULL, plan_id = ${pending.plan_id}
+      WHERE id = ${pending.organization_id}
+    `;
+  });
+  return { completed: true };
+};
+
+export const startOrganizationSubscription = async (organizationId, requestedPlanId = null) => {
+  const [org] = await sql`
+    SELECT o.id, o.name, o.plan_id AS current_plan_id,
+           u.first_name, u.last_name, u.email AS admin_email, u.phone AS admin_phone
+    FROM "Organizations" o
+    LEFT JOIN "Users" u ON u.id = o.org_admin_id
+    WHERE o.id = ${organizationId}
+  `;
+  if (!org) throw new ApiError(404, "Organization or assigned plan was not found.");
+  const selectedPlanId = requestedPlanId || org.current_plan_id;
+  if (!selectedPlanId) throw new ApiError(409, "Assign an active package before starting a subscription.");
+  const [plan] = await sql`
+    SELECT id, name, type, price, billing_interval, trial_days, razorpay_plan_id, is_public, description
+    FROM "Plans" WHERE id = ${selectedPlanId}::uuid AND is_active IS TRUE
+  `;
+  if (!plan) throw new ApiError(404, "The selected package is no longer available.");
+  const isAssignedPackage = plan.id === org.current_plan_id;
+  const isEnterprise = String(plan.type).toLowerCase() === "enterprise";
+  const canStartAssignedPackage = isAssignedPackage && !(isEnterprise && plan.is_public);
+  if (!canStartAssignedPackage && !(plan.is_public && ["basic", "business"].includes(String(plan.type).toLowerCase()))) {
+    throw new ApiError(400, "Choose an available Basic or Business plan. Enterprise packages require a custom quote.");
+  }
+
+  const [activeSubscription] = await sql`
+    SELECT os.id FROM "OrganizationSubscriptions" os
+    JOIN "Organizations" o ON o.id = os.organization_id
+    WHERE os.organization_id = ${organizationId}
+      AND (
+        (
+          os.status IN ('authenticated', 'active', 'pending', 'halted')
+          AND (
+            os.current_end >= now()
+            OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
+          )
+        )
+        OR (
+          os.status IN ('cancelled', 'completed', 'expired')
+          AND (os.current_end >= now() OR o.subscription_ends_on >= CURRENT_DATE)
+        )
+      )
+    ORDER BY os.created_at DESC LIMIT 1
+  `;
+  if (activeSubscription) throw new ApiError(409, "Your current subscription is still active. Plan changes are available after its billing period ends.");
+
+  const [pending] = await sql`
+    SELECT id, plan_id, razorpay_subscription_id, expires_at FROM "PendingOrganizationSubscriptionStarts"
+    WHERE organization_id = ${organizationId} AND status = 'pending' AND expires_at > now()
+    ORDER BY created_at DESC LIMIT 1
+  `;
+  let checkoutSubscription = null;
+  let startId = pending?.id;
+  let reusePendingCheckout = false;
+  if (pending) {
+    let pendingSubscription = null;
+    if (pending.razorpay_subscription_id) {
+      pendingSubscription = await fetchRazorpaySubscription(pending.razorpay_subscription_id);
+      if (pending.plan_id === plan.id && pendingSubscription.status === "created") {
+        checkoutSubscription = pendingSubscription;
+        reusePendingCheckout = true;
+      }
+      if (!reusePendingCheckout) {
+      const hasStartedBilling = Boolean(
+        pendingSubscription.current_start ||
+        pendingSubscription.current_end ||
+        pendingSubscription.status === "active",
+      );
+      if (
+        ["authenticated", "active"].includes(pendingSubscription.status) &&
+        (pending.plan_id === plan.id || hasStartedBilling)
+      ) {
+        await finalizeOrganizationSubscriptionStart({
+          startId: pending.id,
+          subscription: pendingSubscription,
+          paymentId: null,
+        });
+        throw new ApiError(409, "The previous subscription has already been authorized. Refresh Billing to see its status before starting another plan.");
+      }
+      if (!["cancelled", "completed", "expired"].includes(pendingSubscription.status)) {
+        await cancelRazorpaySubscription(pending.razorpay_subscription_id, { atCycleEnd: false });
+      }
+      }
+    }
+    if (!reusePendingCheckout) {
+      await sql`
+        UPDATE "PendingOrganizationSubscriptionStarts"
+        SET status = 'expired', updated_at = now()
+        WHERE id = ${pending.id}::uuid AND status = 'pending'
+      `;
+      startId = null;
+    }
+  }
+  const razorpayPlanId = await ensureRazorpayPlanLinked(plan);
+  if (!reusePendingCheckout) {
+    const [created] = await sql`
+      INSERT INTO "PendingOrganizationSubscriptionStarts" (organization_id, plan_id)
+      VALUES (${organizationId}, ${plan.id}) RETURNING id
+    `;
+    startId = created.id;
+    try {
+      checkoutSubscription = await createRazorpaySubscription({
+        planId: razorpayPlanId,
+        quantity: 1,
+        // Existing organizations have already received any package trial.
+        // Do not grant a fresh trial on restart or plan change.
+        trialDays: 0,
+        billingInterval: plan.billing_interval,
+        notes: { visitmi_subscription_start_id: startId },
+      });
+      await sql`
+        UPDATE "PendingOrganizationSubscriptionStarts"
+        SET razorpay_subscription_id = ${checkoutSubscription.id}, updated_at = now()
+        WHERE id = ${startId}::uuid
+      `;
+    } catch (error) {
+      await sql`UPDATE "PendingOrganizationSubscriptionStarts" SET status = 'failed', updated_at = now() WHERE id = ${startId}::uuid`;
+      throw error;
+    }
+  }
+  return {
+    start_id: startId,
+    subscription_id: checkoutSubscription.id,
+    key_id: getRazorpayKeyId(),
+    plan_id: plan.id,
+    plan_name: plan.name,
+    price: Number(plan.price),
+    billing_interval: plan.billing_interval,
+    trial_days: 0,
+    prefill: {
+      name: [org.first_name, org.last_name].filter(Boolean).join(" "),
+      email: org.admin_email,
+      contact: org.admin_phone,
+    },
+  };
+};
+
+export const verifyOrganizationSubscriptionStart = async ({ organizationId, startId, paymentId, subscriptionId, signature }) => {
+  const [pending] = await sql`
+    SELECT id, razorpay_subscription_id, status, expires_at
+    FROM "PendingOrganizationSubscriptionStarts"
+    WHERE id = ${startId}::uuid AND organization_id = ${organizationId}
+  `;
+  if (!pending) throw new ApiError(404, "Subscription checkout was not found.");
+  if (pending.status === "completed") return { completed: true };
+  if (pending.status !== "pending" || new Date(pending.expires_at).getTime() < Date.now()) {
+    throw new ApiError(410, "This subscription checkout expired. Start again from Billing.");
+  }
+  if (pending.razorpay_subscription_id !== subscriptionId ||
+      !verifySubscriptionCheckoutSignature({ paymentId, subscriptionId, signature })) {
+    throw new ApiError(400, "Razorpay could not verify this subscription authorization.");
+  }
+  const subscription = await fetchRazorpaySubscription(subscriptionId);
+  return finalizeOrganizationSubscriptionStart({ startId, subscription, paymentId });
+};
+
+export const cancelOrganizationSubscription = async (organizationId) => {
+  const [record] = await sql`
+    SELECT os.razorpay_subscription_id, os.status, os.cancel_at_cycle_end,
+           os.start_at, p.trial_days
+    FROM "OrganizationSubscriptions" os
+    JOIN "Plans" p ON p.id = os.plan_id
+    JOIN "Organizations" o ON o.id = os.organization_id
+    WHERE os.organization_id = ${organizationId}
+    ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC
+    LIMIT 1
+  `;
+  if (!record) throw new ApiError(404, "No online subscription is linked to this organization.");
+  const current = await fetchRazorpaySubscription(record.razorpay_subscription_id);
+  if (["cancelled", "completed", "expired"].includes(current.status ?? record.status)) {
+    throw new ApiError(409, "This subscription has already ended.");
+  }
+  if (current.cancel_at_cycle_end ?? record.cancel_at_cycle_end) {
+    await sql`
+      UPDATE "OrganizationSubscriptions"
+      SET cancel_at_cycle_end = true, status = ${current.status ?? record.status}, updated_at = now()
+      WHERE razorpay_subscription_id = ${record.razorpay_subscription_id}
+    `;
+    return { cancel_at_cycle_end: true, status: current.status ?? record.status, already_scheduled: true };
+  }
+
+  // Razorpay cannot schedule cycle-end cancellation until the first billing
+  // cycle has begun. During a free trial, cancel the mandate immediately so it
+  // cannot renew, while retaining VisitMI access through the trial end date.
+  const trialStartAt = Number(
+    current.start_at ?? (record.start_at ? Math.floor(new Date(record.start_at).getTime() / 1000) : 0),
+  );
+  const isUnstartedTrial =
+    Number(record.trial_days ?? 0) > 0 &&
+    current.status === "authenticated" &&
+    !current.current_start &&
+    !current.current_end &&
+    trialStartAt > Math.floor(Date.now() / 1000);
+
+  if (isUnstartedTrial) {
+    const trialAccessEnd = new Date((trialStartAt - 24 * 60 * 60) * 1000);
+    const cancelled = await cancelRazorpaySubscription(record.razorpay_subscription_id, { atCycleEnd: false });
+    await sql.begin(async (tx) => {
+      await tx`
+        UPDATE "OrganizationSubscriptions"
+        SET status = ${cancelled.status ?? "cancelled"},
+            cancel_at_cycle_end = true,
+            current_end = ${trialAccessEnd},
+            updated_at = now()
+        WHERE razorpay_subscription_id = ${record.razorpay_subscription_id}
+      `;
+      await tx`
+        UPDATE "Organizations"
+        SET subscription_ends_on =
+          (to_timestamp(${trialStartAt}) AT TIME ZONE 'Asia/Kolkata')::date - 1
+        WHERE id = ${organizationId}
+      `;
+    });
+    return {
+      cancel_at_cycle_end: true,
+      status: cancelled.status ?? "cancelled",
+      current_end: trialAccessEnd,
+      trial_cancelled: true,
+    };
+  }
+
+  const subscription = await cancelRazorpaySubscription(record.razorpay_subscription_id, { atCycleEnd: true });
+  await sql`
+    UPDATE "OrganizationSubscriptions"
+    SET cancel_at_cycle_end = ${Boolean(subscription.cancel_at_cycle_end ?? true)},
+        updated_at = now()
+    WHERE razorpay_subscription_id = ${record.razorpay_subscription_id}
+  `;
+  return {
+    cancel_at_cycle_end: Boolean(subscription.cancel_at_cycle_end ?? true),
+    status: subscription.status ?? record.status,
+    current_end: subscription.current_end ?? null,
+  };
+};
+
+export const startOrganizationSubscriptionRenewal = async (organizationId) => {
+  const [record] = await sql`
+    SELECT os.id AS source_row_id, os.razorpay_subscription_id,
+           os.status AS local_status, os.cancel_at_cycle_end,
+           os.start_at AS local_start_at, os.current_end AS local_current_end,
+           os.quantity, os.plan_id, p.name AS plan_name,
+           p.razorpay_plan_id AS catalog_razorpay_plan_id,
+           os.razorpay_plan_id AS subscription_razorpay_plan_id,
+           p.billing_interval, p.trial_days,
+           o.name AS organization_name, u.first_name, u.last_name,
+           u.email AS admin_email, u.phone AS admin_phone
+    FROM "OrganizationSubscriptions" os
+    JOIN "Plans" p ON p.id = os.plan_id
+    JOIN "Organizations" o ON o.id = os.organization_id
+    LEFT JOIN "Users" u ON u.id = o.org_admin_id
+    WHERE os.organization_id = ${organizationId}
+    ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC
+    LIMIT 1
+  `;
+  if (!record) throw new ApiError(404, "No online subscription is linked to this organization.");
+
+  const current = await fetchRazorpaySubscription(record.razorpay_subscription_id);
+  const isScheduledToEnd = Boolean(current.cancel_at_cycle_end || record.cancel_at_cycle_end);
+  if (!isScheduledToEnd) {
+    throw new ApiError(409, "This subscription is not scheduled to end. It will continue renewing as usual.");
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const savedStartAt = record.local_start_at
+    ? Math.floor(new Date(record.local_start_at).getTime() / 1000)
+    : 0;
+  const providerStartAt = Number(current.start_at ?? 0);
+  const isCancelledTrialWithTimeLeft =
+    ["cancelled", "authenticated"].includes(current.status) &&
+    Number(record.trial_days ?? 0) > 0 &&
+    !current.current_start &&
+    Math.max(providerStartAt, savedStartAt) > now;
+  const nextBillingAt = isCancelledTrialWithTimeLeft
+    ? Math.max(providerStartAt, savedStartAt)
+    : Number(current.current_end ?? (record.local_current_end
+      ? Math.floor(new Date(record.local_current_end).getTime() / 1000)
+      : 0));
+  if (!Number.isFinite(nextBillingAt) || nextBillingAt <= now) {
+    throw new ApiError(409, "This subscription period has ended. Contact support to restart your plan.");
+  }
+  const razorpayPlanId = record.catalog_razorpay_plan_id ?? record.subscription_razorpay_plan_id;
+  if (!razorpayPlanId) {
+    throw new ApiError(409, "This plan cannot be renewed online. Contact platform support.");
+  }
+  if (!record.catalog_razorpay_plan_id && record.subscription_razorpay_plan_id) {
+    await sql`
+      UPDATE "Plans"
+      SET razorpay_plan_id = ${record.subscription_razorpay_plan_id}
+      WHERE id = ${record.plan_id}::uuid AND razorpay_plan_id IS NULL
+    `;
+  }
+
+  await sql`
+    UPDATE "PendingOrganizationSubscriptionRenewals"
+    SET status = 'expired', updated_at = now()
+    WHERE organization_id = ${organizationId} AND status = 'pending'
+  `;
+  const [renewal] = await sql`
+    INSERT INTO "PendingOrganizationSubscriptionRenewals" (
+      organization_id, source_subscription_id, plan_id, quantity, start_at
+    ) VALUES (
+      ${organizationId}, ${record.razorpay_subscription_id}, ${record.plan_id},
+      1, ${new Date(nextBillingAt * 1000)}
+    )
+    RETURNING id
+  `;
+
+  try {
+    const subscription = await createRazorpaySubscription({
+      planId: razorpayPlanId,
+      quantity: 1,
+      billingInterval: record.billing_interval,
+      startAtEpoch: nextBillingAt,
+      notes: { visitmi_renewal_id: renewal.id },
+    });
+    await sql`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET razorpay_subscription_id = ${subscription.id}, updated_at = now()
+      WHERE id = ${renewal.id}::uuid
+    `;
+    return {
+      renewal_id: renewal.id,
+      subscription_id: subscription.id,
+      key_id: getRazorpayKeyId(),
+      plan_name: record.plan_name,
+      organization_name: record.organization_name,
+      quantity: 1,
+      start_at: nextBillingAt,
+      prefill: {
+        name: [record.first_name, record.last_name].filter(Boolean).join(" "),
+        email: record.admin_email,
+        contact: record.admin_phone,
+      },
+    };
+  } catch (error) {
+    await sql`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET status = 'failed', updated_at = now()
+      WHERE id = ${renewal.id}::uuid AND status = 'pending'
+    `;
+    throw error;
+  }
+};
+
+export const startOrganizationPlanUpgrade = async (
+  organizationId,
+  targetPlanId,
+  mode,
+  { allowReplacement = false } = {},
+) => {
+  const [source] = await sql`
+    SELECT os.razorpay_subscription_id, os.razorpay_payment_id, os.status, os.cancel_at_cycle_end,
+           os.current_start AS local_current_start, os.current_end AS local_current_end,
+           os.start_at AS local_start_at, os.created_at AS activated_at,
+           os.plan_id AS source_plan_id, source_plan.name AS source_plan_name, source_plan.type AS source_plan_type,
+           source_plan.price AS source_plan_price,
+           source_plan.billing_interval AS source_billing_interval,
+           o.name AS organization_name, o.plan_id AS assigned_plan_id,
+           u.first_name, u.last_name, u.email AS admin_email, u.phone AS admin_phone
+    FROM "OrganizationSubscriptions" os
+    JOIN "Plans" source_plan ON source_plan.id = os.plan_id
+    JOIN "Organizations" o ON o.id = os.organization_id
+    LEFT JOIN "Users" u ON u.id = o.org_admin_id
+    WHERE os.organization_id = ${organizationId}
+    ORDER BY os.created_at DESC
+    LIMIT 1
+  `;
+  if (!source) throw new ApiError(404, "No active subscription is available to upgrade.");
+  const current = await fetchRazorpaySubscription(source.razorpay_subscription_id);
+  if (!(["active", "authenticated"].includes(current.status))) {
+    throw new ApiError(409, "Only an active or authenticated subscription can be upgraded mid-cycle.");
+  }
+  if (current.cancel_at_cycle_end || source.cancel_at_cycle_end) {
+    throw new ApiError(409, "This subscription is already scheduled to end. Restart it before requesting an upgrade.");
+  }
+
+  const [target] = await sql`
+    SELECT id, name, type, price, billing_interval, trial_days,
+           razorpay_plan_id, is_public, description
+    FROM "Plans"
+    WHERE id = ${targetPlanId}::uuid AND is_active IS TRUE
+  `;
+  if (!target || !target.is_public || !["basic", "business"].includes(String(target.type).toLowerCase())) {
+    throw new ApiError(400, "Choose an available public Basic or Business upgrade. Enterprise packages require a custom quote.");
+  }
+  if (String(target.id) === String(source.source_plan_id)) {
+    throw new ApiError(400, "Choose a plan different from your current subscription.");
+  }
+  const planTier = { basic: 1, business: 2 };
+  if ((planTier[String(target.type).toLowerCase()] ?? 0) <= (planTier[String(source.source_plan_type).toLowerCase()] ?? 0)) {
+    throw new ApiError(400, "Choose a higher plan tier. For Enterprise, request a custom quote.");
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const effectiveAt = Number(current.current_end ?? Math.floor(new Date(source.local_current_end ?? 0).getTime() / 1000));
+  if (!Number.isFinite(effectiveAt) || effectiveAt <= now) {
+    throw new ApiError(409, "The current billing period has ended. Choose the new plan from Billing instead.");
+  }
+
+  let proratedAmount = 0;
+  let sourcePrice = Number(source.source_plan_price);
+  let sourceBillingInterval = source.source_billing_interval;
+  if (current.plan_id) {
+    const razorpaySourcePlan = await fetchRazorpayPlan(current.plan_id).catch(() => null);
+    const providerAmount = Number(razorpaySourcePlan?.item?.amount);
+    if (Number.isFinite(providerAmount) && providerAmount >= 0) sourcePrice = providerAmount / 100;
+    const providerPeriod = String(razorpaySourcePlan?.period ?? "").toLowerCase();
+    if (providerPeriod.includes("year")) sourceBillingInterval = "year";
+    if (providerPeriod.includes("month")) sourceBillingInterval = "month";
+  }
+  if (mode === "now") {
+    if (target.billing_interval !== sourceBillingInterval) {
+      throw new ApiError(400, "Upgrade now is available only when both plans use the same billing interval. Choose at renewal to change monthly or annual billing.");
+    }
+    let periodStart = Number(current.current_start ?? Math.floor(new Date(source.local_current_start ?? 0).getTime() / 1000));
+    if (!Number.isFinite(periodStart) || periodStart <= 0 || periodStart >= effectiveAt) {
+      periodStart = Number(current.start_at ?? Math.floor(new Date(source.local_start_at ?? source.activated_at).getTime() / 1000));
+    }
+    if (!Number.isFinite(periodStart) || periodStart <= 0 || periodStart >= effectiveAt) {
+      throw new ApiError(409, "Razorpay has not provided the current billing period start, so the prorated amount cannot be calculated safely.");
+    }
+    const remainingFraction = Math.max(0, Math.min(1, (effectiveAt - now) / (effectiveAt - periodStart)));
+    if (Number(target.price) <= sourcePrice) {
+      throw new ApiError(400, "Upgrade now requires a higher recurring price. Choose at renewal to change billing intervals or contact support for a quote.");
+    }
+    proratedAmount = Math.round((Number(target.price) - sourcePrice) * 100 * remainingFraction);
+    if (proratedAmount < 100) proratedAmount = 0;
+  } else if (mode !== "renewal") {
+    throw new ApiError(400, "Choose whether the upgrade should start now or at renewal.");
+  }
+
+  const [pendingChange] = await sql`
+    SELECT change.id, change.status, change.razorpay_subscription_id,
+           change.razorpay_payment_id, change.expires_at, change.start_at,
+           change.plan_id
+    FROM "PendingOrganizationSubscriptionRenewals" change
+    LEFT JOIN "Organizations" organization ON organization.id = change.organization_id
+    WHERE change.organization_id = ${organizationId}
+      AND ((change.status = 'pending' AND change.expires_at > now())
+        OR (change.status = 'completed' AND change.start_at > now()
+          AND organization.plan_id <> change.plan_id))
+    ORDER BY change.created_at DESC LIMIT 1
+  `;
+  if (pendingChange?.status === "completed") {
+    throw new ApiError(409, "A plan change is already scheduled for renewal. Refresh Billing to see its status.");
+  }
+  if (pendingChange?.status === "pending") {
+    let pendingSubscription = null;
+    if (pendingChange.razorpay_subscription_id) {
+      pendingSubscription = await fetchRazorpaySubscription(pendingChange.razorpay_subscription_id)
+        .catch(() => null);
+      if (!pendingSubscription) {
+        throw new ApiError(502, "Could not confirm the earlier Razorpay checkout. Refresh Billing and try again shortly.");
+      }
+      if (["authenticated", "active"].includes(pendingSubscription.status)) {
+        throw new ApiError(409, "The earlier Razorpay authorization has completed and is being confirmed. Refresh Billing before starting another plan change.");
+      }
+    }
+    // Pending attempts left by the old two-checkout flow can be safely
+    // discarded only before mandate authorization succeeds. Abort also
+    // refunds any captured one-time proration payment before retrying.
+    await abortOrganizationPlanUpgrade({ organizationId, renewalId: pendingChange.id });
+  }
+
+  const razorpayPlanId = await ensureRazorpayPlanLinked(target);
+  // Ask Razorpay to update any saved card subscription in place. Razorpay
+  // decides whether that card/plan combination is eligible. If it refuses,
+  // return a confirmation step instead of opening a replacement checkout
+  // automatically, since that can require a fresh mandate authorization.
+  let paymentMethod = current.payment_method ?? null;
+  let isInternationalCard = null;
+  if (source.razorpay_payment_id) {
+    const paymentDetails = await fetchRazorpayPayment(source.razorpay_payment_id).catch(() => null);
+    paymentMethod = paymentDetails?.method ?? paymentMethod;
+    if (paymentDetails?.method === "card" && typeof paymentDetails.international === "boolean") {
+      isInternationalCard = paymentDetails.international;
+    }
+  }
+  // Razorpay's update rules vary by card type. Domestic-card subscriptions
+  // cannot use general plan changes in place; only eligible international
+  // card subscriptions should be sent to the PATCH endpoint. If the initial
+  // authorization metadata is unavailable, try the endpoint and handle its
+  // explicit rejection below.
+  const canTryInPlaceCardUpdate = paymentMethod === "card" && isInternationalCard !== false;
+  const replacementRequiredResponse = (reason) => ({
+    renewal_id: null,
+    subscription_id: null,
+    order_id: null,
+    key_id: getRazorpayKeyId(),
+    replacement_required: true,
+    replacement_reason: reason,
+    plan_name: target.name,
+    plan_price: Number(target.price),
+    billing_interval: target.billing_interval,
+    mode,
+    proration_amount: proratedAmount / 100,
+    start_at: effectiveAt,
+    prefill: {
+      name: [source.first_name, source.last_name].filter(Boolean).join(" "),
+      email: source.admin_email,
+      contact: source.admin_phone,
+    },
+  });
+  if (!canTryInPlaceCardUpdate && !allowReplacement) {
+    return replacementRequiredResponse(
+      paymentMethod === "card" && isInternationalCard === false
+        ? "Razorpay does not support general plan changes in place for this domestic card subscription."
+        : "Razorpay does not support updating this saved payment method in place.",
+    );
+  }
+  const [change] = await sql`
+    INSERT INTO "PendingOrganizationSubscriptionRenewals" (
+      organization_id, source_subscription_id, plan_id, quantity, start_at
+    ) VALUES (
+      ${organizationId}, ${source.razorpay_subscription_id}, ${target.id}, 1,
+      ${new Date(effectiveAt * 1000)}
+    )
+    RETURNING id
+  `;
+
+  try {
+    let order = null;
+    let subscription = null;
+    if (canTryInPlaceCardUpdate && !allowReplacement) {
+      const scheduledChange = mode === "renewal";
+      let updatedSubscription;
+      try {
+        updatedSubscription = await updateRazorpaySubscription(
+          source.razorpay_subscription_id,
+          {
+            planId: razorpayPlanId,
+            scheduleChangeAt: scheduledChange ? "cycle_end" : "now",
+          },
+        );
+      } catch (updateError) {
+        const providerReason = updateError instanceof Error
+          ? updateError.message.trim().slice(0, 180)
+          : "";
+        // Razorpay uses a short-lived lock while another subscription action
+        // is running. This is retryable and must not be mistaken for a
+        // payment-method limitation that justifies replacing the mandate.
+        if (/operation is in progress|another subscription operation/i.test(providerReason)) {
+          throw new ApiError(409, "Razorpay is processing another change to this subscription. Wait a few seconds, refresh Billing, and try again.");
+        }
+        if (updateError?.isRazorpayRejection) {
+          await sql`
+            UPDATE "PendingOrganizationSubscriptionRenewals"
+            SET status = 'failed', updated_at = now()
+            WHERE id = ${change.id}::uuid AND status = 'pending'
+          `;
+          return replacementRequiredResponse(
+            `Razorpay rejected the in-place update. Your current plan remains active.${providerReason ? ` Razorpay response: ${providerReason}` : ""}`,
+          );
+        }
+        // A timeout can happen after Razorpay accepted the PATCH. Re-read the
+        // subscription before reporting failure so we don't create a second
+        // subscription or misreport a successful provider-side update.
+        const latest = await fetchRazorpaySubscription(source.razorpay_subscription_id)
+          .catch(() => null);
+        if (!latest) {
+          throw new ApiError(502, "Could not confirm the Razorpay plan update. Check Billing before retrying; VisitMI did not create a replacement subscription.");
+        }
+        let updateConfirmed = false;
+        if (!scheduledChange && latest.plan_id === razorpayPlanId) {
+          updatedSubscription = latest;
+          updateConfirmed = true;
+        } else if (scheduledChange) {
+          const pendingUpdate = await fetchRazorpayScheduledSubscriptionChanges(
+            source.razorpay_subscription_id,
+          ).catch(() => null);
+          const scheduledPlanId = pendingUpdate?.plan_id ?? pendingUpdate?.plan?.id ??
+            pendingUpdate?.subscription?.plan_id ?? pendingUpdate?.entity?.plan_id;
+          if (scheduledPlanId === razorpayPlanId) {
+            updatedSubscription = { ...latest, has_scheduled_changes: true };
+            updateConfirmed = true;
+          }
+        }
+        if (!updateConfirmed) {
+          throw new ApiError(502, "Razorpay did not confirm the update. Check Billing before retrying; no replacement subscription was created.");
+        }
+      }
+
+      if (scheduledChange) {
+        const pendingUpdate = await fetchRazorpayScheduledSubscriptionChanges(
+          source.razorpay_subscription_id,
+        );
+        const scheduledPlanId = pendingUpdate?.plan_id ?? pendingUpdate?.plan?.id ??
+          pendingUpdate?.subscription?.plan_id ?? pendingUpdate?.entity?.plan_id;
+        const changeWasScheduled = updatedSubscription?.has_scheduled_changes === true ||
+          scheduledPlanId === razorpayPlanId;
+        if (!changeWasScheduled || (scheduledPlanId && scheduledPlanId !== razorpayPlanId)) {
+          throw new ApiError(502, "Razorpay did not confirm the scheduled plan change.");
+        }
+        await sql`
+          UPDATE "PendingOrganizationSubscriptionRenewals"
+          SET status = 'completed', updated_at = now()
+          WHERE id = ${change.id}::uuid AND status = 'pending'
+        `;
+        return {
+          renewal_id: change.id,
+          in_place: true,
+          scheduled: true,
+          plan_name: target.name,
+          plan_price: Number(target.price),
+          billing_interval: target.billing_interval,
+          mode,
+          proration_amount: 0,
+          start_at: effectiveAt,
+        };
+      }
+
+      const confirmedSubscription = updatedSubscription?.plan_id === razorpayPlanId
+        ? updatedSubscription
+        : await fetchRazorpaySubscription(source.razorpay_subscription_id);
+      if (confirmedSubscription?.plan_id !== razorpayPlanId) {
+        throw new ApiError(502, "Razorpay did not confirm the immediate plan update.");
+      }
+      await sql.begin(async (tx) => {
+        await tx`
+          UPDATE "OrganizationSubscriptions"
+          SET plan_id = ${target.id}, razorpay_plan_id = ${razorpayPlanId},
+              status = ${confirmedSubscription.status ?? source.status},
+              current_start = COALESCE(${confirmedSubscription.current_start ? new Date(Number(confirmedSubscription.current_start) * 1000) : null}, current_start),
+              current_end = COALESCE(${confirmedSubscription.current_end ? new Date(Number(confirmedSubscription.current_end) * 1000) : null}, current_end),
+              updated_at = now()
+          WHERE organization_id = ${organizationId}
+            AND razorpay_subscription_id = ${source.razorpay_subscription_id}
+        `;
+        await tx`
+          UPDATE "Organizations" SET plan_id = ${target.id}, subscription_ends_on = NULL
+          WHERE id = ${organizationId}
+        `;
+        await tx`
+          UPDATE "PendingOrganizationSubscriptionRenewals"
+          SET status = 'completed', updated_at = now()
+          WHERE id = ${change.id}::uuid AND status = 'pending'
+        `;
+      });
+      return {
+        renewal_id: change.id,
+        in_place: true,
+        applied_now: true,
+        plan_name: target.name,
+        plan_price: Number(target.price),
+        billing_interval: target.billing_interval,
+        mode,
+        proration_amount: proratedAmount / 100,
+        start_at: effectiveAt,
+      };
+    }
+
+    if (mode === "now" && proratedAmount > 0) {
+      order = await createRazorpayOrder({
+        amount: proratedAmount,
+        receipt: `upg_${change.id.replaceAll("-", "")}`,
+        notes: {
+          visitmi_plan_upgrade_id: change.id,
+          organization_id: organizationId,
+          target_plan_id: target.id,
+        },
+      });
+      await sql`
+        UPDATE "PendingOrganizationSubscriptionRenewals"
+        SET razorpay_order_id = ${order.id}, updated_at = now()
+        WHERE id = ${change.id}::uuid AND status = 'pending'
+      `;
+    } else {
+      subscription = await createRazorpaySubscription({
+        planId: razorpayPlanId,
+        quantity: 1,
+        billingInterval: target.billing_interval,
+        startAtEpoch: effectiveAt,
+        notes: {
+          visitmi_renewal_id: change.id,
+          visitmi_upgrade_mode: mode,
+          visitmi_proration_amount: String(proratedAmount),
+        },
+      });
+      await sql`
+        UPDATE "PendingOrganizationSubscriptionRenewals"
+        SET razorpay_subscription_id = ${subscription.id}, updated_at = now()
+        WHERE id = ${change.id}::uuid AND status = 'pending'
+      `;
+    }
+    return {
+      renewal_id: change.id,
+      subscription_id: subscription?.id ?? null,
+      key_id: getRazorpayKeyId(),
+      plan_name: target.name,
+      plan_price: Number(target.price),
+      billing_interval: target.billing_interval,
+      mode,
+      proration_amount: proratedAmount / 100,
+      order_id: order?.id ?? null,
+      start_at: effectiveAt,
+      prefill: {
+        name: [source.first_name, source.last_name].filter(Boolean).join(" "),
+        email: source.admin_email,
+        contact: source.admin_phone,
+      },
+    };
+  } catch (error) {
+    await sql`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET status = 'failed', updated_at = now()
+      WHERE id = ${change.id}::uuid AND status = 'pending'
+    `;
+    throw error;
+  }
+};
+
+const scheduleSourceSubscriptionEnd = async (organizationId, sourceSubscriptionId, effectiveAt) => {
+  const current = await fetchRazorpaySubscription(sourceSubscriptionId);
+  if (!current.cancel_at_cycle_end) {
+    await cancelRazorpaySubscription(sourceSubscriptionId, { atCycleEnd: true });
+  }
+  await sql.begin(async (tx) => {
+    await tx`
+      UPDATE "OrganizationSubscriptions"
+      SET cancel_at_cycle_end = true, updated_at = now()
+      WHERE organization_id = ${organizationId}
+        AND razorpay_subscription_id = ${sourceSubscriptionId}
+    `;
+    await tx`
+      UPDATE "Organizations"
+      SET subscription_ends_on = (to_timestamp(${effectiveAt}) AT TIME ZONE 'Asia/Kolkata')::date
+      WHERE id = ${organizationId}
+    `;
+  });
+};
+
+const resolveCapturedProrationPayment = async ({ pending, expectedAmount }) => {
+  const orderId = pending.razorpay_order_id ??
+    (pending.razorpay_payment_id?.startsWith("order_") ? pending.razorpay_payment_id : null);
+  let paymentId = pending.proration_payment_id?.startsWith("pay_")
+    ? pending.proration_payment_id
+    : pending.razorpay_payment_id?.startsWith("pay_")
+      ? pending.razorpay_payment_id
+    : null;
+
+  if (!paymentId && orderId) {
+    const { items = [] } = await listRazorpayOrderPayments(orderId)
+      .catch(() => ({ items: [] }));
+    paymentId = items.find((item) =>
+      item.status === "captured" && Number(item.amount) === expectedAmount
+    )?.id ?? null;
+  }
+
+  if (!paymentId) return null;
+  const payment = await fetchRazorpayPayment(paymentId).catch(() => null);
+  if (
+    payment?.status !== "captured" ||
+    Number(payment.amount) !== expectedAmount ||
+    (orderId && payment.order_id !== orderId)
+  ) {
+    return null;
+  }
+
+  // Persist the captured payment reference before the subscription webhook or
+  // browser verification advances the pending record. This also repairs
+  // attempts where the order ID was saved but the payment ID handoff was lost.
+  if (pending.proration_payment_id !== paymentId) {
+    await sql`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET proration_payment_id = ${paymentId}, updated_at = now()
+      WHERE id = ${pending.id}::uuid
+        AND status = 'pending'
+        AND (proration_payment_id IS NULL OR proration_payment_id = ${paymentId})
+    `;
+  }
+  return { paymentId, payment };
+};
+
+const completeScheduledPlanChange = async ({ pending, paymentId }) => {
+  const [source] = await sql`
+    SELECT plan_id FROM "OrganizationSubscriptions"
+    WHERE organization_id = ${pending.organization_id}
+      AND razorpay_subscription_id = ${pending.source_subscription_id}
+  `;
+  if (!source) throw new ApiError(409, "The current subscription was not found for this plan change.");
+  if (String(source.plan_id) === String(pending.plan_id)) {
+    throw new ApiError(409, "This checkout is not a plan change.");
+  }
+  const effectiveAt = Math.floor(new Date(pending.start_at).getTime() / 1000);
+  await scheduleSourceSubscriptionEnd(pending.organization_id, pending.source_subscription_id, effectiveAt);
+  await sql`
+    UPDATE "PendingOrganizationSubscriptionRenewals"
+    SET status = 'completed', razorpay_payment_id = ${paymentId}, updated_at = now()
+    WHERE id = ${pending.id}::uuid AND status = 'pending'
+  `;
+};
+
+const completeImmediatePlanUpgrade = async ({ pending, paymentId }) => {
+  const prorationPaymentId = pending.proration_payment_id ??
+    (pending.razorpay_payment_id?.startsWith("pay_") ? pending.razorpay_payment_id : null);
+  const subscription = await fetchRazorpaySubscription(pending.razorpay_subscription_id);
+  const [plan] = await sql`
+    SELECT razorpay_plan_id FROM "Plans" WHERE id = ${pending.plan_id}::uuid
+  `;
+  const effectiveAt = Math.floor(new Date(pending.start_at).getTime() / 1000);
+  await scheduleSourceSubscriptionEnd(
+    pending.organization_id,
+    pending.source_subscription_id,
+    effectiveAt,
+  );
+  await sql.begin(async (tx) => {
+    await tx`
+      INSERT INTO "OrganizationSubscriptions" (
+        organization_id, plan_id, razorpay_plan_id, razorpay_subscription_id,
+        razorpay_payment_id, quantity, status, start_at, current_start, current_end
+      ) VALUES (
+        ${pending.organization_id}, ${pending.plan_id}, ${plan.razorpay_plan_id},
+        ${subscription.id}, ${prorationPaymentId}, ${pending.quantity}, ${subscription.status},
+        ${subscription.start_at ? new Date(Number(subscription.start_at) * 1000) : new Date(pending.start_at)},
+        ${subscription.current_start ? new Date(Number(subscription.current_start) * 1000) : null},
+        ${subscription.current_end ? new Date(Number(subscription.current_end) * 1000) : null}
+      ) ON CONFLICT (razorpay_subscription_id) DO NOTHING
+    `;
+    await tx`
+      UPDATE "Organizations" SET plan_id = ${pending.plan_id}, subscription_ends_on = NULL
+      WHERE id = ${pending.organization_id}
+    `;
+    await tx`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET status = 'completed', razorpay_payment_id = ${paymentId}, updated_at = now()
+      WHERE id = ${pending.id}::uuid AND status = 'pending'
+    `;
+  });
+};
+
+export const verifyOrganizationPlanUpgradePayment = async ({
+  organizationId,
+  renewalId,
+  orderId,
+  paymentId,
+  signature,
+}) => {
+  const [pending] = await sql`
+    SELECT id, organization_id, source_subscription_id, plan_id, start_at,
+           razorpay_subscription_id, razorpay_payment_id, razorpay_order_id,
+           proration_payment_id, status
+    FROM "PendingOrganizationSubscriptionRenewals"
+    WHERE id = ${renewalId}::uuid AND organization_id = ${organizationId}
+  `;
+  if (!pending) throw new ApiError(404, "This upgrade checkout was not found.");
+  const expectedOrderId = pending.razorpay_order_id ?? pending.razorpay_payment_id;
+  if (pending.status !== "pending" || expectedOrderId !== orderId) {
+    throw new ApiError(410, "This prorated checkout expired. Start the upgrade again from Billing.");
+  }
+  if (!verifyOrderCheckoutSignature({ orderId, paymentId, signature })) {
+    throw new ApiError(400, "Razorpay could not verify the prorated upgrade payment.");
+  }
+  const [source] = await sql`
+    SELECT plan_id FROM "OrganizationSubscriptions"
+    WHERE organization_id = ${organizationId}
+      AND razorpay_subscription_id = ${pending.source_subscription_id}
+  `;
+  const [plan] = await sql`SELECT name, price FROM "Plans" WHERE id = ${pending.plan_id}::uuid`;
+  if (!source || String(source.plan_id) === String(pending.plan_id) || !plan) {
+    throw new ApiError(409, "The selected upgrade no longer matches your current subscription.");
+  }
+  const payment = await fetchRazorpayPayment(paymentId);
+  const order = await fetchRazorpayOrder(orderId);
+  const expectedAmount = Math.round(Number(order?.amount ?? 0));
+  if (payment.order_id !== orderId || payment.status !== "captured" || expectedAmount < 100 || Number(payment.amount) !== expectedAmount) {
+    throw new ApiError(409, "Razorpay has not captured the prorated upgrade payment.");
+  }
+  const [target] = await sql`
+    SELECT id, name, price, billing_interval, razorpay_plan_id
+    FROM "Plans" WHERE id = ${pending.plan_id}::uuid
+  `;
+  const razorpayPlanId = await ensureRazorpayPlanLinked(target);
+  const effectiveAt = Math.floor(new Date(pending.start_at).getTime() / 1000);
+  let targetSubscription = pending.razorpay_subscription_id
+    ? await fetchRazorpaySubscription(pending.razorpay_subscription_id).catch(() => null)
+    : null;
+  if (!targetSubscription) {
+    targetSubscription = await createRazorpaySubscription({
+      planId: razorpayPlanId,
+      quantity: 1,
+      billingInterval: target.billing_interval,
+      startAtEpoch: effectiveAt,
+      notes: {
+        visitmi_renewal_id: pending.id,
+        visitmi_upgrade_mode: "now",
+        visitmi_proration_amount: String(expectedAmount),
+      },
+    });
+    await sql`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET razorpay_subscription_id = ${targetSubscription.id},
+          proration_payment_id = ${paymentId}, updated_at = now()
+      WHERE id = ${pending.id}::uuid AND status = 'pending'
+    `;
+  } else if (pending.proration_payment_id !== paymentId) {
+    await sql`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET proration_payment_id = ${paymentId}, updated_at = now()
+      WHERE id = ${pending.id}::uuid AND status = 'pending'
+    `;
+  }
+  const [admin] = await sql`
+    SELECT u.first_name, u.last_name, u.email, u.phone
+    FROM "Organizations" o JOIN "Users" u ON u.id = o.org_admin_id
+    WHERE o.id = ${organizationId}
+  `;
+  return {
+    completed: false,
+    subscription_id: targetSubscription.id,
+    key_id: getRazorpayKeyId(),
+    plan_name: plan.name,
+    plan_price: Number(plan.price),
+    prorated_amount: expectedAmount / 100,
+    effective_at: effectiveAt,
+    prefill: {
+      name: [admin?.first_name, admin?.last_name].filter(Boolean).join(" "),
+      email: admin?.email ?? "",
+      contact: admin?.phone ?? "",
+    },
+  };
+};
+
+export const abortOrganizationPlanUpgrade = async ({ organizationId, renewalId }) => {
+  const [pending] = await sql`
+    SELECT id, razorpay_subscription_id, razorpay_payment_id, razorpay_order_id,
+           proration_payment_id, status
+    FROM "PendingOrganizationSubscriptionRenewals"
+    WHERE id = ${renewalId}::uuid AND organization_id = ${organizationId}
+  `;
+  if (!pending) return { cancelled: true };
+  if (pending.status === "completed") {
+    throw new ApiError(409, "This plan change has already been confirmed.");
+  }
+  if (pending.status !== "pending") return { cancelled: true };
+  if (pending.razorpay_subscription_id) {
+    const targetSubscription = await fetchRazorpaySubscription(pending.razorpay_subscription_id);
+    if (!["cancelled", "completed", "expired"].includes(targetSubscription.status)) {
+      await cancelRazorpaySubscription(pending.razorpay_subscription_id, { atCycleEnd: false });
+    }
+  }
+  const orderId = pending.razorpay_order_id ??
+    (pending.razorpay_payment_id?.startsWith("order_") ? pending.razorpay_payment_id : null);
+  let paymentId = pending.proration_payment_id ??
+    (pending.razorpay_payment_id?.startsWith("pay_") ? pending.razorpay_payment_id : null);
+  if (!paymentId && orderId) {
+    const { items = [] } = await listRazorpayOrderPayments(orderId).catch(() => ({ items: [] }));
+    paymentId = items.find((item) => item.status === "captured")?.id ?? null;
+  }
+  if (paymentId) {
+    const payment = await fetchRazorpayPayment(paymentId).catch(() => null);
+    if (payment?.status === "captured" && Number(payment.amount_refunded ?? 0) < Number(payment.amount ?? 0)) {
+      await refundRazorpayPayment(paymentId);
+    }
+  }
+  await sql`
+    UPDATE "PendingOrganizationSubscriptionRenewals"
+    SET status = 'failed', updated_at = now()
+    WHERE id = ${renewalId}::uuid AND organization_id = ${organizationId} AND status = 'pending'
+  `;
+  return { cancelled: true };
+};
+
+export const verifyOrganizationSubscriptionRenewal = async ({
+  organizationId,
+  renewalId,
+  paymentId,
+  subscriptionId,
+  signature,
+}) => {
+  const [pending] = await sql`
+    SELECT id, organization_id, source_subscription_id, plan_id, quantity,
+           start_at, razorpay_subscription_id, razorpay_payment_id,
+           razorpay_order_id, proration_payment_id, status, expires_at
+    FROM "PendingOrganizationSubscriptionRenewals"
+    WHERE id = ${renewalId}::uuid AND organization_id = ${organizationId}
+  `;
+  if (!pending) throw new ApiError(404, "Renewal checkout was not found. Start renewal again.");
+  if (pending.status === "completed") {
+    const [currentPlan] = await sql`SELECT plan_id FROM "Organizations" WHERE id = ${organizationId}`;
+    const [targetPlan] = await sql`SELECT name, price, billing_interval FROM "Plans" WHERE id = ${pending.plan_id}::uuid`;
+    const scheduled = String(currentPlan?.plan_id) !== String(pending.plan_id);
+    return {
+      completed: true,
+      scheduled,
+      applied_now: !scheduled,
+      plan_name: targetPlan?.name,
+      plan_price: Number(targetPlan?.price),
+      billing_interval: targetPlan?.billing_interval,
+      effective_at: Math.floor(new Date(pending.start_at).getTime() / 1000),
+    };
+  }
+  if (pending.status !== "pending" || new Date(pending.expires_at).getTime() < Date.now()) {
+    throw new ApiError(410, "This renewal checkout expired. Start renewal again.");
+  }
+  if (pending.razorpay_subscription_id !== subscriptionId ||
+      !verifySubscriptionCheckoutSignature({ paymentId, subscriptionId, signature })) {
+    throw new ApiError(400, "Razorpay could not verify this renewal authorization.");
+  }
+
+  const subscription = await fetchRazorpaySubscription(subscriptionId);
+  if (subscription.notes?.visitmi_renewal_id !== pending.id ||
+      !["authenticated", "active"].includes(subscription.status) ||
+      Number(subscription.quantity ?? 1) !== Number(pending.quantity)) {
+    throw new ApiError(409, "Razorpay has not authorized this renewal for the selected subscription.");
+  }
+  const [plan] = await sql`
+    SELECT id, name, price, billing_interval, razorpay_plan_id
+    FROM "Plans" WHERE id = ${pending.plan_id}::uuid
+  `;
+  if (!plan?.razorpay_plan_id || subscription.plan_id !== plan.razorpay_plan_id) {
+    throw new ApiError(400, "The authorized subscription does not match the selected plan.");
+  }
+  const [source] = await sql`
+    SELECT plan_id FROM "OrganizationSubscriptions"
+    WHERE organization_id = ${organizationId}
+      AND razorpay_subscription_id = ${pending.source_subscription_id}
+  `;
+  if (!source) throw new ApiError(409, "The current subscription for this change was not found.");
+  if (String(source.plan_id) !== String(pending.plan_id)) {
+    const mode = subscription.notes?.visitmi_upgrade_mode;
+    if (!["now", "renewal"].includes(mode)) {
+      throw new ApiError(409, "The selected plan-change mode could not be verified.");
+    }
+    const effectiveAt = Math.floor(new Date(pending.start_at).getTime() / 1000);
+    const prorationAmount = Math.max(0, Math.round(Number(subscription.notes?.visitmi_proration_amount ?? 0)));
+    if (mode === "renewal") {
+      await completeScheduledPlanChange({ pending, paymentId });
+      return {
+        completed: true,
+        scheduled: true,
+        plan_name: plan.name,
+        plan_price: Number(plan.price),
+        billing_interval: plan.billing_interval,
+        effective_at: effectiveAt,
+      };
+    }
+    if (prorationAmount < 100) {
+      await completeImmediatePlanUpgrade({ pending, paymentId });
+      return {
+        completed: true,
+        applied_now: true,
+        plan_name: plan.name,
+        plan_price: Number(plan.price),
+        billing_interval: plan.billing_interval,
+        effective_at: effectiveAt,
+        proration_amount: 0,
+      };
+    }
+    const capturedProration = await resolveCapturedProrationPayment({
+      pending,
+      expectedAmount: prorationAmount,
+    });
+    if (!capturedProration) {
+      throw new ApiError(409, "VisitMI could not confirm the prorated payment for this upgrade. Your current plan is unchanged. If your bank shows a debit, do not retry the upgrade yet; contact support so the payment can be checked.");
+    }
+    await completeImmediatePlanUpgrade({
+      pending: { ...pending, razorpay_payment_id: capturedProration.paymentId },
+      paymentId,
+    });
+    return {
+      completed: true,
+      applied_now: true,
+      plan_name: plan.name,
+      plan_price: Number(plan.price),
+      billing_interval: plan.billing_interval,
+      effective_at: effectiveAt,
+      proration_amount: prorationAmount / 100,
+    };
+  }
+
+  await sql.begin(async (tx) => {
+    const [claimed] = await tx`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET status = 'completed', razorpay_payment_id = ${paymentId}, updated_at = now()
+      WHERE id = ${pending.id}::uuid AND status = 'pending'
+      RETURNING id
+    `;
+    if (!claimed) return;
+    await tx`
+      INSERT INTO "OrganizationSubscriptions" (
+        organization_id, plan_id, razorpay_plan_id, razorpay_subscription_id,
+        razorpay_payment_id, quantity, status, start_at, current_start, current_end
+      ) VALUES (
+        ${organizationId}, ${pending.plan_id}, ${plan.razorpay_plan_id},
+        ${subscription.id}, ${paymentId}, ${pending.quantity}, ${subscription.status},
+        ${new Date(Number(subscription.start_at ?? Math.floor(new Date(pending.start_at).getTime() / 1000)) * 1000)},
+        ${subscription.current_start ? new Date(Number(subscription.current_start) * 1000) : null},
+        ${subscription.current_end ? new Date(Number(subscription.current_end) * 1000) : null}
+      )
+    `;
+    await tx`
+      UPDATE "Organizations"
+      SET subscription_ends_on = NULL, plan_id = ${pending.plan_id}
+      WHERE id = ${organizationId}
+    `;
+  });
+  return { completed: true };
+};
+
+export const getOrganizationBillingService = async (organizationId) => {
+  const records = await sql`
+    SELECT os.razorpay_subscription_id,
+           COALESCE(os.razorpay_payment_id, pending.razorpay_payment_id) AS razorpay_payment_id,
+           os.status,
+           os.cancel_at_cycle_end, os.current_start, os.current_end,
+           os.quantity, os.created_at AS subscription_created_at,
+           p.name AS plan_name, p.price AS plan_price, p.billing_interval,
+           o.name AS organization_name, o.email AS billing_email,
+           o.phone::text AS billing_phone,
+           u.first_name AS admin_first_name, u.last_name AS admin_last_name
+    FROM "OrganizationSubscriptions" os
+    LEFT JOIN "PendingOrganizationSignups" pending
+      ON pending.razorpay_subscription_id = os.razorpay_subscription_id
+    JOIN "Plans" p ON p.id = os.plan_id
+    JOIN "Organizations" o ON o.id = os.organization_id
+    LEFT JOIN "Users" u ON u.id = o.org_admin_id
+    WHERE os.organization_id = ${organizationId}
+    ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC
+    LIMIT 12
+  `;
+  const record = records[0];
+
+  if (!record) {
+    return { subscription: null, payment_method: null, latest_payment: null, scheduled_plan_change: null, transactions: [] };
+  }
+
+  const [subscription, invoiceCollections] = await Promise.all([
+    fetchRazorpaySubscription(record.razorpay_subscription_id),
+    Promise.all(records.map((subscriptionRecord) =>
+      listRazorpaySubscriptionInvoices(subscriptionRecord.razorpay_subscription_id)
+        .catch(() => ({ items: [] })),
+    )),
+  ]);
+  const latestInvoiceCollection = invoiceCollections[0] ?? { items: [] };
+  const allInvoiceItems = records.flatMap((subscriptionRecord, index) => {
+    const items = Array.isArray(invoiceCollections[index]?.items) ? invoiceCollections[index].items : [];
+    return items.map((invoice) => ({ ...invoice, visitmi_plan_name: subscriptionRecord.plan_name }));
+  });
+  let contractedPrice = Number(record.plan_price);
+  if (subscription?.plan_id) {
+    try {
+      const providerPlan = await fetchRazorpayPlan(subscription.plan_id);
+      const amountInPaise = Number(providerPlan?.item?.amount);
+      if (Number.isFinite(amountInPaise) && amountInPaise >= 0) {
+        contractedPrice = amountInPaise / 100;
+      }
+    } catch {
+      // Billing history should remain available if Razorpay's plan lookup is unavailable.
+    }
+  }
+
+  let paymentMethod = null;
+  let latestPayment = null;
+  // Trial subscriptions do not always have an invoice yet. Keep the checkout
+  // authorization visible by resolving its payment reference from either the
+  // subscription row or its pending-signup record.
+  const paymentId = record.razorpay_payment_id ||
+    [...(Array.isArray(latestInvoiceCollection?.items) ? latestInvoiceCollection.items : [])]
+      .sort((a, b) => Number(b.issued_at ?? b.created_at ?? 0) - Number(a.issued_at ?? a.created_at ?? 0))
+      .find((invoice) => invoice.payment_id)?.payment_id || null;
+  if (paymentId) {
+    try {
+      const payment = await fetchRazorpayPayment(paymentId);
+      let card = payment?.card ?? null;
+      if (payment?.method === "card") {
+        if (!card) {
+          try {
+            card = await fetchRazorpayPaymentCard(paymentId);
+          } catch {
+            // Payment responses often include masked card data directly.
+          }
+        }
+      }
+      paymentMethod = {
+        method: payment?.method ?? subscription?.payment_method ?? null,
+        status: payment?.status ?? null,
+        card: card ? {
+          last4: card.last4 ?? null,
+          network: card.network ?? null,
+          type: card.type ?? null,
+          issuer: card.issuer ?? null,
+          name: card.name ?? null,
+          expiry_month: card.expiry_month ?? null,
+          expiry_year: card.expiry_year ?? null,
+        } : null,
+        upi_vpa: payment?.vpa
+          ? `${String(payment.vpa).split("@")[0].slice(0, 1)}••••@${String(payment.vpa).split("@")[1] ?? ""}`
+          : null,
+        bank: payment?.bank ?? null,
+        wallet: payment?.wallet ?? null,
+      };
+      latestPayment = {
+        id: payment.id,
+        status: payment.status ?? null,
+        currency: payment.currency ?? "INR",
+        amount: Number(payment.amount ?? 0),
+        amount_refunded: Number(payment.amount_refunded ?? 0),
+        refund_status: payment.refund_status ?? null,
+        created_at: Number(payment.created_at ?? 0),
+      };
+    } catch {
+      // Preserve the authorization reference when Razorpay no longer returns
+      // its payment resource (for example, a refunded trial authorization).
+      latestPayment = {
+        id: paymentId,
+        status: null,
+        currency: "INR",
+        amount: null,
+        amount_refunded: null,
+        refund_status: null,
+        created_at: 0,
+        details_available: false,
+      };
+      paymentMethod = {
+        method: subscription?.payment_method ?? null,
+        status: null,
+        card: null,
+        upi_vpa: null,
+        bank: null,
+        wallet: null,
+      };
+    }
+  } else if (subscription?.payment_method) {
+    paymentMethod = {
+      method: subscription.payment_method,
+      status: null,
+      card: null,
+      upi_vpa: null,
+      bank: null,
+      wallet: null,
+    };
+  }
+
+  const invoices = allInvoiceItems;
+  const [scheduledPlanChange] = await sql`
+    SELECT target.name AS plan_name, target.price AS plan_price,
+           target.billing_interval, change.start_at
+    FROM "PendingOrganizationSubscriptionRenewals" change
+    JOIN "Plans" target ON target.id = change.plan_id
+    JOIN "Organizations" organization ON organization.id = change.organization_id
+    WHERE change.organization_id = ${organizationId}
+      AND change.status = 'completed'
+      AND change.start_at > now()
+      AND organization.plan_id <> change.plan_id
+      AND change.source_subscription_id = ${record.razorpay_subscription_id}
+    ORDER BY change.created_at DESC LIMIT 1
+  `;
+  const transactions = invoices.map((invoice) => ({
+    id: invoice.id,
+    invoice_number: invoice.invoice_number ?? invoice.id,
+    status: invoice.status,
+    currency: invoice.currency ?? "INR",
+    amount: Number(invoice.amount ?? 0),
+    amount_paid: Number(invoice.amount_paid ?? 0),
+    issued_at: Number(invoice.issued_at ?? invoice.date ?? invoice.created_at ?? 0),
+    paid_at: invoice.paid_at == null ? null : Number(invoice.paid_at),
+    payment_id: invoice.payment_id ?? null,
+    short_url: invoice.short_url ?? null,
+    description: invoice.description ?? invoice.visitmi_plan_name ?? null,
+  }));
+  if (
+    subscription?.notes?.visitmi_upgrade_mode === "now" &&
+    Number(subscription.notes.visitmi_proration_amount ?? 0) >= 100 &&
+    latestPayment?.status === "captured" &&
+    !transactions.some((transaction) => transaction.payment_id === latestPayment.id)
+  ) {
+    transactions.push({
+      id: latestPayment.id,
+      invoice_number: latestPayment.id,
+      status: "paid",
+      currency: latestPayment.currency,
+      amount: latestPayment.amount ?? 0,
+      amount_paid: latestPayment.amount ?? 0,
+      issued_at: latestPayment.created_at,
+      paid_at: latestPayment.created_at,
+      payment_id: latestPayment.id,
+      short_url: null,
+      description: "Pro-rated plan upgrade payment",
+    });
+  }
+
+  return {
+    subscription: {
+      id: record.razorpay_subscription_id,
+      status: subscription?.status ?? record.status,
+      cancel_at_cycle_end: Boolean(record.cancel_at_cycle_end || subscription?.cancel_at_cycle_end),
+      start_at: subscription?.start_at ?? null,
+      current_start: subscription?.current_start ?? record.current_start,
+      current_end: subscription?.current_end ?? record.current_end,
+      charge_at: subscription?.charge_at ?? null,
+      quantity: Number(subscription?.quantity ?? record.quantity ?? 1),
+      plan_name: record.plan_name,
+      plan_price: contractedPrice,
+      billing_interval: record.billing_interval,
+      // This row is inserted only after checkout authorization is verified.
+      activated_at: Math.floor(new Date(record.subscription_created_at).getTime() / 1000),
+      created_at: Number(subscription?.created_at ?? Math.floor(new Date(record.subscription_created_at).getTime() / 1000)),
+      customer: {
+        name: [record.admin_first_name, record.admin_last_name].filter(Boolean).join(" ") || record.organization_name,
+        email: record.billing_email,
+        phone: record.billing_phone,
+      },
+    },
+    payment_method: paymentMethod,
+    latest_payment: latestPayment,
+    scheduled_plan_change: scheduledPlanChange ? {
+      plan_name: scheduledPlanChange.plan_name,
+      plan_price: Number(scheduledPlanChange.plan_price),
+      billing_interval: scheduledPlanChange.billing_interval,
+      effective_at: Math.floor(new Date(scheduledPlanChange.start_at).getTime() / 1000),
+    } : null,
+    transactions,
+    razorpay_key_id: getRazorpayKeyId(),
+  };
+};
+
+export const verifyOrganizationPaymentMethodUpdate = async ({
+  organizationId,
+  paymentId,
+  subscriptionId,
+  signature,
+}) => {
+  const [record] = await sql`
+    SELECT razorpay_subscription_id
+    FROM "OrganizationSubscriptions"
+    WHERE organization_id = ${organizationId}
+    ORDER BY created_at DESC
+    LIMIT 1
+  `;
+  if (!record || record.razorpay_subscription_id !== subscriptionId) {
+    throw new ApiError(403, "This subscription is not linked to your organization.");
+  }
+  if (!verifySubscriptionCheckoutSignature({ paymentId, subscriptionId, signature })) {
+    throw new ApiError(400, "Razorpay could not verify the payment method update.");
+  }
+  const payment = await fetchRazorpayPayment(paymentId);
+  if (payment?.subscription_id && payment.subscription_id !== subscriptionId) {
+    throw new ApiError(400, "The payment method update belongs to another subscription.");
+  }
+  await sql`
+    UPDATE "OrganizationSubscriptions"
+    SET razorpay_payment_id = ${paymentId}, updated_at = now()
+    WHERE organization_id = ${organizationId}
+      AND razorpay_subscription_id = ${subscriptionId}
+  `;
+  return { success: true };
+};
+
 export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
-  if (!verifyRazorpayWebhookSignature(rawBody, signature)) throw new ApiError(400, "Invalid Razorpay webhook signature.");
+  if (!verifyRazorpayWebhookSignature(rawBody, signature))
+    throw new ApiError(400, "Invalid Razorpay webhook signature.");
   const event = JSON.parse(rawBody.toString("utf8"));
   const subscription = event?.payload?.subscription?.entity;
   if (!subscription?.id) return { received: true };
 
-  if (["subscription.authenticated", "subscription.activated"].includes(event.event) && subscription.notes?.visitmi_signup_id) {
-    const paymentId = event?.payload?.payment?.entity?.id ?? null;
-    await finalizePendingSignup({ signupId: subscription.notes.visitmi_signup_id, subscription, paymentId });
+  // Claim event ids before any state changes so concurrent Razorpay retries
+  // cannot finalize the same subscription or plan change twice. If processing
+  // fails, release the claim so Razorpay's retry can safely process it again.
+  if (event.id) {
+    const [claimed] = await sql`
+      INSERT INTO "RazorpayWebhookEvents" (event_id, event_name, subscription_id)
+      VALUES (${event.id}, ${String(event.event ?? "unknown")}, ${subscription.id})
+      ON CONFLICT (event_id) DO NOTHING
+      RETURNING event_id
+    `;
+    if (!claimed) return { received: true, duplicate: true };
   }
 
-  const status = String(subscription.status ?? event.event.replace("subscription.", ""));
-  const currentEnd = subscription.current_end ? new Date(Number(subscription.current_end) * 1000) : null;
+  try {
+  if (
+    ["subscription.authenticated", "subscription.activated"].includes(
+      event.event,
+    ) &&
+    subscription.notes?.visitmi_signup_id
+  ) {
+    const paymentId = event?.payload?.payment?.entity?.id ?? null;
+    await finalizePendingSignup({
+      signupId: subscription.notes.visitmi_signup_id,
+      subscription,
+      paymentId,
+    });
+  }
+
+  if (
+    ["subscription.authenticated", "subscription.activated"].includes(event.event) &&
+    subscription.notes?.visitmi_subscription_start_id
+  ) {
+    await finalizeOrganizationSubscriptionStart({
+      startId: subscription.notes.visitmi_subscription_start_id,
+      subscription,
+      paymentId: event?.payload?.payment?.entity?.id ?? null,
+    });
+  }
+
+  // A scheduled in-place plan change keeps the same Razorpay subscription.
+  // Apply the new VisitMI limits only when Razorpay reports that subscription
+  // running on the target plan at/after the scheduled billing boundary.
+  if (
+    ["subscription.updated", "subscription.activated", "subscription.charged"].includes(event.event) &&
+    subscription.plan_id
+  ) {
+    const [scheduledChange] = await sql`
+      SELECT change.id, change.organization_id, change.plan_id
+      FROM "PendingOrganizationSubscriptionRenewals" change
+      JOIN "Plans" target ON target.id = change.plan_id
+      JOIN "Organizations" organization ON organization.id = change.organization_id
+      WHERE change.source_subscription_id = ${subscription.id}
+        AND change.status = 'completed'
+        AND change.start_at <= now()
+        AND target.razorpay_plan_id = ${subscription.plan_id}
+        AND organization.plan_id <> change.plan_id
+      ORDER BY change.created_at DESC
+      LIMIT 1
+    `;
+    if (scheduledChange) {
+      await sql.begin(async (tx) => {
+        await tx`
+          UPDATE "OrganizationSubscriptions"
+          SET plan_id = ${scheduledChange.plan_id},
+              razorpay_plan_id = ${subscription.plan_id},
+              status = ${subscription.status ?? "active"},
+              current_start = COALESCE(${subscription.current_start ? new Date(Number(subscription.current_start) * 1000) : null}, current_start),
+              current_end = COALESCE(${subscription.current_end ? new Date(Number(subscription.current_end) * 1000) : null}, current_end),
+              updated_at = now()
+          WHERE organization_id = ${scheduledChange.organization_id}
+            AND razorpay_subscription_id = ${subscription.id}
+        `;
+        await tx`
+          UPDATE "Organizations"
+          SET plan_id = ${scheduledChange.plan_id}, subscription_ends_on = NULL
+          WHERE id = ${scheduledChange.organization_id}
+        `;
+      });
+    }
+  }
+
+  if (
+    ["subscription.authenticated", "subscription.activated", "subscription.charged"].includes(event.event) &&
+    subscription.notes?.visitmi_renewal_id
+  ) {
+    const [pendingChange] = await sql`
+      SELECT id, organization_id, source_subscription_id, plan_id, quantity,
+             start_at, status, razorpay_payment_id, razorpay_order_id,
+             proration_payment_id
+      FROM "PendingOrganizationSubscriptionRenewals"
+      WHERE id = ${subscription.notes.visitmi_renewal_id}::uuid
+    `;
+    if (pendingChange) {
+      const [source] = await sql`
+        SELECT plan_id FROM "OrganizationSubscriptions"
+        WHERE organization_id = ${pendingChange.organization_id}
+          AND razorpay_subscription_id = ${pendingChange.source_subscription_id}
+      `;
+      const mode = subscription.notes?.visitmi_upgrade_mode;
+      const isPlanChange = source && String(source.plan_id) !== String(pendingChange.plan_id);
+      const expectedProrationAmount = Math.max(
+        0,
+        Math.round(Number(subscription.notes?.visitmi_proration_amount ?? 0)),
+      );
+      const capturedProration = mode === "now" && expectedProrationAmount >= 100
+        ? await resolveCapturedProrationPayment({
+            pending: pendingChange,
+            expectedAmount: expectedProrationAmount,
+          })
+        : null;
+      const isVerifiedProration = mode !== "now" || expectedProrationAmount < 100 || Boolean(capturedProration);
+      if (isPlanChange && isVerifiedProration) {
+        const effectiveAt = Math.floor(new Date(pendingChange.start_at).getTime() / 1000);
+        await scheduleSourceSubscriptionEnd(
+          pendingChange.organization_id,
+          pendingChange.source_subscription_id,
+          effectiveAt,
+        );
+        if (event.event === "subscription.authenticated" && mode === "renewal") {
+          await sql`
+            UPDATE "PendingOrganizationSubscriptionRenewals"
+            SET status = 'completed', updated_at = now()
+            WHERE id = ${pendingChange.id}::uuid AND status = 'pending'
+          `;
+        } else if (event.event !== "subscription.authenticated" || mode === "now") {
+        await sql.begin(async (tx) => {
+          await tx`
+            INSERT INTO "OrganizationSubscriptions" (
+              organization_id, plan_id, razorpay_plan_id, razorpay_subscription_id,
+              razorpay_payment_id, quantity, status, start_at, current_start, current_end
+            )
+            SELECT ${pendingChange.organization_id}, p.id, p.razorpay_plan_id,
+            ${subscription.id}, ${event?.payload?.payment?.entity?.id ?? null},
+                   ${pendingChange.quantity}, ${subscription.status},
+                   ${new Date(Number(subscription.start_at ?? effectiveAt) * 1000)},
+                   ${subscription.current_start ? new Date(Number(subscription.current_start) * 1000) : null},
+                   ${subscription.current_end ? new Date(Number(subscription.current_end) * 1000) : null}
+            FROM "Plans" p WHERE p.id = ${pendingChange.plan_id}::uuid
+            ON CONFLICT (razorpay_subscription_id) DO NOTHING
+          `;
+          await tx`
+            UPDATE "Organizations" SET plan_id = ${pendingChange.plan_id}, subscription_ends_on = NULL
+            WHERE id = ${pendingChange.organization_id}
+          `;
+          await tx`
+            UPDATE "PendingOrganizationSubscriptionRenewals"
+          SET status = 'completed',
+              razorpay_payment_id = COALESCE(${event?.payload?.payment?.entity?.id ?? null}, razorpay_payment_id),
+              proration_payment_id = COALESCE(${capturedProration?.paymentId ?? null}, proration_payment_id),
+              updated_at = now()
+            WHERE id = ${pendingChange.id}::uuid AND status = 'pending'
+          `;
+        });
+        }
+      }
+    }
+  }
+
+  const {
+    status,
+    currentStart,
+    currentEnd,
+    cancelAtCycleEnd,
+    eventAt,
+  } = normalizeRazorpaySubscriptionEvent(event, subscription);
   await sql.begin(async (tx) => {
     const [record] = await tx`
       UPDATE "OrganizationSubscriptions"
       SET status = ${status},
-          current_start = ${subscription.current_start ? new Date(Number(subscription.current_start) * 1000) : null},
-          current_end = ${currentEnd}, updated_at = now()
+          current_start = COALESCE(${currentStart}, current_start),
+          current_end = COALESCE(${currentEnd}, current_end),
+          cancel_at_cycle_end = CASE
+            WHEN cancel_at_cycle_end IS TRUE THEN TRUE
+            ELSE COALESCE(${cancelAtCycleEnd}, cancel_at_cycle_end)
+          END,
+          last_event_at = ${eventAt},
+          razorpay_payment_id = COALESCE(${event?.payload?.payment?.entity?.id ?? null}, razorpay_payment_id),
+          updated_at = now()
       WHERE razorpay_subscription_id = ${subscription.id}
-      RETURNING organization_id
+        AND (last_event_at IS NULL OR last_event_at <= ${eventAt})
+      RETURNING organization_id, cancel_at_cycle_end, current_end
     `;
     if (!record) return;
     if (currentEnd) {
-      await tx`UPDATE "Organizations" SET subscription_ends_on = ${currentEnd.toISOString().slice(0, 10)} WHERE id = ${record.organization_id}`;
-    } else if (["halted", "cancelled", "completed", "expired"].includes(status)) {
-      await tx`UPDATE "Organizations" SET subscription_ends_on = CURRENT_DATE WHERE id = ${record.organization_id}`;
+      await tx`UPDATE "Organizations" SET subscription_ends_on = (${currentEnd}::timestamptz AT TIME ZONE 'Asia/Kolkata')::date WHERE id = ${record.organization_id}`;
+    } else if (
+      isTerminalRazorpaySubscriptionStatus(status) &&
+      record.cancel_at_cycle_end &&
+      record.current_end
+    ) {
+      await tx`
+        UPDATE "Organizations"
+        SET subscription_ends_on = ((${record.current_end}::timestamptz AT TIME ZONE 'Asia/Kolkata')::date)
+        WHERE id = ${record.organization_id}
+      `;
+    } else if (isTerminalRazorpaySubscriptionStatus(status)) {
+      await tx`UPDATE "Organizations" SET subscription_ends_on = CURRENT_DATE - 1 WHERE id = ${record.organization_id}`;
     }
   });
   return { received: true };
+  } catch (error) {
+    if (event.id) {
+      await sql`DELETE FROM "RazorpayWebhookEvents" WHERE event_id = ${event.id}`
+        .catch(() => undefined);
+    }
+    throw error;
+  }
 };

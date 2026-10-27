@@ -73,12 +73,12 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
       basic: {
         name: "Basic",
         description: "Experience Visit MI firsthand with essential visitor management features before choosing the right plan for your organization.",
-        price: 500,
-        list_price: 1000,
+        price: 999,
+        list_price: 1499,
         billing_interval: "month" as const,
         trial_days: 30,
         no_org_admins: 1,
-        no_users: 10,
+        no_users: 5,
         no_branches: "",
         no_visitors: 1000,
         storage_gb: "",
@@ -88,12 +88,12 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
       business: {
         name: "Business",
         description: "Advanced modules for growing organizations that need enhanced security, automation, and operational control.",
-        price: 1000,
-        list_price: 2000,
+        price: 2499,
+        list_price: "",
         billing_interval: "month" as const,
         trial_days: 0,
         no_org_admins: 5,
-        no_users: 50,
+        no_users: 25,
         no_branches: "",
         no_visitors: 5000,
         storage_gb: "",
@@ -103,8 +103,8 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
       enterprise: {
         name: "Enterprise",
         description: "A comprehensive, enterprise-grade solution with advanced integrations, analytics, customization, and maximum scalability.",
-        price: 1500,
-        list_price: 3000,
+        price: 4999,
+        list_price: "",
         billing_interval: "month" as const,
         trial_days: 0,
         no_org_admins: "",
@@ -129,7 +129,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
         <div>
           <h2 className="text-base font-semibold text-gray-800">Plan details</h2>
           <p className="text-xs text-muted-foreground">
-            Set the per-user price, billing interval, compare-at price and trial duration.
+            Set the organization price per billing interval, compare-at price and trial duration.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-gray-50 p-3">
@@ -191,7 +191,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
           </div>
           <CustomInputField
             name="price"
-            label="Price per user (₹)"
+            label="Organization price (₹)"
             type="number"
             control={control}
             placeholder="0"
@@ -204,7 +204,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
           />
           <CustomInputField
             name="list_price"
-            label="Regular price per user (₹, optional)"
+            label="Regular price (₹, optional)"
             type="number"
             control={control}
             placeholder="Shown as crossed-out price"
@@ -223,11 +223,11 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
             </p>
           </div>
           <p className="sm:col-span-2 text-[11px] text-muted-foreground">
-            The configured price is charged for each billable user for every selected billing interval.
+            This is one recurring organization charge per selected billing interval. User and admin counts are plan limits, not billing quantity.
           </p>
           {showRazorpayLinkField && <div className="sm:col-span-2">
-            <CustomInputField name="razorpay_plan_id" label="Existing Razorpay plan ID (optional)" control={control} placeholder="plan_..." required={false} />
-            <p className="mt-1 text-xs text-muted-foreground">Paste a plan created in your Razorpay Dashboard to link it instead of creating a duplicate. VisitMI checks its amount, currency, and billing interval before saving.</p>
+            <CustomInputField name="razorpay_plan_id" label="Razorpay plan ID (optional)" control={control} placeholder="Leave blank to create a matching plan" required={false} />
+            <p className="mt-1 text-xs text-muted-foreground">Paste a Razorpay plan ID to link it. VisitMI checks its amount, INR currency, and billing interval. If left blank, saving an active plan creates a matching Razorpay plan. Existing subscriptions keep their current Razorpay price.</p>
           </div>}
           {/* <CustomInputField
             name="display_order"
@@ -243,13 +243,13 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
         <div>
           <h2 className="text-base font-semibold text-gray-800">Limits</h2>
           <p className="text-xs text-muted-foreground">
-            Leave blank for no enforced cap. Enterprise admin capacity is customized; enter a negotiated cap when one applies. Platform admin accounts are not counted.
+            Set each plan limit here. A blank user, admin or visitor limit means customized or unlimited according to the plan terms. Platform admin accounts are not counted.
           </p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <CustomInputField
             name="no_org_admins"
-            label="Super admins / admin accounts"
+            label="Super admins"
             type="number"
             control={control}
             placeholder="Customized / unlimited"
@@ -257,7 +257,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
           />
           <CustomInputField
             name="no_users"
-            label="Users / Employees"
+            label="Users"
             type="number"
             control={control}
             placeholder="Unlimited"
@@ -274,7 +274,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
           <div>
             <CustomInputField
               name="no_visitors"
-              label="Visitor profiles per calendar month"
+            label="Visitors per calendar month"
               type="number"
               control={control}
               placeholder="Unlimited / custom"
@@ -311,23 +311,32 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
         <FeatureCheckboxes control={control} />
       </div>
 
-      {/* <div className="bg-white border rounded-2xl p-4 lg:p-6">
+      <div className="bg-white border rounded-2xl p-4 lg:p-6">
+        <div className="mb-3">
+          <h2 className="text-base font-semibold text-gray-800">Signup visibility</h2>
+          <p className="text-xs text-muted-foreground">
+            Keep standard tiers public. Turn this off for a negotiated Enterprise package assigned to a specific organization.
+          </p>
+        </div>
         <Controller
           name="is_public"
           control={control}
           render={({ field }) => (
-            <label className="flex items-center gap-2 text-sm cursor-pointer">
+            <label className="flex items-start gap-2 text-sm cursor-pointer">
               <input
                 type="checkbox"
                 className="accent-[var(--color-maroon)] size-4"
                 checked={field.value}
                 onChange={(e) => field.onChange(e.target.checked)}
               />
-              Show on public pricing (Public plan)
+              <span>
+                <span className="block font-medium text-gray-800">Show on public signup</span>
+                <span className="mt-0.5 block text-xs text-muted-foreground">Private plans remain available to platform admins when assigning an organization plan.</span>
+              </span>
             </label>
           )}
         />
-      </div> */}
+      </div>
     </div>
   );
 }

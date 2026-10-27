@@ -25,6 +25,13 @@ import { notify as toast } from "@/lib/utils/toasts";
 
 type SignFormValues = z.infer<typeof signInSchema>;
 
+const getSignInErrorMessage = (error: unknown) => {
+  const message = (error as { data?: { message?: unknown } } | null)?.data?.message;
+  return typeof message === "string" && message.trim()
+    ? message
+    : "Sign in failed. Check your credentials and try again.";
+};
+
 export default function Auth() {
   const navigate = useNavigate();
 
@@ -86,8 +93,8 @@ export default function Auth() {
         dispatch(setUser(response.data));
         navigate(homePathForRole(response.data.role), { replace: true });
       }
-    } catch {
-      toast.error("Sign in failed. Check your credentials and try again.");
+    } catch (error) {
+      toast.error(getSignInErrorMessage(error));
     }
   }
 

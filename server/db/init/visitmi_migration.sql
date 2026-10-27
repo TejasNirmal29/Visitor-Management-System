@@ -160,6 +160,7 @@ ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS price numeric(10,2);
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS list_price numeric(10,2);
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS billing_interval character varying(20) DEFAULT 'month' NOT NULL;
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS trial_days integer DEFAULT 0 NOT NULL;
+ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS is_public boolean DEFAULT true NOT NULL;
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS created_at timestamp with time zone DEFAULT now();
 ALTER TABLE public."Plans" ADD COLUMN IF NOT EXISTS is_active boolean DEFAULT true NOT NULL;
 
@@ -677,17 +678,17 @@ INSERT INTO public."Plans" (
 ) VALUES
 (
     'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
-    'Basic', 'basic', 10, 1, 1000, NULL,
+    'Basic', 'basic', 5, 1, 1000, NULL,
     '{"walk_in_check_in": true, "pre_schedule_check_in": true, "email_notifications": true, "basic_visitor_reports": true, "role_based_access": true, "mfa_security": true}'::jsonb,
     'Experience Visit MI firsthand with essential visitor management features before choosing the right plan for your organization.',
-    '48/hrs Support', 500.00, 1000.00, 'month', 30, now(), true
+    '48/hrs Support', 999.00, 1499.00, 'month', 30, now(), true
 ),
 (
     '298cca35-bfbb-4e3f-8024-d1367f8b0937',
-    'Business', 'business', 50, 5, 5000, NULL,
+    'Business', 'business', 25, 5, 5000, NULL,
     '{"walk_in_check_in": true, "pre_schedule_check_in": true, "email_notifications": true, "basic_visitor_reports": true, "audit_logs": true, "role_based_access": true, "mfa_security": true, "smart_reports": true, "live_chat": true}'::jsonb,
     'Advanced modules for growing organizations that need enhanced security, automation, and operational control.',
-    '24/hrs Support', 1000.00, 2000.00, 'month', 0,
+    '24/hrs Support', 2499.00, NULL, 'month', 0,
     '2026-07-15 13:08:16.417675+05:30', true
 ),
 (
@@ -695,7 +696,7 @@ INSERT INTO public."Plans" (
     'Enterprise', 'enterprise', NULL, NULL, NULL, NULL,
     '{"walk_in_check_in": true, "pre_schedule_check_in": true, "email_notifications": true, "audit_logs": true, "role_based_access": true, "mfa_security": true, "smart_reports": true, "live_chat": true}'::jsonb,
     'A comprehensive, enterprise-grade solution with advanced integrations, analytics, customization, and maximum scalability.',
-    '8/5 Dedicated Support', 1500.00, 3000.00, 'month', 0, now(), true
+    '8/5 Dedicated Support', 4999.00, NULL, 'month', 0, now(), true
 )
 ON CONFLICT (id) DO NOTHING;
 

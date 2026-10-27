@@ -6,6 +6,8 @@ import { addOrganization,
     addOrgAdmin,
     addPlan,
     getAllPlans,
+    getEnterpriseQuotes,
+    updateEnterpriseQuoteStatus,
     getPlan,
     editPlan,
     updateOrganization,
@@ -25,6 +27,7 @@ import { addOrganizationValidator,
     getPlanValidator,
     updateOrganizationValidator,
     updateOrgAdminValidator,
+    updateEnterpriseQuoteRequestValidator,
     
  } from "../validations/superAdminValidations.js";
 const router = express.Router()
@@ -44,6 +47,8 @@ router.get("/get-plan/:id", protect, authorize("super_admin"), getPlanValidator,
 router.get("/all-plans", protect, authorize("super_admin"),getAllPlans)
 router.post("/add-plan", protect, authorize("super_admin"), addPlanValidator, validate, addPlan)
 router.put("/update-plan/:id", protect, authorize("super_admin"), editPlanValidator, validate, editPlan)
+router.get("/enterprise-quotes", protect, authorize("super_admin"), getEnterpriseQuotes)
+router.patch("/enterprise-quotes/:id", protect, authorize("super_admin"), updateEnterpriseQuoteRequestValidator, validate, updateEnterpriseQuoteStatus)
 
 router.get("/all-super-admins", protect, authorize('super_admin'),getAllSuperAdmins)
 

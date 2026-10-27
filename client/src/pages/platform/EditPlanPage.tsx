@@ -171,11 +171,11 @@ export default function EditPlanPage() {
       <div className="mx-auto mt-4 max-w-3xl px-4 lg:px-10">
         {plan.razorpay_plan_id ? (
           <p className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-            Razorpay plan linked: <span className="font-mono">{plan.razorpay_plan_id}</span>. Razorpay plan definitions cannot be edited; changing the name, price, or billing interval creates a new Razorpay plan for future subscriptions. Existing subscriptions keep their original billing plan.
+            Razorpay plan linked: <span className="font-mono">{plan.razorpay_plan_id}</span>. Razorpay plan definitions cannot be edited; changing the name, price, or billing interval creates a new Razorpay plan for future subscriptions. Existing subscriptions keep their current billing amount until moved to a new subscription.
           </p>
         ) : (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            This plan is not linked to Razorpay yet. Save it to create its Razorpay billing plan before offering it at checkout.
+            This plan is not linked to Razorpay yet. Save it to create a Razorpay billing plan at the current organization price before offering it at checkout. Existing subscriptions continue using their current Razorpay billing plan.
           </p>
         )}
       </div>

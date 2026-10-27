@@ -136,6 +136,20 @@ export type CheckoutPlan = {
   storage_gb: number | null;
   support: string | null;
   features: Record<string, boolean> | string[];
+  requires_quote?: boolean;
+};
+
+export type EnterpriseQuoteRequestPayload = {
+  organization_name: string;
+  contact_name: string;
+  contact_email: string;
+  phone: string;
+  requested_users: number;
+  requested_admins: number;
+  expected_visitors_per_month: number;
+  requested_storage_gb: number;
+  billing_interval: "month" | "year";
+  requirements?: string;
 };
 
 export type SignupCheckoutPayload = {
@@ -150,7 +164,6 @@ export type SignupCheckoutPayload = {
   country?: string;
   pincode?: string;
   planId: string;
-  quantity: number;
   admin_first_name: string;
   admin_last_name: string;
   admin_email: string;
@@ -168,6 +181,7 @@ export type SignupCheckoutResponse = {
   billing_interval: "month" | "year";
   quantity: number;
   trial_days: number;
+  trial_previously_used: boolean;
   prefill: { name: string; email: string; contact: string };
 };
 
@@ -181,6 +195,12 @@ export const authApi = api.injectEndpoints({
         getSignupPlans: builder.query<CheckoutPlan[], void>({
             query: () => ({ url: "/api/v1/auth/signup/plans" }),
             transformResponse: (response: AuthApiResponse<CheckoutPlan[]>) => response.data,
+            extraOptions: { skipToast: true },
+        }),
+
+        submitEnterpriseQuoteRequest: builder.mutation<{ request_id: string }, EnterpriseQuoteRequestPayload>({
+            query: (body) => ({ url: "/api/v1/auth/signup/enterprise-quote", method: "POST", body }),
+            transformResponse: (response: AuthApiResponse<{ request_id: string }>) => response.data,
             extraOptions: { skipToast: true },
         }),
 
@@ -428,6 +448,7 @@ export const authApi = api.injectEndpoints({
 
 export const {
     useGetSignupPlansQuery,
+    useSubmitEnterpriseQuoteRequestMutation,
     useCreateSignupCheckoutMutation,
     useVerifySignupPaymentMutation,
     useSignInMutation,

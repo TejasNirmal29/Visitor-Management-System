@@ -8,3 +8,7 @@ CREATE TABLE IF NOT EXISTS public."OrganizationAlertStates" (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (organization_id, alert_key)
 );
+
+INSERT INTO public."SchemaMigrations" (id)
+VALUES ('017-organization-plan-alerts-v1')
+ON CONFLICT (id) DO NOTHING;

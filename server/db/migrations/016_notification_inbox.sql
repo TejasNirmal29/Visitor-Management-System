@@ -22,3 +22,7 @@ CREATE INDEX IF NOT EXISTS notifications_unread_user_created_idx
 
 CREATE INDEX IF NOT EXISTS notifications_org_branch_created_idx
   ON public."Notifications" (organization_id, branch_id, created_at DESC);
+
+INSERT INTO public."SchemaMigrations" (id)
+VALUES ('016-notification-inbox-v1')
+ON CONFLICT (id) DO NOTHING;

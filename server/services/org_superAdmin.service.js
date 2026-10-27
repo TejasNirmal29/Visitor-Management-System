@@ -426,38 +426,21 @@ const addEmployeeService = async (
       `;
       if (validGates.length !== new Set(gate_ids).size) throw new ApiError(400, "Select active gates in the selected branch");
     }
-    const [paidSeatQuota] = await tx`
-      SELECT
-        (SELECT os.quantity FROM "OrganizationSubscriptions" os
-         WHERE os.organization_id = ${user.organization_id}
-         ORDER BY os.created_at DESC LIMIT 1) AS paid_seat_limit,
-        (SELECT count(*)::int FROM "Users" active_user
-         WHERE active_user.organization_id = ${user.organization_id} AND active_user.is_active IS TRUE) AS used_paid_seats
-    `;
-    if (paidSeatQuota?.paid_seat_limit != null && paidSeatQuota.used_paid_seats >= paidSeatQuota.paid_seat_limit) {
-      throw new ApiError(403, "Paid user-seat limit reached. Add seats to your subscription before adding another account.");
-    }
-
     if (role === "admin" || branch_access_role === "branch_admin") {
       await assertAdminCapacity(tx, user.organization_id);
     } else {
       const [quota] = await tx`
       SELECT p.no_of_users,
-             (SELECT os.quantity FROM "OrganizationSubscriptions" os
-              WHERE os.organization_id = o.id
-              ORDER BY os.created_at DESC LIMIT 1) AS paid_seat_limit,
              (SELECT COUNT(*)::int FROM "Users" u
               WHERE u.organization_id = o.id AND u.role IN ('employee', 'user', 'receptionist') AND u.is_active = true
                 AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')) AS used
-             ,(SELECT COUNT(*)::int FROM "Users" u
-               WHERE u.organization_id = o.id AND u.is_active IS TRUE) AS used_paid_seats
       FROM "Organizations" o
       JOIN "Plans" p ON p.id = o.plan_id
       WHERE o.id = ${user.organization_id} AND o.is_active = true AND p.is_active = true
       `;
       if (!quota) throw new ApiError(403, "Organization plan is unavailable");
       if (quota.no_of_users != null && quota.used >= quota.no_of_users) {
-        throw new ApiError(403, "Staff seat limit reached. Upgrade your plan to add more staff.");
+        throw new ApiError(403, "User limit reached. Upgrade your plan to add more team members.");
       }
     }
 

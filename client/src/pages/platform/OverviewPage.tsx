@@ -72,7 +72,7 @@ export default function OverviewPage() {
                         {organization.name}
                       </Link>
                       <span className="text-xs text-muted-foreground">
-                        {organization.users_used} / {organization.user_limit} staff seats
+                        {organization.users_used} / {organization.user_limit} users
                         ({organization.usage_percentage}%)
                       </span>
                     </li>
@@ -80,7 +80,7 @@ export default function OverviewPage() {
                 </ul>
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  No organizations are near their staff seat limit.
+                  No organizations are near their user limit.
                 </p>
               )}
             </div>

@@ -1,6 +1,6 @@
 import asyncHandler from "../utils/asyncHandler.js";
 import sendResponse from "../utils/sendResponse.js";
-import { handleRazorpaySubscriptionWebhook, listCheckoutPlans, startOrganizationCheckout, verifySignupCheckout } from "../services/saasSignup.service.js";
+import { createEnterpriseQuoteRequest, handleRazorpaySubscriptionWebhook, listCheckoutPlans, startOrganizationCheckout, verifySignupCheckout } from "../services/saasSignup.service.js";
 
 export const getCheckoutPlans = asyncHandler(async (_req, res) => {
   const plans = await listCheckoutPlans();
@@ -10,6 +10,11 @@ export const getCheckoutPlans = asyncHandler(async (_req, res) => {
 export const createSignupCheckout = asyncHandler(async (req, res) => {
   const checkout = await startOrganizationCheckout(req.body);
   sendResponse(res, 201, checkout, "Checkout started");
+});
+
+export const submitEnterpriseQuoteRequest = asyncHandler(async (req, res) => {
+  const result = await createEnterpriseQuoteRequest(req.body);
+  sendResponse(res, 201, result, "Enterprise quote request received");
 });
 
 export const verifySignupPayment = asyncHandler(async (req, res) => {

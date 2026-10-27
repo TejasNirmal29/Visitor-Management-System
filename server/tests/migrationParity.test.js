@@ -54,7 +54,7 @@ test("PostgreSQL verification derives all ledger assertions from one canonical m
   const listMatch = workflow.match(/EXPECTED_MIGRATIONS=\(([\s\S]*?)\n\s*\)/);
   assert.ok(listMatch, "verify workflow must declare its canonical expected migration IDs");
   const expectedIds = listMatch[1].match(/[A-Za-z0-9][A-Za-z0-9-]*-v1/g) ?? [];
-  assert.equal(expectedIds.length, 13, "the baseline plus migrations 001–012 must be verified");
+  assert.equal(expectedIds.length, 32, "the baseline plus migrations 001–031 must be verified");
   assert.equal(new Set(expectedIds).size, expectedIds.length, "expected migration IDs must be unique");
   assert.match(workflow, /expected_migration_count="\$\{#EXPECTED_MIGRATIONS\[@\]\}"/,
     "expected ledger count must be derived from the canonical list");
@@ -62,7 +62,7 @@ test("PostgreSQL verification derives all ledger assertions from one canonical m
     "applied migration assertion must use the canonical IDs");
   assert.match(workflow, /test "\$ledger_entries" = "\$expected_migration_count"/,
     "total ledger assertion must use the derived count");
-  for (const id of ["010-totp-login-challenges-v1", "011-organization-admin-audit-actions-v1", "012-checkin-idempotency-v1"]) {
-    assert.ok(expectedIds.includes(id), `${id} must be covered through migration 011`);
+  for (const id of ["010-totp-login-challenges-v1", "011-organization-admin-audit-actions-v1", "012-checkin-idempotency-v1", "024-saas-subscription-checkout-v1", "025-razorpay-subscription-lifecycle-v1", "026-subscription-renewal-checkout-v1", "027-flat-monthly-plan-tiers-v1", "028-enterprise-quote-requests-v1", "029-organization-subscription-start-v1", "030-upgrade-proration-references-v1", "031-annual-standard-plan-pricing-v1"]) {
+    assert.ok(expectedIds.includes(id), `${id} must be covered by the fresh database migration check`);
   }
 });

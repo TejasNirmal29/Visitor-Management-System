@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import PlanFilters from "@/components/saas/PlanFilters";
 import PlansTable from "@/components/saas/PlansTable";
+import { useGetEnterpriseQuotesQuery, useUpdateEnterpriseQuoteStatusMutation } from "@/lib/features/platform/platformApi";
+import { notify } from "@/lib/utils/toasts";
 import {
   useGetPlansPaginatedQuery,
   useUpdatePlanMutation,
@@ -17,6 +19,8 @@ const LIMIT = 10;
 
 export default function PlansPage() {
   const [updatePlan] = useUpdatePlanMutation();
+  const { data: enterpriseQuotes = [], isLoading: quotesLoading } = useGetEnterpriseQuotesQuery();
+  const [updateQuoteStatus] = useUpdateEnterpriseQuoteStatusMutation();
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -80,7 +84,7 @@ export default function PlansPage() {
         showBack
         to="/admin"
         heading="Subscription Plans"
-        subh="Manage per-user pricing, monthly visitor limits, features and plan availability"
+        subh="Manage monthly and annual organization pricing, account limits, features and plan availability"
       />
 
       <PlanFilters
@@ -101,6 +105,45 @@ export default function PlansPage() {
         isFetching={isLoading || isFetching}
         setPlanActive={handleSetPlanActive}
       />
+
+      <section className="mt-8 px-4 lg:px-10">
+        <div className="mb-3">
+          <h2 className="text-base font-semibold text-gray-900">Enterprise quote requests</h2>
+          <p className="mt-1 text-xs text-muted-foreground">Review requested limits, agree on a price, then create a private custom plan and assign it to the organization. No price is calculated from these requested limits.</p>
+        </div>
+        {quotesLoading ? <p className="rounded-xl border bg-white p-4 text-sm text-muted-foreground">Loading requests…</p> : enterpriseQuotes.length === 0 ? (
+          <p className="rounded-xl border bg-white p-4 text-sm text-muted-foreground">No Enterprise quote requests yet.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border bg-white">
+            <table className="w-full min-w-[900px] text-left text-sm">
+              <thead className="bg-slate-50 text-xs text-slate-600"><tr>
+                <th className="px-4 py-3">Organization</th><th className="px-4 py-3">Contact</th><th className="px-4 py-3">Requested package</th><th className="px-4 py-3">Requirements</th><th className="px-4 py-3">Received</th><th className="px-4 py-3">Status</th>
+              </tr></thead>
+              <tbody className="divide-y">
+                {enterpriseQuotes.map((request) => (
+                  <tr key={request.id}>
+                    <td className="px-4 py-3 font-medium text-gray-900">{request.organization_name}<span className="mt-1 block font-mono text-[10px] text-muted-foreground">{request.id}</span></td>
+                    <td className="px-4 py-3">{request.contact_name}<a className="mt-1 block text-xs text-maroon hover:underline" href={`mailto:${request.contact_email}`}>{request.contact_email}</a><a className="mt-1 block text-xs text-muted-foreground hover:underline" href={`tel:${request.phone}`}>{request.phone}</a></td>
+                    <td className="px-4 py-3 text-xs leading-5">{request.requested_users} users · {request.requested_admins} super admins<br />{request.expected_visitors_per_month.toLocaleString("en-IN")} visitors/month · {request.requested_storage_gb} GB<br />{request.billing_interval === "year" ? "Annual" : "Monthly"} billing preference</td>
+                    <td className="max-w-xs whitespace-pre-wrap px-4 py-3 text-xs text-muted-foreground">{request.requirements || "—"}</td>
+                    <td className="px-4 py-3 text-xs text-muted-foreground">{new Date(request.created_at).toLocaleDateString()}</td>
+                    <td className="px-4 py-3"><select aria-label={`Status for ${request.organization_name}`} className="h-9 rounded-md border bg-white px-2 text-xs" value={request.status} onChange={async (event) => {
+                      try {
+                        await updateQuoteStatus({ id: request.id, status: event.target.value as typeof request.status }).unwrap();
+                        notify.success("Quote request status updated");
+                      } catch {
+                        notify.error("Could not update quote request status");
+                      }
+                    }}>
+                      <option value="new">New</option><option value="contacted">Contacted</option><option value="quoted">Quoted</option><option value="converted">Converted</option><option value="closed">Closed</option>
+                    </select></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </section>
   );
 }
