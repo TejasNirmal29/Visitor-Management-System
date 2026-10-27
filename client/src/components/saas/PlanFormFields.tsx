@@ -11,7 +11,15 @@ type Props = {
   control: Control<PlanFormValues>;
   setValue: UseFormSetValue<PlanFormValues>;
   showRazorpayLinkField?: boolean;
+  currencyPlanIds?: Partial<Record<"EUR" | "USD" | "JPY" | "GBP", string>>;
 };
+
+const FOREIGN_CURRENCIES = [
+  { code: "EUR", label: "Euro", symbol: "€", step: "0.01" },
+  { code: "USD", label: "US dollar", symbol: "$", step: "0.01" },
+  { code: "JPY", label: "Japanese yen", symbol: "¥", step: "1" },
+  { code: "GBP", label: "British pound", symbol: "£", step: "0.01" },
+] as const;
 
 function FeatureCheckboxes({ control }: Pick<Props, "control">) {
   const groups = PLAN_FEATURE_OPTIONS.reduce<
@@ -67,7 +75,7 @@ function FeatureCheckboxes({ control }: Pick<Props, "control">) {
   );
 }
 
-export default function PlanFormFields({ control, setValue, showRazorpayLinkField = false }: Props) {
+export default function PlanFormFields({ control, setValue, showRazorpayLinkField = false, currencyPlanIds = {} }: Props) {
   const applyTierPreset = (tier: "basic" | "business" | "enterprise") => {
     const presets = {
       basic: {
@@ -236,6 +244,47 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
             control={control}
             placeholder="1"
           /> */}
+        </div>
+      </div>
+
+      <div className="bg-white border rounded-2xl p-4 lg:p-6 space-y-3">
+        <div>
+          <h2 className="text-base font-semibold text-gray-800">Currency pricing</h2>
+          <p className="text-xs text-muted-foreground">
+            INR uses the organization price above. Add a price for each currency you want to offer; saving creates or links its Razorpay plan for this billing interval. Leave a price blank to disable that currency for this tier.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {FOREIGN_CURRENCIES.map((currency) => (
+            <Controller
+              key={currency.code}
+              name={`currency_prices.${currency.code}` as const}
+              control={control}
+              render={({ field, fieldState }) => (
+                <div className="space-y-2">
+                  <FormLabel htmlFor={`currency_prices.${currency.code}`} label={`${currency.label} (${currency.code})`} />
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">{currency.symbol}</span>
+                    <input
+                      {...field}
+                      id={`currency_prices.${currency.code}`}
+                      type="number"
+                      min="0"
+                      step={currency.step}
+                      value={field.value ?? ""}
+                      onChange={(event) => field.onChange(event.target.value)}
+                      placeholder="Leave blank to disable"
+                      className={`w-full rounded-md border bg-[#fafafa] py-2 pl-8 pr-3 text-sm text-[#1a1a2e] placeholder:text-xs ${fieldState.error ? "border-red-500" : "border-[#e8e8f0]"}`}
+                    />
+                  </div>
+                  {currencyPlanIds[currency.code] && (
+                    <p className="text-[11px] text-muted-foreground">Linked Razorpay plan: <span className="font-mono">{currencyPlanIds[currency.code]}</span></p>
+                  )}
+                  {fieldState.error && <p className="text-xs text-red-500">{fieldState.error.message}</p>}
+                </div>
+              )}
+            />
+          ))}
         </div>
       </div>
 

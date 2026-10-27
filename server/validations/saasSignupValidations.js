@@ -8,6 +8,11 @@ const phone = (field) => body(field).trim().custom((value, { req }) => {
 }).withMessage("Enter a valid 10-digit Indian mobile number");
 
 export const startSignupCheckoutValidation = [
+  body("currency").customSanitizer((value) => {
+    const currency = typeof value === "string" ? value.trim().toUpperCase() : "";
+    return ["INR", "EUR", "USD", "JPY", "GBP"].includes(currency) ? currency : "USD";
+  }),
+  body("tier").trim().toLowerCase().matches(/^[a-z][a-z0-9]*_(monthly|yearly)$/).withMessage("Select a valid subscription tier"),
   body("name").trim().isLength({ min: 2, max: 255 }).withMessage("Organization name must be between 2 and 255 characters"),
   body("slug").trim().toLowerCase().matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).isLength({ min: 2, max: 200 }).withMessage("Use lowercase letters, numbers, and hyphens for the organization URL"),
   body("email").trim().isEmail().normalizeEmail().withMessage("Enter a valid organization email"),

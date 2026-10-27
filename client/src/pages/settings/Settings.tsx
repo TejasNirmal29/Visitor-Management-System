@@ -5,14 +5,11 @@ import {
   Building2,
   CreditCard,
   ReceiptText,
-  CircleHelp,
   ChevronRight,
-  Headset,
   MessageSquareText,
   ShieldCheck,
   Laptop,
   GitBranch,
-  Video,
 } from "lucide-react";
 import { useMemo, useState, lazy, Suspense } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";

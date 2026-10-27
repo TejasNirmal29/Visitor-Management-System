@@ -67,13 +67,13 @@ function loadRazorpayCheckout() {
   });
 }
 
-function formatBillingAmount(amountInPaise: number, currency = "INR") {
+function formatBillingAmount(amountInSubunits: number, currency = "INR") {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(amountInPaise / 100);
+    minimumFractionDigits: currency === "JPY" ? 0 : 2,
+    maximumFractionDigits: currency === "JPY" ? 0 : 2,
+  }).format(currency === "JPY" ? amountInSubunits : amountInSubunits / 100);
 }
 
 function formatInvoiceDate(timestamp: number | null | undefined) {
@@ -709,8 +709,8 @@ export default function SubscriptionPage({
   const formattedPlanPrice = Number.isFinite(planPrice)
     ? new Intl.NumberFormat("en-IN", {
         style: "currency",
-        currency: "INR",
-        maximumFractionDigits: 0,
+        currency: billing?.subscription?.currency ?? "INR",
+        maximumFractionDigits: billing?.subscription?.currency === "JPY" ? 0 : 2,
       }).format(planPrice)
     : null;
   const billingAddress = [org.address, org.city, org.state, org.pincode, org.country]
