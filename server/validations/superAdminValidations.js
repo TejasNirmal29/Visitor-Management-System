@@ -1,6 +1,26 @@
 import { body, param } from "express-validator";
 import { normalizeIndianPhone, personNamePattern } from "../utils/staffValidation.js";
 import { PASSWORD_POLICY_MESSAGE, getPasswordPolicyError } from "../utils/passwordPolicy.js";
+import { SUPPORTED_RAZORPAY_CURRENCIES, toRazorpaySubunits } from "../services/razorpayCurrency.js";
+
+const validateCurrencyPrices = () => body("currency_prices")
+  .optional({ nullable: true })
+  .isObject()
+  .withMessage("Currency prices must be an object")
+  .custom((prices) => {
+    if (prices == null) return true;
+    const currencies = SUPPORTED_RAZORPAY_CURRENCIES.filter((currency) => currency !== "INR");
+    for (const [currency, rawAmount] of Object.entries(prices)) {
+      if (!currencies.includes(currency)) throw new Error(`Unsupported plan currency: ${currency}`);
+      if (rawAmount == null || rawAmount === "") continue;
+      try {
+        toRazorpaySubunits(rawAmount, currency);
+      } catch (error) {
+        throw new Error(`${currency}: ${error.message}`);
+      }
+    }
+    return true;
+  });
 
 const validPersonName = (field, label) => body(field)
     .trim()
@@ -312,6 +332,8 @@ export const addPlanValidator = [
     .isFloat({ min: 1, max: 42949672.95 })
     .withMessage("Price must be at least ₹1 and within Razorpay’s supported amount range"),
 
+  validateCurrencyPrices(),
+
   body("list_price")
     .optional({ nullable: true })
     .isFloat({ min: 0 })
@@ -548,6 +570,8 @@ export const editPlanValidator = [
     .optional()
     .isFloat({ min: 1, max: 42949672.95 })
     .withMessage("Price must be at least ₹1 and within Razorpay’s supported amount range"),
+
+  validateCurrencyPrices(),
 
   body("razorpay_plan_id")
     .optional({ nullable: true, checkFalsy: true })

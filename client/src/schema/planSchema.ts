@@ -23,6 +23,27 @@ const optionalLimit = z
     return n;
   });
 
+const optionalCurrencyPrice = z
+  .union([z.string(), z.number(), z.null(), z.undefined()])
+  .transform((value) => {
+    if (value === "" || value === null || value === undefined) return null;
+    return typeof value === "number" ? value : Number(value);
+  })
+  .refine((value) => value === null || (Number.isFinite(value) && value >= 1), "Enter a price of at least 1 or leave this currency blank");
+
+const standardCurrencyPrice = optionalCurrencyPrice
+  .refine((value) => value === null || Math.abs(value * 100 - Math.round(value * 100)) < 0.000001, "Price can have at most two decimal places")
+  .refine((value) => value === null || value <= 42949672.95, "Price is above Razorpay’s supported amount range");
+
+const currencyPricesSchema = z.object({
+  EUR: standardCurrencyPrice,
+  USD: standardCurrencyPrice,
+  JPY: optionalCurrencyPrice
+    .refine((value) => value === null || Number.isInteger(value), "JPY prices must be whole yen amounts")
+    .refine((value) => value === null || value <= 4294967295, "Price is above Razorpay’s supported amount range"),
+  GBP: standardCurrencyPrice,
+});
+
 export const planFormSchema = z.object({
   name: z.string().min(2, "Plan name is required"),
   type: z
@@ -37,6 +58,7 @@ export const planFormSchema = z.object({
     ),
   description: z.string().optional(),
   razorpay_plan_id: z.string().trim().optional(),
+  currency_prices: currencyPricesSchema,
   price: z.coerce
     .number()
     .min(1, "Razorpay plans must cost at least ₹1")

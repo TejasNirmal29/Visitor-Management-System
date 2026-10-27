@@ -71,6 +71,7 @@ const enterpriseQuoteRequestsMigrationFilePath = path.resolve("db/migrations/028
 const organizationSubscriptionStartMigrationFilePath = path.resolve("db/migrations/029_organization_subscription_start.sql");
 const upgradeProrationReferencesMigrationFilePath = path.resolve("db/migrations/030_upgrade_proration_references.sql");
 const annualStandardPlanPricingMigrationFilePath = path.resolve("db/migrations/031_annual_standard_plan_pricing.sql");
+const razorpayCurrencyPlanMappingMigrationFilePath = path.resolve("db/migrations/032_razorpay_currency_plan_mapping.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -103,6 +104,7 @@ const enterpriseQuoteRequestsMigrationSql = fs.readFileSync(enterpriseQuoteReque
 const organizationSubscriptionStartMigrationSql = fs.readFileSync(organizationSubscriptionStartMigrationFilePath, "utf8");
 const upgradeProrationReferencesMigrationSql = fs.readFileSync(upgradeProrationReferencesMigrationFilePath, "utf8");
 const annualStandardPlanPricingMigrationSql = fs.readFileSync(annualStandardPlanPricingMigrationFilePath, "utf8");
+const razorpayCurrencyPlanMappingMigrationSql = fs.readFileSync(razorpayCurrencyPlanMappingMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -182,6 +184,7 @@ const run = async () => {
     await client.query(organizationSubscriptionStartMigrationSql);
     await client.query(upgradeProrationReferencesMigrationSql);
     await client.query(annualStandardPlanPricingMigrationSql);
+    await client.query(razorpayCurrencyPlanMappingMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

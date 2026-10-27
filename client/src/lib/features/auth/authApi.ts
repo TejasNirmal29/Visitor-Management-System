@@ -123,6 +123,7 @@ export interface SignUpPayload {
 
 export type CheckoutPlan = {
   id: string;
+  tier: string;
   name: string;
   type: string;
   description: string;
@@ -136,6 +137,7 @@ export type CheckoutPlan = {
   storage_gb: number | null;
   support: string | null;
   features: Record<string, boolean> | string[];
+  currency_prices: Partial<Record<"INR" | "EUR" | "USD" | "JPY" | "GBP", number>>;
   requires_quote?: boolean;
 };
 
@@ -164,6 +166,8 @@ export type SignupCheckoutPayload = {
   country?: string;
   pincode?: string;
   planId: string;
+  tier: string;
+  currency: "INR" | "EUR" | "USD" | "JPY" | "GBP";
   admin_first_name: string;
   admin_last_name: string;
   admin_email: string;
@@ -174,10 +178,12 @@ export type SignupCheckoutPayload = {
 export type SignupCheckoutResponse = {
   signup_id: string;
   subscription_id: string;
+  razorpay_response: Record<string, unknown>;
   key_id: string;
   organization_name: string;
   plan_name: string;
   price: number;
+  currency: "INR" | "EUR" | "USD" | "JPY" | "GBP";
   billing_interval: "month" | "year";
   quantity: number;
   trial_days: number;

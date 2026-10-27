@@ -35,6 +35,8 @@ export type ApiPlan = {
   description?: string | null;
   price?: number | string | null;
   razorpay_plan_id?: string | null;
+  currency_prices?: Partial<Record<"EUR" | "USD" | "JPY" | "GBP", number | string | null>>;
+  currency_plan_ids?: Partial<Record<"EUR" | "USD" | "JPY" | "GBP", string>>;
   list_price?: number | string | null;
   billing_interval?: "month" | "year" | null;
   trial_days?: number | null;
@@ -94,6 +96,7 @@ export type CreatePlanBody = {
   no_visitors: number | null;
   storage: number | null;
   price: number;
+  currency_prices: Partial<Record<"EUR" | "USD" | "JPY" | "GBP", number | null>>;
   list_price?: number | null;
   billing_interval: "month" | "year";
   trial_days: number;
@@ -112,6 +115,7 @@ export type UpdatePlanBody = Partial<{
   no_visitors: number | null;
   storage: number | null;
   price: number;
+  currency_prices?: Partial<Record<"EUR" | "USD" | "JPY" | "GBP", number | null>>;
   list_price: number | null;
   billing_interval: "month" | "year";
   trial_days: number;
@@ -222,6 +226,7 @@ export type ApiOrganizationBilling = {
     quantity: number;
     plan_name: string;
     plan_price: number;
+    currency: "INR" | "EUR" | "USD" | "JPY" | "GBP";
     billing_interval: "month" | "year";
     created_at: number;
     customer: { name: string; email: string | null; phone: string | null };
@@ -482,6 +487,7 @@ export function formToCreatePlanBody(parsed: PlanFormParsed): CreatePlanBody {
     no_visitors: parsed.no_visitors,
     storage: parsed.storage_gb,
     price: parsed.price,
+    currency_prices: parsed.currency_prices,
     list_price: parsed.list_price,
     billing_interval: parsed.billing_interval,
     trial_days: parsed.trial_days,
@@ -502,6 +508,7 @@ export function formToUpdatePlanBody(parsed: PlanFormParsed): UpdatePlanBody {
     no_visitors: parsed.no_visitors,
     storage: parsed.storage_gb,
     price: parsed.price,
+    currency_prices: parsed.currency_prices,
     list_price: parsed.list_price,
     billing_interval: parsed.billing_interval,
     trial_days: parsed.trial_days,
@@ -523,6 +530,10 @@ export function mapApiPlanToFrontend(plan: ApiPlan): Plan {
     description: plan.description ?? "",
     price: Number(plan.price ?? 0),
     razorpay_plan_id: plan.razorpay_plan_id ?? null,
+    currency_prices: Object.fromEntries(
+      Object.entries(plan.currency_prices ?? {}).map(([currency, amount]) => [currency, amount == null ? null : Number(amount)]),
+    ),
+    currency_plan_ids: plan.currency_plan_ids ?? {},
     list_price: plan.list_price == null ? null : Number(plan.list_price),
     billing_interval: plan.billing_interval === "year" ? "year" : "month",
     trial_days: Number(plan.trial_days ?? 0),

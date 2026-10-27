@@ -21,6 +21,12 @@ function planToFormValues(plan: Plan): PlanFormValues {
     type: plan.code || "basic",
     description: plan.description,
     razorpay_plan_id: plan.razorpay_plan_id ?? "",
+    currency_prices: {
+      EUR: plan.currency_prices?.EUR == null ? "" : String(plan.currency_prices.EUR),
+      USD: plan.currency_prices?.USD == null ? "" : String(plan.currency_prices.USD),
+      JPY: plan.currency_prices?.JPY == null ? "" : String(plan.currency_prices.JPY),
+      GBP: plan.currency_prices?.GBP == null ? "" : String(plan.currency_prices.GBP),
+    },
     price: plan.price,
     list_price: plan.list_price ?? "",
     billing_interval: plan.billing_interval,
@@ -73,7 +79,7 @@ function EditPlanForm({ plan }: { plan: Plan }) {
       onSubmit={handleSubmit(onSubmit)}
       className="px-4 lg:px-10 py-6 max-w-3xl mx-auto space-y-4"
     >
-      <PlanFormFields control={control} setValue={setValue} showRazorpayLinkField />
+      <PlanFormFields control={control} setValue={setValue} showRazorpayLinkField currencyPlanIds={plan.currency_plan_ids} />
 
       <div className="flex justify-end gap-2">
         <Button

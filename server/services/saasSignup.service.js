@@ -21,6 +21,7 @@ import {
   verifyRazorpayWebhookSignature,
 } from "./razorpaySubscription.service.js";
 import { createOrReuseRazorpayPlan, fetchRazorpayPlan } from "./razorpayPlan.service.js";
+import { normalizeRazorpayCurrency, toRazorpaySubunits } from "./razorpayCurrency.js";
 import {
   isTerminalRazorpaySubscriptionStatus,
   normalizeRazorpaySubscriptionEvent,
@@ -29,6 +30,7 @@ import { notifyPlatformSuperAdmins } from "./inAppNotification.service.js";
 
 const publicPlanFields = (plan) => ({
   id: plan.id,
+  tier: `${String(plan.type).toLowerCase()}_${plan.billing_interval === "year" ? "yearly" : "monthly"}`,
   name: plan.name,
   type: plan.type,
   description: plan.description ?? "",
@@ -42,13 +44,28 @@ const publicPlanFields = (plan) => ({
   storage_gb: plan.storage_gb,
   support: plan.support,
   features: plan.features ?? {},
+  currency_prices: plan.currency_prices ?? {},
 });
 
 export const listCheckoutPlans = async () => {
   const plans = await sql`
     SELECT id, name, type, description, price, list_price, billing_interval,
            trial_days, no_of_users, no_of_admins, no_of_visitors, storage_gb,
-           support, features, is_public, razorpay_plan_id
+           support, features, is_public, razorpay_plan_id,
+           COALESCE((
+             SELECT jsonb_object_agg(mapping.currency, mapping.amount)
+             FROM "RazorpayCurrencyPlanMappings" mapping
+             WHERE mapping.tier = lower("Plans".type) || '_' ||
+               CASE "Plans".billing_interval WHEN 'year' THEN 'yearly' ELSE 'monthly' END
+           ), '{}'::jsonb) || jsonb_build_object(
+             'INR', COALESCE((
+               SELECT mapping.amount
+               FROM "RazorpayCurrencyPlanMappings" mapping
+               WHERE mapping.tier = lower("Plans".type) || '_' ||
+                 CASE "Plans".billing_interval WHEN 'year' THEN 'yearly' ELSE 'monthly' END
+                 AND mapping.currency = 'INR'
+             ), "Plans".price)
+           ) AS currency_prices
     FROM "Plans"
     WHERE is_active IS TRUE AND is_public IS TRUE
       AND lower(type) IN ('basic', 'business', 'enterprise')
@@ -203,15 +220,53 @@ const ensureRazorpayPlanLinked = async (plan) => {
   return saved?.razorpay_plan_id ?? providerPlan.id;
 };
 
+const getCurrencyPlan = async ({ plan, tier, currency }) => {
+  let [mapping] = await sql`
+    SELECT amount, razorpay_plan_id
+    FROM "RazorpayCurrencyPlanMappings"
+    WHERE tier = ${tier} AND currency = ${currency}
+  `;
+  if (!mapping && currency === "INR") {
+    const razorpayPlanId = await ensureRazorpayPlanLinked(plan);
+    await sql`
+      INSERT INTO "RazorpayCurrencyPlanMappings" (tier, currency, amount, razorpay_plan_id)
+      VALUES (${tier}, 'INR', ${plan.price}, ${razorpayPlanId})
+      ON CONFLICT (tier, currency) DO NOTHING
+    `;
+    [mapping] = await sql`
+      SELECT amount, razorpay_plan_id
+      FROM "RazorpayCurrencyPlanMappings"
+      WHERE tier = ${tier} AND currency = 'INR'
+    `;
+  }
+  if (!mapping?.razorpay_plan_id) {
+    throw new ApiError(409, `The ${currency} plan for ${tier} is not configured yet.`);
+  }
+  const expectedAmount = toRazorpaySubunits(mapping.amount, currency);
+  const providerPlan = await fetchRazorpayPlan(mapping.razorpay_plan_id);
+  if (
+    providerPlan.item?.currency !== currency ||
+    Number(providerPlan.item?.amount) !== expectedAmount
+  ) {
+    throw new ApiError(409, `The Razorpay plan mapped to ${tier} (${currency}) does not match the configured currency and price.`);
+  }
+  return { amount: Number(mapping.amount), razorpayPlanId: mapping.razorpay_plan_id };
+};
+
 export const startOrganizationCheckout = async (data) => {
   // Plan prices are organization-level monthly charges. Account limits are
   // enforced separately from Razorpay subscription quantity.
   const quantity = 1;
   const { plan, normalizedSlug, normalizedAdminEmail, trialPreviouslyUsed } =
     await checkSignupAvailability(data);
+  const currency = normalizeRazorpayCurrency(data.currency);
+  const tier = `${String(plan.type).toLowerCase()}_${plan.billing_interval === "year" ? "yearly" : "monthly"}`;
+  if (String(data.tier ?? "").trim().toLowerCase() !== tier) {
+    throw new ApiError(400, "The selected tier does not match the selected subscription plan.");
+  }
+  const currencyPlan = await getCurrencyPlan({ plan, tier, currency });
   const trialSuppressed = trialPreviouslyUsed && Number(plan.trial_days ?? 0) > 0;
   const trialDays = trialSuppressed ? 0 : Number(plan.trial_days ?? 0);
-  const razorpayPlanId = await ensureRazorpayPlanLinked(plan);
   if (plan.no_of_admins != null && Number(plan.no_of_admins) < 1)
     throw new ApiError(
       400,
@@ -232,6 +287,8 @@ export const startOrganizationCheckout = async (data) => {
     country: data.country || "India",
     pincode: data.pincode || null,
     planId: plan.id,
+    currency,
+    tier,
     trial_days_for_checkout: trialDays,
     admin_first_name: String(data.admin_first_name).trim(),
     admin_last_name: String(data.admin_last_name).trim(),
@@ -240,14 +297,14 @@ export const startOrganizationCheckout = async (data) => {
   };
 
   const [pending] = await sql`
-    INSERT INTO "PendingOrganizationSignups" (plan_id, quantity, details, admin_password_hash)
-    VALUES (${plan.id}, ${quantity}, ${sql.json(details)}, ${adminPasswordHash})
+    INSERT INTO "PendingOrganizationSignups" (plan_id, quantity, details, admin_password_hash, currency)
+    VALUES (${plan.id}, ${quantity}, ${sql.json(details)}, ${adminPasswordHash}, ${currency})
     RETURNING id
   `;
 
   try {
     const subscription = await createRazorpaySubscription({
-      planId: razorpayPlanId,
+      planId: currencyPlan.razorpayPlanId,
       quantity,
       trialDays,
       signupId: pending.id,
@@ -261,10 +318,12 @@ export const startOrganizationCheckout = async (data) => {
     return {
       signup_id: pending.id,
       subscription_id: subscription.id,
+      razorpay_response: subscription,
       key_id: getRazorpayKeyId(),
       organization_name: details.name,
       plan_name: plan.name,
-      price: Number(plan.price),
+      price: currencyPlan.amount,
+      currency,
       billing_interval: plan.billing_interval,
       quantity,
       trial_days: trialDays,
@@ -288,7 +347,7 @@ const finalizePendingSignup = async ({
 }) => {
   const [pending] = await sql`
     SELECT id, plan_id, quantity, details, admin_password_hash,
-           razorpay_subscription_id, status, expires_at
+           currency, razorpay_subscription_id, status, expires_at
     FROM "PendingOrganizationSignups" WHERE id = ${signupId}::uuid
   `;
   if (!pending)
@@ -337,8 +396,15 @@ const finalizePendingSignup = async ({
   }
 
   const planId = pending.plan_id;
-  const [plan] =
-    await sql`SELECT razorpay_plan_id, trial_days FROM "Plans" WHERE id = ${planId}::uuid`;
+  const currency = normalizeRazorpayCurrency(pending.currency ?? pending.details?.currency);
+  const tier = String(pending.details?.tier ?? "").trim().toLowerCase();
+  const [plan] = await sql`
+    SELECT plan.trial_days, mapping.amount, mapping.razorpay_plan_id
+    FROM "Plans" plan
+    JOIN "RazorpayCurrencyPlanMappings" mapping
+      ON mapping.tier = ${tier} AND mapping.currency = ${currency}
+    WHERE plan.id = ${planId}::uuid
+  `;
   const trialDaysForCheckout = Number(
     pending.details?.trial_days_for_checkout ?? plan?.trial_days ?? 0,
   );
@@ -370,6 +436,8 @@ const finalizePendingSignup = async ({
       subscriptionId: subscription.id,
       paymentId,
       razorpayPlanId: plan.razorpay_plan_id,
+      currency,
+      amount: Number(plan.amount),
       quantity: pending.quantity,
       status: subscription.status,
       startAt: subscription.start_at,
@@ -1563,8 +1631,10 @@ export const getOrganizationBillingService = async (organizationId) => {
            COALESCE(os.razorpay_payment_id, pending.razorpay_payment_id) AS razorpay_payment_id,
            os.status,
            os.cancel_at_cycle_end, os.current_start, os.current_end,
+           os.currency,
            os.quantity, os.created_at AS subscription_created_at,
-           p.name AS plan_name, p.price AS plan_price, p.billing_interval,
+           p.name AS plan_name, COALESCE(currency_mapping.amount, p.price) AS plan_price,
+           p.billing_interval,
            o.name AS organization_name, o.email AS billing_email,
            o.phone::text AS billing_phone,
            u.first_name AS admin_first_name, u.last_name AS admin_last_name
@@ -1572,6 +1642,10 @@ export const getOrganizationBillingService = async (organizationId) => {
     LEFT JOIN "PendingOrganizationSignups" pending
       ON pending.razorpay_subscription_id = os.razorpay_subscription_id
     JOIN "Plans" p ON p.id = os.plan_id
+    LEFT JOIN "RazorpayCurrencyPlanMappings" currency_mapping
+      ON currency_mapping.tier = lower(p.type) || '_' ||
+        CASE p.billing_interval WHEN 'year' THEN 'yearly' ELSE 'monthly' END
+      AND currency_mapping.currency = os.currency
     JOIN "Organizations" o ON o.id = os.organization_id
     LEFT JOIN "Users" u ON u.id = o.org_admin_id
     WHERE os.organization_id = ${organizationId}
@@ -1596,13 +1670,15 @@ export const getOrganizationBillingService = async (organizationId) => {
     const items = Array.isArray(invoiceCollections[index]?.items) ? invoiceCollections[index].items : [];
     return items.map((invoice) => ({ ...invoice, visitmi_plan_name: subscriptionRecord.plan_name }));
   });
+  const billingCurrency = normalizeRazorpayCurrency(record.currency ?? "INR");
   let contractedPrice = Number(record.plan_price);
   if (subscription?.plan_id) {
     try {
       const providerPlan = await fetchRazorpayPlan(subscription.plan_id);
-      const amountInPaise = Number(providerPlan?.item?.amount);
-      if (Number.isFinite(amountInPaise) && amountInPaise >= 0) {
-        contractedPrice = amountInPaise / 100;
+      const amountInSubunits = Number(providerPlan?.item?.amount);
+      const multiplier = billingCurrency === "JPY" ? 1 : 100;
+      if (providerPlan?.item?.currency === billingCurrency && Number.isFinite(amountInSubunits) && amountInSubunits >= 0) {
+        contractedPrice = amountInSubunits / multiplier;
       }
     } catch {
       // Billing history should remain available if Razorpay's plan lookup is unavailable.
@@ -1664,7 +1740,7 @@ export const getOrganizationBillingService = async (organizationId) => {
       latestPayment = {
         id: paymentId,
         status: null,
-        currency: "INR",
+        currency: billingCurrency,
         amount: null,
         amount_refunded: null,
         refund_status: null,
@@ -1751,6 +1827,7 @@ export const getOrganizationBillingService = async (organizationId) => {
       quantity: Number(subscription?.quantity ?? record.quantity ?? 1),
       plan_name: record.plan_name,
       plan_price: contractedPrice,
+      currency: billingCurrency,
       billing_interval: record.billing_interval,
       // This row is inserted only after checkout authorization is verified.
       activated_at: Math.floor(new Date(record.subscription_created_at).getTime() / 1000),

@@ -1,25 +1,10 @@
 import ApiError from "../utils/ApiError.js";
 import { logSafeError } from "../utils/safeLogger.js";
+import { normalizeRazorpayCurrency, toRazorpaySubunits } from "./razorpayCurrency.js";
 
 const RAZORPAY_PLANS_URL = "https://api.razorpay.com/v1/plans";
-const RAZORPAY_AMOUNT_MAX_PAISE = 4_294_967_295;
 
-const toAmountInPaise = (price) => {
-  const rupees = Number(price);
-  if (!Number.isFinite(rupees) || rupees < 1) {
-    throw new ApiError(400, "Razorpay subscription plans must cost at least ₹1 per billing interval.");
-  }
-  const paise = Math.round(rupees * 100);
-  if (!Number.isSafeInteger(paise) || paise < 100 || paise > RAZORPAY_AMOUNT_MAX_PAISE) {
-    throw new ApiError(400, "Plan price is outside Razorpay’s supported amount range.");
-  }
-  if (Math.abs(rupees * 100 - paise) > 0.000001) {
-    throw new ApiError(400, "Plan price can have at most two decimal places.");
-  }
-  return paise;
-};
-
-export const createRazorpayPlan = async ({ name, type, price, billing_interval, description }) => {
+export const createRazorpayPlan = async ({ name, type, price, billing_interval, description, currency = "INR" }) => {
   const keyId = process.env.RAZORPAY_KEY_ID?.trim();
   const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
   if (!keyId || !keySecret) {
@@ -30,14 +15,15 @@ export const createRazorpayPlan = async ({ name, type, price, billing_interval, 
     throw new ApiError(400, "Billing interval must be monthly or yearly for Razorpay.");
   }
 
-  const amount = toAmountInPaise(price);
+  const normalizedCurrency = normalizeRazorpayCurrency(currency);
+  const amount = toRazorpaySubunits(price, normalizedCurrency);
   const payload = {
     period: billing_interval === "year" ? "yearly" : "monthly",
     interval: 1,
     item: {
       name: String(name).trim(),
       amount,
-      currency: "INR",
+      currency: normalizedCurrency,
       ...(description ? { description: String(description).trim().slice(0, 255) } : {}),
     },
     notes: {
@@ -88,7 +74,8 @@ export const createOrReuseRazorpayPlan = async (planDetails) => {
   if (!["month", "year"].includes(planDetails.billing_interval)) {
     throw new ApiError(400, "Billing interval must be monthly or yearly for Razorpay.");
   }
-  const expectedAmount = toAmountInPaise(planDetails.price);
+  const currency = normalizeRazorpayCurrency(planDetails.currency ?? "INR");
+  const expectedAmount = toRazorpaySubunits(planDetails.price, currency);
   const expectedPeriod = planDetails.billing_interval === "year" ? "yearly" : "monthly";
   const auth = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`;
   const existingPlans = [];
@@ -113,12 +100,12 @@ export const createOrReuseRazorpayPlan = async (planDetails) => {
 
   const reusable = existingPlans.find((candidate) =>
     Number(candidate?.item?.amount) === expectedAmount &&
-    candidate?.item?.currency === "INR" &&
+    candidate?.item?.currency === currency &&
     candidate?.period === expectedPeriod &&
     Number(candidate?.interval ?? 1) === 1 &&
     typeof candidate?.id === "string" && candidate.id.startsWith("plan_"),
   );
-  return reusable ?? createRazorpayPlan(planDetails);
+  return reusable ?? createRazorpayPlan({ ...planDetails, currency });
 };
 
 export const fetchRazorpayPlan = async (planId) => {
