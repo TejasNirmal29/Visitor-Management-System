@@ -40,8 +40,8 @@ import {
     setAuthWaysValidation,
     updateMeValidation,
 } from "../validations/authValidations.js";
-import { getCheckoutPlans, createSignupCheckout, verifySignupPayment } from "../contollers/saasSignup.controller.js";
-import { startSignupCheckoutValidation, verifySignupPaymentValidation } from "../validations/saasSignupValidations.js";
+import { getCheckoutPlans, createSignupCheckout, submitEnterpriseQuoteRequest, verifySignupPayment } from "../contollers/saasSignup.controller.js";
+import { enterpriseQuoteRequestValidation, startSignupCheckoutValidation, verifySignupPaymentValidation } from "../validations/saasSignupValidations.js";
 
 const signupCheckoutLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -61,6 +61,7 @@ const signupVerifyLimiter = rateLimit({
 const router = express.Router();
 
 router.get("/signup/plans", getCheckoutPlans);
+router.post("/signup/enterprise-quote", signupCheckoutLimiter, enterpriseQuoteRequestValidation, validate, submitEnterpriseQuoteRequest);
 router.post("/signup/checkout", signupCheckoutLimiter, startSignupCheckoutValidation, validate, createSignupCheckout);
 router.post("/signup/verify", signupVerifyLimiter, verifySignupPaymentValidation, validate, verifySignupPayment);
 

@@ -25,3 +25,7 @@ BEGIN
       CHECK (trial_days BETWEEN 0 AND 365);
   END IF;
 END $$;
+
+INSERT INTO public."SchemaMigrations" (id)
+VALUES ('018-plan-catalog-billing-v1')
+ON CONFLICT (id) DO NOTHING;

@@ -22,13 +22,13 @@ export default function CreatePlanPage() {
       name: "Basic",
       type: "basic",
       description: "Experience Visit MI firsthand with essential visitor management features before choosing the right plan for your organization.",
-      price: 500,
-      list_price: 1000,
+      price: 999,
+      list_price: 1499,
       billing_interval: "month",
       trial_days: 30,
       display_order: 1,
       no_org_admins: 1,
-      no_users: 10,
+      no_users: 5,
       no_branches: "",
       no_visitors: 1000,
       storage_gb: "",
@@ -63,7 +63,7 @@ export default function CreatePlanPage() {
       />
       <div className="mx-auto mt-4 max-w-3xl px-4 lg:px-10">
         <p className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-          Saving creates both the VisitMI plan and its Razorpay billing plan. Razorpay receives the per-user price in paise; your limits and feature access remain in VisitMI.
+          Saving creates the VisitMI plan and links it to a Razorpay billing plan. The subscription price is charged once per organization; VisitMI applies the account and usage limits configured below.
         </p>
       </div>
 

@@ -1,4 +1,4 @@
-import { Navigate, Outlet } from "react-router-dom"
+import { Navigate, Outlet, useLocation } from "react-router-dom"
 import LoadingSpinner from "./components/LoadinSpinner"
 import { useSelector } from "react-redux"
 import { selectAuth, selectUser } from "./lib/features/auth/authSlice"
@@ -12,6 +12,7 @@ interface ProtectedRouteProps {
 export default function ProtectedRoute({ allowedRoles, requiredBranchAccessRole }: ProtectedRouteProps) {
     const { isAuthChecked } = useSelector(selectAuth);
     const user = useSelector(selectUser)
+    const location = useLocation()
     if (!isAuthChecked) {
         return <LoadingSpinner />
     }
@@ -26,6 +27,10 @@ export default function ProtectedRoute({ allowedRoles, requiredBranchAccessRole 
     }
     if (requiredBranchAccessRole && user.branch_access_role !== requiredBranchAccessRole) {
         return <Navigate to={user.role === "admin" ? "/org" : "/user"} replace />
+    }
+    if (user.role === "admin" && user.billing_only &&
+        !["/org/settings", "/org/subscription"].includes(location.pathname)) {
+        return <Navigate to="/org/settings?section=billing" replace />
     }
 
     return <Outlet />

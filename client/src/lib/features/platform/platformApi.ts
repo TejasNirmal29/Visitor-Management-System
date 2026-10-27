@@ -102,6 +102,7 @@ export type CreatePlanBody = {
   no_of_branches?: number | null;
   description?: string;
   support?: string;
+  is_public?: boolean;
 };
 
 export type UpdatePlanBody = Partial<{
@@ -121,12 +122,29 @@ export type UpdatePlanBody = Partial<{
   support: string;
   razorpay_plan_id: string;
   is_active: boolean;
+  is_public?: boolean;
   subscription_ends_on?: string | null;
 }>;
 
 export type UpdatePlanPayload = {
   id: string;
   body: UpdatePlanBody;
+};
+
+export type EnterpriseQuoteRequest = {
+  id: string;
+  organization_name: string;
+  contact_name: string;
+  contact_email: string;
+  phone: string;
+  requested_users: number;
+  requested_admins: number;
+  expected_visitors_per_month: number;
+  requested_storage_gb: number;
+  billing_interval: "month" | "year";
+  requirements: string | null;
+  status: "new" | "contacted" | "quoted" | "converted" | "closed";
+  created_at: string;
 };
 
 export type ApiOrganizationUsageBucket = {
@@ -152,6 +170,12 @@ export type ApiOrganization = {
   plan_name?: string | null;
   is_active: boolean;
   subscription_ends_on?: string | null;
+  subscription_status?: string | null;
+  subscription_current_end?: string | null;
+  subscription_cancel_at_cycle_end?: boolean;
+  subscription_quantity?: number | null;
+  plan_price?: number | string | null;
+  billing_interval?: "month" | "year" | null;
   created_at?: string;
   updated_at?: string;
   contact_person?: string | null;
@@ -185,6 +209,71 @@ export type ApiOrganization = {
   };
 };
 
+export type ApiOrganizationBilling = {
+  subscription: null | {
+    id: string;
+    status: string;
+    cancel_at_cycle_end: boolean;
+    start_at?: number | null;
+    current_start?: number | null;
+    current_end?: number | null;
+    charge_at?: number | null;
+    activated_at?: number | null;
+    quantity: number;
+    plan_name: string;
+    plan_price: number;
+    billing_interval: "month" | "year";
+    created_at: number;
+    customer: { name: string; email: string | null; phone: string | null };
+  };
+  payment_method: null | {
+    method: string | null;
+    status: string | null;
+    card: null | {
+      last4?: string | null;
+      network?: string | null;
+      type?: string | null;
+      issuer?: string | null;
+      name?: string | null;
+      expiry_month?: string | number | null;
+      expiry_year?: string | number | null;
+    };
+    upi_vpa?: string | null;
+    bank?: string | null;
+    wallet?: string | null;
+  };
+  latest_payment: null | {
+    id: string;
+    status: string | null;
+    currency: string;
+    amount: number | null;
+    amount_refunded: number | null;
+    refund_status: string | null;
+    created_at: number;
+    details_available?: boolean;
+  };
+  scheduled_plan_change: null | {
+    plan_name: string;
+    plan_price: number;
+    billing_interval: "month" | "year";
+    effective_at: number;
+  };
+  transactions: Array<{
+    id: string;
+    invoice_number: string;
+    status: string;
+    currency: string;
+    amount: number;
+    amount_paid: number;
+    issued_at: number;
+    paid_at: number | null;
+    payment_id: string | null;
+    short_url: string | null;
+    description: string | null;
+  }>;
+  razorpay_key_id?: string;
+};
+
 export type GetOrganizationResponse = {
   statusCode: number;
   success: boolean;
@@ -203,6 +292,7 @@ export type UpdateOrganizationBody = Partial<
   Omit<EditOrganizationFormValues, "slug">
 > & {
   is_active?: boolean;
+  is_public?: boolean;
 };
 
 export type UpdateOrganizationPayload = {
@@ -399,6 +489,7 @@ export function formToCreatePlanBody(parsed: PlanFormParsed): CreatePlanBody {
     no_of_admins: parsed.no_org_admins,
     description: parsed.description ?? "",
     support: parsed.support,
+    is_public: parsed.is_public,
   };
 }
 
@@ -418,6 +509,7 @@ export function formToUpdatePlanBody(parsed: PlanFormParsed): UpdatePlanBody {
     no_of_admins: parsed.no_org_admins,
     description: parsed.description ?? "",
     support: parsed.support,
+    is_public: parsed.is_public,
     ...(parsed.razorpay_plan_id ? { razorpay_plan_id: parsed.razorpay_plan_id } : {}),
   };
 }
@@ -788,6 +880,19 @@ export const platformApi = api.injectEndpoints({
       ],
     }),
 
+    getEnterpriseQuotes: builder.query<EnterpriseQuoteRequest[], void>({
+      query: () => ({ url: "/api/v1/super-admin/enterprise-quotes" }),
+      transformResponse: (response: { data: EnterpriseQuoteRequest[] }) => response.data,
+      providesTags: ["Plans"],
+      extraOptions: { skipToast: true },
+    }),
+
+    updateEnterpriseQuoteStatus: builder.mutation<Pick<EnterpriseQuoteRequest, "id" | "status">, { id: string; status: EnterpriseQuoteRequest["status"] }>({
+      query: ({ id, status }) => ({ url: `/api/v1/super-admin/enterprise-quotes/${id}`, method: "PATCH", body: { status } }),
+      transformResponse: (response: { data: Pick<EnterpriseQuoteRequest, "id" | "status"> }) => response.data,
+      invalidatesTags: ["Plans"],
+    }),
+
     createOrganization: builder.mutation<
       CreateOrganizationResponse,
       CreateOrganizationFormValues
@@ -819,6 +924,13 @@ export const platformApi = api.injectEndpoints({
       extraOptions: { skipToast: true },
     }),
 
+    getMyOrganizationBilling: builder.query<ApiOrganizationBilling, void>({
+      query: () => ({ url: "/api/v1/admin/my-organization/billing", method: "GET" }),
+      transformResponse: (response: { data: ApiOrganizationBilling }) => response.data,
+      providesTags: ["Organizations"],
+      extraOptions: { skipToast: true },
+    }),
+
     updateMyOrganization: builder.mutation<UpdateOrganizationResponse, Omit<OrgSelfSettingsFormValues, "slug">>({
       query: (body) => ({ url: "/api/v1/admin/my-organization", method: "PUT", body }),
       invalidatesTags: (result) => [
@@ -826,6 +938,113 @@ export const platformApi = api.injectEndpoints({
         ...(result?.data?.id ? [{ type: "Organizations" as const, id: result.data.id }] : []),
       ],
       extraOptions: { skipToast: true },
+    }),
+
+    cancelMyOrganizationSubscription: builder.mutation<
+      { status: string; cancel_at_cycle_end: boolean; current_end?: number | null; already_scheduled?: boolean },
+      void
+    >({
+      query: () => ({ url: "/api/v1/admin/my-organization/subscription/cancel", method: "POST" }),
+      invalidatesTags: ["Organizations"],
+    }),
+
+    startMyOrganizationSubscription: builder.mutation<{
+      start_id: string; subscription_id: string; key_id: string;
+      plan_name: string; price: number; billing_interval: "month" | "year";
+      trial_days: number; prefill: { name: string; email: string; contact: string };
+    }, { plan_id?: string }>({
+      query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/start", method: "POST", body }),
+      transformResponse: (response: { data: {
+        start_id: string; subscription_id: string; key_id: string;
+        plan_name: string; price: number; billing_interval: "month" | "year";
+        trial_days: number; prefill: { name: string; email: string; contact: string };
+      } }) => response.data,
+    }),
+
+    verifyMyOrganizationSubscriptionStart: builder.mutation<
+      { completed: boolean },
+      { start_id: string; razorpay_payment_id: string; razorpay_subscription_id: string; razorpay_signature: string }
+    >({
+      query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/start/verify", method: "POST", body }),
+      invalidatesTags: ["Organizations"],
+    }),
+
+    startMyOrganizationSubscriptionRenewal: builder.mutation<{
+      renewal_id: string;
+      subscription_id: string;
+      key_id: string;
+      plan_name: string;
+      organization_name: string;
+      quantity: number;
+      start_at: number;
+      prefill: { name: string; email: string; contact: string };
+    }, void>({
+      query: () => ({ url: "/api/v1/admin/my-organization/subscription/renew", method: "POST" }),
+      transformResponse: (response: { data: {
+        renewal_id: string;
+        subscription_id: string;
+        key_id: string;
+        plan_name: string;
+        organization_name: string;
+        quantity: number;
+        start_at: number;
+        prefill: { name: string; email: string; contact: string };
+      } }) => response.data,
+    }),
+
+    verifyMyOrganizationSubscriptionRenewal: builder.mutation<
+      { completed: boolean; scheduled?: boolean; applied_now?: boolean; plan_name?: string; effective_at?: number; proration_amount?: number },
+      { renewal_id: string; razorpay_payment_id: string; razorpay_subscription_id: string; razorpay_signature: string }
+    >({
+      query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/renew/verify", method: "POST", body }),
+      transformResponse: (response: { data: { completed: boolean; scheduled?: boolean; applied_now?: boolean; plan_name?: string; effective_at?: number; proration_amount?: number } }) => response.data,
+      invalidatesTags: ["Organizations"],
+    }),
+
+    startMyOrganizationPlanUpgrade: builder.mutation<{
+      renewal_id: string | null; subscription_id: string | null; order_id: string | null; key_id: string;
+      plan_name: string; plan_price: number; billing_interval: "month" | "year";
+      mode: "now" | "renewal"; proration_amount: number; start_at: number;
+      in_place?: boolean; scheduled?: boolean; applied_now?: boolean;
+      replacement_required?: boolean; replacement_reason?: string;
+      prefill: { name: string; email: string; contact: string };
+    }, { plan_id: string; mode: "now" | "renewal"; allow_replacement?: boolean }>({
+      query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/upgrade", method: "POST", body }),
+      transformResponse: (response: { data: {
+        renewal_id: string | null; subscription_id: string | null; order_id: string | null; key_id: string;
+        plan_name: string; plan_price: number; billing_interval: "month" | "year";
+        mode: "now" | "renewal"; proration_amount: number; start_at: number;
+        in_place?: boolean; scheduled?: boolean; applied_now?: boolean;
+        replacement_required?: boolean; replacement_reason?: string;
+        prefill: { name: string; email: string; contact: string };
+      } }) => response.data,
+    }),
+
+    verifyMyOrganizationPlanUpgradePayment: builder.mutation<{
+      completed: boolean; subscription_id?: string; key_id?: string; plan_name?: string;
+      plan_price?: number; prorated_amount?: number; effective_at?: number;
+      prefill?: { name: string; email: string; contact: string };
+    }, { renewal_id: string; razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }>({
+      query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/upgrade/payment/verify", method: "POST", body }),
+      transformResponse: (response: { data: {
+        completed: boolean; subscription_id?: string; key_id?: string; plan_name?: string;
+        plan_price?: number; prorated_amount?: number; effective_at?: number;
+        prefill?: { name: string; email: string; contact: string };
+      } }) => response.data,
+      invalidatesTags: ["Organizations"],
+    }),
+
+    abortMyOrganizationPlanUpgrade: builder.mutation<{ cancelled: boolean }, { renewal_id: string }>({
+      query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/upgrade/abort", method: "POST", body }),
+      invalidatesTags: ["Organizations"],
+    }),
+
+    updateMyOrganizationPaymentMethod: builder.mutation<
+      { success: boolean },
+      { razorpay_payment_id: string; razorpay_subscription_id: string; razorpay_signature: string }
+    >({
+      query: (body) => ({ url: "/api/v1/admin/my-organization/billing/payment-method/verify", method: "POST", body }),
+      invalidatesTags: ["Organizations"],
     }),
 
     updateOrganization: builder.mutation<
@@ -936,11 +1155,23 @@ export const {
   useGetPlanByIdQuery,
   useCreatePlanMutation,
   useUpdatePlanMutation,
+  useGetEnterpriseQuotesQuery,
+  useUpdateEnterpriseQuoteStatusMutation,
   useCreateOrganizationMutation,
   useGetOrganizationByIdQuery,
   useGetMyOrganizationQuery,
+  useGetMyOrganizationBillingQuery,
   useUpdateOrganizationMutation,
   useUpdateMyOrganizationMutation,
+  useCancelMyOrganizationSubscriptionMutation,
+  useStartMyOrganizationSubscriptionMutation,
+  useVerifyMyOrganizationSubscriptionStartMutation,
+  useStartMyOrganizationSubscriptionRenewalMutation,
+  useVerifyMyOrganizationSubscriptionRenewalMutation,
+  useStartMyOrganizationPlanUpgradeMutation,
+  useVerifyMyOrganizationPlanUpgradePaymentMutation,
+  useAbortMyOrganizationPlanUpgradeMutation,
+  useUpdateMyOrganizationPaymentMethodMutation,
   useGetOrganizationsPaginatedQuery,
   useGetSuperAdminsPaginatedQuery,
   useGetSuperAdminByIdQuery,

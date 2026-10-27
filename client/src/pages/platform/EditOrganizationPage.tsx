@@ -56,6 +56,28 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
   const planIncludesPreschedule = Boolean(
     selectedPlan?.features.includes("pre_schedule_check_in"),
   );
+  const currentPeriodEnd = org.subscription_current_end
+    ? new Date(org.subscription_current_end).getTime()
+    : null;
+  const savedAccessEnd = org.subscription_ends_on
+    ? new Date(`${org.subscription_ends_on.slice(0, 10)}T00:00:00Z`)
+    : null;
+  const todayUtc = new Date();
+  todayUtc.setUTCHours(0, 0, 0, 0);
+  const savedPeriodIsActive = Boolean(savedAccessEnd && savedAccessEnd >= todayUtc);
+  const providerPeriodIsActive = Boolean(
+    ["authenticated", "active"].includes(org.subscription_status ?? "") &&
+      (currentPeriodEnd != null
+        ? currentPeriodEnd >= Date.now()
+        : !savedAccessEnd || savedPeriodIsActive),
+  );
+  const currentPlanPeriodIsActive = savedPeriodIsActive || providerPeriodIsActive;
+  const activePeriodEnd = currentPeriodEnd != null && currentPeriodEnd >= Date.now()
+    ? new Date(currentPeriodEnd)
+    : savedPeriodIsActive ? savedAccessEnd : null;
+  const activePeriodEndLabel = activePeriodEnd
+    ? new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(activePeriodEnd)
+    : null;
 
   useEffect(() => {
     reset(orgToFormValues(org));
@@ -69,7 +91,8 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
       notify.success("Organization updated successfully.");
       navigate(`/admin/organizations/${org.id}`);
     } catch (error) {
-      console.error("Could not update organization", error);
+      const response = error as { data?: { message?: string } };
+      notify.error(response.data?.message || "Could not update organization.");
     }
   };
 
@@ -117,12 +140,17 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
             name="planId"
             label="Plan"
             control={control}
-            disabled={plansLoading || activePlans.length === 0}
+            disabled={plansLoading || activePlans.length === 0 || currentPlanPeriodIsActive}
             options={activePlans.map((p) => ({
-              label: `${p.name} · ₹${Number(p.price).toLocaleString()} / user / ${p.billing_interval} · ${p.no_users != null ? p.no_users : "Unlimited"} users · ${p.no_org_admins != null ? p.no_org_admins : "Customized"} super admins · ${p.no_visitors != null ? `${p.no_visitors.toLocaleString()} visitors/month` : "Unlimited visitors"} · ${p.storage_gb != null ? `${p.storage_gb} GB` : "Custom"} storage`,
+              label: `${p.name} · ₹${Number(p.price).toLocaleString()} / organization / ${p.billing_interval} · ${p.no_users != null ? `Up to ${p.no_users}` : "Customized"} users · ${p.no_org_admins != null ? p.no_org_admins : "Customized"} super admins · ${p.no_visitors != null ? `${p.no_visitors.toLocaleString()} visitors/month` : "Unlimited visitors"} · Customized secure storage`,
               value: p.id,
             }))}
           />
+          {currentPlanPeriodIsActive && (
+            <p className="-mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 sm:col-span-2">
+              This organization’s current plan is still active{activePeriodEndLabel ? ` through ${activePeriodEndLabel}` : " for its current billing period"}. Plan assignment will be available after it expires. Other organization details can still be edited.
+            </p>
+          )}
           <div>
             <CustomInputField
               name="subscriptionEndsOn"

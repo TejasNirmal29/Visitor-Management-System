@@ -10,6 +10,16 @@ import { memoryUpload } from "../middlewares/upload.middleware.js";
 
 import { getALLEmployees,
     getMyOrganization,
+    cancelMyOrganizationSubscription,
+    startMyOrganizationSubscriptionRenewal,
+    startMyOrganizationSubscription,
+    verifyMyOrganizationSubscriptionStart,
+    verifyMyOrganizationSubscriptionRenewal,
+    startMyOrganizationPlanUpgrade,
+    verifyMyOrganizationPlanUpgradePayment,
+    abortMyOrganizationPlanUpgrade,
+    getMyOrganizationBilling,
+    updateMyOrganizationPaymentMethod,
     updateMyOrganization,
     getAllUsers,
     addEmployee,
@@ -26,7 +36,7 @@ import { getALLEmployees,
     getAllAudits
  } from "../contollers/org_superAdmin.controller.js";
 
-import { addEmployeeValidator, updateEmployeeValidator, organizationAdminValidators, updateOrganizationAdminValidators, updateMyOrganizationValidators } from "../validations/superAdminValidations.js";
+import { addEmployeeValidator, updateEmployeeValidator, organizationAdminValidators, updateOrganizationAdminValidators, updateMyOrganizationValidators, updateMyOrganizationPaymentMethodValidators, startOrganizationSubscriptionValidators, verifyOrganizationRenewalValidators, verifyOrganizationSubscriptionStartValidators, startOrganizationPlanUpgradeValidators, verifyOrganizationPlanUpgradePaymentValidators, abortOrganizationPlanUpgradeValidators } from "../validations/superAdminValidations.js";
 import { addEmployeeVehicle, archiveEmployeeVehicle, getEmployeeVehicles, getEmployeeVehiclesForUser, getVisitorVehicles } from "../contollers/vehicleController.js";
 import {
     addGate,
@@ -53,6 +63,16 @@ import {
 
 const router = express.Router();
 router.get('/my-organization', protect, authorize('admin', 'user'), getMyOrganization)
+router.post('/my-organization/subscription/cancel', protect, organizationAdminOnly, cancelMyOrganizationSubscription)
+router.post('/my-organization/subscription/renew', protect, organizationAdminOnly, startMyOrganizationSubscriptionRenewal)
+router.post('/my-organization/subscription/start', protect, organizationAdminOnly, startOrganizationSubscriptionValidators, validate, startMyOrganizationSubscription)
+router.post('/my-organization/subscription/start/verify', protect, organizationAdminOnly, verifyOrganizationSubscriptionStartValidators, validate, verifyMyOrganizationSubscriptionStart)
+router.post('/my-organization/subscription/renew/verify', protect, organizationAdminOnly, verifyOrganizationRenewalValidators, validate, verifyMyOrganizationSubscriptionRenewal)
+router.post('/my-organization/subscription/upgrade', protect, organizationAdminOnly, startOrganizationPlanUpgradeValidators, validate, startMyOrganizationPlanUpgrade)
+router.post('/my-organization/subscription/upgrade/payment/verify', protect, organizationAdminOnly, verifyOrganizationPlanUpgradePaymentValidators, validate, verifyMyOrganizationPlanUpgradePayment)
+router.post('/my-organization/subscription/upgrade/abort', protect, organizationAdminOnly, abortOrganizationPlanUpgradeValidators, validate, abortMyOrganizationPlanUpgrade)
+router.get('/my-organization/billing', protect, organizationAdminOnly, getMyOrganizationBilling)
+router.post('/my-organization/billing/payment-method/verify', protect, organizationAdminOnly, updateMyOrganizationPaymentMethodValidators, validate, updateMyOrganizationPaymentMethod)
 router.put('/my-organization', protect, organizationAdminOnly, updateMyOrganizationValidators, validate, updateMyOrganization)
 router.get('/branches', protect, authorize('admin', 'user', 'employee', 'receptionist'), listBranches)
 router.post('/branches', protect, organizationAdminOnly, createBranchValidators, validate, createBranch)

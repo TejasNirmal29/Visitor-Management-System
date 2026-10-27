@@ -118,6 +118,25 @@ jobs:
             010-totp-login-challenges-v1
             011-organization-admin-audit-actions-v1
             012-checkin-idempotency-v1
+            013-branches-and-gates-v1
+            014-branch-subscription-limits-v1
+            015-usual-gate-assignments-v1
+            016-notification-inbox-v1
+            017-organization-plan-alerts-v1
+            018-plan-catalog-billing-v1
+            019-custom-plan-types-v1
+            020-gate-deletion-audit-v1
+            021-single-branch-membership-v1
+            022-device-sessions-v1
+            023-razorpay-plan-catalog-v1
+            024-saas-subscription-checkout-v1
+            025-razorpay-subscription-lifecycle-v1
+            026-subscription-renewal-checkout-v1
+            027-flat-monthly-plan-tiers-v1
+            028-enterprise-quote-requests-v1
+            029-organization-subscription-start-v1
+            030-upgrade-proration-references-v1
+            031-annual-standard-plan-pricing-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"

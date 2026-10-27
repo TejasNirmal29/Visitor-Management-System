@@ -19,10 +19,12 @@ export const startSignupCheckoutValidation = [
   body("country").optional({ nullable: true }).isString().isLength({ max: 100 }),
   body("pincode").optional({ nullable: true }).isString().isLength({ max: 20 }),
   body("planId").isUUID().withMessage("Select a valid subscription plan"),
-  body("quantity").isInt({ min: 1, max: 10000 }).withMessage("Choose a valid number of user seats"),
   personName("admin_first_name", "First name"),
   personName("admin_last_name", "Last name"),
-  body("admin_email").trim().isEmail().normalizeEmail().withMessage("Enter a valid admin email"),
+  // Preserve provider-specific characters (for example Gmail dots and +tags).
+  // normalizeEmail() rewrites Gmail usernames, which can make a typed address
+  // unexpectedly collide with a different account during signup.
+  body("admin_email").trim().isEmail().withMessage("Enter a valid admin email"),
   phone("admin_phone"),
   body("admin_password").custom((value) => {
     const message = getPasswordPolicyError(value);
@@ -36,4 +38,17 @@ export const verifySignupPaymentValidation = [
   body("razorpay_payment_id").isString().matches(/^pay_[A-Za-z0-9]+$/).withMessage("Invalid Razorpay payment reference"),
   body("razorpay_subscription_id").isString().matches(/^sub_[A-Za-z0-9]+$/).withMessage("Invalid Razorpay subscription reference"),
   body("razorpay_signature").isString().matches(/^[a-fA-F0-9]{64}$/).withMessage("Invalid Razorpay signature"),
+];
+
+export const enterpriseQuoteRequestValidation = [
+  body("organization_name").trim().isLength({ min: 2, max: 255 }).withMessage("Organization name must be between 2 and 255 characters"),
+  body("contact_name").trim().isLength({ min: 2, max: 201 }).withMessage("Contact name must be between 2 and 201 characters"),
+  body("contact_email").trim().customSanitizer((value) => String(value).toLowerCase()).isEmail().withMessage("Enter a valid work email"),
+  phone("phone"),
+  body("requested_users").isInt({ min: 1, max: 100000 }).withMessage("Enter the expected number of users"),
+  body("requested_admins").isInt({ min: 1, max: 10000 }).withMessage("Enter the expected number of super admins"),
+  body("expected_visitors_per_month").isInt({ min: 1, max: 100000000 }).withMessage("Enter the expected monthly visitor volume"),
+  body("requested_storage_gb").isInt({ min: 1, max: 1000000 }).withMessage("Enter the requested storage in GB"),
+  body("billing_interval").isIn(["month", "year"]).withMessage("Choose monthly or annual billing"),
+  body("requirements").optional({ nullable: true }).isString().isLength({ max: 2000 }).withMessage("Requirements cannot exceed 2,000 characters"),
 ];

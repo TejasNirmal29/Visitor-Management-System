@@ -4,6 +4,7 @@ import {
   CalendarDays,
   Building2,
   CreditCard,
+  ReceiptText,
   CircleHelp,
   ChevronRight,
   Headset,
@@ -38,7 +39,8 @@ type SectionKey =
   | "calendar"
   | "authentication"
   | "devices"
-  | "subscription"
+  | "billing"
+  | "usage"
   | "feedback"
   | "videos"
   | "faq"
@@ -62,17 +64,21 @@ export default function Settings() {
   const isOrgAdmin = role === "admin";
   const isSuperAdmin = role === "super_admin";
   const isBranchManager = role === "user" && user?.branch_access_role === "branch_admin";
+  const isBillingOnly = isOrgAdmin && user?.billing_only === true;
 
   const settingsGroups = useMemo((): SettingsGroup[] => {
     const groups: SettingsGroup[] = [];
 
     if (!isSuperAdmin) {
       const organizationItems: NavItem[] = isOrgAdmin
-        ? [
-            { key: "organization", label: "Organization", icon: Building2 },
-            { key: "branches", label: "Branches & gates", icon: GitBranch },
-            { key: "subscription", label: "Subscription", icon: CreditCard },
-          ]
+        ? isBillingOnly
+          ? [{ key: "billing", label: "Billing", icon: CreditCard }]
+          : [
+              { key: "organization" as const, label: "Organization", icon: Building2 },
+              { key: "branches" as const, label: "Branches & gates", icon: GitBranch },
+              { key: "billing" as const, label: "Billing", icon: CreditCard },
+              { key: "usage" as const, label: "Usage", icon: ReceiptText },
+            ]
         : user?.branch_id
           ? [{ key: "branches", label: isBranchManager ? "Branch & gates" : "Branch details", icon: GitBranch }]
           : [];
@@ -82,36 +88,40 @@ export default function Settings() {
       }
     }
 
-    groups.push({
-      label: "My account",
-      items: [{ key: "profile", label: "Profile", icon: User }],
-    });
-
-    const securityItems: NavItem[] = [
-      { key: "password", label: "Password", icon: Lock },
-      { key: "authentication", label: "Authentication", icon: ShieldCheck },
-      { key: "devices", label: "Devices & sessions", icon: Laptop },
-    ];
-    if (!isSuperAdmin) {
-      securityItems.push({ key: "calendar", label: "Google Calendar", icon: CalendarDays });
+    if (!isBillingOnly) {
+      groups.push({
+        label: "My account",
+        items: [{ key: "profile", label: "Profile", icon: User }],
+      });
     }
-    groups.push({
-      label: isSuperAdmin ? "Security" : "Security & connections",
-      items: securityItems,
-    });
 
-    if (!isSuperAdmin) {
+    if (!isBillingOnly) {
+      const securityItems: NavItem[] = [
+        { key: "password", label: "Password", icon: Lock },
+        { key: "authentication", label: "Authentication", icon: ShieldCheck },
+        { key: "devices", label: "Devices & sessions", icon: Laptop },
+      ];
+      if (!isSuperAdmin) {
+        securityItems.push({ key: "calendar", label: "Google Calendar", icon: CalendarDays });
+      }
+      groups.push({
+        label: isSuperAdmin ? "Security" : "Security & connections",
+        items: securityItems,
+      });
+    }
+
+    if (!isSuperAdmin && !isBillingOnly) {
       const helpItems: NavItem[] = [
         { key: "feedback", label: "Feedback & Reviews", icon: MessageSquareText },
-        { key: "videos", label: "YouTube Videos", icon: Video },
-        { key: "faq", label: "FAQ", icon: CircleHelp },
-        { key: "expert", label: "Talk to an Expert", icon: Headset },
+        // { key: "videos", label: "YouTube Videos", icon: Video },
+        // { key: "faq", label: "FAQ", icon: CircleHelp },
+        // { key: "expert", label: "Talk to an Expert", icon: Headset },
       ];
       groups.push({ label: "Help & support", items: helpItems });
     }
 
     return groups;
-  }, [isBranchManager, isOrgAdmin, isSuperAdmin, user?.branch_id]);
+  }, [isBillingOnly, isBranchManager, isOrgAdmin, isSuperAdmin, user?.branch_id]);
 
   const SECTION_MAP: Record<SectionKey, React.ReactNode> = {
     organization: <OrganizationSettings />,
@@ -121,16 +131,21 @@ export default function Settings() {
     calendar: <GoogleCalendarSettings />,
     authentication: <AuthenticatorSettings />,
     devices: <DeviceSessionsSettings />,
-    subscription: <SubscriptionPage embedded />,
+    billing: <SubscriptionPage embedded view="billing" />,
+    usage: <SubscriptionPage embedded view="usage" />,
     feedback: <FeedbackReviewsPage />,
     videos: null,
     faq: null,
     expert: null,
   };
 
-  const initialSection = searchParams.has("status") && !isSuperAdmin
-    ? "calendar"
-    : settingsGroups.find((group) => group.items.length > 0)?.items[0]?.key ?? "profile";
+  const initialSection = isBillingOnly
+    ? "billing"
+    : searchParams.get("section") === "billing" && isOrgAdmin
+      ? "billing"
+      : searchParams.has("status") && !isSuperAdmin
+        ? "calendar"
+        : settingsGroups.find((group) => group.items.length > 0)?.items[0]?.key ?? "profile";
   const [active, setActive] = useState<SectionKey>(initialSection);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const activeGroup = settingsGroups.find((group) => group.items.some((item) => item.key === active))?.label;
@@ -138,7 +153,7 @@ export default function Settings() {
   return (
     <section>
       <AdminSubHeader
-        showBack
+        showBack={!isBillingOnly}
         to={user?.role === "super_admin" ? "/admin" : user?.role === "admin" ? "/org" : "/user"}
         heading="Settings"
         subh={isOrgAdmin

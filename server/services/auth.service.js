@@ -34,6 +34,22 @@ const getMeService = async (id) => {
             u.is_2fa_enabled,
             u.is_otp_authentication_email,
             p.features,
+            (
+              u.organization_id IS NOT NULL
+              AND (
+                (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE)
+                OR (o.subscription_ends_on IS NULL AND p.is_public IS FALSE)
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM "OrganizationSubscriptions" os
+                WHERE os.organization_id = o.id
+                  AND os.status IN ('authenticated', 'active')
+                  AND (
+                    os.current_end >= now()
+                    OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
+                  )
+              )
+            ) AS billing_only,
             o.slug,
             e.position,
             e.company,
@@ -102,6 +118,22 @@ const loginUserService = async (email, password, ip) => {
             o.slug,
             o.is_active AS organization_is_active,
             (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
+            (
+              u.organization_id IS NOT NULL
+              AND (
+                (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE)
+                OR (o.subscription_ends_on IS NULL AND p.is_public IS FALSE)
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM "OrganizationSubscriptions" os
+                WHERE os.organization_id = o.id
+                  AND os.status IN ('authenticated', 'active')
+                  AND (
+                    os.current_end >= now()
+                    OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
+                  )
+              )
+            ) AS billing_only,
             p.is_active AS plan_is_active
         FROM "Users" u
         LEFT JOIN "Organizations" o
@@ -174,8 +206,14 @@ const loginUserService = async (email, password, ip) => {
     throw new ApiError(409, "Unable to select an account for these credentials. Contact support.");
   }
   const user = passwordMatches[0];
-  if (!user.is_active || (user.organization_id && (!user.organization_is_active || !user.plan_is_active || user.subscription_expired))) {
-    throw new ApiError(403, "Account or organization access is unavailable");
+  if (!user.is_active) {
+    throw new ApiError(403, "This account is inactive. Contact your organization administrator.");
+  }
+  if (user.organization_id && (!user.organization_is_active || !user.plan_is_active)) {
+    throw new ApiError(403, "Organization access is unavailable. Contact VisitMI support.");
+  }
+  if (user.organization_id && user.billing_only && user.role !== "admin") {
+    throw new ApiError(403, "Your organization needs an active subscription. Contact your organization administrator.");
   }
 
   await sql`
@@ -205,6 +243,22 @@ const loginUserService = async (email, password, ip) => {
         u.is_2fa_enabled,
         u.is_otp_authentication_email,
         p.features,
+        (
+          u.organization_id IS NOT NULL
+          AND (
+            (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE)
+            OR (o.subscription_ends_on IS NULL AND p.is_public IS FALSE)
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM "OrganizationSubscriptions" os
+            WHERE os.organization_id = o.id
+              AND os.status IN ('authenticated', 'active')
+              AND (
+                os.current_end >= now()
+                OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
+              )
+          )
+        ) AS billing_only,
 
         e.position,
         e.company,

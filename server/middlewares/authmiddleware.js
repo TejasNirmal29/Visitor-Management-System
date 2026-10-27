@@ -21,6 +21,19 @@ const protect = asyncHandler(async (req, res, next) => {
         SELECT u."id", u."first_name", u."last_name", u."last_login", u."phone", u."email", u."created_at", u."role", u."organization_id", u."is_active", u.session_version,
                o.is_active AS organization_is_active, o.subscription_ends_on,
                (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
+               (
+                 u.organization_id IS NOT NULL
+                 AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on < CURRENT_DATE)
+                 AND NOT EXISTS (
+                   SELECT 1 FROM "OrganizationSubscriptions" os
+                   WHERE os.organization_id = o.id
+                     AND os.status IN ('authenticated', 'active')
+                     AND (
+                       os.current_end >= now()
+                       OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
+                     )
+                 )
+               ) AS billing_only,
                p.is_active AS plan_is_active,
                EXISTS (
                  SELECT 1 FROM "AuthSessions" s
@@ -64,8 +77,28 @@ const protect = asyncHandler(async (req, res, next) => {
   if (users[0].organization_id && (!users[0].organization_is_active || !users[0].plan_is_active)) {
     throw new ApiError(403, "Organization access is unavailable");
   }
-  if (users[0].subscription_expired) {
-    throw new ApiError(403, "Organization subscription has expired");
+  const isBillingSetupRequest = users[0].role === "admin" && (
+    (req.baseUrl === "/api/v1/auth" && req.method === "GET" && req.path === "/me") ||
+    (req.baseUrl === "/api/v1/auth" && req.method === "POST" && req.path === "/signout") ||
+    (req.baseUrl === "/api/v1/notifications" && req.method === "GET" && req.path === "/") ||
+    (req.baseUrl === "/api/v1/notifications" && req.method === "PATCH" && (
+      req.path === "/read-all" || /^\/[0-9a-f-]+\/read$/i.test(req.path)
+    )) ||
+    (req.baseUrl === "/api/v1/admin" && req.method === "GET" && [
+      "/my-organization",
+      "/my-organization/billing",
+    ].includes(req.path)) ||
+    (req.baseUrl === "/api/v1/admin" && req.method === "POST" && [
+      "/my-organization/subscription/cancel",
+      "/my-organization/subscription/renew",
+      "/my-organization/subscription/start",
+      "/my-organization/subscription/start/verify",
+      "/my-organization/subscription/renew/verify",
+      "/my-organization/billing/payment-method/verify",
+    ].includes(req.path))
+  );
+  if (users[0].billing_only && !isBillingSetupRequest) {
+    throw new ApiError(403, "Your organization needs an active subscription. Complete billing setup to continue.");
   }
 
   req.user = { ...users[0], session_id: decoded.sessionId };

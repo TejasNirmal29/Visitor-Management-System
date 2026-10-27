@@ -1,12 +1,36 @@
-import { useMemo } from "react";
-import { useSelector } from "react-redux";
+import { useEffect, useMemo, useState } from "react";
+import { useDispatch, useSelector } from "react-redux";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import UsageMeter from "@/components/saas/UsageMeter";
 import { Badge } from "@/components/ui/badge";
-import { formatLimit, PLAN_FEATURE_OPTIONS } from "@/data/saasModels";
+import { formatLimit, formatStorage, PLAN_FEATURE_OPTIONS } from "@/data/saasModels";
 import { selectUser } from "@/lib/features/auth/authSlice";
+import { authApi } from "@/lib/features/auth/authApi";
+import { useGetSignupPlansQuery, useSubmitEnterpriseQuoteRequestMutation } from "@/lib/features/auth/authApi";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
-import { CircleCheck } from "lucide-react";
+import { AlertTriangle, Check, CircleCheck, ClipboardList, CreditCard, ExternalLink, HardDrive, KeyRound, Loader2, ShieldCheck, Users } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { notify as toast } from "@/lib/utils/toasts";
+import {
+  useCancelMyOrganizationSubscriptionMutation,
+  useGetMyOrganizationBillingQuery,
+  useStartMyOrganizationSubscriptionRenewalMutation,
+  useStartMyOrganizationSubscriptionMutation,
+  useVerifyMyOrganizationSubscriptionStartMutation,
+  useUpdateMyOrganizationPaymentMethodMutation,
+  useVerifyMyOrganizationSubscriptionRenewalMutation,
+  useStartMyOrganizationPlanUpgradeMutation,
+  useVerifyMyOrganizationPlanUpgradePaymentMutation,
+  useAbortMyOrganizationPlanUpgradeMutation,
+} from "@/lib/features/platform/platformApi";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 function enabledFeatureKeys(
   features: Record<string, boolean> | string[] | null | undefined,
@@ -24,13 +48,63 @@ function enabledFeatureKeys(
   return new Set();
 }
 
+type RazorpayCheckoutResponse = {
+  razorpay_payment_id: string;
+  razorpay_subscription_id: string;
+  razorpay_order_id?: string;
+  razorpay_signature: string;
+};
+
+function loadRazorpayCheckout() {
+  if (window.Razorpay) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
+function formatBillingAmount(amountInPaise: number, currency = "INR") {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amountInPaise / 100);
+}
+
+function formatInvoiceDate(timestamp: number | null | undefined) {
+  if (!timestamp) return "Date unavailable";
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+    new Date(timestamp * 1000),
+  );
+}
+
+function paymentMethodLabel(method?: string | null) {
+  if (!method) return "Payment method not available";
+  const labels: Record<string, string> = {
+    card: "Card",
+    upi: "UPI",
+    netbanking: "Net banking",
+    wallet: "Wallet",
+    emandate: "Bank mandate",
+  };
+  return labels[method] ?? method.replaceAll("_", " ");
+}
+
 type SubscriptionPageProps = {
   embedded?: boolean;
+  view?: "billing" | "usage";
 };
 
 export default function SubscriptionPage({
   embedded = false,
+  view = "billing",
 }: SubscriptionPageProps) {
+  const dispatch = useDispatch();
   const user = useSelector(selectUser);
   const organizationId = user?.organization_id ?? "";
 
@@ -38,8 +112,24 @@ export default function SubscriptionPage({
     data: org,
     isLoading,
     isError,
+    refetch: refetchOrg,
   } = useGetMyOrganizationQuery(undefined, {
     skip: !organizationId,
+  });
+  const {
+    data: billing,
+    isLoading: isBillingLoading,
+    isError: isBillingError,
+    refetch: refetchBilling,
+  } = useGetMyOrganizationBillingQuery(undefined, {
+    skip: !organizationId || view !== "billing",
+  });
+  const {
+    data: availablePlans = [],
+    isLoading: isPlansLoading,
+    isError: isPlansError,
+  } = useGetSignupPlansQuery(undefined, {
+    skip: !organizationId || view !== "billing",
   });
 
   const usersUsed = org?.usage?.users.used ?? org?.total_users ?? 0;
@@ -61,6 +151,400 @@ export default function SubscriptionPage({
     const keys = enabledFeatureKeys(org?.features);
     return PLAN_FEATURE_OPTIONS.filter((f) => keys.has(f.key));
   }, [org?.features]);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [renewDialogOpen, setRenewDialogOpen] = useState(false);
+  const [replacementAuthorization, setReplacementAuthorization] = useState<{
+    planId: string;
+    planName: string;
+    mode: "now" | "renewal";
+    prorationAmount: number;
+    reason: string;
+  } | null>(null);
+  const [isUpdatingPaymentMethod, setIsUpdatingPaymentMethod] = useState(false);
+  const [isRenewingSubscription, setIsRenewingSubscription] = useState(false);
+  const [isStartingSubscription, setIsStartingSubscription] = useState(false);
+  const [isChangingPlan, setIsChangingPlan] = useState(false);
+  const [upgradeMode, setUpgradeMode] = useState<"now" | "renewal">("renewal");
+  const [selectedPlanId, setSelectedPlanId] = useState("");
+  const [billingIntervalChoice, setBillingIntervalChoice] = useState<"month" | "year">("month");
+  const [enterpriseQuoteOpen, setEnterpriseQuoteOpen] = useState(false);
+  const [enterpriseQuoteLimits, setEnterpriseQuoteLimits] = useState({
+    users: "100",
+    admins: "10",
+    visitors: "25000",
+    storage: "50",
+    billing_interval: "year" as "month" | "year",
+  });
+  const [cancelSubscription, { isLoading: isCancelling }] =
+    useCancelMyOrganizationSubscriptionMutation();
+  const [startRenewal] = useStartMyOrganizationSubscriptionRenewalMutation();
+  const [startSubscription] = useStartMyOrganizationSubscriptionMutation();
+  const [verifySubscriptionStart] = useVerifyMyOrganizationSubscriptionStartMutation();
+  const [verifyRenewal] = useVerifyMyOrganizationSubscriptionRenewalMutation();
+  const [startPlanUpgrade] = useStartMyOrganizationPlanUpgradeMutation();
+  const [verifyUpgradePayment] = useVerifyMyOrganizationPlanUpgradePaymentMutation();
+  const [abortPlanUpgrade] = useAbortMyOrganizationPlanUpgradeMutation();
+  const [updatePaymentMethod] = useUpdateMyOrganizationPaymentMethodMutation();
+  const [submitEnterpriseQuote, { isLoading: isSubmittingEnterpriseQuote }] =
+    useSubmitEnterpriseQuoteRequestMutation();
+
+  useEffect(() => {
+    if (org?.plan_id) {
+      setSelectedPlanId((current) => {
+        const assignedCatalogPlan = availablePlans.find((plan) => plan.id === org.plan_id);
+        const currentChoiceIsSelfServe = availablePlans.some(
+          (plan) => plan.id === current && ["basic", "business"].includes(plan.type.toLowerCase()),
+        );
+        const currentChoiceIsAssignedCustom = current === org.plan_id && !assignedCatalogPlan;
+        if (currentChoiceIsSelfServe || currentChoiceIsAssignedCustom) return current;
+        if (assignedCatalogPlan?.requires_quote) {
+          return availablePlans.find((plan) => ["basic", "business"].includes(plan.type.toLowerCase()))?.id ?? "";
+        }
+        return current || org.plan_id;
+      });
+    }
+    if (org) {
+      setBillingIntervalChoice(org.billing_interval === "year" ? "year" : "month");
+      setEnterpriseQuoteLimits((current) => ({
+        ...current,
+        users: String(Math.max(1, org.no_of_users ?? 100)),
+        admins: String(Math.max(1, org.no_of_admins ?? 10)),
+        visitors: String(Math.max(1, org.no_of_visitors ?? 25000)),
+        storage: String(Math.max(1, org.storage_gb ?? 50)),
+        billing_interval: org.billing_interval ?? "year",
+      }));
+    }
+  }, [availablePlans, org?.plan_id, org?.no_of_users, org?.no_of_admins, org?.no_of_visitors, org?.storage_gb, org?.billing_interval]);
+
+  const handleCancelSubscription = async () => {
+    try {
+      await cancelSubscription().unwrap();
+      setCancelDialogOpen(false);
+      toast.success("Auto-renewal cancelled. Access continues through the current billing period.");
+    } catch (error) {
+      const response = error as { data?: { message?: string } };
+      toast.error(response.data?.message || "Could not cancel auto-renewal. Please try again.");
+    }
+  };
+
+  const handleRenewSubscription = async () => {
+    setIsRenewingSubscription(true);
+    try {
+      const checkout = await startRenewal().unwrap();
+      const loaded = await loadRazorpayCheckout();
+      if (!loaded || !window.Razorpay) {
+        throw new Error("Could not load Razorpay Checkout. Please try again.");
+      }
+      // Razorpay opens a second modal. Close the Radix confirmation dialog
+      // first so its focus trap and overlay cannot block payment option clicks.
+      setRenewDialogOpen(false);
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 180));
+      const modal = new window.Razorpay({
+        key: checkout.key_id,
+        subscription_id: checkout.subscription_id,
+        name: "Iravya",
+        description: `${checkout.plan_name} organization subscription renewal`,
+        prefill: checkout.prefill,
+        theme: { color: "#800d3d" },
+        handler: async (response: RazorpayCheckoutResponse) => {
+          try {
+            if (!response.razorpay_subscription_id) throw new Error("Razorpay did not return the subscription reference.");
+            await verifyRenewal({ renewal_id: checkout.renewal_id, ...response }).unwrap();
+            setRenewDialogOpen(false);
+            await Promise.all([refetchBilling(), refetchOrg()]);
+            toast.success("Your subscription renewal is authorized.");
+          } catch (error) {
+            const result = error as { data?: { message?: string } };
+            toast.error(result.data?.message || "Could not verify your renewal. Please contact support before retrying.");
+          } finally {
+            setIsRenewingSubscription(false);
+          }
+        },
+        modal: { ondismiss: () => setIsRenewingSubscription(false) },
+      });
+      modal.on?.("payment.failed", (event) => {
+        const failure = event as { error?: { description?: string } };
+        toast.error(failure.error?.description || "Renewal authorization failed. No renewal was scheduled.");
+        setIsRenewingSubscription(false);
+      });
+      modal.open();
+    } catch (error) {
+      const result = error as { data?: { message?: string }; message?: string };
+      toast.error(result.data?.message || result.message || "Could not start subscription renewal.");
+      setIsRenewingSubscription(false);
+    }
+  };
+
+  const handleStartSubscription = async (planId = selectedPlanId || org?.plan_id || "") => {
+    if (!org) return;
+    setIsStartingSubscription(true);
+    try {
+      const checkout = await startSubscription({
+        plan_id: planId,
+      }).unwrap();
+      const loaded = await loadRazorpayCheckout();
+      if (!loaded || !window.Razorpay) throw new Error("Could not load Razorpay Checkout. Please try again.");
+      const Razorpay = window.Razorpay;
+      const billingUnit = checkout.billing_interval === "year" ? "year" : "month";
+      const modal = new Razorpay({
+        key: checkout.key_id,
+        subscription_id: checkout.subscription_id,
+        name: "Iravya",
+        description: `${checkout.plan_name} organization subscription · ${formatBillingAmount(checkout.price * 100)} / ${billingUnit}`,
+        prefill: checkout.prefill,
+        theme: { color: "#800d3d" },
+        handler: async (response: RazorpayCheckoutResponse) => {
+          try {
+            if (!response.razorpay_subscription_id) throw new Error("Razorpay did not return the subscription reference.");
+            await verifySubscriptionStart({ start_id: checkout.start_id, ...response }).unwrap();
+            await Promise.all([refetchBilling(), refetchOrg()]);
+            dispatch(authApi.util.invalidateTags(["Auth"]));
+            toast.success("Your organization subscription is active.");
+          } catch (error) {
+            const result = error as { data?: { message?: string } };
+            toast.error(result.data?.message || "Could not verify the subscription. Please contact support before retrying.");
+          } finally {
+            setIsStartingSubscription(false);
+          }
+        },
+        modal: { ondismiss: () => setIsStartingSubscription(false) },
+      });
+      modal.on?.("payment.failed", (event) => {
+        const failure = event as { error?: { description?: string } };
+        toast.error(failure.error?.description || "Subscription authorization failed. No recurring charge was started.");
+        setIsStartingSubscription(false);
+      });
+      modal.open();
+    } catch (error) {
+      const result = error as { data?: { message?: string }; message?: string };
+      toast.error(result.data?.message || result.message || "Could not start the subscription.");
+      setIsStartingSubscription(false);
+    }
+  };
+
+  const handleStartPlanUpgrade = async (
+    planId = selectedPlanId,
+    allowReplacement = false,
+    mode = upgradeMode,
+  ) => {
+    if (!org || !planId || planId === org.plan_id) return;
+    setIsChangingPlan(true);
+    let renewalId: string | null = null;
+    try {
+      const change = await startPlanUpgrade({
+        plan_id: planId,
+        mode,
+        allow_replacement: allowReplacement,
+      }).unwrap();
+      if (change.replacement_required) {
+        setReplacementAuthorization({
+          planId,
+          planName: change.plan_name,
+          mode: change.mode,
+          prorationAmount: change.proration_amount,
+          reason: change.replacement_reason || "Razorpay requires a new subscription authorization for this payment method.",
+        });
+        setIsChangingPlan(false);
+        return;
+      }
+      const activeRenewalId = change.renewal_id;
+      if (!activeRenewalId) throw new Error("The plan change reference was not returned.");
+      renewalId = activeRenewalId;
+      if (change.in_place) {
+        await Promise.all([refetchBilling(), refetchOrg()]);
+        if (change.applied_now) {
+          dispatch(authApi.util.invalidateTags(["Auth"]));
+          toast.success(`Razorpay updated your subscription to ${change.plan_name}. The estimated pro-rated adjustment is ${formatBillingAmount(Math.round(change.proration_amount * 100))}.`);
+        } else {
+          toast.success(`Your ${change.plan_name} plan change is scheduled for ${formatInvoiceDate(change.start_at)}. Your current plan stays active until then.`);
+        }
+        setIsChangingPlan(false);
+        return;
+      }
+      let handingOffToSubscriptionAuthorization = false;
+      const loaded = await loadRazorpayCheckout();
+      if (!loaded || !window.Razorpay) throw new Error("Could not load Razorpay Checkout. Please try again.");
+      const Razorpay = window.Razorpay;
+
+      const openSubscriptionAuthorization = (subscriptionId: string, descriptionSuffix = "") => {
+        handingOffToSubscriptionAuthorization = true;
+        const modal = new Razorpay({
+          key: change.key_id,
+          subscription_id: subscriptionId,
+          name: "Iravya",
+          description: `${change.plan_name} organization subscription${descriptionSuffix}`,
+          prefill: change.prefill,
+          theme: { color: "#800d3d" },
+          handler: async (response: RazorpayCheckoutResponse) => {
+            try {
+              if (!response.razorpay_subscription_id) throw new Error("Razorpay did not return the subscription reference.");
+              const result = await verifyRenewal({
+                renewal_id: activeRenewalId,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_subscription_id: response.razorpay_subscription_id,
+                razorpay_signature: response.razorpay_signature,
+              }).unwrap();
+              await Promise.all([refetchBilling(), refetchOrg()]);
+              if (result.scheduled) {
+                toast.success(`Upgrade to ${change.plan_name} is scheduled for ${formatInvoiceDate(change.start_at)}.`);
+              } else {
+                dispatch(authApi.util.invalidateTags(["Auth"]));
+                toast.success(`Upgraded to ${change.plan_name}. The pro-rated charge was ${formatBillingAmount(Math.round(change.proration_amount * 100))}.`);
+              }
+            } catch (error) {
+              const result = error as { data?: { message?: string }; message?: string };
+              toast.error(result.data?.message || result.message || "Could not verify the plan change.");
+              void abortPlanUpgrade({ renewal_id: activeRenewalId });
+            } finally {
+              setIsChangingPlan(false);
+            }
+          },
+          modal: { ondismiss: () => {
+            void abortPlanUpgrade({ renewal_id: activeRenewalId });
+            setIsChangingPlan(false);
+          } },
+        });
+        modal.on?.("payment.failed", (event) => {
+          const failure = event as { error?: { description?: string } };
+          toast.error(failure.error?.description || "Plan change authorization failed. The existing subscription remains in place.");
+          void abortPlanUpgrade({ renewal_id: activeRenewalId });
+          setIsChangingPlan(false);
+        });
+        modal.open();
+      };
+
+      if (change.order_id) {
+        const orderModal = new Razorpay({
+          key: change.key_id,
+          order_id: change.order_id,
+          name: "Iravya",
+          description: `${change.plan_name} pro-rated upgrade charge · ${formatBillingAmount(Math.round(change.proration_amount * 100))}`,
+          prefill: change.prefill,
+          theme: { color: "#800d3d" },
+          handler: async (response: RazorpayCheckoutResponse) => {
+            try {
+              if (!response.razorpay_order_id) throw new Error("Razorpay did not return the order reference.");
+              const verified = await verifyUpgradePayment({
+                renewal_id: activeRenewalId,
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }).unwrap();
+              if (!verified.subscription_id) throw new Error("The upgrade subscription could not be prepared.");
+              openSubscriptionAuthorization(verified.subscription_id, ` · ${formatBillingAmount(Math.round(change.proration_amount * 100))} pro-rated today`);
+            } catch (error) {
+              const result = error as { data?: { message?: string }; message?: string };
+              toast.error(result.data?.message || result.message || "Could not verify the upgrade payment.");
+              await abortPlanUpgrade({ renewal_id: activeRenewalId }).unwrap().catch(() => undefined);
+              setIsChangingPlan(false);
+            }
+          },
+          modal: { ondismiss: () => {
+            // Razorpay closes the order checkout after the prorated payment
+            // succeeds. That close is a handoff to the subscription mandate
+            // checkout, not a user cancellation of the upgrade.
+            if (!handingOffToSubscriptionAuthorization) {
+              void abortPlanUpgrade({ renewal_id: activeRenewalId });
+              setIsChangingPlan(false);
+            }
+          } },
+        });
+        orderModal.on?.("payment.failed", (event) => {
+          const failure = event as { error?: { description?: string } };
+          toast.error(failure.error?.description || "The pro-rated charge failed. Your current plan remains unchanged.");
+          void abortPlanUpgrade({ renewal_id: activeRenewalId });
+          setIsChangingPlan(false);
+        });
+        orderModal.open();
+      } else if (change.subscription_id) {
+        openSubscriptionAuthorization(change.subscription_id);
+      } else {
+        throw new Error("Razorpay checkout could not be prepared for this plan change.");
+      }
+    } catch (error) {
+      const result = error as { data?: { message?: string }; message?: string };
+      toast.error(result.data?.message || result.message || "Could not start the plan change.");
+      if (renewalId) void abortPlanUpgrade({ renewal_id: renewalId });
+      setIsChangingPlan(false);
+    }
+  };
+
+  const handleEnterpriseQuoteSubmit = async () => {
+    if (!org) return;
+    const requestedUsers = Number(enterpriseQuoteLimits.users);
+    const requestedAdmins = Number(enterpriseQuoteLimits.admins);
+    const requestedVisitors = Number(enterpriseQuoteLimits.visitors);
+    const requestedStorage = Number(enterpriseQuoteLimits.storage);
+    if ([requestedUsers, requestedAdmins, requestedVisitors, requestedStorage].some((value) => !Number.isInteger(value) || value < 1)) {
+      toast.error("Enter a positive whole number for each requested limit.");
+      return;
+    }
+    try {
+      await submitEnterpriseQuote({
+        organization_name: org.name,
+        contact_name: [user?.first_name, user?.last_name].filter(Boolean).join(" ") || org.name,
+        contact_email: user?.email ?? "",
+        phone: String(org.phone || user?.phone || ""),
+        requested_users: requestedUsers,
+        requested_admins: requestedAdmins,
+        expected_visitors_per_month: requestedVisitors,
+        requested_storage_gb: requestedStorage,
+        billing_interval: enterpriseQuoteLimits.billing_interval,
+        requirements: `Upgrade quote for existing organization ${organizationId}. Current package: ${org.plan_name ?? "Unknown"}.`,
+      }).unwrap();
+      setEnterpriseQuoteOpen(false);
+      toast.success("Enterprise upgrade quote request sent to the VisitMI platform team.");
+    } catch (error) {
+      const response = error as { data?: { message?: string } };
+      toast.error(response.data?.message || "Could not submit the Enterprise upgrade request.");
+    }
+  };
+
+  const handleUpdatePaymentMethod = async () => {
+    const subscription = billing?.subscription;
+    if (!subscription || !billing?.razorpay_key_id) {
+      toast.error("Payment method updates are unavailable for this subscription.");
+      return;
+    }
+    const loaded = await loadRazorpayCheckout();
+    if (!loaded || !window.Razorpay) {
+      toast.error("Could not load Razorpay Checkout. Please try again.");
+      return;
+    }
+    const checkout = new window.Razorpay({
+      key: billing.razorpay_key_id,
+      subscription_id: subscription.id,
+      subscription_card_change: 1,
+      name: "Iravya",
+      description: `Update payment method for ${subscription.plan_name}`,
+      prefill: {
+        name: subscription.customer.name,
+        email: subscription.customer.email ?? "",
+        contact: subscription.customer.phone ?? "",
+      },
+      theme: { color: "#800d3d" },
+      handler: async (response: RazorpayCheckoutResponse) => {
+        setIsUpdatingPaymentMethod(true);
+        try {
+          await updatePaymentMethod(response).unwrap();
+          await refetchBilling();
+          toast.success("Payment method updated successfully.");
+        } catch (error) {
+          const result = error as { data?: { message?: string } };
+          toast.error(result.data?.message || "Could not verify the payment method update.");
+        } finally {
+          setIsUpdatingPaymentMethod(false);
+        }
+      },
+      modal: { ondismiss: () => setIsUpdatingPaymentMethod(false) },
+    });
+    checkout.on?.("payment.failed", () => {
+      setIsUpdatingPaymentMethod(false);
+      toast.error("Payment method update was not completed. Please try again.");
+    });
+    setIsUpdatingPaymentMethod(true);
+    checkout.open();
+  };
 
   if (!organizationId) {
     return (
@@ -110,22 +594,168 @@ export default function SubscriptionPage({
     );
   }
 
+  const subscriptionEndDate = org.subscription_ends_on
+    ? new Date(`${org.subscription_ends_on.slice(0, 10)}T00:00:00Z`)
+    : null;
+  const formattedSubscriptionEndDate = subscriptionEndDate
+    ? new Intl.DateTimeFormat(undefined, {
+        dateStyle: "long",
+        timeZone: "UTC",
+      }).format(subscriptionEndDate)
+    : null;
+  const compactSubscriptionEndDate = subscriptionEndDate
+    ? new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+        timeZone: "UTC",
+      }).format(subscriptionEndDate)
+    : null;
+  const trialAccessThrough = billing?.subscription?.status === "authenticated" &&
+    !billing.subscription.current_start &&
+    !billing.subscription.current_end &&
+    billing.subscription.start_at && billing.subscription.start_at * 1000 > Date.now()
+      ? formatInvoiceDate(billing.subscription.start_at - 24 * 60 * 60)
+      : null;
+  const upcomingBillingStartDate = billing?.subscription?.status === "authenticated" &&
+    !billing.subscription.current_start &&
+    !billing.subscription.current_end &&
+    billing.subscription.start_at && billing.subscription.start_at * 1000 > Date.now()
+      ? formatInvoiceDate(billing.subscription.start_at)
+      : null;
+  const nextRenewalTimestamp = Number(
+    billing?.subscription?.charge_at || billing?.subscription?.current_end || 0,
+  );
+  const nextRenewalDate = nextRenewalTimestamp > 0
+    ? formatInvoiceDate(nextRenewalTimestamp)
+    : upcomingBillingStartDate ?? compactSubscriptionEndDate;
+  const subscriptionActivatedDate = billing?.subscription?.activated_at
+    ? formatInvoiceDate(billing.subscription.activated_at)
+    : null;
+  const todayUtc = new Date();
+  todayUtc.setUTCHours(0, 0, 0, 0);
+  const cancellationScheduledForFuture = Boolean(
+    org.subscription_cancel_at_cycle_end &&
+    subscriptionEndDate &&
+    subscriptionEndDate >= todayUtc,
+  );
+  const cancellationPeriodHasEnded = Boolean(
+    org.subscription_cancel_at_cycle_end &&
+    subscriptionEndDate &&
+    subscriptionEndDate < todayUtc,
+  );
+  const subscriptionAccessHasEnded = Boolean(
+    user?.billing_only && subscriptionEndDate && subscriptionEndDate < todayUtc,
+  );
+  const canRenewScheduledSubscription = Boolean(
+    cancellationScheduledForFuture,
+  );
+  const canStartAssignedSubscription = Boolean(
+    !isBillingLoading &&
+    (!billing?.subscription || (
+      ["cancelled", "completed", "expired"].includes(billing.subscription.status) &&
+      (!subscriptionEndDate || subscriptionEndDate < todayUtc)
+    ) || user?.billing_only) &&
+    !canRenewScheduledSubscription,
+  );
+  const selfServePlans = availablePlans.filter((plan) =>
+    !plan.requires_quote && ["basic", "business"].includes(plan.type.toLowerCase()),
+  );
+  const currentPlan = selfServePlans.find((plan) => plan.id === org.plan_id);
+  const currentPlanTier = currentPlan?.type.toLowerCase() === "business" ? 2 : 1;
+  const eligibleUpgradePlans = selfServePlans.filter((plan) =>
+    plan.id !== org.plan_id && (plan.type.toLowerCase() === "business" ? 2 : 1) > currentPlanTier,
+  );
+  const upgradeIntervalPlans = [...new Map(
+    eligibleUpgradePlans.map((plan) => [plan.billing_interval, plan]),
+  ).values()];
+  const sameIntervalUpgradePlan = eligibleUpgradePlans.find(
+    (plan) => plan.billing_interval === billing?.subscription?.billing_interval,
+  );
+  const selectedUpgradePlan = eligibleUpgradePlans.find((plan) => plan.id === selectedPlanId)
+    ?? sameIntervalUpgradePlan
+    ?? eligibleUpgradePlans[0];
+  const selectedUpgradeIntervalMatches = Boolean(
+    selectedUpgradePlan && selectedUpgradePlan.billing_interval === billing?.subscription?.billing_interval,
+  );
+  const enterprisePlans = availablePlans.filter(
+    (plan) => plan.type.toLowerCase() === "enterprise" || plan.requires_quote,
+  );
+  const enterprisePlan = enterprisePlans.find(
+    (plan) => plan.billing_interval === billing?.subscription?.billing_interval,
+  ) ?? enterprisePlans[0];
+  const canUpgradeActiveSubscription = Boolean(
+    !user?.billing_only &&
+    Boolean(currentPlan) &&
+    billing?.subscription &&
+    ["active", "authenticated"].includes(billing.subscription.status) &&
+    Boolean(billing.subscription.current_end) &&
+    !billing.subscription.cancel_at_cycle_end &&
+    !org.subscription_cancel_at_cycle_end,
+  );
+  const renewalStartAt = billing?.subscription?.status === "cancelled"
+    ? billing.subscription.start_at
+    : billing?.subscription?.current_end;
+  const renewalStartDate = renewalStartAt ? formatInvoiceDate(renewalStartAt) : compactSubscriptionEndDate;
+  const isBillingView = view === "billing";
+  const availablePlansForInterval = availablePlans.filter(
+    (plan) => plan.billing_interval === billingIntervalChoice,
+  );
+  const monthlyEnterprisePlan = enterprisePlans.find((plan) => plan.billing_interval === "month");
+  const annualEnterprisePlan = enterprisePlans.find((plan) => plan.billing_interval === "year");
+  const billingInterval = org.billing_interval === "year" ? "year" : "month";
+  const planPriceValue = billing?.subscription?.plan_price ?? org.plan_price;
+  const planPrice = planPriceValue == null || planPriceValue === ""
+    ? Number.NaN
+    : Number(planPriceValue);
+  const formattedPlanPrice = Number.isFinite(planPrice)
+    ? new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+        maximumFractionDigits: 0,
+      }).format(planPrice)
+    : null;
+  const billingAddress = [org.address, org.city, org.state, org.pincode, org.country]
+    .filter(Boolean)
+    .join(", ");
+  const billingContactName = org.contact_person || [
+    org.primary_admin?.first_name,
+    org.primary_admin?.last_name,
+  ].filter(Boolean).join(" ");
+  const statusLabel = cancellationScheduledForFuture
+    ? "Cancels at period end"
+    : subscriptionAccessHasEnded
+      ? "Ended"
+      : org.subscription_status
+      ? org.subscription_status.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase())
+      : "No linked subscription";
+  const statusTone = cancellationScheduledForFuture
+    ? "border-amber-200 bg-amber-50 text-amber-800"
+    : subscriptionAccessHasEnded
+      ? "border-slate-200 bg-slate-50 text-slate-700"
+    : org.subscription_status && !["cancelled", "completed", "expired"].includes(org.subscription_status)
+      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+      : "border-slate-200 bg-slate-50 text-slate-700";
+  const hasInvoiceForLatestPayment = Boolean(
+    billing?.latest_payment && billing.transactions.some(
+      (invoice) => invoice.payment_id === billing.latest_payment?.id,
+    ),
+  );
+
   return (
     <section>
       {!embedded && (
         <AdminSubHeader
-          showBack
+          showBack={!user?.billing_only}
           to="/org"
-          heading="Subscription"
-          subh="Your plan limits and current usage"
+          heading={isBillingView ? "Billing" : "Usage"}
+          subh={isBillingView ? "Manage your subscription and billing details." : "Monitor your plan limits and current usage."}
         />
       )}
 
       {embedded && (
         <div className="mb-5">
-          <h2 className="text-lg font-semibold text-gray-800">Subscription</h2>
+          <h2 className="text-lg font-semibold text-gray-800">{isBillingView ? "Billing" : "Usage"}</h2>
           <p className="text-sm text-muted-foreground">
-            Your plan limits and current usage
+            {isBillingView ? "Manage your subscription and billing details." : "Monitor your plan limits and current usage."}
           </p>
         </div>
       )}
@@ -133,22 +763,621 @@ export default function SubscriptionPage({
       <div
         className={
           embedded
-            ? "max-w-3xl space-y-5"
-            : "px-4 lg:px-10 py-6 max-w-3xl mx-auto space-y-5"
+            ? `${isBillingView ? "w-full max-w-none" : canStartAssignedSubscription ? "max-w-6xl" : "max-w-3xl"} space-y-5`
+            : `px-4 lg:px-10 py-6 ${isBillingView ? "w-full max-w-none" : canStartAssignedSubscription ? "max-w-6xl" : "max-w-3xl"} mx-auto space-y-5`
         }
       >
+        {user?.billing_only && (
+          <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
+            <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-700" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-semibold">Activate your organization subscription</p>
+              <p className="mt-1 text-sm leading-relaxed text-amber-900">
+                Your organization workspace is limited to billing until Razorpay confirms the subscription. Review the package and authorize it below to unlock the workspace.
+              </p>
+            </div>
+          </div>
+        )}
+        {isBillingView ? (
+          <>
+            <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-gray-800">{org.plan_name ?? "Subscription"}</h2>
+                  <p className="mt-1 text-sm text-muted-foreground">{org.name}</p>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {formattedPlanPrice
+                      ? `${formattedPlanPrice} per organization / ${billingInterval}`
+                      : "Plan pricing details are not available."}
+                  </p>
+                  {billing?.subscription && (
+                    <dl className="mt-4 grid gap-3 border-t pt-3 text-sm sm:grid-cols-2">
+                      <div>
+                        <dt className="text-xs text-muted-foreground">Subscription activated</dt>
+                        <dd className="mt-1 font-medium text-gray-900">
+                          {subscriptionActivatedDate ?? "Activation date unavailable"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted-foreground">
+                          {cancellationScheduledForFuture ? "Access through" : subscriptionAccessHasEnded || cancellationPeriodHasEnded ? "Plan ended" : "Next renewal"}
+                        </dt>
+                        <dd className="mt-1 font-medium text-gray-900">
+                          {cancellationScheduledForFuture
+                            ? compactSubscriptionEndDate ?? nextRenewalDate ?? "End of current period"
+                            : subscriptionAccessHasEnded || cancellationPeriodHasEnded
+                              ? compactSubscriptionEndDate ?? "Expired"
+                              : nextRenewalDate ?? "Razorpay has not provided a renewal date yet"}
+                        </dd>
+                      </div>
+                    </dl>
+                  )}
+                </div>
+                <Badge variant="outline" className={statusTone}>{statusLabel}</Badge>
+              </div>
+
+              <div className="rounded-xl border bg-slate-50/70 p-4">
+                <p className="text-sm font-medium text-gray-900">
+                  {cancellationScheduledForFuture
+                    ? `Your plan is scheduled to end${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the current billing period"}.`
+                    : subscriptionAccessHasEnded || cancellationPeriodHasEnded
+                      ? `Your plan ended${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the billing period"}. Choose a plan below to restore access.`
+                    : trialAccessThrough
+                      ? `Your plan remains available through ${trialAccessThrough}.`
+                    : org.subscription_status
+                      ? `Your subscription is ${statusLabel.toLowerCase()}${compactSubscriptionEndDate ? ` through ${compactSubscriptionEndDate}` : ""}.`
+                      : "Your assigned package is ready. Authorize its Razorpay subscription to start recurring billing."}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {cancellationScheduledForFuture
+                    ? "Your team keeps access through the current period. No further renewal charge is scheduled."
+                    : subscriptionAccessHasEnded || cancellationPeriodHasEnded
+                      ? "Your organization is limited to billing. Previous invoices and payment records remain available."
+                    : upcomingBillingStartDate
+                      ? `Your next billing cycle is scheduled to start on ${upcomingBillingStartDate}.`
+                    : org.subscription_status
+                      ? "Your plan renews through Razorpay according to its billing interval unless auto-renewal is cancelled."
+                      : "You will review the billing amount and authorize the payment method with Razorpay. No charge is made by VisitMI before you confirm there."}
+                </p>
+                {billing?.scheduled_plan_change && (
+                  <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
+                    <p className="font-semibold">Plan change scheduled</p>
+                    <p className="mt-1 text-xs leading-relaxed">
+                      Your current plan and limits stay in place through {formatInvoiceDate(billing.scheduled_plan_change.effective_at)}. Then {billing.scheduled_plan_change.plan_name} takes effect at {formatBillingAmount(billing.scheduled_plan_change.plan_price * 100)} per {billing.scheduled_plan_change.billing_interval === "year" ? "year" : "month"}.
+                    </p>
+                  </div>
+                )}
+                {user?.role === "admin" && canStartAssignedSubscription && (
+                  <div className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
+                    <div>
+                      <h3 className="text-sm font-semibold text-gray-900">Choose a plan</h3>
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        Compare plan limits and features, then choose monthly or annual billing. Your selected plan begins after Razorpay authorization is verified. Prices exclude GST.
+                      </p>
+                    </div>
+                    {isPlansLoading ? (
+                      <p className="text-sm text-muted-foreground">Loading available plans…</p>
+                    ) : availablePlans.length > 0 ? (
+                      <>
+                      <div className="inline-flex w-fit rounded-lg border bg-white p-1" aria-label="Billing interval">
+                        {(["month", "year"] as const).map((interval) => (
+                          <button
+                            key={interval}
+                            type="button"
+                            aria-pressed={billingIntervalChoice === interval}
+                            onClick={() => {
+                              const selectedType = availablePlans.find((plan) => plan.id === selectedPlanId)?.type;
+                              const matchingPlan = availablePlans.find((plan) => plan.billing_interval === interval && plan.type === selectedType);
+                              setBillingIntervalChoice(interval);
+                              if (matchingPlan) setSelectedPlanId(matchingPlan.id);
+                            }}
+                            className={`rounded-md px-3 py-1.5 text-xs font-medium ${billingIntervalChoice === interval ? "bg-maroon text-white" : "text-gray-700 hover:bg-gray-50"}`}
+                          >
+                            {interval === "month" ? "Monthly" : "Yearly"}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid items-stretch gap-3 lg:grid-cols-3">
+                        {availablePlansForInterval.map((plan) => {
+                          const isSelected = selectedPlanId === plan.id;
+                          const isQuotePlan = Boolean(plan.requires_quote) || plan.type.toLowerCase() === "enterprise";
+                          const planFeatures = PLAN_FEATURE_OPTIONS.filter((feature) =>
+                            enabledFeatureKeys(plan.features).has(feature.key),
+                          );
+                          const planLimits = [
+                            {
+                              label: "Users",
+                              value: plan.no_of_users == null
+                                ? isQuotePlan ? "Customized" : "Unlimited"
+                                : `Up to ${formatLimit(plan.no_of_users)}`,
+                              Icon: Users,
+                            },
+                            {
+                              label: "Super admins",
+                              value: plan.no_of_admins == null
+                                ? isQuotePlan ? "Customized" : "Unlimited"
+                                : formatLimit(plan.no_of_admins),
+                              Icon: ShieldCheck,
+                            },
+                            {
+                              label: "Visitors / month",
+                              value: plan.no_of_visitors == null ? "Unlimited" : `Up to ${formatLimit(plan.no_of_visitors)}`,
+                              Icon: ClipboardList,
+                            },
+                            {
+                              label: "Storage",
+                              value: plan.storage_gb == null && isQuotePlan ? "Customized" : formatStorage(plan.storage_gb),
+                              Icon: HardDrive,
+                            },
+                          ];
+                          return (
+                            <article
+                              key={plan.id}
+                              className={`flex h-full flex-col rounded-xl border p-3 transition ${isSelected ? "border-maroon bg-maroon/5 shadow-sm ring-1 ring-maroon/20" : "border-border bg-white hover:border-maroon/40"}`}
+                            >
+                              <button
+                                type="button"
+                                aria-pressed={isSelected}
+                                onClick={() => setSelectedPlanId(plan.id)}
+                                disabled={isStartingSubscription || isChangingPlan}
+                                className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon focus-visible:ring-offset-2"
+                              >
+                                <span className="flex w-full items-start justify-between gap-2">
+                                  <span>
+                                    <span className="block text-sm font-semibold text-gray-900">{plan.name}</span>
+                                    <span className="mt-1 block min-h-8 text-[11px] leading-4 text-muted-foreground">{plan.description}</span>
+                                  </span>
+                                  <span className={`flex size-5 shrink-0 items-center justify-center rounded-full border ${isSelected ? "border-maroon bg-maroon text-white" : "border-slate-300 bg-white text-transparent"}`}>
+                                    <Check className="size-3" strokeWidth={3} aria-hidden="true" />
+                                  </span>
+                                </span>
+                                <span className="mt-3 flex flex-wrap items-baseline gap-x-1 border-b pb-2">
+                                  <span className="text-lg font-bold tracking-tight text-maroon">{isQuotePlan ? `From ${formatBillingAmount(plan.price * 100)}+` : formatBillingAmount(plan.price * 100)}</span>
+                                  <span className="text-[11px] text-muted-foreground">/ organization / {plan.billing_interval === "year" ? "year" : "month"}</span>
+                                  {plan.list_price != null && plan.list_price > plan.price && (
+                                    <span className="w-full text-[10px] text-muted-foreground"><span className="line-through">{formatBillingAmount(plan.list_price * 100)}</span> regular price per interval</span>
+                                  )}
+                                </span>
+                                <span className="mt-2 grid w-full grid-cols-2 gap-1.5">
+                                  {planLimits.map(({ label, value, Icon }) => (
+                                    <span key={label} className="min-h-11 rounded-md bg-muted/50 px-2 py-1.5">
+                                      <span className="flex items-center gap-1 text-[9px] font-medium leading-3 text-muted-foreground"><Icon className="size-2.5 shrink-0 text-maroon" aria-hidden="true" />{label}</span>
+                                      <span className="mt-0.5 block text-[11px] font-semibold leading-4 text-gray-900">{value}</span>
+                                    </span>
+                                  ))}
+                                </span>
+                                <span className="mt-3 block w-full border-t pt-2">
+                                  <span className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Included features</span>
+                                  <span className="grid w-full grid-cols-2 gap-x-1.5 gap-y-1">
+                                    {planFeatures.map((feature) => (
+                                      <span key={feature.key} className="flex items-start gap-1 text-[10px] leading-3.5 text-gray-800">
+                                        <Check className="mt-0.5 size-2.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />{feature.label}
+                                      </span>
+                                    ))}
+                                    {planFeatures.length === 0 && <span className="text-[10px] text-muted-foreground">No included features listed</span>}
+                                  </span>
+                                </span>
+                                {plan.trial_days > 0 && (
+                                  <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
+                                    <KeyRound className="size-2.5" aria-hidden="true" />{plan.trial_days}-day free trial
+                                  </span>
+                                )}
+                              </button>
+                              {isQuotePlan ? (
+                                <Button
+                                  type="button"
+                                  variant={isSelected ? "default" : "outline"}
+                                  className={`mt-3 h-9 w-full text-xs ${isSelected ? "bg-maroon text-white hover:bg-maroon-dark" : ""}`}
+                                  onClick={() => {
+                                    setSelectedPlanId(plan.id);
+                                    setEnterpriseQuoteOpen(true);
+                                  }}
+                                >Request Enterprise quote</Button>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  className="mt-3 h-9 w-full bg-maroon text-xs text-white hover:bg-maroon-dark"
+                                  disabled={isStartingSubscription || isPlansLoading}
+                                  onClick={() => {
+                                    setSelectedPlanId(plan.id);
+                                    void handleStartSubscription(plan.id);
+                                  }}
+                                >
+                                  {isStartingSubscription && selectedPlanId === plan.id ? <><Loader2 className="mr-2 size-3.5 animate-spin" />Opening checkout…</> : `${billing?.subscription ? "Restart" : "Choose"} ${plan.name}`}
+                                </Button>
+                              )}
+                            </article>
+                          );
+                        })}
+                      </div>
+                      {!availablePlansForInterval.length && (
+                        <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                          No {billingIntervalChoice === "year" ? "annual" : "monthly"} plans are available. Please contact Iravya.
+                        </p>
+                      )}
+                      </>
+                    ) : (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">No subscription plans are available. Please contact Iravya for assistance.</div>
+                    )}
+                    {isPlansError ? (
+                      <p role="alert" className="text-xs text-amber-800">Could not load subscription plans. Refresh Billing and try again.</p>
+                    ) : null}
+                  </div>
+                )}
+                {user?.role === "admin" && org.subscription_status &&
+                  !org.subscription_cancel_at_cycle_end &&
+                  !["cancelled", "completed", "expired"].includes(org.subscription_status) && (
+                    <Button className="mt-3" variant="outline" size="sm" onClick={() => setCancelDialogOpen(true)}>
+                      Cancel auto-renewal
+                    </Button>
+                  )}
+                {user?.role === "admin" && canRenewScheduledSubscription && (
+                  <Button className="mt-3" size="sm" disabled={isRenewingSubscription} onClick={() => setRenewDialogOpen(true)}>
+                    Renew plan
+                  </Button>
+                )}
+                {user?.role === "admin" && canUpgradeActiveSubscription && (
+                  <section className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-white p-3 sm:p-4" aria-labelledby="plan-comparison-heading">
+                    <div>
+                      <h3 id="plan-comparison-heading" className="text-sm font-semibold text-gray-900">Compare plans & upgrade</h3>
+                      <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground">
+                        Review the limits and features before changing. Choose whether your new package starts after checkout or when your current billing period ends.
+                      </p>
+                    </div>
+                    <div className="grid items-stretch gap-3 xl:grid-cols-3">
+                      <article className="flex h-full flex-col rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h4 className="text-sm font-semibold text-gray-900">{org.plan_name ?? currentPlan?.name ?? "Current plan"}</h4>
+                            <p className="mt-1 text-[11px] text-muted-foreground">Your current package</p>
+                          </div>
+                          <Badge variant="outline" className="shrink-0 border-slate-300 bg-white text-slate-700">Current</Badge>
+                        </div>
+                        <p className="mt-3 border-b pb-2 text-base font-bold text-gray-900">
+                          {formattedPlanPrice ?? "Price unavailable"}<span className="ml-1 text-[11px] font-normal text-muted-foreground">/ organization / {billingInterval}</span>
+                        </p>
+                        <dl className="mt-2 grid grid-cols-2 gap-1.5">
+                          {[
+                            ["Users", usersLimit == null ? "Unlimited" : `Up to ${formatLimit(usersLimit)}`],
+                            ["Super admins", adminsLimit == null ? "Unlimited" : formatLimit(adminsLimit)],
+                            ["Visitors / month", visitorsLimit == null ? "Unlimited" : `Up to ${formatLimit(visitorsLimit)}`],
+                            ["Storage", formatStorage(storageLimitGb)],
+                          ].map(([label, value]) => (
+                            <div key={label} className="rounded-md bg-white px-2 py-1.5">
+                              <dt className="text-[9px] leading-3 text-muted-foreground">{label}</dt>
+                              <dd className="mt-0.5 text-[10px] font-semibold leading-4 text-gray-900">{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                        <div className="mt-3 border-t pt-2">
+                          <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Included features</p>
+                          <ul className="grid grid-cols-2 gap-x-2 gap-y-1">
+                            {includedFeatures.map((feature) => (
+                              <li key={feature.key} className="flex items-start gap-1 text-[10px] leading-3.5 text-gray-800">
+                                <Check className="mt-0.5 size-2.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />{feature.label}
+                              </li>
+                            ))}
+                            {includedFeatures.length === 0 && <li className="col-span-2 text-[10px] text-muted-foreground">No features listed</li>}
+                          </ul>
+                        </div>
+                      </article>
+
+                      {selectedUpgradePlan && (
+                        <article className="flex h-full flex-col rounded-xl border border-maroon/40 bg-white p-3 shadow-sm ring-1 ring-maroon/10">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <h4 className="text-sm font-semibold text-gray-900">{selectedUpgradePlan.name}</h4>
+                              <p className="mt-1 text-[11px] text-muted-foreground">More capacity for a growing team</p>
+                            </div>
+                            <Badge className="shrink-0 bg-maroon text-white">Upgrade</Badge>
+                          </div>
+                          <div className="mt-3 flex flex-wrap items-baseline gap-x-1 border-b pb-2">
+                            <span className="text-base font-bold text-maroon">{formatBillingAmount(selectedUpgradePlan.price * 100)}</span>
+                            <span className="text-[10px] text-muted-foreground">/ organization / {selectedUpgradePlan.billing_interval === "year" ? "year" : "month"}</span>
+                          </div>
+                          {upgradeIntervalPlans.length > 1 && (
+                            <div className="mt-2 flex gap-1.5" aria-label="Choose Business billing interval">
+                              {upgradeIntervalPlans.map((plan) => (
+                                <button
+                                  key={plan.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedPlanId(plan.id);
+                                    if (plan.billing_interval !== billing?.subscription?.billing_interval) setUpgradeMode("renewal");
+                                  }}
+                                  disabled={isChangingPlan}
+                                  aria-pressed={plan.id === selectedUpgradePlan.id}
+                                  className={`rounded-md border px-2 py-1 text-[10px] font-medium ${plan.id === selectedUpgradePlan.id ? "border-maroon bg-rose-50 text-maroon" : "border-slate-200 text-gray-700 hover:border-maroon/50"}`}
+                                >
+                                  {plan.billing_interval === "year" ? "Annual" : "Monthly"} · {formatBillingAmount(plan.price * 100)}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <dl className="mt-2 grid grid-cols-2 gap-1.5">
+                            {[
+                              ["Users", selectedUpgradePlan.no_of_users == null ? "Unlimited" : `Up to ${formatLimit(selectedUpgradePlan.no_of_users)}`],
+                              ["Super admins", selectedUpgradePlan.no_of_admins == null ? "Unlimited" : formatLimit(selectedUpgradePlan.no_of_admins)],
+                              ["Visitors / month", selectedUpgradePlan.no_of_visitors == null ? "Unlimited" : `Up to ${formatLimit(selectedUpgradePlan.no_of_visitors)}`],
+                              ["Storage", selectedUpgradePlan.storage_gb == null ? "Customized" : formatStorage(selectedUpgradePlan.storage_gb)],
+                            ].map(([label, value]) => (
+                              <div key={label} className="rounded-md bg-slate-50 px-2 py-1.5">
+                                <dt className="text-[9px] leading-3 text-muted-foreground">{label}</dt>
+                                <dd className="mt-0.5 text-[10px] font-semibold leading-4 text-gray-900">{value}</dd>
+                              </div>
+                            ))}
+                          </dl>
+                          <div className="mt-3 border-t pt-2">
+                            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Included features</p>
+                            <ul className="grid grid-cols-2 gap-x-2 gap-y-1">
+                              {PLAN_FEATURE_OPTIONS.filter((feature) => enabledFeatureKeys(selectedUpgradePlan.features).has(feature.key)).map((feature) => (
+                                <li key={feature.key} className="flex items-start gap-1 text-[10px] leading-3.5 text-gray-800">
+                                  <Check className="mt-0.5 size-2.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />{feature.label}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                          <fieldset className="mt-3 space-y-1.5 border-t pt-2">
+                            <legend className="mb-1 text-[10px] font-semibold text-gray-800">When should the upgrade start?</legend>
+                            <label className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 ${upgradeMode === "now" ? "border-maroon bg-rose-50" : "border-slate-200 hover:border-slate-300"}`}>
+                              <input type="radio" name="upgrade-mode" value="now" checked={upgradeMode === "now"} onChange={() => setUpgradeMode("now")} disabled={isChangingPlan || !selectedUpgradeIntervalMatches} className="mt-0.5 accent-[#800d3d]" />
+                              <span><span className="block text-[10px] font-semibold text-gray-900">Upgrade now</span><span className="mt-0.5 block text-[10px] leading-4 text-muted-foreground">For saved cards, VisitMI asks Razorpay to update your existing subscription and apply the prorated adjustment without another authorization checkout. If Razorpay rejects that update, your current plan stays active and VisitMI won’t silently start a replacement subscription. Other payment methods may require a new authorization.</span></span>
+                            </label>
+                            <label className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 ${upgradeMode === "renewal" ? "border-maroon bg-rose-50" : "border-slate-200 hover:border-slate-300"}`}>
+                              <input type="radio" name="upgrade-mode" value="renewal" checked={upgradeMode === "renewal"} onChange={() => setUpgradeMode("renewal")} disabled={isChangingPlan} className="mt-0.5 accent-[#800d3d]" />
+                              <span><span className="block text-[10px] font-semibold text-gray-900">At renewal</span><span className="mt-0.5 block text-[10px] leading-4 text-muted-foreground">Keep today’s limits and features through {compactSubscriptionEndDate ?? "the current period end"}. VisitMI schedules the change on the existing subscription for saved cards. If Razorpay rejects it, the current plan stays active; payment methods that cannot be updated in place may need a replacement subscription.</span></span>
+                            </label>
+                          </fieldset>
+                          {!selectedUpgradeIntervalMatches && (
+                            <p className="mt-2 text-[10px] leading-4 text-amber-800">Changing monthly or annual billing takes effect at renewal.</p>
+                          )}
+                          {upgradeMode === "now" && selectedUpgradeIntervalMatches && (
+                            <p className="mt-2 rounded-md bg-slate-50 px-2 py-1.5 text-[10px] leading-4 text-gray-700">
+                              VisitMI tries to update your existing card subscription first. A successful update uses your existing mandate and does not open another ₹5 authorization checkout. If Razorpay rejects an in-place card update, VisitMI stops and keeps your current plan active.
+                            </p>
+                          )}
+                          {upgradeMode === "renewal" && (
+                            <p className="mt-2 rounded-md bg-slate-50 px-2 py-1.5 text-[10px] leading-4 text-gray-700">
+                              No prorated upgrade charge is collected today. VisitMI schedules the change on your existing card subscription without another authorization. If Razorpay rejects the update, your current plan stays active. The new {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} plan starts on {compactSubscriptionEndDate ?? "your renewal date"}.
+                            </p>
+                          )}
+                          <Button
+                            className="mt-3 h-9 w-full bg-maroon text-xs text-white hover:bg-maroon-dark"
+                            disabled={isChangingPlan || isPlansLoading || (upgradeMode === "now" && !selectedUpgradeIntervalMatches)}
+                            onClick={() => void handleStartPlanUpgrade(selectedUpgradePlan.id)}
+                          >
+                            {isChangingPlan && <Loader2 className="mr-2 size-4 animate-spin" />}
+                            {isChangingPlan ? "Preparing secure checkout…" : `Continue with ${selectedUpgradePlan.name}`}
+                          </Button>
+                        </article>
+                      )}
+
+                      <article className="flex h-full flex-col rounded-xl border border-amber-200 bg-amber-50/40 p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <h4 className="text-sm font-semibold text-gray-900">Enterprise</h4>
+                            <p className="mt-1 text-[11px] text-muted-foreground">A package tailored to your organization</p>
+                          </div>
+                          <Badge variant="outline" className="shrink-0 border-amber-300 bg-white text-amber-800">Custom quote</Badge>
+                        </div>
+                        <p className="mt-3 border-b pb-2 text-base font-bold text-maroon">
+                          {monthlyEnterprisePlan && annualEnterprisePlan
+                            ? `From ${formatBillingAmount(monthlyEnterprisePlan.price * 100)}+ / month · ${formatBillingAmount(annualEnterprisePlan.price * 100)}+ / year`
+                            : enterprisePlan ? `From ${formatBillingAmount(enterprisePlan.price * 100)}+ / ${enterprisePlan.billing_interval === "year" ? "year" : "month"}` : "Custom pricing"}
+                        </p>
+                        <dl className="mt-2 grid grid-cols-2 gap-1.5">
+                          {[
+                            ["Users", "Customized"],
+                            ["Super admins", "Customized"],
+                            ["Visitors / month", "Unlimited"],
+                            ["Storage", "Customized"],
+                          ].map(([label, value]) => (
+                            <div key={label} className="rounded-md bg-white px-2 py-1.5">
+                              <dt className="text-[9px] leading-3 text-muted-foreground">{label}</dt>
+                              <dd className="mt-0.5 text-[10px] font-semibold leading-4 text-gray-900">{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                        <div className="mt-3 border-t pt-2">
+                          <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Included features</p>
+                          <ul className="grid grid-cols-2 gap-x-2 gap-y-1">
+                            {(enterprisePlan
+                              ? PLAN_FEATURE_OPTIONS.filter((feature) => enabledFeatureKeys(enterprisePlan.features).has(feature.key))
+                              : PLAN_FEATURE_OPTIONS.filter((feature) => feature.key !== "basic_visitor_reports")
+                            ).map((feature) => (
+                              <li key={feature.key} className="flex items-start gap-1 text-[10px] leading-3.5 text-gray-800">
+                                <Check className="mt-0.5 size-2.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />{feature.label}
+                              </li>
+                            ))}
+                            <li className="flex items-start gap-1 text-[10px] leading-3.5 text-gray-800"><Check className="mt-0.5 size-2.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />Customized secure storage</li>
+                          </ul>
+                        </div>
+                        <p className="mt-auto pt-3 text-[10px] leading-4 text-muted-foreground">Final price and limits are agreed with the VisitMI team before subscription.</p>
+                        <Button
+                          type="button"
+                          className="mt-2 h-9 w-full bg-maroon text-xs font-semibold text-white shadow-sm hover:bg-maroon-dark"
+                          onClick={() => setEnterpriseQuoteOpen(true)}
+                        >
+                          Request Enterprise quote
+                        </Button>
+                      </article>
+                    </div>
+                    {isPlansError && <p role="alert" className="text-xs text-amber-800">Could not load all plan details. Refresh Billing and try again.</p>}
+                  </section>
+                )}
+                {user?.role === "admin" && !canStartAssignedSubscription && !canUpgradeActiveSubscription && (
+                  <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                    Your current plan change is already scheduled or your billing period has ended. You can choose a public Basic or Business plan from Billing after access ends, or request a custom Enterprise quote at any time.
+                  </p>
+                )}
+                {user?.role === "admin" && !canUpgradeActiveSubscription && (
+                  <Button className="mt-3 bg-maroon text-white hover:bg-maroon-dark" size="sm" onClick={() => setEnterpriseQuoteOpen(true)}>
+                    Request Enterprise quote
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white border rounded-2xl p-4 lg:p-5">
+              <h3 className="font-semibold text-gray-800">Transaction history</h3>
+              {isBillingLoading ? (
+                <p className="mt-3 text-sm text-muted-foreground">Loading Razorpay invoices…</p>
+              ) : isBillingError ? (
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+                  <p className="text-sm text-amber-900">Could not load invoices from Razorpay.</p>
+                  <Button className="mt-2" size="sm" variant="outline" onClick={() => void refetchBilling()}>Try again</Button>
+                </div>
+              ) : (billing?.transactions.length ?? 0) === 0 && !billing?.latest_payment ? (
+                <div className="mt-3 rounded-xl border border-dashed bg-slate-50 px-4 py-6 text-center">
+                  <p className="text-sm font-medium text-gray-800">No invoices yet</p>
+                  <p className="mx-auto mt-1 max-w-lg text-xs text-muted-foreground">
+                    Razorpay will list invoices here after a billing cycle creates one. A trial authorization may be refunded and can appear as ₹0 net.
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-3 divide-y rounded-xl border">
+                  {[...(billing?.transactions ?? [])].sort((a, b) => b.issued_at - a.issued_at).map((invoice) => (
+                    <div key={invoice.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-gray-900">
+                          {invoice.description || billing?.subscription?.plan_name || "Subscription"}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Invoice {invoice.invoice_number} · {formatInvoiceDate(invoice.paid_at || invoice.issued_at)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Badge variant="outline" className={invoice.status === "paid" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "capitalize"}>
+                          {invoice.status}
+                        </Badge>
+                        <span className="min-w-20 text-right text-sm font-semibold text-gray-900">
+                          {formatBillingAmount(invoice.status === "paid" ? invoice.amount_paid : invoice.amount, invoice.currency)}
+                        </span>
+                        {invoice.short_url && (
+                          <a href={invoice.short_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-maroon hover:underline">
+                            View <ExternalLink className="size-3.5" aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  {billing?.latest_payment && !hasInvoiceForLatestPayment && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-gray-900">Subscription payment authorization</p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Razorpay reference {billing.latest_payment.id} · {formatInvoiceDate(billing.latest_payment.created_at)}
+                          {(billing.latest_payment.amount_refunded ?? 0) > 0 && ` · ${formatBillingAmount(billing.latest_payment.amount_refunded ?? 0, billing.latest_payment.currency)} refunded`}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Badge variant="outline" className="capitalize">{billing.latest_payment.refund_status === "full" ? "Refunded" : billing.latest_payment.status || (billing.latest_payment.details_available === false ? "Details unavailable" : "Recorded")}</Badge>
+                        <span className="min-w-20 text-right text-sm font-semibold text-gray-900">
+                          {billing.latest_payment.amount == null
+                            ? "—"
+                            : formatBillingAmount(Math.max(0, billing.latest_payment.amount - (billing.latest_payment.amount_refunded ?? 0)), billing.latest_payment.currency)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-white border rounded-2xl p-4 lg:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-gray-800">Billing information</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">Update these details in Settings → Organization.</p>
+                </div>
+              </div>
+              <dl className="mt-3 divide-y">
+                <div className="py-3">
+                  <dt className="text-xs text-muted-foreground">Billing email</dt>
+                  <dd className="mt-1 text-sm font-medium text-gray-900">{org.email || org.primary_admin?.email || "Not provided"}</dd>
+                </div>
+                <div className="py-3">
+                  <dt className="text-xs text-muted-foreground">Name</dt>
+                  <dd className="mt-1 text-sm font-medium text-gray-900">{billingContactName || org.name}</dd>
+                </div>
+                <div className="py-3">
+                  <dt className="text-xs text-muted-foreground">Billing address</dt>
+                  <dd className="mt-1 text-sm text-gray-900">{billingAddress || "Not provided"}</dd>
+                </div>
+                <div className="py-3">
+                  <dt className="text-xs text-muted-foreground">Phone</dt>
+                  <dd className="mt-1 text-sm text-gray-900">{org.phone || org.primary_admin?.phone || "Not provided"}</dd>
+                </div>
+              </dl>
+            </div>
+
+            <div className="bg-white border rounded-2xl p-4 lg:p-5">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold text-gray-800">Payment methods</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">Payment credentials remain securely with Razorpay.</p>
+                </div>
+                {billing?.subscription && ["authenticated", "active", "pending", "halted"].includes(billing.subscription.status) &&
+                  (!billing.payment_method?.method || billing.payment_method.method === "card") && (
+                    <Button size="sm" variant="outline" disabled={isUpdatingPaymentMethod || isBillingLoading} onClick={handleUpdatePaymentMethod}>
+                      {isUpdatingPaymentMethod ? <><Loader2 className="mr-2 size-4 animate-spin" />Opening Razorpay…</> : billing.payment_method?.method ? "Change card" : "Add card"}
+                    </Button>
+                  )}
+              </div>
+              {isBillingLoading ? (
+                <p className="mt-3 text-sm text-muted-foreground">Loading saved payment method…</p>
+              ) : isBillingError ? (
+                <p className="mt-3 text-sm text-amber-800">Payment method details could not be loaded.</p>
+              ) : billing?.payment_method?.method ? (
+                <div className="mt-3 flex items-center gap-3 rounded-xl border p-4">
+                  <CreditCard className="size-5 shrink-0 text-maroon" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-gray-900">
+                      {billing.payment_method.method === "card"
+                        ? `${billing.payment_method.card?.network || "Card"}${billing.payment_method.card?.last4 ? ` ending in ${billing.payment_method.card.last4}` : ""}`
+                        : billing.payment_method.method === "upi"
+                          ? `UPI · ${billing.payment_method.upi_vpa || "linked account"}`
+                          : `${paymentMethodLabel(billing.payment_method.method)}${billing.payment_method.bank ? ` · ${billing.payment_method.bank}` : billing.payment_method.wallet ? ` · ${billing.payment_method.wallet}` : ""}`}
+                    </p>
+                    <p className="mt-0.5 text-xs capitalize text-muted-foreground">
+                      {billing.payment_method.method === "card"
+                        ? [billing.payment_method.card?.type, billing.payment_method.card?.issuer, billing.payment_method.card?.expiry_month && billing.payment_method.card?.expiry_year ? `Expires ${String(billing.payment_method.card.expiry_month).padStart(2, "0")}/${billing.payment_method.card.expiry_year}` : null].filter(Boolean).join(" · ") || "Card saved with Razorpay; masked card details are unavailable"
+                        : "Saved payment method with Razorpay"}
+                    </p>
+                  </div>
+                  <Badge variant="outline" className="ml-auto shrink-0">Default</Badge>
+                </div>
+              ) : (
+                <div className="mt-3 rounded-xl border border-dashed bg-slate-50 px-4 py-5 text-sm text-muted-foreground">
+                  No saved payment method details are available for this subscription.
+                </div>
+              )}
+              {billing?.payment_method?.method && billing.payment_method.method !== "card" && billing.subscription && ["active", "authenticated"].includes(billing.subscription.status) && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Razorpay does not support changing an existing {paymentMethodLabel(billing.payment_method.method)} mandate in place. Replacing it requires a new authorization and coordinated subscription change; contact platform support so billing is not interrupted or duplicated.
+                </p>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
         <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-3">
           <div className="flex flex-wrap items-center gap-2 justify-between">
             <div>
               <h2 className="text-lg font-semibold text-gray-800">{org.name}</h2>
               <p className="text-xs text-muted-foreground">
-                Contact platform support to upgrade seats, visitors, or storage.
+                Contact platform support to upgrade your user, visitor, or storage limits.
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {org.subscription_ends_on
-                  ? `Plan ends on ${new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${org.subscription_ends_on.slice(0, 10)}T00:00:00Z`))}`
+                {compactSubscriptionEndDate
+                  ? `Plan ends on ${compactSubscriptionEndDate}`
                   : "No subscription end date is set."}
               </p>
+              {org.subscription_cancel_at_cycle_end && (
+                <p className="mt-1 text-xs font-medium text-amber-700">
+                  Auto-renewal is cancelled. Access remains available through the date above.
+                </p>
+              )}
             </div>
             <Badge
               variant="outline"
@@ -235,14 +1464,197 @@ export default function SubscriptionPage({
           )}
         </div>
 
-        {/* <Button
-            className="bg-maroon hover:bg-maroon-dark text-white w-full sm:w-auto"
-            // onClick={handleRequestUpgrade}
-            // disabled={Boolean(pendingRequest)}
-          >
-             Request upgrade
-          </Button> */}
+        </>
+        )}
       </div>
+
+      <Dialog open={cancelDialogOpen} onOpenChange={(open) => !isCancelling && setCancelDialogOpen(open)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <div className="mb-1 flex h-11 w-11 items-center justify-center rounded-full bg-amber-50 text-amber-700">
+              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <DialogTitle className="font-bold">Cancel auto-renewal?</DialogTitle>
+            <DialogDescription>
+              Your {org.plan_name ?? "current"} plan for {org.name} will not renew for another billing period.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 rounded-xl border bg-gray-50 p-4 text-sm">
+            <div className="flex items-start justify-between gap-4">
+              <span className="text-muted-foreground">Access through</span>
+              <span className="text-right font-medium">
+                {trialAccessThrough ?? formattedSubscriptionEndDate ?? "The current billing period end date"}
+              </span>
+            </div>
+            <div className="border-t pt-3">
+              <p className="font-medium text-gray-900">After cancellation</p>
+              <ul className="mt-2 list-disc space-y-1.5 pl-5 text-muted-foreground">
+                <li>You and your team can keep using the plan until the date above.</li>
+                <li>Razorpay will not collect the next recurring renewal payment.</li>
+                <li>After access ends, the organization admin can still sign in to Billing and choose a plan. The organization workspace stays locked until a new subscription is authorized; other team accounts cannot use the workspace during that time.</li>
+                <li>Payments already collected for this billing period are not automatically refunded.</li>
+              </ul>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isCancelling}
+              onClick={() => setCancelDialogOpen(false)}
+            >
+              Keep subscription
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={isCancelling}
+              onClick={handleCancelSubscription}
+            >
+              {isCancelling ? "Cancelling…" : "Confirm cancellation"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={renewDialogOpen} onOpenChange={(open) => !isRenewingSubscription && setRenewDialogOpen(open)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-bold">Renew your plan?</DialogTitle>
+            <DialogDescription>
+              Your current access stays active through {compactSubscriptionEndDate ?? "the scheduled end date"}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 rounded-xl border bg-gray-50 p-4 text-sm">
+            <div className="flex items-start justify-between gap-4">
+              <span className="text-muted-foreground">Plan</span>
+              <span className="text-right font-medium">{org.plan_name} · {formattedPlanPrice ?? "Current plan price"} / organization / {billingInterval}</span>
+            </div>
+            <div className="flex items-start justify-between gap-4 border-t pt-3">
+              <span className="text-muted-foreground">Next billing begins</span>
+              <span className="text-right font-medium">{renewalStartDate ?? "After your current access period"}</span>
+            </div>
+            <p className="border-t pt-3 text-xs text-muted-foreground">
+              Razorpay will ask you to authorize a replacement subscription. The regular plan charge is scheduled to begin on the date above. Any authorization amount is handled by Razorpay.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={isRenewingSubscription} onClick={() => setRenewDialogOpen(false)}>Keep cancellation</Button>
+            <Button disabled={isRenewingSubscription} onClick={() => void handleRenewSubscription()}>
+              {isRenewingSubscription ? <><Loader2 className="mr-2 size-4 animate-spin" />Opening Razorpay…</> : "Continue to Razorpay"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(replacementAuthorization)}
+        onOpenChange={(open) => !isChangingPlan && !open && setReplacementAuthorization(null)}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="font-bold">Razorpay requires a new subscription authorization</DialogTitle>
+            <DialogDescription>
+              {replacementAuthorization?.reason}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 rounded-xl border bg-gray-50 p-4 text-sm">
+            <div className="flex items-start justify-between gap-4">
+              <span className="text-muted-foreground">New plan</span>
+              <span className="text-right font-medium">{replacementAuthorization?.planName}</span>
+            </div>
+            {replacementAuthorization?.mode === "now" ? (
+              <>
+                <div className="flex items-start justify-between gap-4 border-t pt-3">
+                  <span className="text-muted-foreground">Estimated prorated charge</span>
+                  <span className="text-right font-medium">{formatBillingAmount(Math.round((replacementAuthorization.prorationAmount || 0) * 100))}</span>
+                </div>
+                <p className="border-t pt-3 text-xs text-muted-foreground">
+                  Continuing opens checkout for the prorated amount, then checkout to authorize the replacement subscription. Razorpay may also show a separate mandate verification amount; the amount and refund timing depend on Razorpay and the payment method. Your new plan starts after both steps are confirmed.
+                </p>
+              </>
+            ) : (
+              <p className="border-t pt-3 text-xs text-muted-foreground">
+                Continuing opens checkout to authorize a replacement subscription. Razorpay may also show a separate mandate verification amount; the amount and refund timing depend on Razorpay and the payment method. Your current plan stays in effect until the renewal date.
+              </p>
+            )}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isChangingPlan}
+              onClick={() => setReplacementAuthorization(null)}
+            >
+              Keep current plan
+            </Button>
+            <Button
+              type="button"
+              disabled={isChangingPlan}
+              onClick={() => {
+                const fallback = replacementAuthorization;
+                setReplacementAuthorization(null);
+                if (fallback) void handleStartPlanUpgrade(fallback.planId, true, fallback.mode);
+              }}
+            >
+              {isChangingPlan ? "Preparing checkout…" : "Continue with authorization"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={enterpriseQuoteOpen} onOpenChange={(open) => !isSubmittingEnterpriseQuote && setEnterpriseQuoteOpen(open)}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="font-bold">Request a custom Enterprise package</DialogTitle>
+            <DialogDescription>
+              Tell the platform team what this organization needs. They’ll agree on the final limits and price with you. This request does not change your package or start a payment.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-2 sm:grid-cols-2">
+            {([
+              ["users", "Users", 100000],
+              ["admins", "Super admins", 10000],
+              ["visitors", "Visitors per month", 100000000],
+              ["storage", "Storage (GB)", 1000000],
+            ] as const).map(([key, label, max]) => (
+              <div key={key} className="space-y-1.5">
+                <label htmlFor={`enterprise-quote-${key}`} className="block text-sm font-medium text-gray-800">{label}</label>
+                <input
+                  id={`enterprise-quote-${key}`}
+                  type="number"
+                  min={1}
+                  max={max}
+                  step={1}
+                  value={enterpriseQuoteLimits[key]}
+                  onChange={(event) => setEnterpriseQuoteLimits((current) => ({ ...current, [key]: event.target.value }))}
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none transition focus:border-maroon focus:ring-2 focus:ring-maroon/20"
+                />
+              </div>
+            ))}
+            <div className="space-y-1.5 sm:col-span-2">
+              <label htmlFor="enterprise-quote-billing-interval" className="block text-sm font-medium text-gray-800">Preferred billing</label>
+              <select
+                id="enterprise-quote-billing-interval"
+                value={enterpriseQuoteLimits.billing_interval}
+                onChange={(event) => setEnterpriseQuoteLimits((current) => ({ ...current, billing_interval: event.target.value as "month" | "year" }))}
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm outline-none transition focus:border-maroon focus:ring-2 focus:ring-maroon/20"
+              >
+                <option value="month">Monthly</option>
+                <option value="year">Annual</option>
+              </select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={isSubmittingEnterpriseQuote} onClick={() => setEnterpriseQuoteOpen(false)}>Cancel</Button>
+            <Button type="button" disabled={isSubmittingEnterpriseQuote} onClick={() => void handleEnterpriseQuoteSubmit()}>
+              {isSubmittingEnterpriseQuote ? "Sending request…" : "Send quote request"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

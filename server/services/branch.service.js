@@ -359,7 +359,7 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
       LIMIT 1
     `;
     if (!managerHasOtherBranchAdminAccess) {
-      throw new ApiError(403, "The current branch manager would use a staff seat after replacement, but the staff limit is full. Increase the user limit or remove another staff account first.");
+      throw new ApiError(403, "The current branch manager would use a user account after replacement, but the user limit is full. Increase the plan user limit or remove another user account first.");
     }
   }
   if (currentManager && !alreadyManagerHere) {
@@ -432,7 +432,7 @@ export const removeBranchMemberService = async (organizationId, branchId, userId
     `;
     if (!quota) throw new ApiError(403, "Organization plan is unavailable");
     if (quota.no_of_users != null && quota.used_user_accounts >= quota.no_of_users) {
-      throw new ApiError(403, "Removing this branch manager would exceed the staff seat limit. Increase the user limit or remove another staff account first.");
+      throw new ApiError(403, "Removing this branch manager would exceed the plan user limit. Increase the user limit or remove another user account first.");
     }
   }
   const [deleted] = await tx`

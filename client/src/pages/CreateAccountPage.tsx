@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -37,6 +36,7 @@ import {
   useCreateSignupCheckoutMutation,
   useGetSignupPlansQuery,
   useVerifySignupPaymentMutation,
+  useSubmitEnterpriseQuoteRequestMutation,
   type CheckoutPlan,
 } from "@/lib/features/auth/authApi";
 import { createOrganizationSchema } from "@/schema/createOrganizationSchema";
@@ -48,9 +48,17 @@ type RazorpayResponse = {
   razorpay_subscription_id: string;
   razorpay_signature: string;
 };
+type SignupVerificationAttempt = {
+  signup_id: string;
+  razorpay_payment_id: string;
+  razorpay_subscription_id: string;
+  razorpay_signature: string;
+};
 type RazorpayOptions = {
   key: string;
-  subscription_id: string;
+  subscription_id?: string;
+  order_id?: string;
+  subscription_card_change?: 0 | 1;
   name: string;
   description: string;
   prefill: { name: string; email: string; contact: string };
@@ -58,6 +66,7 @@ type RazorpayOptions = {
   handler: (response: RazorpayResponse) => void | Promise<void>;
   modal?: { ondismiss?: () => void };
 };
+const SIGNUP_VERIFICATION_STORAGE_KEY = "iravya_signup_verification_attempt";
 declare global {
   interface Window {
     Razorpay?: new (options: RazorpayOptions) => {
@@ -104,6 +113,7 @@ function Field({
   id,
   label,
   placeholder,
+  name,
   type = "text",
   icon: Icon,
   autoComplete,
@@ -113,10 +123,13 @@ function Field({
   className = "",
   minLength,
   maxLength,
+  min,
+  max,
 }: {
   id: string;
   label: string;
   placeholder: string;
+  name?: string;
   type?: string;
   icon?: typeof Building2;
   autoComplete?: string;
@@ -126,6 +139,8 @@ function Field({
   className?: string;
   minLength?: number;
   maxLength?: number;
+  min?: number;
+  max?: number;
 }) {
   return (
     <div className={`space-y-2 ${className}`}>
@@ -142,7 +157,7 @@ function Field({
         )}
         <Input
           id={id}
-          name={id}
+          name={name ?? id}
           type={type}
           placeholder={placeholder}
           autoComplete={autoComplete}
@@ -150,6 +165,8 @@ function Field({
           required={required}
           minLength={minLength}
           maxLength={maxLength}
+          min={min}
+          max={max}
           className={`rounded-md border border-[#e8e8f0] bg-[#fafafa] text-sm text-[#1a1a2e] placeholder:text-xs placeholder:text-muted-foreground ${Icon ? "pl-10" : ""} ${rightElement ? "pr-10" : ""}`}
         />
         {rightElement && (
@@ -171,11 +188,15 @@ function errorMessage(error: unknown) {
 
 export default function CreateAccountPage() {
   const formRef = useRef<HTMLFormElement>(null);
+  const [billingInterval, setBillingInterval] = useState<"month" | "year">("month");
   const [selectedPlanId, setSelectedPlanId] = useState("");
-  const [seatCount, setSeatCount] = useState(1);
   const [showPassword, setShowPassword] = useState(false);
   const [isOpeningCheckout, setIsOpeningCheckout] = useState(false);
   const [signupComplete, setSignupComplete] = useState(false);
+  const [quoteSubmitted, setQuoteSubmitted] = useState(false);
+  const [isSubmittingQuote, setIsSubmittingQuote] = useState(false);
+  const [verificationAttempt, setVerificationAttempt] =
+    useState<SignupVerificationAttempt | null>(null);
   const {
     data: plans = [],
     isLoading: plansLoading,
@@ -185,33 +206,60 @@ export default function CreateAccountPage() {
     useCreateSignupCheckoutMutation();
   const [verifyPayment, { isLoading: isVerifyingPayment }] =
     useVerifySignupPaymentMutation();
+  const [submitQuote] = useSubmitEnterpriseQuoteRequestMutation();
+  const visiblePlans = plans.filter((plan) => plan.billing_interval === billingInterval);
   const selectedPlan =
-    plans.find((plan) => plan.id === selectedPlanId) ?? plans[0];
-  const maxSeatCount =
-    selectedPlan?.no_of_users == null || selectedPlan?.no_of_admins == null
-      ? undefined
-      : selectedPlan.no_of_users + selectedPlan.no_of_admins;
-
+    visiblePlans.find((plan) => plan.id === selectedPlanId) ?? visiblePlans[0] ?? plans[0];
   useEffect(() => {
-    if (!selectedPlanId && plans.length) setSelectedPlanId(plans[0].id);
-  }, [plans, selectedPlanId]);
+    const intervalPlans = plans.filter((plan) => plan.billing_interval === billingInterval);
+    if (intervalPlans.length && !intervalPlans.some((plan) => plan.id === selectedPlanId)) {
+      const currentType = plans.find((plan) => plan.id === selectedPlanId)?.type.toLowerCase();
+      const equivalentPlan = intervalPlans.find((plan) => plan.type.toLowerCase() === currentType);
+      setSelectedPlanId((equivalentPlan ?? intervalPlans[0]).id);
+    }
+  }, [plans, billingInterval, selectedPlanId]);
   useEffect(() => {
-    const maxSeats =
-      selectedPlan?.no_of_users == null || selectedPlan?.no_of_admins == null
-        ? null
-        : selectedPlan.no_of_users + selectedPlan.no_of_admins;
-    if (maxSeats != null && seatCount > maxSeats) setSeatCount(maxSeats);
-  }, [selectedPlan, seatCount]);
+    try {
+      const stored = sessionStorage.getItem(SIGNUP_VERIFICATION_STORAGE_KEY);
+      if (!stored) return;
+      const attempt = JSON.parse(stored) as Partial<SignupVerificationAttempt>;
+      if (
+        typeof attempt.signup_id === "string" &&
+        typeof attempt.razorpay_payment_id === "string" &&
+        typeof attempt.razorpay_subscription_id === "string" &&
+        typeof attempt.razorpay_signature === "string"
+      ) {
+        setVerificationAttempt(attempt as SignupVerificationAttempt);
+      } else {
+        sessionStorage.removeItem(SIGNUP_VERIFICATION_STORAGE_KEY);
+      }
+    } catch {
+      sessionStorage.removeItem(SIGNUP_VERIFICATION_STORAGE_KEY);
+    }
+  }, []);
 
-  const total = useMemo(
-    () => (selectedPlan ? selectedPlan.price * seatCount : 0),
-    [selectedPlan, seatCount],
-  );
+  const selectedPrice = selectedPlan?.price ?? 0;
   const busy = isCreatingCheckout || isOpeningCheckout || isVerifyingPayment;
+
+  const finishSignup = async (attempt: SignupVerificationAttempt) => {
+    setVerificationAttempt(attempt);
+    sessionStorage.setItem(
+      SIGNUP_VERIFICATION_STORAGE_KEY,
+      JSON.stringify(attempt),
+    );
+    try {
+      await verifyPayment(attempt).unwrap();
+      sessionStorage.removeItem(SIGNUP_VERIFICATION_STORAGE_KEY);
+      setVerificationAttempt(null);
+      setSignupComplete(true);
+    } catch (error) {
+      notify.error("Could not finish signup", errorMessage(error));
+    }
+  };
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!selectedPlan || !formRef.current) return;
+    if (!selectedPlan || selectedPlan.requires_quote || !formRef.current) return;
     const form = formRef.current;
     if (!form.reportValidity()) return;
     const get = (name: string) =>
@@ -239,7 +287,6 @@ export default function CreateAccountPage() {
       setIsOpeningCheckout(true);
       const checkout = await createCheckout({
         ...validated,
-        quantity: seatCount,
       }).unwrap();
       const scriptReady = await loadRazorpayCheckout();
       if (!scriptReady || !window.Razorpay)
@@ -247,26 +294,29 @@ export default function CreateAccountPage() {
           "Razorpay Checkout could not load. Check your connection and try again.",
         );
 
+      if (checkout.trial_previously_used) {
+        notify.warning(
+          "Free trial already used",
+          "This admin email has already used a VisitMI trial. The new subscription will be billed immediately, without another trial period.",
+          { duration: 8000 },
+        );
+      }
+
       const modal = new window.Razorpay({
         key: checkout.key_id,
         subscription_id: checkout.subscription_id,
         name: "Iravya",
-        description: `${checkout.plan_name} · ${checkout.quantity} user seat${checkout.quantity === 1 ? "" : "s"}`,
+        description: `${checkout.plan_name} organization subscription${checkout.trial_previously_used ? " · previous trial used; billing starts now" : checkout.trial_days > 0 ? ` · ${checkout.trial_days}-day trial` : ""} · ${money(checkout.price)} / ${checkout.billing_interval === "year" ? "year" : "month"}`,
         prefill: checkout.prefill,
         theme: { color: "#800d3d" },
         handler: async (response) => {
           setIsOpeningCheckout(false);
-          try {
-            await verifyPayment({
-              signup_id: checkout.signup_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_subscription_id: response.razorpay_subscription_id,
-              razorpay_signature: response.razorpay_signature,
-            }).unwrap();
-            setSignupComplete(true);
-          } catch (error) {
-            notify.error("Could not finish signup", errorMessage(error));
-          }
+          await finishSignup({
+            signup_id: checkout.signup_id,
+            razorpay_payment_id: response.razorpay_payment_id,
+            razorpay_subscription_id: response.razorpay_subscription_id,
+            razorpay_signature: response.razorpay_signature,
+          });
         },
         modal: { ondismiss: () => setIsOpeningCheckout(false) },
       });
@@ -286,6 +336,33 @@ export default function CreateAccountPage() {
         "Could not start checkout",
         error instanceof Error ? error.message : errorMessage(error),
       );
+    }
+  };
+
+  const onQuoteSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (!form.reportValidity()) return;
+    const values = new FormData(form);
+    setIsSubmittingQuote(true);
+    try {
+      await submitQuote({
+        organization_name: String(values.get("organization_name") ?? "").trim(),
+        contact_name: String(values.get("contact_name") ?? "").trim(),
+        contact_email: String(values.get("contact_email") ?? "").trim(),
+        phone: String(values.get("phone") ?? "").trim(),
+        requested_users: Number(values.get("requested_users")),
+        requested_admins: Number(values.get("requested_admins")),
+        expected_visitors_per_month: Number(values.get("expected_visitors_per_month")),
+        requested_storage_gb: Number(values.get("requested_storage_gb")),
+        billing_interval: String(values.get("billing_interval")) as "month" | "year",
+        requirements: String(values.get("requirements") ?? "").trim(),
+      }).unwrap();
+      setQuoteSubmitted(true);
+    } catch (error) {
+      notify.error("Could not submit quote request", errorMessage(error));
+    } finally {
+      setIsSubmittingQuote(false);
     }
   };
 
@@ -310,8 +387,9 @@ export default function CreateAccountPage() {
             Create your organization account
           </h1>
           <p className="mt-2 text-sm text-[#7a7a8a]">
-            Choose a plan, add your details, then authorize your subscription
-            securely with Razorpay.
+            {selectedPlan?.requires_quote
+              ? "Share your requirements to receive a tailored Enterprise quote."
+              : "Choose a plan, add your details, then authorize your subscription securely with Razorpay."}
           </p>
           <p className="mt-3 text-sm text-gray-600">
             Already have an account?{" "}
@@ -352,13 +430,27 @@ export default function CreateAccountPage() {
                     Choose a plan
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Plan details are loaded from VisitMI. Razorpay-linked plans
-                    are available for signup.
+                    Choose monthly or annual billing. Annual plans are billed once per year. Prices exclude GST.
                   </p>
                 </div>
-                <span className="text-xs text-muted-foreground">
-                  Prices shown per user, per billing interval
-                </span>
+                <div className="inline-flex w-fit rounded-lg border bg-white p-1" aria-label="Billing interval">
+                  {(["month", "year"] as const).map((interval) => (
+                    <button
+                      key={interval}
+                      type="button"
+                      aria-pressed={billingInterval === interval}
+                      onClick={() => {
+                        const selectedType = selectedPlan?.type;
+                        const matchingPlan = plans.find((plan) => plan.billing_interval === interval && plan.type.toLowerCase() === selectedType?.toLowerCase());
+                        setBillingInterval(interval);
+                        if (matchingPlan) setSelectedPlanId(matchingPlan.id);
+                      }}
+                      className={`rounded-md px-3 py-1.5 text-xs font-medium ${billingInterval === interval ? "bg-maroon text-white" : "text-gray-700 hover:bg-gray-50"}`}
+                    >
+                      {interval === "month" ? "Monthly" : "Yearly"}
+                    </button>
+                  ))}
+                </div>
               </div>
               {plansLoading ? (
                 <div className="rounded-lg border p-5 text-sm text-muted-foreground">
@@ -379,7 +471,7 @@ export default function CreateAccountPage() {
               ) : null}
               {plans.length > 0 && (
                 <div className="grid items-stretch gap-3 lg:grid-cols-3 lg:gap-4">
-                  {plans.map((plan) => {
+                  {visiblePlans.map((plan) => {
                     const selected = selectedPlan?.id === plan.id;
                     const features = featureNames(plan.features);
                     const limits = [
@@ -387,12 +479,12 @@ export default function CreateAccountPage() {
                         label: "Users",
                         value:
                           plan.no_of_users == null
-                            ? "Unlimited"
-                            : String(plan.no_of_users),
+                            ? "Customized"
+                            : `Up to ${plan.no_of_users}`,
                         icon: Users,
                       },
                       {
-                        label: "Organization admins",
+                        label: "Super admins",
                         value:
                           plan.no_of_admins == null
                             ? "Customized"
@@ -441,13 +533,10 @@ export default function CreateAccountPage() {
                         </span>
                         <span className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 border-b border-border pb-2">
                           <span className="text-lg font-bold tracking-tight text-maroon">
-                            {money(plan.price)}
+                            {plan.type.toLowerCase() === "enterprise" ? `From ${money(plan.price)}+` : money(plan.price)}
                           </span>
                           <span className="text-[11px] text-muted-foreground">
-                            / user /{" "}
-                            {plan.billing_interval === "year"
-                              ? "year"
-                              : "month"}
+                            / organization / {plan.billing_interval === "year" ? "year" : "month"}
                           </span>
                           {plan.list_price != null &&
                             plan.list_price > plan.price && (
@@ -455,7 +544,7 @@ export default function CreateAccountPage() {
                                 <span className="line-through">
                                   {money(plan.list_price)}
                                 </span>{" "}
-                                regular price
+                                regular price per interval
                               </span>
                             )}
                         </span>
@@ -510,7 +599,9 @@ export default function CreateAccountPage() {
                         <span
                           className={`mt-2.5 inline-flex h-8 w-full items-center justify-center rounded-md text-[11px] font-semibold ${selected ? "bg-maroon text-white" : "border border-border bg-white text-foreground group-hover:border-maroon/40 group-hover:text-maroon"}`}
                         >
-                          {selected ? "Selected plan" : `Choose ${plan.name}`}
+                          {plan.requires_quote
+                            ? selected ? "Request a custom quote" : "Explore Enterprise"
+                            : selected ? "Selected plan" : `Choose ${plan.name}`}
                         </span>
                       </button>
                     );
@@ -519,7 +610,53 @@ export default function CreateAccountPage() {
               )}
             </section>
 
-            {selectedPlan && (
+            {selectedPlan?.requires_quote ? (
+              quoteSubmitted ? (
+                <div className="mx-auto mt-8 max-w-3xl rounded-2xl border border-emerald-200 bg-emerald-50 p-6 text-center">
+                  <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><Check /></span>
+                  <h2 className="mt-4 text-xl font-semibold text-emerald-950">Your Enterprise quote request is received</h2>
+                  <p className="mt-2 text-sm text-emerald-900">Our team will review your requested limits and contact you to discuss a custom package. No account has been created and no payment has been taken.</p>
+                  <Button asChild variant="outline" className="mt-5"><Link to="/">Back to sign in</Link></Button>
+                </div>
+              ) : (
+                <form onSubmit={onQuoteSubmit} className="mx-auto mt-8 max-w-3xl space-y-4 px-0 sm:px-4">
+                  <section className="space-y-3 rounded-2xl border bg-white p-4 lg:p-6">
+                    <div>
+                      <h2 className="text-base font-semibold text-gray-800">Request an Enterprise quote</h2>
+                      <p className="text-xs text-muted-foreground">Tell us what your organization needs. We’ll agree on limits and price before any subscription or payment starts.</p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field id="quote-organization" name="organization_name" label="Organization name" placeholder="Acme Corp" autoComplete="organization" />
+                      <Field id="quote-contact" name="contact_name" label="Contact name" placeholder="Your name" autoComplete="name" />
+                      <Field id="quote-email" name="contact_email" label="Work email" placeholder="you@company.com" type="email" autoComplete="email" />
+                      <Field id="quote-phone" name="phone" label="Phone" placeholder="10-digit phone" type="tel" autoComplete="tel" />
+                      <Field id="quote-users" name="requested_users" label="Users needed" placeholder="e.g. 100" type="number" min={1} max={100000} />
+                      <Field id="quote-admins" name="requested_admins" label="Super admins needed" placeholder="e.g. 10" type="number" min={1} max={10000} />
+                      <Field id="quote-visitors" name="expected_visitors_per_month" label="Expected visitors per month" placeholder="e.g. 25000" type="number" min={1} max={100000000} />
+                      <Field id="quote-storage" name="requested_storage_gb" label="Secure storage needed (GB)" placeholder="e.g. 250" type="number" min={1} max={1000000} />
+                      <div className="space-y-2">
+                        <label htmlFor="quote-interval" className="block text-xs font-medium text-[#1a1a2e]">Preferred billing</label>
+                        <select id="quote-interval" name="billing_interval" className="h-10 w-full rounded-md border border-[#e8e8f0] bg-[#fafafa] px-3 text-sm" defaultValue={selectedPlan.billing_interval}>
+                          <option value="month">Monthly</option>
+                          <option value="year">Annual</option>
+                        </select>
+                      </div>
+                      <div className="space-y-2 sm:col-span-2">
+                        <label htmlFor="quote-requirements" className="block text-xs font-medium text-[#1a1a2e]">Anything else we should know?</label>
+                        <textarea id="quote-requirements" name="requirements" maxLength={2000} rows={3} className="w-full rounded-md border border-[#e8e8f0] bg-[#fafafa] px-3 py-2 text-sm" placeholder="Branches, integrations, security or storage requirements" />
+                      </div>
+                    </div>
+                  </section>
+                  <div className="flex justify-end gap-2">
+                    <Button asChild variant="outline"><Link to="/">Cancel</Link></Button>
+                    <Button type="submit" disabled={isSubmittingQuote} className="bg-maroon text-white hover:bg-maroon-dark">
+                      {isSubmittingQuote && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      {isSubmittingQuote ? "Sending request…" : "Request Enterprise quote"}
+                    </Button>
+                  </div>
+                </form>
+              )
+            ) : selectedPlan && (
               <form
                 ref={formRef}
                 onSubmit={onSubmit}
@@ -537,7 +674,7 @@ export default function CreateAccountPage() {
                       Organization details
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      Company information and billing seat count
+                      Company and organization admin information
                     </p>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -580,45 +717,17 @@ export default function CreateAccountPage() {
                           <SelectValue placeholder="Select a plan" />
                         </SelectTrigger>
                         <SelectContent position="popper" sideOffset={5}>
-                          {plans.map((plan) => (
+                          {visiblePlans.map((plan) => (
                             <SelectItem
                               key={plan.id}
                               value={plan.id}
                               className="rounded-lg"
                             >
-                              {plan.name} · {plan.no_of_users ?? "Unlimited"}{" "}
-                              users
+                              {plan.name} · {plan.no_of_users == null ? "Customized" : `Up to ${plan.no_of_users}`} users · {plan.type.toLowerCase() === "enterprise" ? `From ${money(plan.price)}+` : money(plan.price)} / {plan.billing_interval === "year" ? "year" : "month"}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <label
-                        htmlFor="seat-count"
-                        className="text-xs font-medium text-[#1a1a2e]"
-                      >
-                        User seats to subscribe
-                        <span className="ml-1 text-red-500">*</span>
-                      </label>
-                      <Input
-                        id="seat-count"
-                        type="number"
-                        min={1}
-                        max={maxSeatCount}
-                        value={seatCount}
-                        onChange={(event) =>
-                          setSeatCount(
-                            Math.max(1, Number(event.target.value) || 1),
-                          )
-                        }
-                        className="h-11 rounded-md border border-[#e8e8f0] bg-[#fafafa]"
-                      />
-                      <p className="text-[11px] text-muted-foreground">
-                        Includes organization admins and staff accounts. Plan
-                        maximum: {maxSeatCount ?? "unlimited"} total login
-                        seats.
-                      </p>
                     </div>
                     <Field
                       id="organization-email"
@@ -672,7 +781,7 @@ export default function CreateAccountPage() {
                       Organization admin details
                     </h2>
                     <p className="text-xs text-muted-foreground">
-                      This login is included in your seat count.
+                      This is the organization&apos;s first super admin account. Staff and additional super admins are limited by the selected plan.
                     </p>
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -744,35 +853,50 @@ export default function CreateAccountPage() {
                 <div className="flex flex-col gap-3 rounded-xl border border-maroon/15 bg-maroon/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="text-sm font-semibold text-[#1a1a2e]">
-                      {selectedPlan.name} · {seatCount} user seat
-                      {seatCount === 1 ? "" : "s"}
+                      {selectedPlan.name} · Organization subscription
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {selectedPlan.trial_days > 0
-                        ? `${selectedPlan.trial_days}-day trial, then `
-                        : "Recurring charge: "}
-                      {money(total)} /{" "}
-                      {selectedPlan.billing_interval === "year"
-                        ? "year"
-                        : "month"}
+                        ? `${selectedPlan.trial_days}-day free trial, then ${money(selectedPrice)} per ${selectedPlan.billing_interval === "year" ? "year" : "month"}`
+                        : `Recurring base charge: ${money(selectedPrice)} per ${selectedPlan.billing_interval === "year" ? "year" : "month"}`}
                     </p>
                     <p className="mt-1 text-[11px] text-muted-foreground">
-                      Razorpay will ask you to authorize recurring payments.
+                      User, super admin, visitor and storage limits follow the selected plan. Razorpay will ask you to authorize the organization subscription billed {selectedPlan.billing_interval === "year" ? "yearly" : "monthly"}.
                       Your account is created after that authorization is
                       verified.
                     </p>
                   </div>
                   <p className="text-xl font-bold text-maroon">
-                    {money(total)}
+                    {selectedPlan.type.toLowerCase() === "enterprise" ? `From ${money(selectedPrice)}+` : money(selectedPrice)}
                     <span className="text-xs font-normal text-muted-foreground">
-                      {" "}
-                      /{" "}
-                      {selectedPlan.billing_interval === "year"
-                        ? "year"
-                        : "month"}
+                      {" "}/ {selectedPlan.billing_interval === "year" ? "year" : "month"}
                     </span>
                   </p>
                 </div>
+
+                {verificationAttempt && (
+                  <div
+                    role="alert"
+                    className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <p className="text-sm text-amber-950">
+                      We couldn’t finish creating your account. Retry setup
+                      with the existing Razorpay authorization; this won’t
+                      start another payment.
+                    </p>
+                    <Button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void finishSignup(verificationAttempt)}
+                      className="shrink-0 bg-maroon text-white hover:bg-maroon-dark"
+                    >
+                      {isVerifyingPayment ? (
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      ) : null}
+                      Retry account setup
+                    </Button>
+                  </div>
+                )}
 
                 <div className="flex justify-end gap-2">
                   <Button asChild variant="outline" disabled={busy}>
@@ -780,7 +904,7 @@ export default function CreateAccountPage() {
                   </Button>
                   <Button
                     type="submit"
-                    disabled={busy}
+                    disabled={busy || Boolean(verificationAttempt)}
                     className="bg-maroon text-white hover:bg-maroon-dark"
                   >
                     {busy ? (
@@ -792,7 +916,7 @@ export default function CreateAccountPage() {
                       ? "Verifying authorization…"
                       : isCreatingCheckout || isOpeningCheckout
                         ? "Opening Razorpay…"
-                        : `Continue to Razorpay · ${money(total)}`}
+                        : `Continue to Razorpay · ${money(selectedPrice)}`}
                   </Button>
                 </div>
                 <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">

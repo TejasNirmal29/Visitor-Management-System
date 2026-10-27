@@ -348,6 +348,8 @@ export const addPlanValidator = [
       `Support must be one of: ${PLAN_SUPPORT_LEVELS.join(", ")}`,
     ),
 
+  body("is_public").optional().isBoolean().withMessage("Public signup visibility must be true or false"),
+
   body("description").optional().isString(),
   body("no_of_admins").optional({ nullable: true }).isInt({ min: 0 }),
   body("no_of_branches").optional({ nullable: true }).isInt({ min: 1 }),
@@ -436,10 +438,75 @@ export const updateMyOrganizationValidators = [
   body("gstin").optional({ checkFalsy: true }).trim().matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/i).withMessage("Enter a valid GSTIN"),
 ];
 
+export const updateMyOrganizationPaymentMethodValidators = [
+  body("razorpay_payment_id")
+    .isString()
+    .matches(/^pay_[A-Za-z0-9]+$/)
+    .withMessage("Invalid Razorpay payment reference"),
+  body("razorpay_subscription_id")
+    .isString()
+    .matches(/^sub_[A-Za-z0-9]+$/)
+    .withMessage("Invalid Razorpay subscription reference"),
+  body("razorpay_signature")
+    .isString()
+    .matches(/^[a-fA-F0-9]{64}$/)
+    .withMessage("Invalid Razorpay signature"),
+];
+
+export const verifyOrganizationRenewalValidators = [
+  body("renewal_id").isUUID().withMessage("Invalid renewal reference"),
+  body("razorpay_payment_id")
+    .isString()
+    .matches(/^pay_[A-Za-z0-9]+$/)
+    .withMessage("Invalid Razorpay payment reference"),
+  body("razorpay_subscription_id")
+    .isString()
+    .matches(/^sub_[A-Za-z0-9]+$/)
+    .withMessage("Invalid Razorpay subscription reference"),
+  body("razorpay_signature")
+    .isString()
+    .matches(/^[a-fA-F0-9]{64}$/)
+    .withMessage("Invalid Razorpay signature"),
+];
+
+export const startOrganizationPlanUpgradeValidators = [
+  body("plan_id").isUUID().withMessage("Choose a valid upgrade plan"),
+  body("mode").isIn(["now", "renewal"]).withMessage("Choose upgrade now or at renewal"),
+  body("allow_replacement").optional().isBoolean().withMessage("Invalid replacement authorization choice"),
+];
+
+export const verifyOrganizationPlanUpgradePaymentValidators = [
+  body("renewal_id").isUUID().withMessage("Invalid plan change reference"),
+  body("razorpay_order_id").isString().matches(/^order_[A-Za-z0-9]+$/).withMessage("Invalid Razorpay order reference"),
+  body("razorpay_payment_id").isString().matches(/^pay_[A-Za-z0-9]+$/).withMessage("Invalid Razorpay payment reference"),
+  body("razorpay_signature").isString().matches(/^[a-fA-F0-9]{64}$/).withMessage("Invalid Razorpay signature"),
+];
+
+export const abortOrganizationPlanUpgradeValidators = [
+  body("renewal_id").isUUID().withMessage("Invalid plan change reference"),
+];
+
+export const verifyOrganizationSubscriptionStartValidators = [
+  body("start_id").isUUID().withMessage("Invalid subscription checkout reference"),
+  body("razorpay_payment_id").isString().matches(/^pay_[A-Za-z0-9]+$/).withMessage("Invalid Razorpay payment reference"),
+  body("razorpay_subscription_id").isString().matches(/^sub_[A-Za-z0-9]+$/).withMessage("Invalid Razorpay subscription reference"),
+  body("razorpay_signature").isString().matches(/^[a-fA-F0-9]{64}$/).withMessage("Invalid Razorpay signature"),
+];
+
+export const startOrganizationSubscriptionValidators = [
+  body("plan_id").optional().isUUID().withMessage("Choose a valid subscription plan"),
+];
+
 export const getPlanValidator = [
   param("id")
     .isUUID()
     .withMessage("Invalid plan id"),
+];
+
+export const updateEnterpriseQuoteRequestValidator = [
+  param("id").isUUID().withMessage("Invalid Enterprise quote request id"),
+  body("status").isIn(["new", "contacted", "quoted", "converted", "closed"])
+    .withMessage("Choose a valid Enterprise quote status"),
 ];
 
 export const editPlanValidator = [
@@ -531,6 +598,10 @@ export const editPlanValidator = [
     .optional()
     .isBoolean()
     .withMessage("is_active must be true or false"),
+  body("is_public")
+    .optional()
+    .isBoolean()
+    .withMessage("is_public must be true or false"),
 ];
 
 export const updateOrgAdminValidator = [

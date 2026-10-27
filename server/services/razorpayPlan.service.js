@@ -79,6 +79,48 @@ export const createRazorpayPlan = async ({ name, type, price, billing_interval, 
   return result;
 };
 
+export const createOrReuseRazorpayPlan = async (planDetails) => {
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  if (!keyId || !keySecret) {
+    throw new ApiError(503, "Razorpay is not configured. Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET on the server.");
+  }
+  if (!["month", "year"].includes(planDetails.billing_interval)) {
+    throw new ApiError(400, "Billing interval must be monthly or yearly for Razorpay.");
+  }
+  const expectedAmount = toAmountInPaise(planDetails.price);
+  const expectedPeriod = planDetails.billing_interval === "year" ? "yearly" : "monthly";
+  const auth = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`;
+  const existingPlans = [];
+
+  try {
+    for (let skip = 0; skip < 500; skip += 100) {
+      const response = await fetch(`${RAZORPAY_PLANS_URL}?count=100&skip=${skip}`, {
+        headers: { Authorization: auth },
+        signal: AbortSignal.timeout(12_000),
+      });
+      const result = await response.json();
+      if (!response.ok || !Array.isArray(result?.items)) {
+        throw new Error("Razorpay plan catalog could not be read");
+      }
+      existingPlans.push(...result.items);
+      if (result.items.length < 100) break;
+    }
+  } catch (error) {
+    logSafeError("razorpay_plan_catalog_lookup_failed", error, { operation: "reuse_plan" });
+    throw new ApiError(502, "Could not check existing Razorpay billing plans. Please try again.");
+  }
+
+  const reusable = existingPlans.find((candidate) =>
+    Number(candidate?.item?.amount) === expectedAmount &&
+    candidate?.item?.currency === "INR" &&
+    candidate?.period === expectedPeriod &&
+    Number(candidate?.interval ?? 1) === 1 &&
+    typeof candidate?.id === "string" && candidate.id.startsWith("plan_"),
+  );
+  return reusable ?? createRazorpayPlan(planDetails);
+};
+
 export const fetchRazorpayPlan = async (planId) => {
   const keyId = process.env.RAZORPAY_KEY_ID?.trim();
   const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();

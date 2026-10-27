@@ -73,12 +73,12 @@ async function seed() {
       {
         type: "basic",
         name: "Basic",
-        no_of_users: 10,
+        no_of_users: 5,
         no_of_admins: 1,
         no_of_visitors: 1000,
         storage_gb: null,
-        price: 500,
-        list_price: 1000,
+        price: 999,
+        list_price: 1499,
         billing_interval: "month",
         trial_days: 30,
         support: "48/hrs Support",
@@ -95,12 +95,12 @@ async function seed() {
       {
         type: "business",
         name: "Business",
-        no_of_users: 50,
+        no_of_users: 25,
         no_of_admins: 5,
         no_of_visitors: 5000,
         storage_gb: null,
-        price: 1000,
-        list_price: 2000,
+        price: 2499,
+        list_price: null,
         billing_interval: "month",
         trial_days: 0,
         support: "24/hrs Support",
@@ -124,8 +124,8 @@ async function seed() {
         no_of_admins: null,
         no_of_visitors: null,
         storage_gb: null,
-        price: 1500,
-        list_price: 3000,
+        price: 4999,
+        list_price: null,
         billing_interval: "month",
         trial_days: 0,
         support: "8/5 Dedicated Support",
@@ -147,8 +147,8 @@ async function seed() {
 
     for (const plan of demoPlans) {
       const planResult = await client.query(
-        `SELECT id FROM public."Plans" WHERE type = $1 LIMIT 1`,
-        [plan.type],
+        `SELECT id FROM public."Plans" WHERE lower(type) = lower($1) AND billing_interval = $2 LIMIT 1`,
+        [plan.type, plan.billing_interval],
       );
       const existingPlanId = planResult.rows[0]?.id;
 

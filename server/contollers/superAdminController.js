@@ -24,11 +24,12 @@ import { addOrganizationService,
  } from "../services/superAdmin.service.js";
 import { log } from "console";
 import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
-import { createRazorpayPlan, fetchRazorpayPlan } from "../services/razorpayPlan.service.js";
+import { createOrReuseRazorpayPlan, fetchRazorpayPlan } from "../services/razorpayPlan.service.js";
 import {
   notifyOrganizationAdmins,
   notifyPlatformSuperAdmins,
 } from "../services/inAppNotification.service.js";
+import { getEnterpriseQuoteRequests, updateEnterpriseQuoteRequestStatus } from "../services/saasSignup.service.js";
 
 function parseQueryBoolean(value) {
     if (value === undefined || value === null || value === "") return null;
@@ -275,7 +276,7 @@ const editPlan = asyncHandler(async (req, res) => {
       }
       req.body.razorpay_plan_id = requestedRazorpayPlanId;
     } else if (razorpayBillingDetailsChanged || activatingUnlinkedPlan || (!currentPlan.razorpay_plan_id && req.body.is_active !== false)) {
-      const razorpayPlan = await createRazorpayPlan(nextBillingDetails);
+      const razorpayPlan = await createOrReuseRazorpayPlan(nextBillingDetails);
       req.body.razorpay_plan_id = razorpayPlan.id;
     }
 
@@ -380,6 +381,16 @@ const getPlatformOverview = asyncHandler(async (_req, res) => {
     sendResponse(res, 200, overview, "Platform overview");
 });
 
+const getEnterpriseQuotes = asyncHandler(async (_req, res) => {
+  const requests = await getEnterpriseQuoteRequests();
+  sendResponse(res, 200, requests, "Enterprise quote requests loaded");
+});
+
+const updateEnterpriseQuoteStatus = asyncHandler(async (req, res) => {
+  const request = await updateEnterpriseQuoteRequestStatus(req.params.id, req.body.status);
+  sendResponse(res, 200, request, "Enterprise quote request updated");
+});
+
 const getOrganization = asyncHandler(async (req, res) => {
     const {id} = req.params
 
@@ -420,6 +431,8 @@ export{
     addOrgAdmin,
     addPlan,
     getAllPlans,
+    getEnterpriseQuotes,
+    updateEnterpriseQuoteStatus,
     getPlan,
     editPlan,
     updateOrganization,

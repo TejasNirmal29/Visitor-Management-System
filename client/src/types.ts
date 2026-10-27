@@ -93,6 +93,7 @@ export interface User {
     google_calendar_connected?: boolean;
     is_2fa_enabled?: boolean;
     is_otp_authentication_email?: boolean;
+    billing_only?: boolean;
 }
 
 export interface AuthInitialState {

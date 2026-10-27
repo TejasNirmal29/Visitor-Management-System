@@ -64,6 +64,13 @@ const singleBranchMembershipMigrationFilePath = path.resolve("db/migrations/021_
 const deviceSessionsMigrationFilePath = path.resolve("db/migrations/022_device_sessions.sql");
 const razorpayPlanCatalogMigrationFilePath = path.resolve("db/migrations/023_razorpay_plan_catalog.sql");
 const saasSubscriptionCheckoutMigrationFilePath = path.resolve("db/migrations/024_saas_subscription_checkout.sql");
+const razorpaySubscriptionLifecycleMigrationFilePath = path.resolve("db/migrations/025_razorpay_subscription_lifecycle.sql");
+const subscriptionRenewalCheckoutMigrationFilePath = path.resolve("db/migrations/026_subscription_renewal_checkout.sql");
+const flatMonthlyPlanTiersMigrationFilePath = path.resolve("db/migrations/027_flat_monthly_plan_tiers.sql");
+const enterpriseQuoteRequestsMigrationFilePath = path.resolve("db/migrations/028_enterprise_quote_requests.sql");
+const organizationSubscriptionStartMigrationFilePath = path.resolve("db/migrations/029_organization_subscription_start.sql");
+const upgradeProrationReferencesMigrationFilePath = path.resolve("db/migrations/030_upgrade_proration_references.sql");
+const annualStandardPlanPricingMigrationFilePath = path.resolve("db/migrations/031_annual_standard_plan_pricing.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -89,6 +96,13 @@ const singleBranchMembershipMigrationSql = fs.readFileSync(singleBranchMembershi
 const deviceSessionsMigrationSql = fs.readFileSync(deviceSessionsMigrationFilePath, "utf8");
 const razorpayPlanCatalogMigrationSql = fs.readFileSync(razorpayPlanCatalogMigrationFilePath, "utf8");
 const saasSubscriptionCheckoutMigrationSql = fs.readFileSync(saasSubscriptionCheckoutMigrationFilePath, "utf8");
+const razorpaySubscriptionLifecycleMigrationSql = fs.readFileSync(razorpaySubscriptionLifecycleMigrationFilePath, "utf8");
+const subscriptionRenewalCheckoutMigrationSql = fs.readFileSync(subscriptionRenewalCheckoutMigrationFilePath, "utf8");
+const flatMonthlyPlanTiersMigrationSql = fs.readFileSync(flatMonthlyPlanTiersMigrationFilePath, "utf8");
+const enterpriseQuoteRequestsMigrationSql = fs.readFileSync(enterpriseQuoteRequestsMigrationFilePath, "utf8");
+const organizationSubscriptionStartMigrationSql = fs.readFileSync(organizationSubscriptionStartMigrationFilePath, "utf8");
+const upgradeProrationReferencesMigrationSql = fs.readFileSync(upgradeProrationReferencesMigrationFilePath, "utf8");
+const annualStandardPlanPricingMigrationSql = fs.readFileSync(annualStandardPlanPricingMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -161,6 +175,13 @@ const run = async () => {
     await client.query(deviceSessionsMigrationSql);
     await client.query(razorpayPlanCatalogMigrationSql);
     await client.query(saasSubscriptionCheckoutMigrationSql);
+    await client.query(razorpaySubscriptionLifecycleMigrationSql);
+    await client.query(subscriptionRenewalCheckoutMigrationSql);
+    await client.query(flatMonthlyPlanTiersMigrationSql);
+    await client.query(enterpriseQuoteRequestsMigrationSql);
+    await client.query(organizationSubscriptionStartMigrationSql);
+    await client.query(upgradeProrationReferencesMigrationSql);
+    await client.query(annualStandardPlanPricingMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

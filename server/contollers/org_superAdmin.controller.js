@@ -37,6 +37,18 @@ import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
 import { createUserNotification, notifyBranchAdministrators, notifyOrganizationAdmins, notifyPlatformSuperAdmins } from "../services/inAppNotification.service.js";
 import { getOrganizationsService } from "../services/superAdmin.service.js";
 import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
+import {
+    cancelOrganizationSubscription,
+    startOrganizationSubscription,
+    verifyOrganizationSubscriptionStart,
+    getOrganizationBillingService,
+  startOrganizationSubscriptionRenewal,
+  startOrganizationPlanUpgrade,
+  verifyOrganizationPlanUpgradePayment,
+  abortOrganizationPlanUpgrade,
+  verifyOrganizationSubscriptionRenewal,
+    verifyOrganizationPaymentMethodUpdate,
+} from "../services/saasSignup.service.js";
 
 const parseExcel = (buffer) => {
     const workbook = XLSX.read(buffer, {
@@ -297,14 +309,9 @@ const addEmployees = asyncHandler(async (req, res) => {
                 if (!lockedOrganization) throw new ApiError(403, "Organization is unavailable");
                 const [quota] = await tx`
                     SELECT p.no_of_users,
-                           (SELECT os.quantity FROM "OrganizationSubscriptions" os
-                            WHERE os.organization_id = o.id
-                            ORDER BY os.created_at DESC LIMIT 1) AS paid_seat_limit,
                            (SELECT COUNT(*)::int FROM "Users" u
                             WHERE u.organization_id = o.id AND u.role IN ('employee', 'user', 'receptionist') AND u.is_active = true
-                              AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')) AS used,
-                           (SELECT COUNT(*)::int FROM "Users" u
-                            WHERE u.organization_id = o.id AND u.is_active IS TRUE) AS used_paid_seats
+                              AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')) AS used
                     FROM "Organizations" o
                     JOIN "Plans" p ON p.id = o.plan_id
                     WHERE o.id = ${login_user.organization_id}
@@ -312,10 +319,7 @@ const addEmployees = asyncHandler(async (req, res) => {
                 `;
                 if (!quota) throw new ApiError(403, "Organization plan is unavailable");
                 if (quota.no_of_users != null && quota.used >= quota.no_of_users) {
-                    throw new ApiError(403, "Staff seat limit reached. Upgrade your plan to add more staff.");
-                }
-                if (quota.paid_seat_limit != null && quota.used_paid_seats >= quota.paid_seat_limit) {
-                    throw new ApiError(403, "Paid user-seat limit reached. Add seats to your subscription before importing more team members.");
+                    throw new ApiError(403, "User limit reached. Upgrade your plan to add more team members.");
                 }
 
                 const [user] = await tx`
@@ -541,6 +545,89 @@ const getMyOrganization = asyncHandler(async (req, res) => {
     sendResponse(res, 200, organization, "Organization loaded");
 });
 
+const cancelMyOrganizationSubscription = asyncHandler(async (req, res) => {
+    const result = await cancelOrganizationSubscription(req.user.organization_id);
+    sendResponse(res, 200, result, result.already_scheduled
+        ? "Subscription cancellation is already scheduled"
+        : "Subscription will end after the current billing period");
+});
+
+const startMyOrganizationSubscriptionRenewal = asyncHandler(async (req, res) => {
+    const checkout = await startOrganizationSubscriptionRenewal(req.user.organization_id);
+    sendResponse(res, 200, checkout, "Renewal checkout started");
+});
+
+const startMyOrganizationSubscription = asyncHandler(async (req, res) => {
+    const checkout = await startOrganizationSubscription(req.user.organization_id, req.body?.plan_id);
+    sendResponse(res, 200, checkout, "Subscription checkout started");
+});
+
+const verifyMyOrganizationSubscriptionStart = asyncHandler(async (req, res) => {
+    const result = await verifyOrganizationSubscriptionStart({
+        organizationId: req.user.organization_id,
+        startId: req.body.start_id,
+        paymentId: req.body.razorpay_payment_id,
+        subscriptionId: req.body.razorpay_subscription_id,
+        signature: req.body.razorpay_signature,
+    });
+    sendResponse(res, 200, result, "Organization subscription authorized");
+});
+
+const verifyMyOrganizationSubscriptionRenewal = asyncHandler(async (req, res) => {
+    const result = await verifyOrganizationSubscriptionRenewal({
+        organizationId: req.user.organization_id,
+        renewalId: req.body.renewal_id,
+        paymentId: req.body.razorpay_payment_id,
+        subscriptionId: req.body.razorpay_subscription_id,
+        signature: req.body.razorpay_signature,
+    });
+    sendResponse(res, 200, result, "Subscription renewal authorized");
+});
+
+const startMyOrganizationPlanUpgrade = asyncHandler(async (req, res) => {
+    const checkout = await startOrganizationPlanUpgrade(
+        req.user.organization_id,
+        req.body.plan_id,
+        req.body.mode,
+        { allowReplacement: req.body.allow_replacement === true },
+    );
+    sendResponse(res, 200, checkout, "Plan change checkout started");
+});
+
+const verifyMyOrganizationPlanUpgradePayment = asyncHandler(async (req, res) => {
+    const result = await verifyOrganizationPlanUpgradePayment({
+        organizationId: req.user.organization_id,
+        renewalId: req.body.renewal_id,
+        orderId: req.body.razorpay_order_id,
+        paymentId: req.body.razorpay_payment_id,
+        signature: req.body.razorpay_signature,
+    });
+    sendResponse(res, 200, result, "Prorated upgrade payment verified");
+});
+
+const abortMyOrganizationPlanUpgrade = asyncHandler(async (req, res) => {
+    const result = await abortOrganizationPlanUpgrade({
+        organizationId: req.user.organization_id,
+        renewalId: req.body.renewal_id,
+    });
+    sendResponse(res, 200, result, "Plan change checkout cancelled");
+});
+
+const getMyOrganizationBilling = asyncHandler(async (req, res) => {
+    const billing = await getOrganizationBillingService(req.user.organization_id);
+    sendResponse(res, 200, billing, "Billing information loaded");
+});
+
+const updateMyOrganizationPaymentMethod = asyncHandler(async (req, res) => {
+    const result = await verifyOrganizationPaymentMethodUpdate({
+        organizationId: req.user.organization_id,
+        paymentId: req.body.razorpay_payment_id,
+        subscriptionId: req.body.razorpay_subscription_id,
+        signature: req.body.razorpay_signature,
+    });
+    sendResponse(res, 200, result, "Payment method updated");
+});
+
 const updateMyOrganization = asyncHandler(async (req, res) => {
     const organization = await updateMyOrganizationService(req.body, req.user);
     sendResponse(res, 200, organization, "Organization settings updated");
@@ -728,6 +815,16 @@ export {
     addEmployee,
     getALLEmployees,
     getMyOrganization,
+    cancelMyOrganizationSubscription,
+    startMyOrganizationSubscriptionRenewal,
+    startMyOrganizationSubscription,
+    verifyMyOrganizationSubscriptionStart,
+    verifyMyOrganizationSubscriptionRenewal,
+    startMyOrganizationPlanUpgrade,
+    verifyMyOrganizationPlanUpgradePayment,
+    abortMyOrganizationPlanUpgrade,
+    getMyOrganizationBilling,
+    updateMyOrganizationPaymentMethod,
     updateMyOrganization,
     getAllUsers,
     addDepartment,
