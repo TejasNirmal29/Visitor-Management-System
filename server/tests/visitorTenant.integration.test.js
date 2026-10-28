@@ -95,6 +95,14 @@ before(async () => {
     id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES "Users"(id),
     organization_id uuid, department uuid, position text, company text
   )`;
+  await db`CREATE TABLE "Branches" (
+    id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text NOT NULL,
+    is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now()
+  )`;
+  await db`CREATE TABLE "BranchMemberships" (
+    user_id uuid NOT NULL, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
+    access_role text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+  )`;
   await db`CREATE TABLE "Departments" (id uuid PRIMARY KEY, organization_id uuid, name text)`;
   await db`CREATE TABLE "Visitors" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
@@ -111,6 +119,7 @@ before(async () => {
     visitor_position text, visitor_img text, purpose text, schedule_by uuid,
     organization_id uuid NOT NULL, other_person_name text, other_department text,
     other_person_phone text, other_person_email text,
+    branch_id uuid, gate_id uuid,
     is_approve boolean NOT NULL DEFAULT false,
     is_rejected boolean NOT NULL DEFAULT false,
     UNIQUE (id, organization_id)
@@ -148,6 +157,14 @@ before(async () => {
     (${userB}, ${organizationB}, 'Bala', 'Host', 'bala@tenant-b.example', '2222222222', 'employee')`;
   await db`INSERT INTO "Employee" (id, user_id, organization_id) VALUES
     (${employeeA}, ${userA}, ${organizationA}), (${employeeB}, ${userB}, ${organizationB})`;
+  const branchA = "30000000-0000-4000-8000-000000000051";
+  const branchB = "30000000-0000-4000-8000-000000000052";
+  await db`INSERT INTO "Branches" (id, organization_id, name) VALUES
+    (${branchA}, ${organizationA}, 'Synthetic Branch A'),
+    (${branchB}, ${organizationB}, 'Synthetic Branch B')`;
+  await db`INSERT INTO "BranchMemberships" (user_id, organization_id, branch_id, access_role) VALUES
+    (${userA}, ${organizationA}, ${branchA}, 'member'),
+    (${userB}, ${organizationB}, ${branchB}, 'member')`;
   await db`INSERT INTO "Departments" (id, organization_id, name) VALUES
     ('30000000-0000-4000-8000-000000000041', ${organizationA}, 'Synthetic A'),
     ('30000000-0000-4000-8000-000000000042', ${organizationB}, 'Synthetic B')`;
@@ -458,7 +475,7 @@ test("public host lookup returns only selection fields and cannot cross organiza
     "30000000-0000-4000-8000-000000000041",
     organizationB,
   );
-  assert.deepEqual(crossTenant, []);
+  assert.deepEqual(Array.from(crossTenant), []);
 });
 
 test("approval capabilities are decision-bound, one-time and atomic under concurrent submission", async () => {

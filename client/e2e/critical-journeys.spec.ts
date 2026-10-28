@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 const organizationId = "41000000-0000-4000-8000-000000000001";
+const branchId = "41000000-0000-4000-8000-000000000061";
 const hostId = "41000000-0000-4000-8000-000000000021";
 const appointmentId = "41000000-0000-4000-8000-000000000051";
 const previewOrigin = `http://127.0.0.1:${process.env.PLAYWRIGHT_PORT ?? 4174}`;
@@ -228,6 +229,38 @@ async function installApiMocks(page: Page, signedInUser = admin) {
     await json(route, []);
   });
 
+  await page.route("**/api/v1/admin/branches", async (route) => json(route, {
+    branches: [{
+      id: branchId,
+      organization_id: organizationId,
+      name: "Synthetic Branch",
+      address: null,
+      city: "Pune",
+      state: "Maharashtra",
+      country: "India",
+      pincode: null,
+      is_active: true,
+      gates: [],
+      members: [],
+    }],
+  }));
+  await page.route((url) => url.pathname === "/api/v1/visitors/public/branches/example-org", async (route) => json(route, [{
+    id: branchId,
+    name: "Synthetic Branch",
+    is_active: true,
+    gates: [],
+  }]));
+  await page.route("**/api/v1/visitors/public/branches/example-org/hosts**", async (route) => json(route, [{
+    employee_id: hostId,
+    first_name: host.first_name,
+    last_name: host.last_name,
+    email: host.email,
+    phone: "9000000001",
+    position: host.position,
+    department_id: null,
+    department_name: "Admin",
+  }]));
+
   return {
     calls,
     externalRequests,
@@ -348,35 +381,32 @@ test("appointment approval confirmation submits its one-time token", async ({ pa
   await page.goto(`/api/v1/employee/is-approve/${appointmentId}?token=synthetic-one-time-token&decision=approve`);
   await page.getByRole("button", { name: "Confirm approve" }).click();
   await expect(page.getByRole("heading", { name: "Appointment approved" })).toBeVisible();
-  expect(calls).toContainEqual({ method: "POST", pathname: `/api/v1/employee/is-approve/${appointmentId}` });
+  expect(calls.some((call) => call.method === "POST" && call.pathname === `/api/v1/employee/is-approve/${appointmentId}`)).toBe(true);
   expect(externalRequests).toEqual([]);
 });
 
-test("pre-schedule workflow verifies the host and schedules a synthetic visit", async ({ page }) => {
+test("pre-schedule workflow selects a host and schedules a synthetic visit", async ({ page }) => {
   const { calls, externalRequests } = await installApiMocks(page);
   await signInAsAdmin(page);
   await page.goto("/org/check-in");
   await page.getByRole("tab", { name: "Prescheduled Visitor" }).click();
   await page.getByRole("button", { name: "Create a future appointment" }).click();
-  await expect(page.getByText("Select date, time, and employee to meet")).toBeVisible();
+  await expect(page.getByText("Select the visit date, time, branch, and gate.")).toBeVisible();
   await page.getByRole("button", { name: "Select visit date" }).click();
-  await page.locator('[role="grid"] button:not([disabled])').first().click();
+  await page.locator('[role="grid"] button:not([disabled])').nth(1).click();
   await page.getByText("Select time").click();
   await page.getByRole("option", { name: "09:00 AM" }).click();
-  await page.getByPlaceholder("Search employee by name or email").fill("Asha");
-  await expect(page.getByRole("button", { name: /Asha Host/ })).toBeVisible();
-  await page.getByRole("button", { name: /Asha Host/ }).click();
+  await page.getByRole("combobox", { name: "Search and select a host" }).click();
+  await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");
+  const hostOption = page.getByRole("option", { name: /Asha Host/ });
+  await expect(hostOption).toBeVisible();
+  await hostOption.click();
   await page.getByLabel("First Name").fill("Taylor");
   await page.getByLabel("Last Name").fill("Visitor");
   await page.getByLabel("Phone Number").fill("9000000002");
-  await page.getByLabel("Email").fill("visitor@example.com");
+  await page.getByRole("textbox", { name: "Email *" }).fill("visitor@example.com");
   await page.getByLabel("Company").fill("Synthetic Co");
   await page.getByLabel("Position").fill("Guest");
-  await page.getByRole("button", { name: "Send OTP" }).click();
-  for (let index = 0; index < 6; index += 1) {
-    await page.locator(`#otp-${index}`).fill(String(index + 1));
-  }
-  await page.getByRole("button", { name: "Verify" }).click();
   await page.getByRole("button", { name: "Schedule Visit" }).click();
   await expect.poll(() => calls.filter((call) => call.pathname === "/api/v1/employee/preschedule/portal/example-org").length).toBe(1);
   expect(externalRequests).toEqual([]);
@@ -401,14 +431,16 @@ test("visitor check-in form verifies email and creates an appointment", async ({
   }));
   await signInAsAdmin(page);
   await page.goto("/org/check-in");
+  await page.getByRole("button", { name: "Retake Photo" }).click();
   await page.getByLabel("Choose a visitor photo").setInputFiles({
     name: "synthetic-visitor.jpg",
     mimeType: "image/jpeg",
     buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
   });
   await page.getByRole("button", { name: "Use this photo" }).click();
-  await page.getByPlaceholder("Search employee by name or email").fill("Asha");
-  await page.getByRole("button", { name: /Asha Host/ }).click();
+  await page.getByRole("combobox", { name: "Search and select a host" }).click();
+  await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");
+  await page.getByRole("option", { name: /Asha Host/ }).click();
   await page.getByLabel("Email Address").fill("visitor@example.com");
   await page.getByPlaceholder("Meeting with local clients").fill("Visit about a synthetic project");
   const createAppointment = page.getByRole("button", { name: "Create Appointment" });
@@ -417,7 +449,7 @@ test("visitor check-in form verifies email and creates an appointment", async ({
   for (let index = 0; index < 6; index += 1) {
     await page.locator(`#otp-${index}`).fill(String(index + 1));
   }
-  await page.getByRole("button", { name: "Verify" }).click();
+  await page.getByRole("button", { name: "Verify", exact: true }).click();
   await expect(page.getByText(/Saved visitor details filled in/)).toBeVisible();
   await expect(page.getByLabel("First Name")).toHaveValue("Taylor");
   await expect(page.getByLabel("Last Name")).toHaveValue("Visitor");
@@ -457,7 +489,7 @@ test("receptionist returning visitor search keeps shared-phone matches separate 
   await page.getByRole("button", { name: "Send verification code" }).click();
   await expect(page.getByText("A code was sent to the saved email address. The address is not shown here.")).toBeVisible();
   for (let index = 0; index < 6; index += 1) await page.locator(`#otp-${index}`).fill(String(index + 1));
-  await page.getByRole("button", { name: "Verify" }).click();
+  await page.getByRole("button", { name: "Verify", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Visitor email verified." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Complete check-in" })).toBeDisabled();
   expect(visitorSearchRequested).toBe(true);
@@ -536,18 +568,23 @@ test("public returning visitor confirms the verified profile and skips repeated 
     buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
   });
   await page.getByRole("button", { name: "Use this photo" }).click();
-  await page.getByPlaceholder("Search employee by name or email").fill("Asha");
-  await page.getByRole("button", { name: /Asha Host/ }).click();
+  await page.getByRole("button", { name: /I’ve visited before/ }).click();
+  await page.getByRole("combobox", { name: "Search and select a host" }).click();
+  await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");
+  await page.getByRole("option", { name: /Asha Host/ }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Email Address").fill("visitor@example.com");
-  await page.getByRole("button", { name: "Verify Email" }).click();
+  await page.getByRole("button", { name: "Verify", exact: true }).click();
   for (let index = 0; index < 6; index += 1) await page.locator(`#otp-${index}`).fill(String(index + 1));
-  await page.getByRole("button", { name: "Verify" }).click();
+  await page.getByRole("button", { name: "Verify", exact: true }).click();
 
-  await expect(page.getByText("Returning visitor profile found")).toBeVisible();
-  await expect(page.getByLabel("First Name")).toBeDisabled();
+  await expect(page.getByText("We found a matching visitor profile")).toBeVisible();
   await expect(page.getByText(/Old laptop|OLD-PLATE/)).toHaveCount(0);
-  await page.getByLabel("I confirm this saved visitor profile is mine.").check();
+  await page.getByLabel("This is my saved visitor profile.").check();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Your visitor details" })).toBeVisible();
+  await expect(page.getByLabel("First Name")).toHaveValue("Taylor");
+  await expect(page.getByLabel("Company Name")).toHaveValue("Synthetic Co");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Additional Details" })).toBeVisible();
   await page.getByRole("button", { name: "Complete check-in" }).evaluate((button) => {
@@ -718,10 +755,9 @@ test("settings use the scoped organization update and show one success notificat
 test("password errors distinguish wrong current, reused password and confirmation mismatch", async ({ page }) => {
   const { calls } = await installApiMocks(page);
   await signInAsAdmin(page);
-  await page.goto("/org/settings");
+  await page.goto("/org/settings?section=password");
   const settingsNavigation = page.getByRole("navigation", { name: "Settings categories" });
-  await settingsNavigation.getByRole("button", { name: "Security & connections" }).click();
-  await settingsNavigation.getByRole("button", { name: "Password" }).click();
+  await expect(page.getByLabel("Current Password")).toBeVisible();
 
   await page.getByLabel("Current Password").fill("WrongPass1!");
   await page.getByLabel("New Password").fill("BrandNew2!");
@@ -978,6 +1014,20 @@ test("employee vehicle save, add-another and cancel reset form-local state", asy
 
 test("vehicle page modal supports cancel, save and save-and-add-another", async ({ page }) => {
   await installApiMocks(page);
+  await page.route("**/api/v1/admin/vehicles/employees**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data: { data: [], pagination: { page: 1, limit: 50, total: 0, totalPages: 1 } }, message: "Synthetic employee vehicles" }),
+    });
+  });
+  await page.route("**/api/v1/admin/vehicles/visitors**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data: { data: [], pagination: { page: 1, limit: 50, total: 0, totalPages: 1 } }, message: "Synthetic visitor vehicles" }),
+    });
+  });
   await page.route("**/api/v1/admin/employees**", async (route) => {
     await route.fulfill({
       status: 200,
@@ -986,18 +1036,32 @@ test("vehicle page modal supports cancel, save and save-and-add-another", async 
     });
   });
   await signInAsAdmin(page);
+  const vehicleListLoaded = page.waitForResponse((response) =>
+    new URL(response.url()).pathname === "/api/v1/admin/vehicles/employees" && response.ok(),
+  );
   await page.goto("/org/vehicles");
-  await page.getByRole("button", { name: "Add employee vehicle" }).click();
+  await vehicleListLoaded;
+  await expect(page.getByRole("heading", { name: "Vehicle Management" })).toBeVisible();
+  const addVehicleButton = page.getByRole("button", { name: "Add employee vehicle" });
+  await expect(addVehicleButton).toBeVisible();
+  await addVehicleButton.click();
   await page.locator('button[role="combobox"]').click();
   await page.getByRole("button", { name: /Asha Host/ }).click();
   await page.getByLabel("Vehicle registration number *").fill("bad");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText(/valid Indian registration/i);
   await page.getByLabel("Vehicle registration number *").fill("KA01AB1234");
-  await page.getByRole("button", { name: "Save & Add Another" }).click();
+  const saveAndAddAnother = page.getByRole("button", { name: "Save & Add Another" });
+  await saveAndAddAnother.click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  await page.getByLabel("Vehicle registration number *").fill("MH12EF1234");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("KA01AB1234 saved. Add another vehicle or change the employee.")).toBeVisible();
+  await expect(saveAndAddAnother).toHaveText("Save & Add Another");
+  const vehicleNumberInput = page.getByLabel("Vehicle registration number *");
+  await vehicleNumberInput.fill("MH12EF1234");
+  await expect(vehicleNumberInput).toHaveValue("MH12EF1234");
+  const saveButton = page.getByRole("button", { name: "Save", exact: true });
+  await expect(saveButton).toBeEnabled();
+  await saveButton.click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Add employee vehicle" }).click();

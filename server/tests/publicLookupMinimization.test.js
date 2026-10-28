@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 test("public host lookup projects no employee contact details and keeps tenant filters", async () => {
   const service = await fs.readFile(new URL("../services/visitorService.js", import.meta.url), "utf8");
   const start = service.indexOf("const getEmployeesService =");
-  const end = service.indexOf("const visitorInfoService =", start);
+  const end = service.indexOf("const getPublicBranchHostsService =", start);
   const query = service.slice(start, end);
 
   assert.match(query, /e\.id, e\.position/);
@@ -26,7 +26,7 @@ test("public calendar status is neutral and does not query email or OAuth state"
 
   const publicForm = await fs.readFile(new URL("../../client/src/pages/employee/PreSchedule.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(publicForm, /useGetGoogleCalendarStatusQuery/);
-  assert.match(publicForm, /Host membership is verified when you request the email code/);
+  assert.match(publicForm, /The host must be an active organization member assigned to this branch/);
 });
 
 test("runtime uploads are excluded from Git and the backend Docker build context", async () => {
