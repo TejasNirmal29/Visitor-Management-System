@@ -217,7 +217,8 @@ before(async () => {
   db = (await import("../db/database.js")).default;
   await db`CREATE TABLE "Plans" (
     id uuid PRIMARY KEY, name text, storage_gb integer NOT NULL, no_of_visitors integer NOT NULL,
-    no_of_users integer NOT NULL DEFAULT 100, is_active boolean NOT NULL DEFAULT true,
+    no_of_users integer NOT NULL DEFAULT 100, no_of_admins integer, no_of_branches integer,
+    is_active boolean NOT NULL DEFAULT true,
     is_public boolean NOT NULL DEFAULT true, features jsonb NOT NULL DEFAULT '{}'
   )`;
   await db`CREATE TABLE "Organizations" (
@@ -252,7 +253,9 @@ before(async () => {
   )`;
   await db`CREATE TABLE "AuthSessions" (
     id uuid PRIMARY KEY, user_id uuid NOT NULL, session_version bigint NOT NULL DEFAULT 0,
-    revoked_at timestamptz, expires_at timestamptz NOT NULL, last_seen_at timestamptz
+    user_agent text, ip_address inet, created_at timestamptz NOT NULL DEFAULT now(),
+    revoked_at timestamptz, expires_at timestamptz NOT NULL,
+    last_seen_at timestamptz NOT NULL DEFAULT now()
   )`;
   await db`CREATE TABLE "Departments" (id uuid PRIMARY KEY, organization_id uuid, name text)`;
   await db`CREATE TABLE "Visitors" (

@@ -110,7 +110,7 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
       )
   `;
   const rows = await sql`
-    SELECT v.id AS visitor_id, v.first_name, v.last_name, v.email, v.phone, v.photo,
+    SELECT v.id AS visitor_id, v.first_name, v.last_name, v.phone, v.photo,
            v.company, v.position,
            recent.created_at AS last_visit_at,
            CASE
@@ -166,7 +166,6 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
     visitor_id: row.visitor_id,
     first_name: row.first_name,
     last_name: row.last_name,
-    email: row.email,
     phone_masked: maskPhone(row.phone),
     company: row.company,
     position: row.position,
