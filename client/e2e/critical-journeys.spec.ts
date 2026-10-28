@@ -756,7 +756,6 @@ test("password errors distinguish wrong current, reused password and confirmatio
   const { calls } = await installApiMocks(page);
   await signInAsAdmin(page);
   await page.goto("/org/settings?section=password");
-  const settingsNavigation = page.getByRole("navigation", { name: "Settings categories" });
   await expect(page.getByLabel("Current Password")).toBeVisible();
 
   await page.getByLabel("Current Password").fill("WrongPass1!");
