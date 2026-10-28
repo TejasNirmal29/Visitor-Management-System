@@ -315,7 +315,8 @@ before(async () => {
     (${ids.branchA},${ids.orgA},'Synthetic Branch A'),(${ids.branchB},${ids.orgB},'Synthetic Branch B')`;
   await db`INSERT INTO "BranchMemberships" (user_id,organization_id,branch_id,access_role) VALUES
     (${ids.receptionist},${ids.orgA},${ids.branchA},'staff'),
-    (${ids.staffUser},${ids.orgA},${ids.branchA},'staff')`;
+    (${ids.staffUser},${ids.orgA},${ids.branchA},'staff'),
+    (${ids.employee},${ids.orgA},${ids.branchA},'staff')`;
   await db`UPDATE "Organizations" SET org_admin_id = ${ids.admin} WHERE id = ${ids.orgA}`;
   const adminPassword = "SyntheticCheckinPass42!";
   await db`UPDATE "Users" SET password = ${await bcrypt.hash(adminPassword, 4)} WHERE id = ${ids.admin}`;
