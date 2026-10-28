@@ -22,7 +22,7 @@ const admin = {
   role: "admin",
   organization_id: organizationId,
   slug: "example-org",
-  features: { pre_schedule_check_in: true },
+  features: { pre_schedule_check_in: true, smart_reports: true },
 };
 
 const syntheticAppointment = (overrides: Record<string, unknown> = {}) => ({
@@ -698,7 +698,7 @@ test("approval confirmation succeeds and updates the appointment status", async 
   await expect(page.getByText("Appointment approved.")).toBeVisible();
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: "Appointment approved." })).toHaveCount(1);
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
-  await expect(page.getByText("VIS-SYNTHETIC-GENERATED", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Visit pass ID VIS-SYNTHETIC-GENERATED")).toBeVisible();
   expect(decisions).toEqual([true]);
   expect(externalRequests).toEqual([]);
 });
@@ -719,7 +719,9 @@ test("password errors distinguish wrong current, reused password and confirmatio
   const { calls } = await installApiMocks(page);
   await signInAsAdmin(page);
   await page.goto("/org/settings");
-  await page.getByRole("button", { name: "Password" }).click();
+  const settingsNavigation = page.getByRole("navigation", { name: "Settings categories" });
+  await settingsNavigation.getByRole("button", { name: "Security & connections" }).click();
+  await settingsNavigation.getByRole("button", { name: "Password" }).click();
 
   await page.getByLabel("Current Password").fill("WrongPass1!");
   await page.getByLabel("New Password").fill("BrandNew2!");
