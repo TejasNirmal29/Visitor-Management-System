@@ -443,7 +443,7 @@ test("real HTTP OTP, returning check-in photo validation and idempotent retry", 
   sharedIdempotencyKey = key;
   const fields = {
     visitor_otp: otp, company: "Example Co", position: "Guest", employee_id: ids.employeeRecord,
-    purpose: "Synthetic meeting", is_laptop: "false", is_vehicle: "false",
+    purpose: "Synthetic meeting", branch_id: ids.branchA, is_laptop: "false", is_vehicle: "false",
   };
   const [countBeforeRetry] = await db`SELECT count(*)::int AS count FROM "Appointments" WHERE organization_id = ${ids.orgA}`;
   await db`UPDATE "Organizations" SET storage_used = 10240 WHERE id = ${ids.orgA}`;
