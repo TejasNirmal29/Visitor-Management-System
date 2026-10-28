@@ -101,9 +101,18 @@ export const organizationColumns = [
     header: ({ column, table }: any) => {
       const current = (column.getFilterValue() as string) || "all";
       const plans = (table.options.meta?.plans as Plan[]) || [];
+      const planTypesByKey = new Map<string, string>();
+      for (const plan of plans) {
+        const label = typeof plan?.code === "string" ? plan.code.trim() : "";
+        const key = label.toLowerCase();
+        if (key && !planTypesByKey.has(key)) planTypesByKey.set(key, label);
+      }
+      const planTypes = [...planTypesByKey.entries()]
+        .sort(([left], [right]) => ["basic", "business", "enterprise"].indexOf(left) - ["basic", "business", "enterprise"].indexOf(right))
+        .map(([type, label]) => ({ value: type, label }));
       return <ColumnFilterMenu label="Plan" value={current} options={[
         { value: "all", label: "All plans" },
-        ...plans.map((plan) => ({ value: plan.id, label: plan.name })),
+        ...planTypes,
       ]} onValueChange={(value) => column.setFilterValue(value === "all" ? undefined : value)} contentClassName="w-48" />;
     },
     cell: ({ row }: any) => {
@@ -116,7 +125,7 @@ export const organizationColumns = [
     },
     filterFn: (row: any, _id: string, value: string) => {
       if (!value) return true;
-      return row.original.plan_id === value;
+      return row.original.plan_type?.toLowerCase() === value.toLowerCase();
     },
   },
 

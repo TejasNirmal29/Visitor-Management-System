@@ -60,6 +60,7 @@ const orgOpsChildren = [
   { path: "vehicles", element: <VehicleManagement /> },
   { path: "audit", element: <Audit /> },
   { path: "settings", element: <Settings /> },
+  { path: "upgrade", element: <SubscriptionPage view="upgrade" /> },
   { path: "help", element: <HelpGuidelinesPage /> },
   { path: "check-in", element: <CheckIn /> },
   { path: "analytics", element: <AnalyticsPage /> },

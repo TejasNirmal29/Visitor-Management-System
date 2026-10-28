@@ -38,15 +38,29 @@ const getMeService = async (id) => {
               u.organization_id IS NOT NULL
               AND (
                 (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE)
+                OR p.id IS NULL
+                OR p.is_active IS FALSE
                 OR (o.subscription_ends_on IS NULL AND p.is_public IS FALSE)
+                OR EXISTS (
+                  SELECT 1 FROM "OrganizationSubscriptions" history
+                  WHERE history.organization_id = o.id
+                )
               )
               AND NOT EXISTS (
                 SELECT 1 FROM "OrganizationSubscriptions" os
                 WHERE os.organization_id = o.id
-                  AND os.status IN ('authenticated', 'active')
                   AND (
-                    os.current_end >= now()
-                    OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
+                    (os.status IN ('authenticated', 'active', 'pending', 'halted') AND (
+                      os.current_end >= now()
+                      OR (os.current_end IS NULL
+                        AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE)
+                        AND (os.start_at IS NULL OR os.start_at <= os.created_at + interval '60 seconds'
+                          OR o.subscription_ends_on >= CURRENT_DATE))
+                    ))
+                    OR (os.status IN ('cancelled', 'completed', 'expired') AND (
+                      os.current_end >= now()
+                      OR (os.current_end IS NULL AND o.subscription_ends_on >= CURRENT_DATE)
+                    ))
                   )
               )
             ) AS billing_only,
@@ -122,15 +136,29 @@ const loginUserService = async (email, password, ip) => {
               u.organization_id IS NOT NULL
               AND (
                 (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE)
+                OR p.id IS NULL
+                OR p.is_active IS FALSE
                 OR (o.subscription_ends_on IS NULL AND p.is_public IS FALSE)
+                OR EXISTS (
+                  SELECT 1 FROM "OrganizationSubscriptions" history
+                  WHERE history.organization_id = o.id
+                )
               )
               AND NOT EXISTS (
                 SELECT 1 FROM "OrganizationSubscriptions" os
                 WHERE os.organization_id = o.id
-                  AND os.status IN ('authenticated', 'active')
                   AND (
-                    os.current_end >= now()
-                    OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
+                    (os.status IN ('authenticated', 'active', 'pending', 'halted') AND (
+                      os.current_end >= now()
+                      OR (os.current_end IS NULL
+                        AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE)
+                        AND (os.start_at IS NULL OR os.start_at <= os.created_at + interval '60 seconds'
+                          OR o.subscription_ends_on >= CURRENT_DATE))
+                    ))
+                    OR (os.status IN ('cancelled', 'completed', 'expired') AND (
+                      os.current_end >= now()
+                      OR (os.current_end IS NULL AND o.subscription_ends_on >= CURRENT_DATE)
+                    ))
                   )
               )
             ) AS billing_only,
@@ -209,7 +237,7 @@ const loginUserService = async (email, password, ip) => {
   if (!user.is_active) {
     throw new ApiError(403, "This account is inactive. Contact your organization administrator.");
   }
-  if (user.organization_id && (!user.organization_is_active || !user.plan_is_active)) {
+  if (user.organization_id && !user.organization_is_active) {
     throw new ApiError(403, "Organization access is unavailable. Contact VisitMI support.");
   }
   if (user.organization_id && user.billing_only && user.role !== "admin") {
@@ -247,15 +275,29 @@ const loginUserService = async (email, password, ip) => {
           u.organization_id IS NOT NULL
           AND (
             (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE)
+            OR p.id IS NULL
+            OR p.is_active IS FALSE
             OR (o.subscription_ends_on IS NULL AND p.is_public IS FALSE)
+            OR EXISTS (
+              SELECT 1 FROM "OrganizationSubscriptions" history
+              WHERE history.organization_id = o.id
+            )
           )
           AND NOT EXISTS (
             SELECT 1 FROM "OrganizationSubscriptions" os
             WHERE os.organization_id = o.id
-              AND os.status IN ('authenticated', 'active')
               AND (
-                os.current_end >= now()
-                OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
+                (os.status IN ('authenticated', 'active', 'pending', 'halted') AND (
+                  os.current_end >= now()
+                  OR (os.current_end IS NULL
+                    AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE)
+                    AND (os.start_at IS NULL OR os.start_at <= os.created_at + interval '60 seconds'
+                      OR o.subscription_ends_on >= CURRENT_DATE))
+                ))
+                OR (os.status IN ('cancelled', 'completed', 'expired') AND (
+                  os.current_end >= now()
+                  OR (os.current_end IS NULL AND o.subscription_ends_on >= CURRENT_DATE)
+                ))
               )
           )
         ) AS billing_only,

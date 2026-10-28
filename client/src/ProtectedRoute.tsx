@@ -29,7 +29,7 @@ export default function ProtectedRoute({ allowedRoles, requiredBranchAccessRole 
         return <Navigate to={user.role === "admin" ? "/org" : "/user"} replace />
     }
     if (user.role === "admin" && user.billing_only &&
-        !["/org/settings", "/org/subscription"].includes(location.pathname)) {
+        !["/org/settings", "/org/subscription", "/org/upgrade"].includes(location.pathname)) {
         return <Navigate to="/org/settings?section=billing" replace />
     }
 

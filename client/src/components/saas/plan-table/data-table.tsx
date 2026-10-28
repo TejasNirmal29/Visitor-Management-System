@@ -63,7 +63,11 @@ export function PlanDataTable({
           {table.getHeaderGroups().map((hg) => (
             <TableRow key={hg.id}>
               {hg.headers.map((h) => (
-                <TableHead key={h.id} className="font-bold">
+                <TableHead
+                  key={h.id}
+                  className="font-bold"
+                  style={h.column.id === "name" ? { width: 280, minWidth: 280 } : undefined}
+                >
                   {flexRender(h.column.columnDef.header, h.getContext())}
                 </TableHead>
               ))}
@@ -85,7 +89,10 @@ export function PlanDataTable({
             table.getRowModel().rows.map((row) => (
               <TableRow key={row.id} className="hover:bg-muted">
                 {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id}>
+                  <TableCell
+                    key={cell.id}
+                    style={cell.column.id === "name" ? { width: 280, minWidth: 280 } : undefined}
+                  >
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
                 ))}

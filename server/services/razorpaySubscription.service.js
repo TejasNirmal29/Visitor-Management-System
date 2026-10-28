@@ -71,8 +71,10 @@ export const createRazorpaySubscription = async ({
   startAtEpoch,
   notes = {},
   billingInterval,
+  expiresInSeconds = 24 * 60 * 60,
 }) => {
   const now = Math.floor(Date.now() / 1000);
+  const checkoutLifetime = Math.max(60, Math.min(Number(expiresInSeconds) || 24 * 60 * 60, 24 * 60 * 60));
   // Razorpay subscriptions are bounded by total_count; 100 years is the
   // provider's maximum supported duration.
   const totalCount = billingInterval === "year" ? 100 : 1200;
@@ -86,7 +88,7 @@ export const createRazorpaySubscription = async ({
       quantity,
       total_count: totalCount,
       customer_notify: true,
-      expire_by: now + 24 * 60 * 60,
+      expire_by: now + checkoutLifetime,
       ...(startAt ? { start_at: startAt } : {}),
       notes: {
         ...(signupId ? { visitmi_signup_id: signupId } : {}),
@@ -137,6 +139,15 @@ export const updateRazorpaySubscription = (subscriptionId, {
 export const fetchRazorpayScheduledSubscriptionChanges = (subscriptionId) =>
   requestRazorpay(`/subscriptions/${encodeURIComponent(subscriptionId)}/retrieve_scheduled_changes`);
 
+export const cancelRazorpayScheduledSubscriptionChanges = (subscriptionId) => {
+  if (typeof subscriptionId !== "string" || !/^sub_[A-Za-z0-9]+$/.test(subscriptionId)) {
+    throw new ApiError(400, "Invalid Razorpay subscription reference.");
+  }
+  return requestRazorpay(`/subscriptions/${encodeURIComponent(subscriptionId)}/cancel_scheduled_changes`, {
+    method: "POST",
+  });
+};
+
 export const fetchRazorpayPayment = (paymentId) =>
   requestRazorpay(`/payments/${encodeURIComponent(paymentId)}`);
 
@@ -152,12 +163,12 @@ export const refundRazorpayPayment = (paymentId, amount) =>
     body: amount ? { amount } : {},
   });
 
-export const createRazorpayOrder = ({ amount, receipt, notes = {} }) =>
+export const createRazorpayOrder = ({ amount, currency = "INR", receipt, notes = {} }) =>
   requestRazorpay("/orders", {
     method: "POST",
     body: {
       amount,
-      currency: "INR",
+      currency,
       receipt,
       notes,
     },

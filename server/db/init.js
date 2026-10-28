@@ -72,6 +72,9 @@ const organizationSubscriptionStartMigrationFilePath = path.resolve("db/migratio
 const upgradeProrationReferencesMigrationFilePath = path.resolve("db/migrations/030_upgrade_proration_references.sql");
 const annualStandardPlanPricingMigrationFilePath = path.resolve("db/migrations/031_annual_standard_plan_pricing.sql");
 const razorpayCurrencyPlanMappingMigrationFilePath = path.resolve("db/migrations/032_razorpay_currency_plan_mapping.sql");
+const planCurrencyMappingsMigrationFilePath = path.resolve("db/migrations/033_plan_currency_mappings.sql");
+const scheduledPlanChangeCancellationMigrationFilePath = path.resolve("db/migrations/034_scheduled_plan_change_cancellation.sql");
+const subscriptionEmailOutboxMigrationFilePath = path.resolve("db/migrations/035_subscription_email_outbox.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -105,6 +108,9 @@ const organizationSubscriptionStartMigrationSql = fs.readFileSync(organizationSu
 const upgradeProrationReferencesMigrationSql = fs.readFileSync(upgradeProrationReferencesMigrationFilePath, "utf8");
 const annualStandardPlanPricingMigrationSql = fs.readFileSync(annualStandardPlanPricingMigrationFilePath, "utf8");
 const razorpayCurrencyPlanMappingMigrationSql = fs.readFileSync(razorpayCurrencyPlanMappingMigrationFilePath, "utf8");
+const planCurrencyMappingsMigrationSql = fs.readFileSync(planCurrencyMappingsMigrationFilePath, "utf8");
+const scheduledPlanChangeCancellationMigrationSql = fs.readFileSync(scheduledPlanChangeCancellationMigrationFilePath, "utf8");
+const subscriptionEmailOutboxMigrationSql = fs.readFileSync(subscriptionEmailOutboxMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -185,6 +191,9 @@ const run = async () => {
     await client.query(upgradeProrationReferencesMigrationSql);
     await client.query(annualStandardPlanPricingMigrationSql);
     await client.query(razorpayCurrencyPlanMappingMigrationSql);
+    await client.query(planCurrencyMappingsMigrationSql);
+    await client.query(scheduledPlanChangeCancellationMigrationSql);
+    await client.query(subscriptionEmailOutboxMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

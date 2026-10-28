@@ -6,6 +6,7 @@ import cron from "node-cron";
 import { getAllowedOrigins } from "./runtimeUrls.js";
 import { registerUserSocket } from "../sockets/sessionRegistry.js";
 import { createSocketAuthMiddleware } from "../sockets/socketAuth.js";
+import { processPendingSubscriptionEmails } from "../services/subscriptionEmail.service.js";
 
 let io;
 const organizationRoom = (organizationId) => `organization:${organizationId}`;
@@ -65,6 +66,12 @@ const emitToUser = (userId, event, payload) => {
 };
 
 if (process.env.NODE_ENV !== "test") {
+  cron.schedule("* * * * *", async () => {
+    await processPendingSubscriptionEmails().catch((error) => {
+      logSafeError("subscription_email_queue_failed", error, { operation: "subscription_email_delivery" });
+    });
+  }, { timezone: "Asia/Kolkata" });
+
   cron.schedule("0 9 * * *", async () => {
     await notifyOrganizationPlanAlerts().catch((error) => {
       logSafeError("organization_plan_alerts_failed", error, { operation: "daily_plan_alerts" });

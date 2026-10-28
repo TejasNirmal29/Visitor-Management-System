@@ -20,6 +20,29 @@ test("local initialization and deployment apply the same transactional migration
     "010_totp_login_challenges.sql",
     "011_organization_admin_audit_actions.sql",
     "012_checkin_idempotency.sql",
+    "013_branches_and_gates.sql",
+    "014_branch_subscription_limits.sql",
+    "015_usual_gate_assignments.sql",
+    "016_notification_inbox.sql",
+    "017_organization_plan_alerts.sql",
+    "018_plan_catalog_billing.sql",
+    "019_custom_plan_types.sql",
+    "020_gate_deletion_audit.sql",
+    "021_single_branch_membership.sql",
+    "022_device_sessions.sql",
+    "023_razorpay_plan_catalog.sql",
+    "024_saas_subscription_checkout.sql",
+    "025_razorpay_subscription_lifecycle.sql",
+    "026_subscription_renewal_checkout.sql",
+    "027_flat_monthly_plan_tiers.sql",
+    "028_enterprise_quote_requests.sql",
+    "029_organization_subscription_start.sql",
+    "030_upgrade_proration_references.sql",
+    "031_annual_standard_plan_pricing.sql",
+    "032_razorpay_currency_plan_mapping.sql",
+    "033_plan_currency_mappings.sql",
+    "034_scheduled_plan_change_cancellation.sql",
+    "035_subscription_email_outbox.sql",
   ];
 
   let lastInitIndex = -1;
@@ -42,11 +65,13 @@ test("local initialization and deployment apply the same transactional migration
     "migration 011 must record its idempotent ledger entry");
   assert.match(receptionistCheckIn, /012-checkin-idempotency-v1/,
     "migration 012 must record its idempotent ledger entry");
+  // Fresh installs apply migration 011 after the baseline schema, so audit
+  // enum values belong to that migration rather than the baseline SQL file.
   for (const action of ["add_organization_admin", "update_organization_admin", "delete_organization_admin"]) {
     assert.match(adminAudit, new RegExp(`ADD VALUE IF NOT EXISTS '${action}'`));
-    assert.ok((await fs.readFile(new URL("../db/init/visitmi.sql", import.meta.url), "utf8")).includes(`'${action}'`),
-      `fresh schema must include ${action}`);
   }
+  assert.ok(init.indexOf("organizationAdminAuditMigrationSql") >= 0,
+    "fresh initialization must apply the migration that adds organization-admin audit actions");
 });
 
 test("PostgreSQL verification derives all ledger assertions from one canonical migration ID list", async () => {
@@ -54,7 +79,7 @@ test("PostgreSQL verification derives all ledger assertions from one canonical m
   const listMatch = workflow.match(/EXPECTED_MIGRATIONS=\(([\s\S]*?)\n\s*\)/);
   assert.ok(listMatch, "verify workflow must declare its canonical expected migration IDs");
   const expectedIds = listMatch[1].match(/[A-Za-z0-9][A-Za-z0-9-]*-v1/g) ?? [];
-  assert.equal(expectedIds.length, 32, "the baseline plus migrations 001–031 must be verified");
+  assert.equal(expectedIds.length, 36, "the baseline and migration ledger through 035 must be verified");
   assert.equal(new Set(expectedIds).size, expectedIds.length, "expected migration IDs must be unique");
   assert.match(workflow, /expected_migration_count="\$\{#EXPECTED_MIGRATIONS\[@\]\}"/,
     "expected ledger count must be derived from the canonical list");
@@ -62,7 +87,7 @@ test("PostgreSQL verification derives all ledger assertions from one canonical m
     "applied migration assertion must use the canonical IDs");
   assert.match(workflow, /test "\$ledger_entries" = "\$expected_migration_count"/,
     "total ledger assertion must use the derived count");
-  for (const id of ["010-totp-login-challenges-v1", "011-organization-admin-audit-actions-v1", "012-checkin-idempotency-v1", "024-saas-subscription-checkout-v1", "025-razorpay-subscription-lifecycle-v1", "026-subscription-renewal-checkout-v1", "027-flat-monthly-plan-tiers-v1", "028-enterprise-quote-requests-v1", "029-organization-subscription-start-v1", "030-upgrade-proration-references-v1", "031-annual-standard-plan-pricing-v1"]) {
+  for (const id of ["010-totp-login-challenges-v1", "011-organization-admin-audit-actions-v1", "012-checkin-idempotency-v1", "024-saas-subscription-checkout-v1", "025-razorpay-subscription-lifecycle-v1", "026-subscription-renewal-checkout-v1", "027-flat-monthly-plan-tiers-v1", "028-enterprise-quote-requests-v1", "029-organization-subscription-start-v1", "030-upgrade-proration-references-v1", "031-annual-standard-plan-pricing-v1", "032-razorpay-currency-plan-mapping-v1", "033-plan-currency-mappings-v1", "034-scheduled-plan-change-cancellation-v1", "035-subscription-email-outbox-v1"]) {
     assert.ok(expectedIds.includes(id), `${id} must be covered by the fresh database migration check`);
   }
 });

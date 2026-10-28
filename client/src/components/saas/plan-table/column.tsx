@@ -14,6 +14,8 @@ export const planColumns = [
   {
     accessorKey: "name",
     header: "Plan",
+    size: 280,
+    minSize: 280,
     cell: ({ row }: any) => {
       const plan: Plan = row.original;
       return (
@@ -24,7 +26,7 @@ export const planColumns = [
               {plan.is_public ? "Public" : "Private"}
             </Badge>
           </div>
-          <p className="text-xs text-gray-400 text-wrap max-w-56 truncate">
+          <p className="max-w-none whitespace-normal text-xs leading-5 text-gray-400 line-clamp-3">
             {plan.description}
           </p>
         </div>

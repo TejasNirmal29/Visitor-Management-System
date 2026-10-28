@@ -11,6 +11,7 @@ import { memoryUpload } from "../middlewares/upload.middleware.js";
 import { getALLEmployees,
     getMyOrganization,
     cancelMyOrganizationSubscription,
+    cancelMyOrganizationScheduledPlanChange,
     startMyOrganizationSubscriptionRenewal,
     startMyOrganizationSubscription,
     verifyMyOrganizationSubscriptionStart,
@@ -64,6 +65,7 @@ import {
 const router = express.Router();
 router.get('/my-organization', protect, authorize('admin', 'user'), getMyOrganization)
 router.post('/my-organization/subscription/cancel', protect, organizationAdminOnly, cancelMyOrganizationSubscription)
+router.post('/my-organization/subscription/upgrade/cancel-scheduled', protect, organizationAdminOnly, cancelMyOrganizationScheduledPlanChange)
 router.post('/my-organization/subscription/renew', protect, organizationAdminOnly, startMyOrganizationSubscriptionRenewal)
 router.post('/my-organization/subscription/start', protect, organizationAdminOnly, startOrganizationSubscriptionValidators, validate, startMyOrganizationSubscription)
 router.post('/my-organization/subscription/start/verify', protect, organizationAdminOnly, verifyOrganizationSubscriptionStartValidators, validate, verifyMyOrganizationSubscriptionStart)

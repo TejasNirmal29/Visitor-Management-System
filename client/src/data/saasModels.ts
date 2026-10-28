@@ -76,6 +76,7 @@ export type Organization = {
   gstin: string;
   plan_id: string;
   plan_name?: string;
+  plan_type?: string;
   no_of_branches?: number | null;
   is_active: boolean;
   extra_users: number;

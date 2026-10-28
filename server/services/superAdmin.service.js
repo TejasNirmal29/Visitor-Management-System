@@ -31,10 +31,10 @@ const validateCurrencyPrices = (currencyPrices) => {
   return currencyPrices;
 };
 
-const createCurrencyPlans = async ({ currencyPrices, type, name, billing_interval, description, currentTier, forceNew = false }) => {
+const createCurrencyPlans = async ({ currencyPrices, type, name, billing_interval, description, currentPlanId, forceNew = false }) => {
   const prices = validateCurrencyPrices(currencyPrices);
-  const currentMappings = currentTier
-    ? await sql`SELECT currency, amount, razorpay_plan_id FROM "RazorpayCurrencyPlanMappings" WHERE tier = ${currentTier} AND currency <> 'INR'`
+  const currentMappings = currentPlanId
+    ? await sql`SELECT currency, amount, razorpay_plan_id FROM "RazorpayPlanCurrencyMappings" WHERE plan_id = ${currentPlanId}::uuid AND currency <> 'INR'`
     : [];
   const mappingsByCurrency = new Map(currentMappings.map((mapping) => [mapping.currency, mapping]));
   const result = [];
@@ -61,22 +61,22 @@ const createCurrencyPlans = async ({ currencyPrices, type, name, billing_interva
   return result;
 };
 
-const replaceForeignCurrencyPlanMappings = async (tx, tier, mappings) => {
-  await tx`DELETE FROM "RazorpayCurrencyPlanMappings" WHERE tier = ${tier} AND currency <> 'INR'`;
+const replaceForeignCurrencyPlanMappings = async (tx, planId, mappings) => {
+  await tx`DELETE FROM "RazorpayPlanCurrencyMappings" WHERE plan_id = ${planId}::uuid AND currency <> 'INR'`;
   for (const mapping of mappings) {
     await tx`
-      INSERT INTO "RazorpayCurrencyPlanMappings" (tier, currency, amount, razorpay_plan_id)
-      VALUES (${tier}, ${mapping.currency}, ${mapping.amount}, ${mapping.razorpay_plan_id})
+      INSERT INTO "RazorpayPlanCurrencyMappings" (plan_id, currency, amount, razorpay_plan_id)
+      VALUES (${planId}::uuid, ${mapping.currency}, ${mapping.amount}, ${mapping.razorpay_plan_id})
     `;
   }
 };
 
-const replaceInrCurrencyPlanMapping = async (tx, tier, amount, razorpayPlanId) => {
+const replaceInrCurrencyPlanMapping = async (tx, planId, amount, razorpayPlanId) => {
   if (!razorpayPlanId) return;
-  await tx`DELETE FROM "RazorpayCurrencyPlanMappings" WHERE tier = ${tier} AND currency = 'INR'`;
+  await tx`DELETE FROM "RazorpayPlanCurrencyMappings" WHERE plan_id = ${planId}::uuid AND currency = 'INR'`;
   await tx`
-    INSERT INTO "RazorpayCurrencyPlanMappings" (tier, currency, amount, razorpay_plan_id)
-    VALUES (${tier}, 'INR', ${amount}, ${razorpayPlanId})
+    INSERT INTO "RazorpayPlanCurrencyMappings" (plan_id, currency, amount, razorpay_plan_id)
+    VALUES (${planId}::uuid, 'INR', ${amount}, ${razorpayPlanId})
   `;
 };
 
@@ -158,9 +158,15 @@ const addOrganizationService = async (data, paidSubscription = null) => {
     if (activePlan.no_of_branches != null && activePlan.no_of_branches < 1) {
       throw new ApiError(400, "The selected plan must allow at least one branch");
     }
-    const subscriptionEnd = subscriptionEndsOn || (Number(activePlan.trial_days) > 0
-      ? (await tx`SELECT (CURRENT_DATE + ${Number(activePlan.trial_days)}::int)::date AS end_date`)[0].end_date
-      : null);
+    // A manually provisioned organization without an actual Razorpay
+    // subscription must be routed to Billing immediately, except when its
+    // selected package explicitly grants a trial. Public self-signup has a
+    // pending provider checkout and records authorization separately below.
+    const subscriptionEnd = paidSubscription?.signupId
+      ? subscriptionEndsOn ?? null
+      : subscriptionEndsOn ?? (Number(activePlan.trial_days) > 0
+        ? (await tx`SELECT (CURRENT_DATE + ${Number(activePlan.trial_days)}::int)::date AS end_date`)[0].end_date
+        : (await tx`SELECT (CURRENT_DATE - 1)::date AS end_date`)[0].end_date);
 
     const [existingOrganization] = await tx`
       SELECT id FROM "Organizations"
@@ -503,12 +509,16 @@ const addPlanService = async (data) => {
   const normalizedType = type.trim().toLowerCase();
   const interval = billing_interval ?? "month";
   const tier = currencyTierForPlan(normalizedType, interval);
-  const [duplicateTier] = await sql`
-    SELECT id FROM "Plans"
-    WHERE lower(type) = ${normalizedType} AND billing_interval = ${interval}
-    LIMIT 1
-  `;
-  if (duplicateTier) throw new ApiError(409, `A ${tier} plan already exists. Edit that plan to manage its currency prices.`);
+  const isPublicPlan = is_public ?? true;
+  if (isPublicPlan) {
+    const [duplicateTier] = await sql`
+      SELECT id FROM "Plans"
+      WHERE lower(type) = ${normalizedType} AND billing_interval = ${interval}
+        AND is_public IS TRUE AND is_active IS TRUE
+      LIMIT 1
+    `;
+    if (duplicateTier) throw new ApiError(409, `An active public ${tier} plan already exists. Edit it to change its public pricing; private custom packages can be created separately.`);
+  }
 
   const razorpayPlan = await createOrReuseRazorpayPlan({
     name,
@@ -543,8 +553,8 @@ const addPlanService = async (data) => {
         )
         RETURNING *
       `;
-      await replaceInrCurrencyPlanMapping(tx, tier, price, razorpayPlan.id);
-      await replaceForeignCurrencyPlanMappings(tx, tier, currencyPlanMappings);
+      await replaceInrCurrencyPlanMapping(tx, createdPlan.id, price, razorpayPlan.id);
+      await replaceForeignCurrencyPlanMappings(tx, createdPlan.id, currencyPlanMappings);
       return [createdPlan];
     });
   } catch (error) {
@@ -633,7 +643,7 @@ const editPlanService = async (data, id) => {
   } = data;
 
   const [existingPlan] = await sql`
-    SELECT id, name, type, price, billing_interval, description, razorpay_plan_id
+    SELECT id, name, type, price, billing_interval, description, razorpay_plan_id, is_public, is_active
     FROM "Plans"
     WHERE id = ${id}
     LIMIT 1
@@ -672,13 +682,15 @@ const editPlanService = async (data, id) => {
   const nextInterval = billing_interval ?? existingPlan.billing_interval ?? "month";
   const nextDescription = description ?? existingPlan.description;
   const nextTier = currencyTierForPlan(nextType, nextInterval);
-  if (nextType !== String(existingPlan.type).toLowerCase() || nextInterval !== (existingPlan.billing_interval ?? "month")) {
+  const nextIsPublic = is_public ?? existingPlan.is_public;
+  if (nextIsPublic && (nextType !== String(existingPlan.type).toLowerCase() || nextInterval !== (existingPlan.billing_interval ?? "month") || !existingPlan.is_public)) {
     const [duplicateTier] = await sql`
       SELECT id FROM "Plans"
       WHERE lower(type) = ${nextType} AND billing_interval = ${nextInterval} AND id <> ${id}
+        AND is_public IS TRUE AND is_active IS TRUE
       LIMIT 1
     `;
-    if (duplicateTier) throw new ApiError(409, `A ${nextTier} plan already exists. Edit that plan to manage its currency prices.`);
+    if (duplicateTier) throw new ApiError(409, `An active public ${nextTier} plan already exists. Private custom packages can use the same tier.`);
   }
   const billingDefinitionChanged =
     String(nextName) !== String(existingPlan.name) ||
@@ -719,7 +731,7 @@ const editPlanService = async (data, id) => {
         name: nextName,
         billing_interval: nextInterval,
         description: nextDescription,
-        currentTier: nextTier,
+        currentPlanId: id,
         forceNew: nextName !== existingPlan.name || nextType !== String(existingPlan.type).toLowerCase() || nextInterval !== (existingPlan.billing_interval ?? "month"),
       });
 
@@ -732,12 +744,12 @@ const editPlanService = async (data, id) => {
     `;
     await replaceInrCurrencyPlanMapping(
       tx,
-      nextTier,
+      id,
       nextPrice,
       updateData.razorpay_plan_id ?? existingPlan.razorpay_plan_id,
     );
     if (currencyPlanMappings !== null) {
-      await replaceForeignCurrencyPlanMappings(tx, nextTier, currencyPlanMappings);
+      await replaceForeignCurrencyPlanMappings(tx, id, currencyPlanMappings);
     }
     return [updatedPlan];
   });
@@ -756,16 +768,14 @@ const getPlanByIdService = async (id) => {
       COUNT(o.id)::INT AS assigned_org_count,
       COALESCE((
         SELECT jsonb_object_agg(mapping.currency, mapping.amount)
-        FROM "RazorpayCurrencyPlanMappings" mapping
-        WHERE mapping.tier = lower(p.type) || '_' ||
-          CASE p.billing_interval WHEN 'year' THEN 'yearly' ELSE 'monthly' END
+        FROM "RazorpayPlanCurrencyMappings" mapping
+        WHERE mapping.plan_id = p.id
           AND mapping.currency <> 'INR'
       ), '{}'::jsonb) AS currency_prices,
       COALESCE((
         SELECT jsonb_object_agg(mapping.currency, mapping.razorpay_plan_id)
-        FROM "RazorpayCurrencyPlanMappings" mapping
-        WHERE mapping.tier = lower(p.type) || '_' ||
-          CASE p.billing_interval WHEN 'year' THEN 'yearly' ELSE 'monthly' END
+        FROM "RazorpayPlanCurrencyMappings" mapping
+        WHERE mapping.plan_id = p.id
           AND mapping.currency <> 'INR'
       ), '{}'::jsonb) AS currency_plan_ids
     FROM "Plans" p
@@ -1182,7 +1192,7 @@ const getAllOrganizationsService = async ({
   limit = 10,
   search = "",
   is_active,
-  plan_id,
+  plan_type,
 }) => {
   const offset = (page - 1) * limit;
 
@@ -1202,6 +1212,7 @@ const getAllOrganizationsService = async ({
 
       p.id AS plan_id,
       p.name AS plan_name,
+      p.type AS plan_type,
       p.no_of_users,
       p.no_of_branches,
       p.no_of_visitors,
@@ -1245,7 +1256,7 @@ const getAllOrganizationsService = async ({
         OR o.phone ILIKE ${`%${search}%`}
       )
       AND (${is_active}::BOOLEAN IS NULL OR o.is_active = ${is_active})
-      AND (${plan_id}::UUID IS NULL OR o.plan_id = ${plan_id})
+      AND (${plan_type}::TEXT IS NULL OR lower(p.type) = lower(${plan_type}))
 
     GROUP BY
       o.id,
@@ -1269,7 +1280,13 @@ const getAllOrganizationsService = async ({
         OR o.phone ILIKE ${`%${search}%`}
       )
       AND (${is_active}::BOOLEAN IS NULL OR o.is_active = ${is_active})
-      AND (${plan_id}::UUID IS NULL OR o.plan_id = ${plan_id});
+      AND (
+        ${plan_type}::TEXT IS NULL
+        OR EXISTS (
+          SELECT 1 FROM "Plans" p
+          WHERE p.id = o.plan_id AND lower(p.type) = lower(${plan_type})
+        )
+      );
   `;
 
   return {
