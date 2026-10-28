@@ -583,6 +583,28 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     const page = await context.newPage();
     const observedRequests = [];
     page.on("request", (item) => observedRequests.push({ url: item.url(), method: item.method() }));
+    const diagnosticCorrelationId = `returning-checkin-${crypto.randomUUID()}`;
+    page.on("console", (message) => {
+      if (message.type() === "error") console.error(`[returning-checkin-browser:${diagnosticCorrelationId}] console error: ${message.text()}`);
+    });
+    page.on("pageerror", (error) => console.error(`[returning-checkin-browser:${diagnosticCorrelationId}] page error: ${error.name}: ${error.message}`));
+    page.on("requestfailed", (request) => {
+      if (request.url().includes(`/api/v1/receptionist/visitors/${ids.visitor}/check-in`)) {
+        console.error(`[returning-checkin-browser:${diagnosticCorrelationId}] request failed: ${request.method()} ${request.url()} ${request.failure()?.errorText ?? "unknown"}`);
+      }
+    });
+    page.on("response", async (response) => {
+      const request = response.request();
+      if (request.method() !== "POST" || !request.url().includes(`/api/v1/receptionist/visitors/${ids.visitor}/check-in`)) return;
+      let body = "[unavailable]";
+      try {
+        const json = await response.json();
+        body = JSON.stringify({ status: json?.status, message: json?.message, error: json?.error?.name });
+      } catch {
+        body = "[non-json response]";
+      }
+      console.error(`[returning-checkin-browser:${diagnosticCorrelationId}] response: ${request.method()} ${request.url()} status=${response.status()} body=${body}`);
+    });
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/ZuoAAAAASUVORK5CYII=", "base64");
     const uploadPhoto = async () => {
       await page.getByLabel("Choose a visitor photo").setInputFiles({
@@ -626,7 +648,10 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     await page.getByRole("option", { name: /Synthetic Host/ }).click();
     await page.getByLabel("Purpose of visit").fill("Returning browser workflow");
     const returningSubmit = page.getByRole("button", { name: "Complete check-in" });
-    await returningSubmit.evaluate((button) => { button.click(); button.click(); });
+    await returningSubmit.evaluate((button, correlationId) => {
+      button.setAttribute("data-diagnostic-correlation-id", correlationId);
+      button.click(); button.click();
+    }, diagnosticCorrelationId);
     await page.locator("[data-sonner-toast]").filter({ hasText: "Returning visitor checked in." }).waitFor({ state: "visible" });
     assert.equal(observedRequests.filter((request) => request.method === "POST" && request.url.includes(`/api/v1/receptionist/visitors/${ids.visitor}/check-in`)).length, 1, "rapid double-click must submit one returning check-in");
 
