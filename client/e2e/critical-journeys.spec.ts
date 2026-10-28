@@ -954,8 +954,8 @@ test("employee vehicle save, add-another and cancel reset form-local state", asy
   await page.getByLabel("Vehicle registration number *").fill("MH 12 EF 1234");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(1);
-  await expect(page.getByText("KA01AB1234")).toBeVisible();
-  await expect(page.getByText("MH12EF1234")).toBeVisible();
+  await expect(page.getByText("KA01AB1234", { exact: true })).toBeVisible();
+  await expect(page.getByText("MH12EF1234", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Cancel" }).last().click();
   await page.getByRole("button", { name: "Add Employee" }).first().click();
