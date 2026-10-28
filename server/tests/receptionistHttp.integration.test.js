@@ -227,7 +227,7 @@ before(async () => {
     slug text UNIQUE, org_admin_id uuid, subscription_ends_on date
   )`;
   await db`CREATE TABLE "OrganizationSubscriptions" (
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL,
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL, plan_id uuid,
     status text, current_end timestamptz, start_at timestamptz, created_at timestamptz DEFAULT now()
   )`;
   await db`CREATE TABLE "Users" (
@@ -240,7 +240,7 @@ before(async () => {
   await db`ALTER TABLE "Organizations" ADD CONSTRAINT organizations_admin_fk FOREIGN KEY (org_admin_id) REFERENCES "Users"(id)`;
   await db`CREATE TABLE "Employee" (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES "Users"(id), organization_id uuid, department uuid, position text, company text)`;
   await db`CREATE TABLE "Branches" (
-    id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text NOT NULL,
+    id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text NOT NULL, address text,
     is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now()
   )`;
   await db`CREATE TABLE "BranchMemberships" (
