@@ -37,7 +37,6 @@ export default function CreateOrganizationPage() {
         name: "",
         slug: "",
         planId: "",
-        subscriptionEndsOn: "",
         email: "",
         phone: "",
         gstin: "",
@@ -151,18 +150,6 @@ export default function CreateOrganizationPage() {
                 value: p.id,
               }))}
             />
-            <div>
-              <CustomInputField
-                name="subscriptionEndsOn"
-                label="Subscription ends on"
-                type="date"
-                control={control}
-                required={false}
-              />
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                Enter a date to override the plan trial. If the selected plan has trial days, leaving this blank applies that trial automatically.
-              </p>
-            </div>
             <CustomInputField
               name="email"
               label="Organization email"

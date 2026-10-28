@@ -59,7 +59,7 @@ export default function OrganizationsPage() {
     limit: LIMIT,
     search: debouncedSearch.trim(),
     is_active: isActiveParam,
-    plan_id: planFilter || null,
+    plan_type: planFilter || null,
   });
 
   const organizations = data?.organizations ?? [];

@@ -361,7 +361,7 @@ const getAllOrganizations = asyncHandler(async (req, res) => {
     limit = 10,
     search = "",
     is_active,
-    plan_id,
+    plan_type,
   } = req.query;
 
   const data = await getAllOrganizationsService({
@@ -370,7 +370,7 @@ const getAllOrganizations = asyncHandler(async (req, res) => {
     search,
     is_active:
       is_active === undefined ? null : is_active === "true",
-    plan_id: plan_id || null,
+    plan_type: plan_type || null,
   });
 
   sendResponse(res, 201, data, "Organization Data")
@@ -381,8 +381,12 @@ const getPlatformOverview = asyncHandler(async (_req, res) => {
     sendResponse(res, 200, overview, "Platform overview");
 });
 
-const getEnterpriseQuotes = asyncHandler(async (_req, res) => {
-  const requests = await getEnterpriseQuoteRequests();
+const getEnterpriseQuotes = asyncHandler(async (req, res) => {
+  const requests = await getEnterpriseQuoteRequests({
+    page: req.query.page,
+    limit: req.query.limit,
+    search: req.query.search,
+  });
   sendResponse(res, 200, requests, "Enterprise quote requests loaded");
 });
 

@@ -8,7 +8,9 @@ process.env.RAZORPAY_WEBHOOK_SECRET = "test-webhook-secret";
 
 const {
   cancelRazorpaySubscription,
+  cancelRazorpayScheduledSubscriptionChanges,
   createRazorpaySubscription,
+  updateRazorpaySubscription,
   verifyRazorpayWebhookSignature,
   verifySubscriptionCheckoutSignature,
 } = await import("../services/razorpaySubscription.service.js");
@@ -60,6 +62,92 @@ test("cycle-end cancellation asks Razorpay to stop future renewal", async () => 
   assert.equal(request.options.method, "POST");
   assert.deepEqual(request.body, { cancel_at_cycle_end: true });
   assert.equal(result.cancel_at_cycle_end, true);
+});
+
+test("immediate cancellation is sent explicitly when a trial mandate is cancelled", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options, body: JSON.parse(options.body) };
+    return Response.json({ id: "sub_test123", status: "cancelled", cancel_at_cycle_end: false });
+  };
+
+  const result = await cancelRazorpaySubscription("sub_test123", { atCycleEnd: false });
+  assert.equal(request.options.method, "POST");
+  assert.deepEqual(request.body, { cancel_at_cycle_end: false });
+  assert.equal(result.status, "cancelled");
+});
+
+test("scheduled plan changes can be cancelled through Razorpay without a checkout", async () => {
+  let request;
+  globalThis.fetch = async (url, options) => {
+    request = { url, options };
+    return Response.json({ id: "sub_test123", has_scheduled_changes: false });
+  };
+
+  const result = await cancelRazorpayScheduledSubscriptionChanges("sub_test123");
+  assert.equal(request.url, "https://api.razorpay.com/v1/subscriptions/sub_test123/cancel_scheduled_changes");
+  assert.equal(request.options.method, "POST");
+  assert.equal(request.options.body, undefined);
+  assert.equal(result.has_scheduled_changes, false);
+});
+
+test("scheduled plan change cancellation rejects malformed subscription IDs before calling Razorpay", () => {
+  let called = false;
+  globalThis.fetch = async () => {
+    called = true;
+    return Response.json({});
+  };
+
+  assert.throws(
+    () => cancelRazorpayScheduledSubscriptionChanges("pay_not_a_subscription"),
+    /Invalid Razorpay subscription reference/,
+  );
+  assert.equal(called, false);
+});
+
+test("subscription plan updates use Razorpay PATCH scheduling for now and cycle end", async () => {
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options, body: JSON.parse(options.body) });
+    return Response.json({ id: "sub_test123", plan_id: "plan_target123", status: "active" });
+  };
+
+  await updateRazorpaySubscription("sub_test123", {
+    planId: "plan_target123",
+    scheduleChangeAt: "now",
+  });
+  await updateRazorpaySubscription("sub_test123", {
+    planId: "plan_target123",
+    scheduleChangeAt: "cycle_end",
+  });
+
+  assert.equal(requests.length, 2);
+  for (const request of requests) {
+    assert.equal(request.url, "https://api.razorpay.com/v1/subscriptions/sub_test123");
+    assert.equal(request.options.method, "PATCH");
+    assert.equal(request.body.plan_id, "plan_target123");
+    assert.equal(request.body.customer_notify, true);
+  }
+  assert.equal(requests[0].body.schedule_change_at, "now");
+  assert.equal(requests[1].body.schedule_change_at, "cycle_end");
+});
+
+test("subscription update rejects malformed IDs and unsupported schedule values before calling Razorpay", async () => {
+  let called = false;
+  globalThis.fetch = async () => {
+    called = true;
+    return Response.json({});
+  };
+
+  assert.throws(
+    () => updateRazorpaySubscription("not-a-subscription", { planId: "plan_target123" }),
+    /Invalid Razorpay subscription reference/,
+  );
+  assert.throws(
+    () => updateRazorpaySubscription("sub_test123", { planId: "plan_target123", scheduleChangeAt: "later" }),
+    /Subscription changes must be scheduled now or at cycle end/,
+  );
+  assert.equal(called, false);
 });
 
 test("checkout and webhook signatures accept the matching secret and reject tampering", () => {

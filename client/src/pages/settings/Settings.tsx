@@ -11,7 +11,7 @@ import {
   Laptop,
   GitBranch,
 } from "lucide-react";
-import { useMemo, useState, lazy, Suspense } from "react";
+import { useEffect, useMemo, useState, lazy, Suspense } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 
 const Profile = lazy(() => import("./Profile"));
@@ -69,7 +69,9 @@ export default function Settings() {
     if (!isSuperAdmin) {
       const organizationItems: NavItem[] = isOrgAdmin
         ? isBillingOnly
-          ? [{ key: "billing", label: "Billing", icon: CreditCard }]
+          ? [
+              { key: "billing", label: "Billing", icon: CreditCard },
+            ]
           : [
               { key: "organization" as const, label: "Organization", icon: Building2 },
               { key: "branches" as const, label: "Branches & gates", icon: GitBranch },
@@ -145,6 +147,12 @@ export default function Settings() {
         : settingsGroups.find((group) => group.items.length > 0)?.items[0]?.key ?? "profile";
   const [active, setActive] = useState<SectionKey>(initialSection);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
+  useEffect(() => {
+    const requestedSection = searchParams.get("section") as SectionKey | null;
+    if (requestedSection && settingsGroups.some((group) => group.items.some((item) => item.key === requestedSection))) {
+      setActive(requestedSection);
+    }
+  }, [searchParams, settingsGroups]);
   const activeGroup = settingsGroups.find((group) => group.items.some((item) => item.key === active))?.label;
 
   return (

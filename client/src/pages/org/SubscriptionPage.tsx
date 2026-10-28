@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
+import { useNavigate } from "react-router-dom";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import UsageMeter from "@/components/saas/UsageMeter";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { notify as toast } from "@/lib/utils/toasts";
 import {
   useCancelMyOrganizationSubscriptionMutation,
+  useCancelMyOrganizationScheduledPlanChangeMutation,
   useGetMyOrganizationBillingQuery,
   useStartMyOrganizationSubscriptionRenewalMutation,
   useStartMyOrganizationSubscriptionMutation,
@@ -97,13 +99,14 @@ function paymentMethodLabel(method?: string | null) {
 
 type SubscriptionPageProps = {
   embedded?: boolean;
-  view?: "billing" | "usage";
+  view?: "billing" | "upgrade" | "usage";
 };
 
 export default function SubscriptionPage({
   embedded = false,
   view = "billing",
 }: SubscriptionPageProps) {
+  const navigate = useNavigate();
   const dispatch = useDispatch();
   const user = useSelector(selectUser);
   const organizationId = user?.organization_id ?? "";
@@ -122,14 +125,14 @@ export default function SubscriptionPage({
     isError: isBillingError,
     refetch: refetchBilling,
   } = useGetMyOrganizationBillingQuery(undefined, {
-    skip: !organizationId || view !== "billing",
+    skip: !organizationId || view === "usage",
   });
   const {
     data: availablePlans = [],
     isLoading: isPlansLoading,
     isError: isPlansError,
   } = useGetSignupPlansQuery(undefined, {
-    skip: !organizationId || view !== "billing",
+    skip: !organizationId || view === "usage",
   });
 
   const usersUsed = org?.usage?.users.used ?? org?.total_users ?? 0;
@@ -177,6 +180,8 @@ export default function SubscriptionPage({
   });
   const [cancelSubscription, { isLoading: isCancelling }] =
     useCancelMyOrganizationSubscriptionMutation();
+  const [cancelScheduledPlanChange, { isLoading: isCancellingScheduledPlanChange }] =
+    useCancelMyOrganizationScheduledPlanChangeMutation();
   const [startRenewal] = useStartMyOrganizationSubscriptionRenewalMutation();
   const [startSubscription] = useStartMyOrganizationSubscriptionMutation();
   const [verifySubscriptionStart] = useVerifyMyOrganizationSubscriptionStartMutation();
@@ -227,6 +232,17 @@ export default function SubscriptionPage({
     }
   };
 
+  const handleCancelScheduledPlanChange = async () => {
+    try {
+      const result = await cancelScheduledPlanChange().unwrap();
+      await Promise.all([refetchBilling(), refetchOrg()]);
+      toast.success(`The scheduled change to ${result.plan_name} was cancelled. Your current plan will continue.`);
+    } catch (error) {
+      const response = error as { data?: { message?: string } };
+      toast.error(response.data?.message || "Could not cancel the scheduled plan change. Refresh Billing and try again.");
+    }
+  };
+
   const handleRenewSubscription = async () => {
     setIsRenewingSubscription(true);
     try {
@@ -243,7 +259,7 @@ export default function SubscriptionPage({
         key: checkout.key_id,
         subscription_id: checkout.subscription_id,
         name: "Iravya",
-        description: `${checkout.plan_name} organization subscription renewal`,
+        description: `${checkout.plan_name} organization subscription · ${formatBillingAmount(checkout.price * (checkout.currency === "JPY" ? 1 : 100), checkout.currency)} / ${billing?.subscription?.billing_interval === "year" ? "year" : "month"}`,
         prefill: checkout.prefill,
         theme: { color: "#800d3d" },
         handler: async (response: RazorpayCheckoutResponse) => {
@@ -279,8 +295,10 @@ export default function SubscriptionPage({
     if (!org) return;
     setIsStartingSubscription(true);
     try {
+      const checkoutCurrency = billing?.subscription?.currency ?? "INR";
       const checkout = await startSubscription({
         plan_id: planId,
+        currency: checkoutCurrency,
       }).unwrap();
       const loaded = await loadRazorpayCheckout();
       if (!loaded || !window.Razorpay) throw new Error("Could not load Razorpay Checkout. Please try again.");
@@ -290,7 +308,7 @@ export default function SubscriptionPage({
         key: checkout.key_id,
         subscription_id: checkout.subscription_id,
         name: "Iravya",
-        description: `${checkout.plan_name} organization subscription · ${formatBillingAmount(checkout.price * 100)} / ${billingUnit}`,
+        description: `${checkout.plan_name} organization subscription · ${formatBillingAmount(checkout.price * (checkout.currency === "JPY" ? 1 : 100), checkout.currency)} / ${billingUnit}`,
         prefill: checkout.prefill,
         theme: { color: "#800d3d" },
         handler: async (response: RazorpayCheckoutResponse) => {
@@ -696,8 +714,12 @@ export default function SubscriptionPage({
     : billing?.subscription?.current_end;
   const renewalStartDate = renewalStartAt ? formatInvoiceDate(renewalStartAt) : compactSubscriptionEndDate;
   const isBillingView = view === "billing";
+  const isUpgradeView = view === "upgrade";
   const availablePlansForInterval = availablePlans.filter(
-    (plan) => plan.billing_interval === billingIntervalChoice,
+    (plan) => plan.billing_interval === billingIntervalChoice && (
+      plan.requires_quote || plan.type.toLowerCase() === "enterprise" ||
+      plan.currency_prices?.[billing?.subscription?.currency ?? "INR"] != null
+    ),
   );
   const monthlyEnterprisePlan = enterprisePlans.find((plan) => plan.billing_interval === "month");
   const annualEnterprisePlan = enterprisePlans.find((plan) => plan.billing_interval === "year");
@@ -744,18 +766,18 @@ export default function SubscriptionPage({
     <section>
       {!embedded && (
         <AdminSubHeader
-          showBack={!user?.billing_only}
-          to="/org"
-          heading={isBillingView ? "Billing" : "Usage"}
-          subh={isBillingView ? "Manage your subscription and billing details." : "Monitor your plan limits and current usage."}
+          showBack={isUpgradeView || !user?.billing_only}
+          to={isUpgradeView ? "/org/settings?section=billing" : "/org"}
+          heading={isBillingView ? "Billing" : isUpgradeView ? "Upgrade plan" : "Usage"}
+          subh={isBillingView ? "Manage your subscription and billing details." : isUpgradeView ? "Compare plans, limits, and features before changing your package." : "Monitor your plan limits and current usage."}
         />
       )}
 
       {embedded && (
         <div className="mb-5">
-          <h2 className="text-lg font-semibold text-gray-800">{isBillingView ? "Billing" : "Usage"}</h2>
+          <h2 className="text-lg font-semibold text-gray-800">{isBillingView ? "Billing" : isUpgradeView ? "Upgrade plan" : "Usage"}</h2>
           <p className="text-sm text-muted-foreground">
-            {isBillingView ? "Manage your subscription and billing details." : "Monitor your plan limits and current usage."}
+            {isBillingView ? "Manage your subscription and billing details." : isUpgradeView ? "Compare plans, limits, and features before changing your package." : "Monitor your plan limits and current usage."}
           </p>
         </div>
       )}
@@ -763,8 +785,8 @@ export default function SubscriptionPage({
       <div
         className={
           embedded
-            ? `${isBillingView ? "w-full max-w-none" : canStartAssignedSubscription ? "max-w-6xl" : "max-w-3xl"} space-y-5`
-            : `px-4 lg:px-10 py-6 ${isBillingView ? "w-full max-w-none" : canStartAssignedSubscription ? "max-w-6xl" : "max-w-3xl"} mx-auto space-y-5`
+            ? `${isBillingView || isUpgradeView ? "w-full max-w-none" : canStartAssignedSubscription ? "max-w-6xl" : "max-w-3xl"} space-y-5`
+            : `px-4 lg:px-10 py-6 ${isBillingView || isUpgradeView ? "w-full max-w-none" : canStartAssignedSubscription ? "max-w-6xl" : "max-w-3xl"} mx-auto space-y-5`
         }
       >
         {user?.billing_only && (
@@ -778,10 +800,15 @@ export default function SubscriptionPage({
             </div>
           </div>
         )}
-        {isBillingView ? (
+        {isUpgradeView && (
+          <Button type="button" variant="outline" size="sm" onClick={() => navigate("/org/settings?section=billing")}>
+            Back to Billing
+          </Button>
+        )}
+        {isBillingView || isUpgradeView ? (
           <>
             <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+              {!isUpgradeView && <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-semibold text-gray-800">{org.plan_name ?? "Subscription"}</h2>
                   <p className="mt-1 text-sm text-muted-foreground">{org.name}</p>
@@ -814,14 +841,15 @@ export default function SubscriptionPage({
                   )}
                 </div>
                 <Badge variant="outline" className={statusTone}>{statusLabel}</Badge>
-              </div>
+              </div>}
 
-              <div className="rounded-xl border bg-slate-50/70 p-4">
+              <div className={isUpgradeView ? "space-y-4" : "rounded-xl border bg-slate-50/70 p-4"}>
+                {!isUpgradeView && <>
                 <p className="text-sm font-medium text-gray-900">
                   {cancellationScheduledForFuture
                     ? `Your plan is scheduled to end${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the current billing period"}.`
                     : subscriptionAccessHasEnded || cancellationPeriodHasEnded
-                      ? `Your plan ended${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the billing period"}. Choose a plan below to restore access.`
+                      ? `Your plan ended${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the billing period"}. Choose a plan to restore access.`
                     : trialAccessThrough
                       ? `Your plan remains available through ${trialAccessThrough}.`
                     : org.subscription_status
@@ -845,9 +873,35 @@ export default function SubscriptionPage({
                     <p className="mt-1 text-xs leading-relaxed">
                       Your current plan and limits stay in place through {formatInvoiceDate(billing.scheduled_plan_change.effective_at)}. Then {billing.scheduled_plan_change.plan_name} takes effect at {formatBillingAmount(billing.scheduled_plan_change.plan_price * 100)} per {billing.scheduled_plan_change.billing_interval === "year" ? "year" : "month"}.
                     </p>
+                    {billing.scheduled_plan_change.can_cancel ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="mt-3 border-blue-300 bg-white"
+                        disabled={isCancellingScheduledPlanChange}
+                        onClick={() => void handleCancelScheduledPlanChange()}
+                      >
+                        {isCancellingScheduledPlanChange ? "Cancelling change…" : "Keep current plan"}
+                      </Button>
+                    ) : (
+                      <p className="mt-3 text-xs leading-relaxed text-blue-900">
+                        This change uses a replacement subscription. Contact Iravya support before its start date if you need to change it.
+                      </p>
+                    )}
                   </div>
                 )}
-                {user?.role === "admin" && canStartAssignedSubscription && (
+                </>}
+                {!isUpgradeView && user?.role === "admin" && canStartAssignedSubscription && (
+                  <Button
+                    type="button"
+                    className="mt-4 bg-maroon text-white hover:bg-maroon-dark"
+                    onClick={() => navigate("/org/upgrade")}
+                  >
+                    Choose a plan
+                  </Button>
+                )}
+                {isUpgradeView && user?.role === "admin" && canStartAssignedSubscription && (
                   <div className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
                     <div>
                       <h3 className="text-sm font-semibold text-gray-900">Choose a plan</h3>
@@ -881,6 +935,10 @@ export default function SubscriptionPage({
                         {availablePlansForInterval.map((plan) => {
                           const isSelected = selectedPlanId === plan.id;
                           const isQuotePlan = Boolean(plan.requires_quote) || plan.type.toLowerCase() === "enterprise";
+                          const displayCurrency = billing?.subscription?.currency ?? "INR";
+                          const displayPrice = isQuotePlan
+                            ? plan.price
+                            : Number(plan.currency_prices?.[displayCurrency] ?? (displayCurrency === "INR" ? plan.price : Number.NaN));
                           const planFeatures = PLAN_FEATURE_OPTIONS.filter((feature) =>
                             enabledFeatureKeys(plan.features).has(feature.key),
                           );
@@ -932,9 +990,9 @@ export default function SubscriptionPage({
                                   </span>
                                 </span>
                                 <span className="mt-3 flex flex-wrap items-baseline gap-x-1 border-b pb-2">
-                                  <span className="text-lg font-bold tracking-tight text-maroon">{isQuotePlan ? `From ${formatBillingAmount(plan.price * 100)}+` : formatBillingAmount(plan.price * 100)}</span>
+                                  <span className="text-lg font-bold tracking-tight text-maroon">{isQuotePlan ? `From ${formatBillingAmount(plan.price * 100)}+` : formatBillingAmount(displayPrice * (displayCurrency === "JPY" ? 1 : 100), displayCurrency)}</span>
                                   <span className="text-[11px] text-muted-foreground">/ organization / {plan.billing_interval === "year" ? "year" : "month"}</span>
-                                  {plan.list_price != null && plan.list_price > plan.price && (
+                                  {displayCurrency === "INR" && plan.list_price != null && plan.list_price > plan.price && (
                                     <span className="w-full text-[10px] text-muted-foreground"><span className="line-through">{formatBillingAmount(plan.list_price * 100)}</span> regular price per interval</span>
                                   )}
                                 </span>
@@ -1004,76 +1062,85 @@ export default function SubscriptionPage({
                     ) : null}
                   </div>
                 )}
-                {user?.role === "admin" && org.subscription_status &&
+                {!isUpgradeView && user?.role === "admin" && org.subscription_status &&
                   !org.subscription_cancel_at_cycle_end &&
                   !["cancelled", "completed", "expired"].includes(org.subscription_status) && (
                     <Button className="mt-3" variant="outline" size="sm" onClick={() => setCancelDialogOpen(true)}>
                       Cancel auto-renewal
                     </Button>
                   )}
-                {user?.role === "admin" && canRenewScheduledSubscription && (
+                {!isUpgradeView && user?.role === "admin" && canRenewScheduledSubscription && (
                   <Button className="mt-3" size="sm" disabled={isRenewingSubscription} onClick={() => setRenewDialogOpen(true)}>
                     Renew plan
                   </Button>
                 )}
-                {user?.role === "admin" && canUpgradeActiveSubscription && (
-                  <section className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-white p-3 sm:p-4" aria-labelledby="plan-comparison-heading">
+                {!isUpgradeView && user?.role === "admin" && canUpgradeActiveSubscription && (
+                  <Button
+                    type="button"
+                    className="mt-4 bg-maroon text-white hover:bg-maroon-dark"
+                    onClick={() => navigate("/org/upgrade")}
+                  >
+                    Compare plans & upgrade
+                  </Button>
+                )}
+                {isUpgradeView && user?.role === "admin" && canUpgradeActiveSubscription && (
+                  <section className="mt-4 space-y-5" aria-labelledby="plan-comparison-heading">
                     <div>
-                      <h3 id="plan-comparison-heading" className="text-sm font-semibold text-gray-900">Compare plans & upgrade</h3>
-                      <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground">
+                      <h3 id="plan-comparison-heading" className="text-base font-semibold text-gray-900">Compare plans & upgrade</h3>
+                      <p className="mt-1 max-w-3xl text-sm leading-5 text-muted-foreground">
                         Review the limits and features before changing. Choose whether your new package starts after checkout or when your current billing period ends.
                       </p>
                     </div>
-                    <div className="grid items-stretch gap-3 xl:grid-cols-3">
-                      <article className="flex h-full flex-col rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                    <div className="grid items-stretch gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                      <article className="flex h-full flex-col rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <h4 className="text-sm font-semibold text-gray-900">{org.plan_name ?? currentPlan?.name ?? "Current plan"}</h4>
-                            <p className="mt-1 text-[11px] text-muted-foreground">Your current package</p>
+                            <p className="mt-1 text-xs text-muted-foreground">Your current package</p>
                           </div>
                           <Badge variant="outline" className="shrink-0 border-slate-300 bg-white text-slate-700">Current</Badge>
                         </div>
                         <p className="mt-3 border-b pb-2 text-base font-bold text-gray-900">
-                          {formattedPlanPrice ?? "Price unavailable"}<span className="ml-1 text-[11px] font-normal text-muted-foreground">/ organization / {billingInterval}</span>
+                          {formattedPlanPrice ?? "Price unavailable"}<span className="ml-1 text-xs font-normal text-muted-foreground">/ organization / {billingInterval}</span>
                         </p>
-                        <dl className="mt-2 grid grid-cols-2 gap-1.5">
+                        <dl className="mt-3 grid grid-cols-2 gap-2">
                           {[
                             ["Users", usersLimit == null ? "Unlimited" : `Up to ${formatLimit(usersLimit)}`],
                             ["Super admins", adminsLimit == null ? "Unlimited" : formatLimit(adminsLimit)],
                             ["Visitors / month", visitorsLimit == null ? "Unlimited" : `Up to ${formatLimit(visitorsLimit)}`],
                             ["Storage", formatStorage(storageLimitGb)],
                           ].map(([label, value]) => (
-                            <div key={label} className="rounded-md bg-white px-2 py-1.5">
-                              <dt className="text-[9px] leading-3 text-muted-foreground">{label}</dt>
-                              <dd className="mt-0.5 text-[10px] font-semibold leading-4 text-gray-900">{value}</dd>
+                            <div key={label} className="rounded-md bg-white px-3 py-2">
+                              <dt className="text-xs leading-4 text-muted-foreground">{label}</dt>
+                              <dd className="mt-1 text-sm font-semibold leading-5 text-gray-900">{value}</dd>
                             </div>
                           ))}
                         </dl>
                         <div className="mt-3 border-t pt-2">
-                          <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Included features</p>
-                          <ul className="grid grid-cols-2 gap-x-2 gap-y-1">
+                          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Included features</p>
+                          <ul className="grid grid-cols-2 gap-x-3 gap-y-2">
                             {includedFeatures.map((feature) => (
-                              <li key={feature.key} className="flex items-start gap-1 text-[10px] leading-3.5 text-gray-800">
-                                <Check className="mt-0.5 size-2.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />{feature.label}
+                              <li key={feature.key} className="flex items-start gap-1.5 text-xs leading-5 text-gray-800">
+                                <Check className="mt-1 size-3.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />{feature.label}
                               </li>
                             ))}
-                            {includedFeatures.length === 0 && <li className="col-span-2 text-[10px] text-muted-foreground">No features listed</li>}
+                            {includedFeatures.length === 0 && <li className="col-span-2 text-xs text-muted-foreground">No features listed</li>}
                           </ul>
                         </div>
                       </article>
 
                       {selectedUpgradePlan && (
-                        <article className="flex h-full flex-col rounded-xl border border-maroon/40 bg-white p-3 shadow-sm ring-1 ring-maroon/10">
+                        <article className="flex h-full flex-col rounded-xl border border-maroon/40 bg-white p-4 shadow-sm ring-1 ring-maroon/10 sm:p-5">
                           <div className="flex items-start justify-between gap-2">
                             <div>
                               <h4 className="text-sm font-semibold text-gray-900">{selectedUpgradePlan.name}</h4>
-                              <p className="mt-1 text-[11px] text-muted-foreground">More capacity for a growing team</p>
+                              <p className="mt-1 text-xs text-muted-foreground">More capacity for a growing team</p>
                             </div>
                             <Badge className="shrink-0 bg-maroon text-white">Upgrade</Badge>
                           </div>
                           <div className="mt-3 flex flex-wrap items-baseline gap-x-1 border-b pb-2">
-                            <span className="text-base font-bold text-maroon">{formatBillingAmount(selectedUpgradePlan.price * 100)}</span>
-                            <span className="text-[10px] text-muted-foreground">/ organization / {selectedUpgradePlan.billing_interval === "year" ? "year" : "month"}</span>
+                            <span className="text-lg font-bold text-maroon">{formatBillingAmount(selectedUpgradePlan.price * 100)}</span>
+                            <span className="text-xs text-muted-foreground">/ organization / {selectedUpgradePlan.billing_interval === "year" ? "year" : "month"}</span>
                           </div>
                           {upgradeIntervalPlans.length > 1 && (
                             <div className="mt-2 flex gap-1.5" aria-label="Choose Business billing interval">
@@ -1087,72 +1154,78 @@ export default function SubscriptionPage({
                                   }}
                                   disabled={isChangingPlan}
                                   aria-pressed={plan.id === selectedUpgradePlan.id}
-                                  className={`rounded-md border px-2 py-1 text-[10px] font-medium ${plan.id === selectedUpgradePlan.id ? "border-maroon bg-rose-50 text-maroon" : "border-slate-200 text-gray-700 hover:border-maroon/50"}`}
+                                  className={`rounded-md border px-3 py-2 text-xs font-medium ${plan.id === selectedUpgradePlan.id ? "border-maroon bg-rose-50 text-maroon" : "border-slate-200 text-gray-700 hover:border-maroon/50"}`}
                                 >
                                   {plan.billing_interval === "year" ? "Annual" : "Monthly"} · {formatBillingAmount(plan.price * 100)}
                                 </button>
                               ))}
                             </div>
                           )}
-                          <dl className="mt-2 grid grid-cols-2 gap-1.5">
+                          <dl className="mt-3 grid grid-cols-2 gap-2">
                             {[
                               ["Users", selectedUpgradePlan.no_of_users == null ? "Unlimited" : `Up to ${formatLimit(selectedUpgradePlan.no_of_users)}`],
                               ["Super admins", selectedUpgradePlan.no_of_admins == null ? "Unlimited" : formatLimit(selectedUpgradePlan.no_of_admins)],
                               ["Visitors / month", selectedUpgradePlan.no_of_visitors == null ? "Unlimited" : `Up to ${formatLimit(selectedUpgradePlan.no_of_visitors)}`],
                               ["Storage", selectedUpgradePlan.storage_gb == null ? "Customized" : formatStorage(selectedUpgradePlan.storage_gb)],
                             ].map(([label, value]) => (
-                              <div key={label} className="rounded-md bg-slate-50 px-2 py-1.5">
-                                <dt className="text-[9px] leading-3 text-muted-foreground">{label}</dt>
-                                <dd className="mt-0.5 text-[10px] font-semibold leading-4 text-gray-900">{value}</dd>
+                              <div key={label} className="rounded-md bg-slate-50 px-3 py-2">
+                                <dt className="text-xs leading-4 text-muted-foreground">{label}</dt>
+                                <dd className="mt-1 text-sm font-semibold leading-5 text-gray-900">{value}</dd>
                               </div>
                             ))}
                           </dl>
-                          <div className="mt-3 border-t pt-2">
-                            <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Included features</p>
-                            <ul className="grid grid-cols-2 gap-x-2 gap-y-1">
+                          <div className="mt-3 border-t pt-3">
+                            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Included features</p>
+                            <ul className="grid grid-cols-2 gap-x-3 gap-y-2">
                               {PLAN_FEATURE_OPTIONS.filter((feature) => enabledFeatureKeys(selectedUpgradePlan.features).has(feature.key)).map((feature) => (
-                                <li key={feature.key} className="flex items-start gap-1 text-[10px] leading-3.5 text-gray-800">
-                                  <Check className="mt-0.5 size-2.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />{feature.label}
+                                <li key={feature.key} className="flex items-start gap-1.5 text-xs leading-5 text-gray-800">
+                                  <Check className="mt-1 size-3.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />{feature.label}
                                 </li>
                               ))}
                             </ul>
                           </div>
-                          <fieldset className="mt-3 space-y-1.5 border-t pt-2">
-                            <legend className="mb-1 text-[10px] font-semibold text-gray-800">When should the upgrade start?</legend>
-                            <label className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 ${upgradeMode === "now" ? "border-maroon bg-rose-50" : "border-slate-200 hover:border-slate-300"}`}>
-                              <input type="radio" name="upgrade-mode" value="now" checked={upgradeMode === "now"} onChange={() => setUpgradeMode("now")} disabled={isChangingPlan || !selectedUpgradeIntervalMatches} className="mt-0.5 accent-[#800d3d]" />
-                              <span><span className="block text-[10px] font-semibold text-gray-900">Upgrade now</span><span className="mt-0.5 block text-[10px] leading-4 text-muted-foreground">For saved cards, VisitMI asks Razorpay to update your existing subscription and apply the prorated adjustment without another authorization checkout. If Razorpay rejects that update, your current plan stays active and VisitMI won’t silently start a replacement subscription. Other payment methods may require a new authorization.</span></span>
-                            </label>
-                            <label className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 ${upgradeMode === "renewal" ? "border-maroon bg-rose-50" : "border-slate-200 hover:border-slate-300"}`}>
-                              <input type="radio" name="upgrade-mode" value="renewal" checked={upgradeMode === "renewal"} onChange={() => setUpgradeMode("renewal")} disabled={isChangingPlan} className="mt-0.5 accent-[#800d3d]" />
-                              <span><span className="block text-[10px] font-semibold text-gray-900">At renewal</span><span className="mt-0.5 block text-[10px] leading-4 text-muted-foreground">Keep today’s limits and features through {compactSubscriptionEndDate ?? "the current period end"}. VisitMI schedules the change on the existing subscription for saved cards. If Razorpay rejects it, the current plan stays active; payment methods that cannot be updated in place may need a replacement subscription.</span></span>
-                            </label>
-                          </fieldset>
-                          {!selectedUpgradeIntervalMatches && (
-                            <p className="mt-2 text-[10px] leading-4 text-amber-800">Changing monthly or annual billing takes effect at renewal.</p>
-                          )}
-                          {upgradeMode === "now" && selectedUpgradeIntervalMatches && (
-                            <p className="mt-2 rounded-md bg-slate-50 px-2 py-1.5 text-[10px] leading-4 text-gray-700">
-                              VisitMI tries to update your existing card subscription first. A successful update uses your existing mandate and does not open another ₹5 authorization checkout. If Razorpay rejects an in-place card update, VisitMI stops and keeps your current plan active.
-                            </p>
-                          )}
-                          {upgradeMode === "renewal" && (
-                            <p className="mt-2 rounded-md bg-slate-50 px-2 py-1.5 text-[10px] leading-4 text-gray-700">
-                              No prorated upgrade charge is collected today. VisitMI schedules the change on your existing card subscription without another authorization. If Razorpay rejects the update, your current plan stays active. The new {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} plan starts on {compactSubscriptionEndDate ?? "your renewal date"}.
-                            </p>
-                          )}
-                          <Button
-                            className="mt-3 h-9 w-full bg-maroon text-xs text-white hover:bg-maroon-dark"
-                            disabled={isChangingPlan || isPlansLoading || (upgradeMode === "now" && !selectedUpgradeIntervalMatches)}
-                            onClick={() => void handleStartPlanUpgrade(selectedUpgradePlan.id)}
-                          >
-                            {isChangingPlan && <Loader2 className="mr-2 size-4 animate-spin" />}
-                            {isChangingPlan ? "Preparing secure checkout…" : `Continue with ${selectedUpgradePlan.name}`}
-                          </Button>
+                          <section className="mt-4 space-y-3 border-t pt-4" aria-labelledby="upgrade-timing-heading">
+                            <div>
+                              <h5 id="upgrade-timing-heading" className="text-sm font-semibold text-gray-900">When should {selectedUpgradePlan.name} begin?</h5>
+                              <p className="mt-1 text-xs leading-4 text-muted-foreground">Choose when the new plan’s limits and features should take effect.</p>
+                            </div>
+                            <fieldset className="space-y-2">
+                              <legend className="sr-only">When should the upgrade start?</legend>
+                              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:border-slate-300 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
+                                <input type="radio" name="upgrade-mode" value="now" checked={upgradeMode === "now"} onChange={() => setUpgradeMode("now")} disabled={isChangingPlan || !selectedUpgradeIntervalMatches} className="mt-1 accent-[#800d3d]" />
+                                <span>
+                                  <span className="block text-sm font-semibold text-gray-900">Upgrade now</span>
+                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required.</span>
+                                </span>
+                              </label>
+                              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:border-slate-300 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
+                                <input type="radio" name="upgrade-mode" value="renewal" checked={upgradeMode === "renewal"} onChange={() => setUpgradeMode("renewal")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />
+                                <span>
+                                  <span className="block text-sm font-semibold text-gray-900">At renewal</span>
+                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">Keep today’s limits and features through {compactSubscriptionEndDate ?? "the current period end"}. When Razorpay supports an in-place scheduled change for your payment method, VisitMI schedules it on the existing subscription. Otherwise, a replacement subscription may require a new authorization.</span>
+                                </span>
+                              </label>
+                            </fieldset>
+                            {!selectedUpgradeIntervalMatches && <p className="text-xs leading-4 text-amber-800">Changing monthly or annual billing takes effect at renewal.</p>}
+                            {upgradeMode === "now" && selectedUpgradeIntervalMatches && (
+                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">A successful update uses your existing card mandate without another ₹5 authorization checkout. If Razorpay rejects an in-place update, your current plan stays active.</p>
+                            )}
+                            {upgradeMode === "renewal" && (
+                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">No prorated charge is collected today. The new {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} plan starts on {compactSubscriptionEndDate ?? "your renewal date"}.</p>
+                            )}
+                            <Button
+                              className="h-10 w-full bg-maroon text-sm text-white hover:bg-maroon-dark"
+                              disabled={isChangingPlan || isPlansLoading || (upgradeMode === "now" && !selectedUpgradeIntervalMatches)}
+                              onClick={() => void handleStartPlanUpgrade(selectedUpgradePlan.id)}
+                            >
+                              {isChangingPlan && <Loader2 className="mr-2 size-4 animate-spin" />}
+                              {isChangingPlan ? "Preparing secure checkout…" : "Continue with " + selectedUpgradePlan.name}
+                            </Button>
+                          </section>
                         </article>
                       )}
 
-                      <article className="flex h-full flex-col rounded-xl border border-amber-200 bg-amber-50/40 p-3">
+                      <article className="flex h-full flex-col rounded-xl border border-amber-200 bg-amber-50/40 p-4 sm:p-5">
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <h4 className="text-sm font-semibold text-gray-900">Enterprise</h4>
@@ -1160,42 +1233,42 @@ export default function SubscriptionPage({
                           </div>
                           <Badge variant="outline" className="shrink-0 border-amber-300 bg-white text-amber-800">Custom quote</Badge>
                         </div>
-                        <p className="mt-3 border-b pb-2 text-base font-bold text-maroon">
+                          <p className="mt-3 border-b pb-3 text-lg font-bold text-maroon">
                           {monthlyEnterprisePlan && annualEnterprisePlan
                             ? `From ${formatBillingAmount(monthlyEnterprisePlan.price * 100)}+ / month · ${formatBillingAmount(annualEnterprisePlan.price * 100)}+ / year`
                             : enterprisePlan ? `From ${formatBillingAmount(enterprisePlan.price * 100)}+ / ${enterprisePlan.billing_interval === "year" ? "year" : "month"}` : "Custom pricing"}
                         </p>
-                        <dl className="mt-2 grid grid-cols-2 gap-1.5">
+                        <dl className="mt-3 grid grid-cols-2 gap-2">
                           {[
                             ["Users", "Customized"],
                             ["Super admins", "Customized"],
                             ["Visitors / month", "Unlimited"],
                             ["Storage", "Customized"],
                           ].map(([label, value]) => (
-                            <div key={label} className="rounded-md bg-white px-2 py-1.5">
-                              <dt className="text-[9px] leading-3 text-muted-foreground">{label}</dt>
-                              <dd className="mt-0.5 text-[10px] font-semibold leading-4 text-gray-900">{value}</dd>
+                            <div key={label} className="rounded-md bg-white px-3 py-2">
+                              <dt className="text-xs leading-4 text-muted-foreground">{label}</dt>
+                              <dd className="mt-1 text-sm font-semibold leading-5 text-gray-900">{value}</dd>
                             </div>
                           ))}
                         </dl>
-                        <div className="mt-3 border-t pt-2">
-                          <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Included features</p>
-                          <ul className="grid grid-cols-2 gap-x-2 gap-y-1">
+                        <div className="mt-3 border-t pt-3">
+                          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Included features</p>
+                          <ul className="grid grid-cols-2 gap-x-3 gap-y-2">
                             {(enterprisePlan
                               ? PLAN_FEATURE_OPTIONS.filter((feature) => enabledFeatureKeys(enterprisePlan.features).has(feature.key))
                               : PLAN_FEATURE_OPTIONS.filter((feature) => feature.key !== "basic_visitor_reports")
                             ).map((feature) => (
-                              <li key={feature.key} className="flex items-start gap-1 text-[10px] leading-3.5 text-gray-800">
-                                <Check className="mt-0.5 size-2.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />{feature.label}
+                              <li key={feature.key} className="flex items-start gap-1.5 text-xs leading-5 text-gray-800">
+                                <Check className="mt-1 size-3.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />{feature.label}
                               </li>
                             ))}
-                            <li className="flex items-start gap-1 text-[10px] leading-3.5 text-gray-800"><Check className="mt-0.5 size-2.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />Customized secure storage</li>
+                            <li className="flex items-start gap-1.5 text-xs leading-5 text-gray-800"><Check className="mt-1 size-3.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />Customized secure storage</li>
                           </ul>
                         </div>
-                        <p className="mt-auto pt-3 text-[10px] leading-4 text-muted-foreground">Final price and limits are agreed with the VisitMI team before subscription.</p>
+                        <p className="mt-auto pt-4 text-xs leading-5 text-muted-foreground">Final price and limits are agreed with the VisitMI team before subscription.</p>
                         <Button
                           type="button"
-                          className="mt-2 h-9 w-full bg-maroon text-xs font-semibold text-white shadow-sm hover:bg-maroon-dark"
+                          className="mt-3 h-10 w-full bg-maroon text-sm font-semibold text-white shadow-sm hover:bg-maroon-dark"
                           onClick={() => setEnterpriseQuoteOpen(true)}
                         >
                           Request Enterprise quote
@@ -1205,12 +1278,17 @@ export default function SubscriptionPage({
                     {isPlansError && <p role="alert" className="text-xs text-amber-800">Could not load all plan details. Refresh Billing and try again.</p>}
                   </section>
                 )}
-                {user?.role === "admin" && !canStartAssignedSubscription && !canUpgradeActiveSubscription && (
+                {isUpgradeView && user?.role === "admin" && !canStartAssignedSubscription && !canUpgradeActiveSubscription && (
+                  <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm leading-5 text-gray-700">
+                    Plan changes aren’t available right now. Check your subscription status in Billing, or request an Enterprise quote from your platform team.
+                  </div>
+                )}
+                {!isUpgradeView && user?.role === "admin" && !canStartAssignedSubscription && !canUpgradeActiveSubscription && (
                   <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
                     Your current plan change is already scheduled or your billing period has ended. You can choose a public Basic or Business plan from Billing after access ends, or request a custom Enterprise quote at any time.
                   </p>
                 )}
-                {user?.role === "admin" && !canUpgradeActiveSubscription && (
+                {!isUpgradeView && user?.role === "admin" && !canUpgradeActiveSubscription && (
                   <Button className="mt-3 bg-maroon text-white hover:bg-maroon-dark" size="sm" onClick={() => setEnterpriseQuoteOpen(true)}>
                     Request Enterprise quote
                   </Button>
@@ -1218,6 +1296,7 @@ export default function SubscriptionPage({
               </div>
             </div>
 
+            {!isUpgradeView && <>
             <div className="bg-white border rounded-2xl p-4 lg:p-5">
               <h3 className="font-semibold text-gray-800">Transaction history</h3>
               {isBillingLoading ? (
@@ -1358,6 +1437,7 @@ export default function SubscriptionPage({
                 </p>
               )}
             </div>
+            </>}
           </>
         ) : (
           <>
@@ -1418,7 +1498,17 @@ export default function SubscriptionPage({
         </div>
 
         <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-3">
-          <h3 className="font-semibold text-gray-800">Current usage</h3>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-semibold text-gray-800">Current usage</h3>
+              <p className="mt-1 text-xs text-muted-foreground">See how your organization is using its plan limits.</p>
+            </div>
+            {user?.role === "admin" && !user?.billing_only && (
+              <Button type="button" size="sm" className="bg-maroon text-white hover:bg-maroon-dark" onClick={() => navigate("/org/upgrade")}>
+                Upgrade plan
+              </Button>
+            )}
+          </div>
           <UsageMeter label="Users" used={usersUsed} limit={usersLimit} />
           <UsageMeter label="Admins" used={adminsUsed} limit={adminsLimit} />
           <UsageMeter

@@ -177,13 +177,16 @@ export default function EditPlanPage() {
       <div className="mx-auto mt-4 max-w-3xl px-4 lg:px-10">
         {plan.razorpay_plan_id ? (
           <p className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-            Razorpay plan linked: <span className="font-mono">{plan.razorpay_plan_id}</span>. Razorpay plan definitions cannot be edited; changing the name, price, or billing interval creates a new Razorpay plan for future subscriptions. Existing subscriptions keep their current billing amount until moved to a new subscription.
+            Razorpay plan linked: <span className="font-mono">{plan.razorpay_plan_id}</span>. Razorpay plan definitions are immutable. Changing this plan’s name, organization price, or billing interval creates a new Razorpay plan ID for future checkouts; changing a currency price can also create a new ID for that currency. Existing subscriptions stay on their current Razorpay plan and price until separately migrated.
           </p>
         ) : (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            This plan is not linked to Razorpay yet. Save it to create a Razorpay billing plan at the current organization price before offering it at checkout. Existing subscriptions continue using their current Razorpay billing plan.
+            This plan is not linked to Razorpay yet. Saving it creates a Razorpay billing plan at the current organization price before checkout.
           </p>
         )}
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          Editing keeps this as the same VisitMI plan entry. Limit and feature changes affect organizations currently assigned to it. A new Razorpay plan ID does not add another option to the organization plan selector or duplicate its Basic, Business, or Enterprise filter. Use <span className="font-semibold">Create plan</span> when you intend to add a separate selectable plan.
+        </p>
       </div>
       <EditPlanForm key={plan.id} plan={plan} />
     </section>

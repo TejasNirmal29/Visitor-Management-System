@@ -23,14 +23,31 @@ const protect = asyncHandler(async (req, res, next) => {
                (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
                (
                  u.organization_id IS NOT NULL
-                 AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on < CURRENT_DATE)
+                 AND (
+                   (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE)
+                   OR p.id IS NULL
+                   OR p.is_active IS FALSE
+                   OR (o.subscription_ends_on IS NULL AND p.is_public IS FALSE)
+                   OR EXISTS (
+                     SELECT 1 FROM "OrganizationSubscriptions" history
+                     WHERE history.organization_id = o.id
+                   )
+                 )
                  AND NOT EXISTS (
                    SELECT 1 FROM "OrganizationSubscriptions" os
                    WHERE os.organization_id = o.id
-                     AND os.status IN ('authenticated', 'active')
                      AND (
-                       os.current_end >= now()
-                       OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
+                       (os.status IN ('authenticated', 'active', 'pending', 'halted') AND (
+                         os.current_end >= now()
+                         OR (os.current_end IS NULL
+                           AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE)
+                           AND (os.start_at IS NULL OR os.start_at <= os.created_at + interval '60 seconds'
+                             OR o.subscription_ends_on >= CURRENT_DATE))
+                       ))
+                       OR (os.status IN ('cancelled', 'completed', 'expired') AND (
+                         os.current_end >= now()
+                         OR (os.current_end IS NULL AND o.subscription_ends_on >= CURRENT_DATE)
+                       ))
                      )
                  )
                ) AS billing_only,
@@ -74,7 +91,7 @@ const protect = asyncHandler(async (req, res, next) => {
       AND last_seen_at < now() - interval '5 minutes'
   `;
 
-  if (users[0].organization_id && (!users[0].organization_is_active || !users[0].plan_is_active)) {
+  if (users[0].organization_id && !users[0].organization_is_active) {
     throw new ApiError(403, "Organization access is unavailable");
   }
   const isBillingSetupRequest = users[0].role === "admin" && (
@@ -151,7 +168,7 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
   if (!user) return next();
   if (Number(decoded.sessionVersion ?? 0) !== Number(user.session_version ?? 0)) return next();
   if (!decoded.sessionId || !user.session_active) return next();
-  if (user.organization_id && (!user.organization_is_active || !user.plan_is_active)) {
+  if (user.organization_id && !user.organization_is_active) {
     return next();
   }
   if (user.subscription_expired) {

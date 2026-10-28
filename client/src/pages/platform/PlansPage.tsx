@@ -4,6 +4,7 @@ import PlanFilters from "@/components/saas/PlanFilters";
 import PlansTable from "@/components/saas/PlansTable";
 import { useGetEnterpriseQuotesQuery, useUpdateEnterpriseQuoteStatusMutation } from "@/lib/features/platform/platformApi";
 import { notify } from "@/lib/utils/toasts";
+import { Button } from "@/components/ui/button";
 import {
   useGetPlansPaginatedQuery,
   useUpdatePlanMutation,
@@ -19,12 +20,34 @@ const LIMIT = 10;
 
 export default function PlansPage() {
   const [updatePlan] = useUpdatePlanMutation();
-  const { data: enterpriseQuotes = [], isLoading: quotesLoading } = useGetEnterpriseQuotesQuery();
   const [updateQuoteStatus] = useUpdateEnterpriseQuoteStatusMutation();
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [columnFilters, setColumnFilters] = useState<ColumnFilter[]>([]);
+  const [quotesPage, setQuotesPage] = useState(1);
+  const [quoteSearchInput, setQuoteSearchInput] = useState("");
+  const [debouncedQuoteSearch, setDebouncedQuoteSearch] = useState("");
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedQuoteSearch(quoteSearchInput);
+      setQuotesPage(1);
+    }, 350);
+    return () => clearTimeout(handler);
+  }, [quoteSearchInput]);
+
+  const {
+    data: quoteData,
+    isLoading: quotesLoading,
+    isFetching: quotesFetching,
+  } = useGetEnterpriseQuotesQuery({
+    page: quotesPage,
+    limit: LIMIT,
+    search: debouncedQuoteSearch.trim(),
+  });
+  const enterpriseQuotes = quoteData?.requests ?? [];
+  const quoteTotalPages = Math.max(1, quoteData?.pagination.total_pages ?? 1);
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -111,9 +134,28 @@ export default function PlansPage() {
           <h2 className="text-base font-semibold text-gray-900">Enterprise quote requests</h2>
           <p className="mt-1 text-xs text-muted-foreground">Review requested limits, agree on a price, then create a private custom plan and assign it to the organization. No price is calculated from these requested limits.</p>
         </div>
+        <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <label htmlFor="enterprise-quote-search" className="sr-only">Search Enterprise quote requests</label>
+          <input
+            id="enterprise-quote-search"
+            type="search"
+            value={quoteSearchInput}
+            onChange={(event) => setQuoteSearchInput(event.target.value)}
+            placeholder="Search organization, contact, status, or requirements"
+            className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-maroon focus:ring-2 focus:ring-maroon/20 sm:max-w-md"
+          />
+          <p className="text-xs text-muted-foreground" aria-live="polite">
+            {quotesFetching && !quotesLoading
+              ? "Updating requests…"
+              : (quoteData?.pagination.total ?? 0) + " requests"}
+          </p>
+        </div>
         {quotesLoading ? <p className="rounded-xl border bg-white p-4 text-sm text-muted-foreground">Loading requests…</p> : enterpriseQuotes.length === 0 ? (
-          <p className="rounded-xl border bg-white p-4 text-sm text-muted-foreground">No Enterprise quote requests yet.</p>
+          <p className="rounded-xl border bg-white p-4 text-sm text-muted-foreground">
+            {debouncedQuoteSearch.trim() ? "No quote requests match your search." : "No Enterprise quote requests yet."}
+          </p>
         ) : (
+          <>
           <div className="overflow-x-auto rounded-xl border bg-white">
             <table className="w-full min-w-[900px] text-left text-sm">
               <thead className="bg-slate-50 text-xs text-slate-600"><tr>
@@ -142,6 +184,30 @@ export default function PlansPage() {
               </tbody>
             </table>
           </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-medium text-slate-600">Page {quotesPage} of {quoteTotalPages}</p>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={quotesPage <= 1 || quotesFetching}
+                onClick={() => setQuotesPage((current) => Math.max(1, current - 1))}
+              >
+                Previous
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={quotesPage >= quoteTotalPages || quotesFetching}
+                onClick={() => setQuotesPage((current) => Math.min(quoteTotalPages, current + 1))}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+          </>
         )}
       </section>
     </section>

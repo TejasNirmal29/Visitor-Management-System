@@ -151,6 +151,16 @@ export type EnterpriseQuoteRequest = {
   created_at: string;
 };
 
+export type EnterpriseQuoteRequestsResult = {
+  requests: EnterpriseQuoteRequest[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    total_pages: number;
+  };
+};
+
 export type ApiOrganizationUsageBucket = {
   used: number;
   limit: number | null;
@@ -172,6 +182,7 @@ export type ApiOrganization = {
   pincode?: string | null;
   plan_id: string;
   plan_name?: string | null;
+  plan_type?: string | null;
   is_active: boolean;
   subscription_ends_on?: string | null;
   subscription_status?: string | null;
@@ -262,6 +273,7 @@ export type ApiOrganizationBilling = {
     plan_price: number;
     billing_interval: "month" | "year";
     effective_at: number;
+    can_cancel: boolean;
   };
   transactions: Array<{
     id: string;
@@ -364,6 +376,7 @@ export type ApiOrganizationRow = {
   storage_used: number | string;
   plan_id: string;
   plan_name?: string | null;
+  plan_type?: string | null;
   no_of_users?: number | null;
   no_of_branches?: number | null;
   no_of_visitors?: number | null;
@@ -397,7 +410,7 @@ export type GetOrganizationsQueryParams = {
   limit?: number;
   search?: string;
   is_active?: boolean | null;
-  plan_id?: string | null;
+  plan_type?: string | null;
 };
 
 export type GetOrganizationsPaginatedResult = {
@@ -607,7 +620,7 @@ function buildOrganizationsQueryParams({
   limit = 10,
   search = "",
   is_active = null,
-  plan_id = null,
+  plan_type = null,
 }: GetOrganizationsQueryParams) {
   const params: Record<string, string | number> = {
     page: Math.max(1, page),
@@ -623,8 +636,8 @@ function buildOrganizationsQueryParams({
     params.is_active = is_active ? "true" : "false";
   }
 
-  if (plan_id) {
-    params.plan_id = plan_id;
+  if (plan_type) {
+    params.plan_type = plan_type;
   }
 
   return params;
@@ -650,6 +663,7 @@ export function mapApiOrganizationToFrontend(
     gstin: "",
     plan_id: row.plan_id,
     plan_name: row.plan_name || "",
+    plan_type: row.plan_type ?? "",
     no_of_branches: row.no_of_branches ?? null,
     is_active: row.is_active ?? true,
     extra_users: 0,
@@ -891,9 +905,15 @@ export const platformApi = api.injectEndpoints({
       ],
     }),
 
-    getEnterpriseQuotes: builder.query<EnterpriseQuoteRequest[], void>({
-      query: () => ({ url: "/api/v1/super-admin/enterprise-quotes" }),
-      transformResponse: (response: { data: EnterpriseQuoteRequest[] }) => response.data,
+    getEnterpriseQuotes: builder.query<
+      EnterpriseQuoteRequestsResult,
+      { page?: number; limit?: number; search?: string }
+    >({
+      query: ({ page = 1, limit = 10, search = "" }) => ({
+        url: "/api/v1/super-admin/enterprise-quotes",
+        params: { page, limit, ...(search.trim() ? { search: search.trim() } : {}) },
+      }),
+      transformResponse: (response: { data: EnterpriseQuoteRequestsResult }) => response.data,
       providesTags: ["Plans"],
       extraOptions: { skipToast: true },
     }),
@@ -959,15 +979,23 @@ export const platformApi = api.injectEndpoints({
       invalidatesTags: ["Organizations"],
     }),
 
+    cancelMyOrganizationScheduledPlanChange: builder.mutation<
+      { cancelled: boolean; plan_name: string },
+      void
+    >({
+      query: () => ({ url: "/api/v1/admin/my-organization/subscription/upgrade/cancel-scheduled", method: "POST" }),
+      invalidatesTags: ["Organizations"],
+    }),
+
     startMyOrganizationSubscription: builder.mutation<{
       start_id: string; subscription_id: string; key_id: string;
-      plan_name: string; price: number; billing_interval: "month" | "year";
+      plan_name: string; price: number; currency: string; billing_interval: "month" | "year";
       trial_days: number; prefill: { name: string; email: string; contact: string };
-    }, { plan_id?: string }>({
+    }, { plan_id?: string; currency?: string }>({
       query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/start", method: "POST", body }),
       transformResponse: (response: { data: {
         start_id: string; subscription_id: string; key_id: string;
-        plan_name: string; price: number; billing_interval: "month" | "year";
+        plan_name: string; price: number; currency: string; billing_interval: "month" | "year";
         trial_days: number; prefill: { name: string; email: string; contact: string };
       } }) => response.data,
     }),
@@ -986,6 +1014,8 @@ export const platformApi = api.injectEndpoints({
       key_id: string;
       plan_name: string;
       organization_name: string;
+      currency: string;
+      price: number;
       quantity: number;
       start_at: number;
       prefill: { name: string; email: string; contact: string };
@@ -997,6 +1027,8 @@ export const platformApi = api.injectEndpoints({
         key_id: string;
         plan_name: string;
         organization_name: string;
+        currency: string;
+        price: number;
         quantity: number;
         start_at: number;
         prefill: { name: string; email: string; contact: string };
@@ -1175,6 +1207,7 @@ export const {
   useUpdateOrganizationMutation,
   useUpdateMyOrganizationMutation,
   useCancelMyOrganizationSubscriptionMutation,
+  useCancelMyOrganizationScheduledPlanChangeMutation,
   useStartMyOrganizationSubscriptionMutation,
   useVerifyMyOrganizationSubscriptionStartMutation,
   useStartMyOrganizationSubscriptionRenewalMutation,

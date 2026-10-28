@@ -48,6 +48,7 @@ import {
   abortOrganizationPlanUpgrade,
   verifyOrganizationSubscriptionRenewal,
     verifyOrganizationPaymentMethodUpdate,
+    cancelOrganizationScheduledPlanChange,
 } from "../services/saasSignup.service.js";
 
 const parseExcel = (buffer) => {
@@ -552,13 +553,18 @@ const cancelMyOrganizationSubscription = asyncHandler(async (req, res) => {
         : "Subscription will end after the current billing period");
 });
 
+const cancelMyOrganizationScheduledPlanChange = asyncHandler(async (req, res) => {
+    const result = await cancelOrganizationScheduledPlanChange(req.user.organization_id);
+    sendResponse(res, 200, result, "Scheduled plan change cancelled");
+});
+
 const startMyOrganizationSubscriptionRenewal = asyncHandler(async (req, res) => {
     const checkout = await startOrganizationSubscriptionRenewal(req.user.organization_id);
     sendResponse(res, 200, checkout, "Renewal checkout started");
 });
 
 const startMyOrganizationSubscription = asyncHandler(async (req, res) => {
-    const checkout = await startOrganizationSubscription(req.user.organization_id, req.body?.plan_id);
+    const checkout = await startOrganizationSubscription(req.user.organization_id, req.body?.plan_id, req.body?.currency);
     sendResponse(res, 200, checkout, "Subscription checkout started");
 });
 
@@ -816,6 +822,7 @@ export {
     getALLEmployees,
     getMyOrganization,
     cancelMyOrganizationSubscription,
+    cancelMyOrganizationScheduledPlanChange,
     startMyOrganizationSubscriptionRenewal,
     startMyOrganizationSubscription,
     verifyMyOrganizationSubscriptionStart,

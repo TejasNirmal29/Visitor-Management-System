@@ -1,4 +1,5 @@
 import sql from "../db/database.js";
+import { enqueueSubscriptionEmail } from "./subscriptionEmail.service.js";
 
 const emitCreated = async (userId, notification) => {
   try {
@@ -98,7 +99,18 @@ export const notifyOrganizationPlanAlerts = async () => {
   const organizations = await sql`
     SELECT o.id, o.name, o.plan_id, o.subscription_ends_on::text AS subscription_ends_on,
            (o.subscription_ends_on - CURRENT_DATE)::int AS subscription_days_remaining,
-           p.name AS plan_name, p.no_of_users, p.no_of_admins,
+           p.name AS plan_name, p.trial_days, p.no_of_users, p.no_of_admins,
+           EXISTS (
+             SELECT 1 FROM "OrganizationSubscriptions" os
+             WHERE os.organization_id = o.id
+               AND os.status IN ('authenticated', 'active')
+               AND os.start_at > now()
+               AND p.trial_days > 0
+           ) AS is_trialing,
+           EXISTS (
+             SELECT 1 FROM "OrganizationSubscriptions" os
+             WHERE os.organization_id = o.id AND os.cancel_at_cycle_end IS TRUE
+           ) AS is_scheduled_to_end,
            p.no_of_branches, p.no_of_visitors, p.storage_gb,
            o.storage_used,
            (SELECT COUNT(*)::int FROM "Users" u
@@ -202,6 +214,19 @@ export const notifyOrganizationPlanAlerts = async () => {
             link: "/org/subscription",
           },
         });
+
+        if ((organization.is_trialing || organization.is_scheduled_to_end) && ["7_day", "1_day"].includes(reminderStage)) {
+          await enqueueSubscriptionEmail({
+            dedupeKey: `subscription-reminder:${organization.id}:${organization.subscription_ends_on}:${reminderStage}`,
+            organizationId: organization.id,
+            emailType: organization.is_trialing ? "trial_ending" : "subscription_ending",
+            metadata: {
+              daysRemaining: reminderStage === "1_day" ? daysRemaining : 7,
+              trialEndDate: date,
+              planName: organization.plan_name,
+            },
+          });
+        }
       }
     }
   }

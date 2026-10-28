@@ -192,6 +192,7 @@ export default function CreateAccountPage() {
   const [signupComplete, setSignupComplete] = useState(false);
   const [quoteSubmitted, setQuoteSubmitted] = useState(false);
   const [isSubmittingQuote, setIsSubmittingQuote] = useState(false);
+  const [isFinishingSignup, setIsFinishingSignup] = useState(false);
   const [verificationAttempt, setVerificationAttempt] =
     useState<SignupVerificationAttempt | null>(null);
   const {
@@ -206,13 +207,13 @@ export default function CreateAccountPage() {
   const [submitQuote] = useSubmitEnterpriseQuoteRequestMutation();
   const visiblePlans = plans.filter((plan) =>
     plan.billing_interval === billingInterval &&
-    (plan.requires_quote || plan.currency_prices?.[currency] != null),
+    plan.currency_prices?.[currency] != null,
   );
   const hasPaidPlansForInterval = plans.some(
     (plan) => plan.billing_interval === billingInterval && !plan.requires_quote,
   );
   const hasConfiguredCurrencyPlans = plans.some(
-    (plan) => plan.billing_interval === billingInterval && !plan.requires_quote && plan.currency_prices?.[currency] != null,
+    (plan) => plan.billing_interval === billingInterval && plan.currency_prices?.[currency] != null,
   );
   const selectedPlan =
     visiblePlans.find((plan) => plan.id === selectedPlanId);
@@ -237,14 +238,13 @@ export default function CreateAccountPage() {
   }, []);
 
   const selectedPrice = selectedPlan
-    ? selectedPlan.requires_quote
-      ? selectedPlan.price
-      : Number(selectedPlan.currency_prices[currency] ?? 0)
+    ? Number(selectedPlan.currency_prices[currency] ?? 0)
     : 0;
-  const selectedPriceCurrency = selectedPlan?.requires_quote ? "INR" : currency;
-  const busy = isCreatingCheckout || isOpeningCheckout || isVerifyingPayment;
+  const selectedPriceCurrency = currency;
+  const busy = isCreatingCheckout || isOpeningCheckout || isVerifyingPayment || isFinishingSignup;
 
   const finishSignup = async (attempt: SignupVerificationAttempt) => {
+    setIsFinishingSignup(true);
     setVerificationAttempt(attempt);
     sessionStorage.setItem(
       SIGNUP_VERIFICATION_STORAGE_KEY,
@@ -257,6 +257,8 @@ export default function CreateAccountPage() {
       setSignupComplete(true);
     } catch (error) {
       notify.error("Could not finish signup", errorMessage(error));
+    } finally {
+      setIsFinishingSignup(false);
     }
   };
 
@@ -395,13 +397,13 @@ export default function CreateAccountPage() {
           {/* <h1 className="mt-3 text-2xl font-semibold text-[#1a1a2e] sm:text-3xl">
             Create your organization account
           </h1> */}
-          <p className="mt-2 text-sm text-[#7a7a8a]">
+          {!signupComplete && <p className="mt-2 text-sm text-[#7a7a8a]">
             {signupStep === "plan"
               ? ""
               : selectedPlan?.requires_quote
                 ? "Share your requirements to receive a tailored Enterprise quote."
                 : "Add your organization and admin details, then authorize your subscription securely with Razorpay."}
-          </p>
+          </p>}
           {/* <p className="mt-3 text-sm text-gray-600">
             Already have an account?{" "}
             <Link to="/" className="font-semibold text-maroon hover:underline">
@@ -445,6 +447,9 @@ export default function CreateAccountPage() {
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
                     Choose monthly or annual billing. Annual plans are billed once per year. Prices exclude GST.
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Plan prices and Razorpay checkout use the selected currency.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
@@ -504,8 +509,8 @@ export default function CreateAccountPage() {
                 <div className="grid items-stretch gap-3 lg:grid-cols-3 lg:gap-4">
                   {visiblePlans.map((plan) => {
                     const selected = selectedPlan?.id === plan.id;
-                    const planPrice = plan.requires_quote ? plan.price : Number(plan.currency_prices[currency]);
-                    const planCurrency: SignupCurrency = plan.requires_quote ? "INR" : currency;
+                    const planPrice = Number(plan.currency_prices[currency]);
+                    const planCurrency: SignupCurrency = currency;
                     const features = featureNames(plan.features);
                     const limits = [
                       {
@@ -641,7 +646,7 @@ export default function CreateAccountPage() {
                   })}
                 </div>
               )}
-              {!plansLoading && !plansError && plans.length > 0 && visiblePlans.length === 0 && (
+              {!plansLoading && !plansError && plans.length > 0 && !hasPaidPlansForInterval && visiblePlans.length === 0 && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
                   No {currency} plans are configured for this billing interval yet. Choose another currency or contact Iravya.
                 </div>
@@ -918,7 +923,20 @@ export default function CreateAccountPage() {
                   </p>
                 </div>
 
-                {verificationAttempt && (
+                {verificationAttempt && isFinishingSignup && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950"
+                  >
+                    <Loader2 className="h-5 w-5 shrink-0 animate-spin text-maroon" />
+                    <span>
+                      Payment authorized. We’re verifying it with Razorpay and creating your organization account. Please keep this page open.
+                    </span>
+                  </div>
+                )}
+
+                {verificationAttempt && !isFinishingSignup && (
                   <div
                     role="alert"
                     className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between"
@@ -934,9 +952,6 @@ export default function CreateAccountPage() {
                       onClick={() => void finishSignup(verificationAttempt)}
                       className="shrink-0 bg-maroon text-white hover:bg-maroon-dark"
                     >
-                      {isVerifyingPayment ? (
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      ) : null}
                       Retry account setup
                     </Button>
                   </div>
