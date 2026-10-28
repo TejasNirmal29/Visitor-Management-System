@@ -74,12 +74,16 @@ before(async () => {
 
   await db`CREATE TABLE "Plans" (
     id uuid PRIMARY KEY, storage_gb integer NOT NULL, no_of_visitors integer NOT NULL,
-    is_active boolean NOT NULL DEFAULT true, features jsonb
+    is_active boolean NOT NULL DEFAULT true, is_public boolean NOT NULL DEFAULT true, features jsonb
   )`;
   await db`CREATE TABLE "Organizations" (
     id uuid PRIMARY KEY, plan_id uuid NOT NULL REFERENCES "Plans"(id),
     is_active boolean NOT NULL DEFAULT true, storage_used double precision NOT NULL DEFAULT 0,
-    slug text
+    slug text, name text, subscription_ends_on date
+  )`;
+  await db`CREATE TABLE "OrganizationSubscriptions" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL,
+    status text, current_end timestamptz, start_at timestamptz, created_at timestamptz DEFAULT now()
   )`;
   await db`CREATE TABLE "Users" (
     id uuid PRIMARY KEY, organization_id uuid NOT NULL REFERENCES "Organizations"(id),
@@ -149,9 +153,9 @@ before(async () => {
 
   const [planId] = await db`INSERT INTO "Plans" (id, storage_gb, no_of_visitors, features)
     VALUES ('30000000-0000-4000-8000-000000000031', 10, 100, '{}') RETURNING id`;
-  await db`INSERT INTO "Organizations" (id, plan_id) VALUES
-    (${organizationA}, ${planId.id}), (${organizationB}, ${planId.id})`;
-  await db`UPDATE "Organizations" SET slug = CASE WHEN id = ${organizationA} THEN 'tenant-a' ELSE 'tenant-b' END`;
+  await db`INSERT INTO "Organizations" (id, plan_id, name, slug) VALUES
+    (${organizationA}, ${planId.id}, 'Synthetic Tenant A', 'tenant-a'),
+    (${organizationB}, ${planId.id}, 'Synthetic Tenant B', 'tenant-b')`;
   await db`INSERT INTO "Users" (id, organization_id, first_name, last_name, email, phone, role) VALUES
     (${userA}, ${organizationA}, 'Asha', 'Host', 'asha@tenant-a.example', '1111111111', 'employee'),
     (${userB}, ${organizationB}, 'Bala', 'Host', 'bala@tenant-b.example', '2222222222', 'employee')`;
@@ -163,8 +167,8 @@ before(async () => {
     (${branchA}, ${organizationA}, 'Synthetic Branch A'),
     (${branchB}, ${organizationB}, 'Synthetic Branch B')`;
   await db`INSERT INTO "BranchMemberships" (user_id, organization_id, branch_id, access_role) VALUES
-    (${userA}, ${organizationA}, ${branchA}, 'member'),
-    (${userB}, ${organizationB}, ${branchB}, 'member')`;
+    (${userA}, ${organizationA}, ${branchA}, 'staff'),
+    (${userB}, ${organizationB}, ${branchB}, 'staff')`;
   await db`INSERT INTO "Departments" (id, organization_id, name) VALUES
     ('30000000-0000-4000-8000-000000000041', ${organizationA}, 'Synthetic A'),
     ('30000000-0000-4000-8000-000000000042', ${organizationB}, 'Synthetic B')`;
@@ -354,8 +358,8 @@ test("visitor photos are visible only to the organization that owns their record
 test("appointment visitor details and pass ID are isolated to the appointment organization", async () => {
   const created = await submitCheckIn(organizationA, employeeA);
   const appointmentId = created.appointment[0].id;
-  const ownerView = await visitorInfoService(appointmentId, { organization_id: organizationA });
-  const otherTenantView = await visitorInfoService(appointmentId, { organization_id: organizationB });
+  const ownerView = await visitorInfoService(appointmentId, { id: userA, role: "admin", organization_id: organizationA });
+  const otherTenantView = await visitorInfoService(appointmentId, { id: userB, role: "admin", organization_id: organizationB });
 
   assert.equal(ownerView.length, 1);
   assert.equal(ownerView[0].appointment_id, appointmentId);
@@ -366,14 +370,14 @@ test("appointment visitor details and pass ID are isolated to the appointment or
 test("receptionist visitor lookup returns bounded tenant matches with masked phones, including shared numbers", async () => {
   const one = await submitCheckIn(organizationA, employeeA, { email: "same-phone-one@example.invalid", phone: "+1 (415) 555-0199" });
   const two = await submitCheckIn(organizationA, employeeA, { email: "same-phone-two@example.invalid", first_name: "Jordan", phone: "+1 (415) 555-0199" });
-  const page1 = await searchReceptionistVisitorsService({ search: "4155550199", page: 1, limit: 1, user: { organization_id: organizationA } });
-  const page2 = await searchReceptionistVisitorsService({ search: "4155550199", page: 2, limit: 1, user: { organization_id: organizationA } });
+  const page1 = await searchReceptionistVisitorsService({ search: "4155550199", page: 1, limit: 1, user: { id: userA, role: "admin", organization_id: organizationA } });
+  const page2 = await searchReceptionistVisitorsService({ search: "4155550199", page: 2, limit: 1, user: { id: userA, role: "admin", organization_id: organizationA } });
   assert.equal(page1.pagination.total, 2);
   assert.equal(page1.data.length, 1);
   assert.equal(page2.data.length, 1);
   assert.notEqual(page1.data[0].visitor_id, page2.data[0].visitor_id);
   assert.ok([...page1.data, ...page2.data].every((row) => row.phone_masked.endsWith("0199") && !Object.hasOwn(row, "phone") && !Object.hasOwn(row, "email")));
-  const otherTenant = await searchReceptionistVisitorsService({ search: one.visitor[0].id, page: 1, limit: 10, user: { organization_id: organizationB } });
+  const otherTenant = await searchReceptionistVisitorsService({ search: one.visitor[0].id, page: 1, limit: 10, user: { id: userB, role: "admin", organization_id: organizationB } });
   assert.equal(otherTenant.pagination.total, 0);
   assert.notEqual(one.visitor[0].id, two.visitor[0].id);
 });
@@ -381,8 +385,8 @@ test("receptionist visitor lookup returns bounded tenant matches with masked pho
 test("approved prescheduled check-in is tenant scoped, preserves pass ID, and is atomic/idempotent under concurrency", async () => {
   const [visitor] = await db`INSERT INTO "Visitors" (first_name,last_name,email,phone,organization_id,company)
     VALUES ('Morgan','Schedule','scheduled-receptionist@example.invalid','9876543219',${organizationA},'Example Co') RETURNING id`;
-  const [appointment] = await db`INSERT INTO "Appointments" (visitor_id,organization_id,is_preschedule,is_approve,is_rejected,date_time,pass_id)
-    VALUES (${visitor.id},${organizationA},true,true,false,NOW(),'VIS-KEEP-THIS-PASS') RETURNING id`;
+  const [appointment] = await db`INSERT INTO "Appointments" (visitor_id,organization_id,branch_id,is_preschedule,is_approve,is_rejected,date_time,pass_id)
+    VALUES (${visitor.id},${organizationA},'30000000-0000-4000-8000-000000000051',true,true,false,NOW(),'VIS-KEEP-THIS-PASS') RETURNING id`;
   const found = await getReceptionistAppointmentService("VIS-KEEP-THIS-PASS", organizationA);
   assert.equal(found.appointment_id, appointment.id);
   assert.equal(found.status, "approved");
@@ -398,6 +402,7 @@ test("approved prescheduled check-in is tenant scoped, preserves pass ID, and is
     fileSizeMb: 0.001,
     idempotencyKey,
     requestFingerprint: "f".repeat(64),
+    user: { id: userA, role: "admin", organization_id: organizationA },
   };
   const attempts = await Promise.allSettled([
     db.begin((tx) => checkInPrescheduledAppointmentService(tx, args)),
@@ -426,10 +431,10 @@ test("ambiguous duplicate pass IDs require an exact appointment reference", asyn
   const [visitor] = await db`INSERT INTO "Visitors" (first_name,last_name,email,phone,organization_id)
     VALUES ('Avery','Duplicate','duplicate-pass@example.invalid','9876543217',${organizationA}) RETURNING id`;
   const appointments = await db`
-    INSERT INTO "Appointments" (visitor_id,organization_id,is_preschedule,is_approve,is_rejected,date_time,pass_id)
+    INSERT INTO "Appointments" (visitor_id,organization_id,branch_id,is_preschedule,is_approve,is_rejected,date_time,pass_id)
     VALUES
-      (${visitor.id},${organizationA},true,true,false,NOW(),'VIS-DUPLICATE'),
-      (${visitor.id},${organizationA},true,true,false,NOW(),'VIS-DUPLICATE')
+      (${visitor.id},${organizationA},'30000000-0000-4000-8000-000000000051',true,true,false,NOW(),'VIS-DUPLICATE'),
+      (${visitor.id},${organizationA},'30000000-0000-4000-8000-000000000051',true,true,false,NOW(),'VIS-DUPLICATE')
     RETURNING id
   `;
   await assert.rejects(
@@ -444,8 +449,8 @@ test("ambiguous duplicate pass IDs require an exact appointment reference", asyn
 test("rejected, unapproved, checked-in, and checked-out preschedules cannot be checked in", async () => {
   const [visitor] = await db`INSERT INTO "Visitors" (first_name,last_name,email,phone,organization_id)
     VALUES ('Riley','Blocked','blocked-receptionist@example.invalid','9876543218',${organizationA}) RETURNING id`;
-  const [rejected] = await db`INSERT INTO "Appointments" (visitor_id,organization_id,is_preschedule,is_approve,is_rejected,date_time)
-    VALUES (${visitor.id},${organizationA},true,false,true,NOW()) RETURNING id`;
+  const [rejected] = await db`INSERT INTO "Appointments" (visitor_id,organization_id,branch_id,is_preschedule,is_approve,is_rejected,date_time)
+    VALUES (${visitor.id},${organizationA},'30000000-0000-4000-8000-000000000051',true,false,true,NOW()) RETURNING id`;
   await assert.rejects(getReceptionistAppointmentService(rejected.id, organizationA, { requireEligible: true }), (error) => error.statusCode === 409);
   const foreign = await getReceptionistAppointmentService(rejected.id, organizationB).catch((error) => error);
   assert.equal(foreign.statusCode, 404);

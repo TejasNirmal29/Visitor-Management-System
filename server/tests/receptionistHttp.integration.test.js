@@ -41,6 +41,8 @@ const ids = {
   employee: "74000000-0000-4000-8000-000000000013",
   foreignAdmin: "74000000-0000-4000-8000-000000000014",
   staffUser: "74000000-0000-4000-8000-000000000015",
+  branchA: "74000000-0000-4000-8000-000000000051",
+  branchB: "74000000-0000-4000-8000-000000000052",
   employeeRecord: "74000000-0000-4000-8000-000000000021",
   visitor: "74000000-0000-4000-8000-000000000031",
   secondVisitor: "74000000-0000-4000-8000-000000000032",
@@ -48,6 +50,13 @@ const ids = {
   appointment: "74000000-0000-4000-8000-000000000041",
   foreignAppointment: "74000000-0000-4000-8000-000000000042",
   concurrentAppointment: "74000000-0000-4000-8000-000000000043",
+};
+const sessionIds = {
+  [ids.admin]: "74000000-0000-4000-8000-000000000061",
+  [ids.receptionist]: "74000000-0000-4000-8000-000000000062",
+  [ids.employee]: "74000000-0000-4000-8000-000000000063",
+  [ids.foreignAdmin]: "74000000-0000-4000-8000-000000000064",
+  [ids.staffUser]: "74000000-0000-4000-8000-000000000065",
 };
 
 let adminDb;
@@ -146,7 +155,7 @@ const startVite = async () => {
 };
 
 const sessionCookie = (userId) => `token=${jwt.sign(
-  { id: userId, sessionVersion: 0 }, testSecret, { expiresIn: "3m" },
+  { id: userId, sessionId: sessionIds[userId], sessionVersion: 0 }, testSecret, { expiresIn: "3m" },
 )};`;
 
 const request = (route, { userId = ids.receptionist, method = "GET", body, form, headers = {} } = {}) => {
@@ -208,12 +217,17 @@ before(async () => {
   db = (await import("../db/database.js")).default;
   await db`CREATE TABLE "Plans" (
     id uuid PRIMARY KEY, name text, storage_gb integer NOT NULL, no_of_visitors integer NOT NULL,
-    no_of_users integer NOT NULL DEFAULT 100, is_active boolean NOT NULL DEFAULT true, features jsonb NOT NULL DEFAULT '{}'
+    no_of_users integer NOT NULL DEFAULT 100, is_active boolean NOT NULL DEFAULT true,
+    is_public boolean NOT NULL DEFAULT true, features jsonb NOT NULL DEFAULT '{}'
   )`;
   await db`CREATE TABLE "Organizations" (
     id uuid PRIMARY KEY, name text, plan_id uuid NOT NULL REFERENCES "Plans"(id),
     is_active boolean NOT NULL DEFAULT true, storage_used double precision NOT NULL DEFAULT 0,
-    slug text UNIQUE, org_admin_id uuid
+    slug text UNIQUE, org_admin_id uuid, subscription_ends_on date
+  )`;
+  await db`CREATE TABLE "OrganizationSubscriptions" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL,
+    status text, current_end timestamptz, start_at timestamptz, created_at timestamptz DEFAULT now()
   )`;
   await db`CREATE TABLE "Users" (
     id uuid PRIMARY KEY, organization_id uuid REFERENCES "Organizations"(id), first_name text, last_name text,
@@ -224,6 +238,22 @@ before(async () => {
   )`;
   await db`ALTER TABLE "Organizations" ADD CONSTRAINT organizations_admin_fk FOREIGN KEY (org_admin_id) REFERENCES "Users"(id)`;
   await db`CREATE TABLE "Employee" (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES "Users"(id), organization_id uuid, department uuid, position text, company text)`;
+  await db`CREATE TABLE "Branches" (
+    id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text NOT NULL,
+    is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now()
+  )`;
+  await db`CREATE TABLE "BranchMemberships" (
+    user_id uuid NOT NULL, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
+    access_role text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (user_id, branch_id)
+  )`;
+  await db`CREATE TABLE "Gates" (
+    id uuid PRIMARY KEY, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
+    name text NOT NULL, is_active boolean NOT NULL DEFAULT true
+  )`;
+  await db`CREATE TABLE "AuthSessions" (
+    id uuid PRIMARY KEY, user_id uuid NOT NULL, session_version bigint NOT NULL DEFAULT 0,
+    revoked_at timestamptz, expires_at timestamptz NOT NULL, last_seen_at timestamptz
+  )`;
   await db`CREATE TABLE "Departments" (id uuid PRIMARY KEY, organization_id uuid, name text)`;
   await db`CREATE TABLE "Visitors" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
@@ -238,7 +268,7 @@ before(async () => {
     is_laptop boolean, make text, model text, serial_no text, is_vehicle boolean, vehicle_no text,
     visitor_company text, visitor_position text, visitor_img text, purpose text, schedule_by uuid,
     organization_id uuid NOT NULL, other_person_name text, other_department text, other_person_phone text,
-    other_person_email text, is_approve boolean NOT NULL DEFAULT false, is_rejected boolean NOT NULL DEFAULT false,
+    other_person_email text, branch_id uuid, gate_id uuid, is_approve boolean NOT NULL DEFAULT false, is_rejected boolean NOT NULL DEFAULT false,
     UNIQUE (id, organization_id)
   )`;
   await db`CREATE TABLE "AppointmentApprovalTokens" (
@@ -271,6 +301,18 @@ before(async () => {
     (${ids.employee}, ${ids.orgA}, 'Synthetic', 'Host', 'host@a.example.invalid', '9000000003', 'employee'),
     (${ids.foreignAdmin}, ${ids.orgB}, 'Foreign', 'Admin', 'admin@b.example.invalid', '9000000004', 'admin'),
     (${ids.staffUser}, ${ids.orgA}, 'Synthetic', 'Staff', 'staff@a.example.invalid', '9000000005', 'user')`;
+  await db`INSERT INTO "AuthSessions" (id,user_id,session_version,expires_at)
+    VALUES
+      (${sessionIds[ids.admin]},${ids.admin},0,now()+interval '3 minutes'),
+      (${sessionIds[ids.receptionist]},${ids.receptionist},0,now()+interval '3 minutes'),
+      (${sessionIds[ids.employee]},${ids.employee},0,now()+interval '3 minutes'),
+      (${sessionIds[ids.foreignAdmin]},${ids.foreignAdmin},0,now()+interval '3 minutes'),
+      (${sessionIds[ids.staffUser]},${ids.staffUser},0,now()+interval '3 minutes')`;
+  await db`INSERT INTO "Branches" (id,organization_id,name) VALUES
+    (${ids.branchA},${ids.orgA},'Synthetic Branch A'),(${ids.branchB},${ids.orgB},'Synthetic Branch B')`;
+  await db`INSERT INTO "BranchMemberships" (user_id,organization_id,branch_id,access_role) VALUES
+    (${ids.receptionist},${ids.orgA},${ids.branchA},'staff'),
+    (${ids.staffUser},${ids.orgA},${ids.branchA},'staff')`;
   await db`UPDATE "Organizations" SET org_admin_id = ${ids.admin} WHERE id = ${ids.orgA}`;
   const adminPassword = "SyntheticCheckinPass42!";
   await db`UPDATE "Users" SET password = ${await bcrypt.hash(adminPassword, 4)} WHERE id = ${ids.admin}`;
@@ -279,10 +321,10 @@ before(async () => {
     (${ids.visitor}, 'Alex', 'Synthetic', 'alex@visitor.example.invalid', '+14155550199', ${ids.orgA}, 'Example Co', 'Guest', '/uploads/visitor_photos/synthetic.jpg'),
     (${ids.secondVisitor}, 'Jordan', 'Synthetic', 'jordan@visitor.example.invalid', '+14155550199', ${ids.orgA}, 'Example Co', 'Guest', null),
     (${ids.foreignVisitor}, 'Rae', 'Foreign', 'rae@visitor.example.invalid', '4155550199', ${ids.orgB}, 'Foreign Co', 'Guest', null)`;
-  await db`INSERT INTO "Appointments" (id, visitor_id, organization_id, employee_id, date_time, pass_id, is_preschedule, is_approve, is_rejected)
-    VALUES (${ids.appointment}, ${ids.visitor}, ${ids.orgA}, ${ids.employeeRecord}, now() + interval '1 hour', 'VIS-SYNTHETIC-123', true, true, false),
-      (${ids.foreignAppointment}, ${ids.foreignVisitor}, ${ids.orgB}, null, now() + interval '1 hour', 'VIS-FOREIGN-123', true, true, false),
-      (${ids.concurrentAppointment}, ${ids.secondVisitor}, ${ids.orgA}, ${ids.employeeRecord}, now() + interval '1 hour', 'VIS-SYNTHETIC-456', true, true, false)`;
+  await db`INSERT INTO "Appointments" (id, visitor_id, organization_id, employee_id, date_time, pass_id, is_preschedule, is_approve, is_rejected, branch_id)
+    VALUES (${ids.appointment}, ${ids.visitor}, ${ids.orgA}, ${ids.employeeRecord}, now() + interval '1 hour', 'VIS-SYNTHETIC-123', true, true, false, ${ids.branchA}),
+      (${ids.foreignAppointment}, ${ids.foreignVisitor}, ${ids.orgB}, null, now() + interval '1 hour', 'VIS-FOREIGN-123', true, true, false, ${ids.branchB}),
+      (${ids.concurrentAppointment}, ${ids.secondVisitor}, ${ids.orgA}, ${ids.employeeRecord}, now() + interval '1 hour', 'VIS-SYNTHETIC-456', true, true, false, ${ids.branchA})`;
   await fs.writeFile(path.join(uploadDir, "visitor_photos", "synthetic.jpg"), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
 
   app = (await import("../app.js")).default;
