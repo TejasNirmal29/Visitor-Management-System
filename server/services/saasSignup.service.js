@@ -25,6 +25,7 @@ import { createOrReuseRazorpayPlan, fetchRazorpayPlan } from "./razorpayPlan.ser
 import { normalizeRazorpayCurrency, toRazorpaySubunits } from "./razorpayCurrency.js";
 import {
   isTerminalRazorpaySubscriptionStatus,
+  isRazorpaySignupAuthorizationConfirmed,
   normalizeRazorpaySubscriptionEvent,
 } from "../utils/razorpaySubscriptionState.js";
 import { notifyPlatformSuperAdmins } from "./inAppNotification.service.js";
@@ -323,7 +324,8 @@ export const startOrganizationCheckout = async (data) => {
       "This plan does not include an organization admin account.",
     );
 
-  await sql`DELETE FROM "PendingOrganizationSignups" WHERE status IN ('pending', 'failed') AND expires_at < now()`;
+  // Keep expired attempts as recovery records. A provider authorization can
+  // arrive after the browser closes or the local checkout window elapses.
   const adminPasswordHash = await bcrypt.hash(data.admin_password, 12);
   const details = {
     name: String(data.name).trim(),
@@ -346,11 +348,138 @@ export const startOrganizationCheckout = async (data) => {
     admin_phone: data.admin_phone,
   };
 
-  const [pending] = await sql`
-    INSERT INTO "PendingOrganizationSignups" (plan_id, quantity, details, admin_password_hash, currency)
-    VALUES (${plan.id}, ${quantity}, ${sql.json(details)}, ${adminPasswordHash}, ${currency})
-    RETURNING id
+  const checkoutResponse = (signupId, subscription) => ({
+    signup_id: signupId,
+    subscription_id: subscription.id,
+    razorpay_response: subscription,
+    key_id: getRazorpayKeyId(),
+    organization_name: details.name,
+    plan_name: plan.name,
+    price: currencyPlan.amount,
+    currency,
+    billing_interval: plan.billing_interval,
+    quantity,
+    trial_days: trialDays,
+    trial_previously_used: trialSuppressed,
+    prefill: {
+      name: `${details.admin_first_name} ${details.admin_last_name}`,
+      email: details.admin_email,
+      contact: details.admin_phone,
+    },
+  });
+  const openSignups = await sql`
+    SELECT id, plan_id, quantity, currency, razorpay_subscription_id,
+           razorpay_payment_id, status, details
+    FROM "PendingOrganizationSignups"
+    WHERE (status IN ('pending', 'expired') OR
+           (status = 'failed' AND razorpay_subscription_id IS NOT NULL))
+      AND LOWER(BTRIM(details->>'admin_email')) = ${normalizedAdminEmail}
+    ORDER BY created_at DESC
   `;
+  let reusableCheckout = null;
+  for (const openSignup of openSignups) {
+    if (!openSignup.razorpay_subscription_id) {
+      throw new ApiError(409, "Your previous signup checkout is still being prepared. Please wait a moment before trying again.");
+    }
+    const existingSubscription = await fetchRazorpaySubscription(openSignup.razorpay_subscription_id);
+    if (existingSubscription.notes?.visitmi_signup_id !== openSignup.id) {
+      throw new ApiError(409, "A previous signup checkout is still being confirmed. Please wait before starting another subscription.");
+    }
+    if (["authenticated", "active"].includes(existingSubscription.status)) {
+      throw new ApiError(409, "Your previous Razorpay authorization is being confirmed. VisitMI will finish signup automatically; do not start another payment.");
+    }
+    if (["created", "pending"].includes(existingSubscription.status)) {
+      if (openSignup.razorpay_payment_id) {
+        let priorPayment;
+        try {
+          priorPayment = await fetchRazorpayPayment(openSignup.razorpay_payment_id);
+        } catch {
+          throw new ApiError(503, "We could not confirm the previous payment status. Please wait and try again; do not start another checkout yet.");
+        }
+        if (priorPayment.status === "captured") {
+          throw new ApiError(409, "Razorpay reports a captured payment for the previous checkout, but its subscription is not active. Do not retry checkout to avoid a duplicate charge; contact support to reconcile it.");
+        }
+        if (priorPayment.status === "authorized") {
+          throw new ApiError(409, "Your previous payment authorization is still being confirmed. Please wait and retry verification; do not start another checkout.");
+        }
+        if (!["refunded", "failed"].includes(priorPayment.status)) {
+          throw new ApiError(409, "Razorpay has not confirmed the previous payment outcome yet. Please wait before starting another checkout.");
+        }
+      }
+      const sameSubscription =
+        String(openSignup.plan_id) === String(plan.id) &&
+        openSignup.currency === currency &&
+        Number(openSignup.details?.trial_days_for_checkout ?? 0) === trialDays &&
+        existingSubscription.plan_id === currencyPlan.razorpayPlanId &&
+        Number(existingSubscription.quantity ?? 1) === quantity;
+      if (sameSubscription) {
+        if (reusableCheckout) {
+          throw new ApiError(409, "Another signup checkout for this admin email is still open. Finish or close that checkout before starting another.");
+        }
+        reusableCheckout = { signup: openSignup, subscription: existingSubscription };
+        continue;
+      }
+      throw new ApiError(409, "A previous Razorpay checkout is still open for this admin email. Finish or close it before changing plans or starting another payment.");
+    } else if (["halted", "cancelled", "completed", "expired"].includes(existingSubscription.status)) {
+      if (openSignup.razorpay_payment_id) {
+        let priorPayment;
+        try {
+          priorPayment = await fetchRazorpayPayment(openSignup.razorpay_payment_id);
+        } catch {
+          throw new ApiError(503, "We could not confirm the previous payment status. Please wait and try again; do not start another checkout yet.");
+        }
+        if (priorPayment.status === "captured") {
+          throw new ApiError(409, "Razorpay reports a captured payment for the previous checkout, but its subscription is closed. Do not retry checkout to avoid a duplicate charge; contact support to reconcile it.");
+        }
+        if (!["refunded", "failed"].includes(priorPayment.status)) {
+          throw new ApiError(409, "Razorpay has not confirmed the previous payment outcome yet. Please wait before starting another checkout.");
+        }
+      }
+      await sql`
+        UPDATE "PendingOrganizationSignups"
+        SET status = 'failed', updated_at = now()
+        WHERE id = ${openSignup.id}::uuid AND status IN ('pending', 'expired')
+      `;
+    } else {
+      throw new ApiError(409, "A previous Razorpay checkout is still processing. Please wait before starting another subscription.");
+    }
+  }
+  if (reusableCheckout) {
+    await sql`
+      UPDATE "PendingOrganizationSignups"
+      SET status = 'pending',
+          details = ${sql.json(details)},
+          admin_password_hash = ${adminPasswordHash},
+          expires_at = now() + interval '24 hours',
+          updated_at = now()
+      WHERE id = ${reusableCheckout.signup.id}::uuid
+        AND status IN ('pending', 'failed', 'expired')
+    `;
+    return checkoutResponse(reusableCheckout.signup.id, reusableCheckout.subscription);
+  }
+
+  // Serialize the final reservation check per admin email. A concurrent
+  // checkout may have inserted a pending row after the provider-state scan;
+  // in that case let the caller reuse/check that attempt instead of creating
+  // a second Razorpay subscription.
+  const [pending] = await sql.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended(${normalizedAdminEmail}, 0))`;
+    const [inFlight] = await tx`
+      SELECT id FROM "PendingOrganizationSignups"
+      WHERE status IN ('pending', 'expired')
+        AND LOWER(BTRIM(details->>'admin_email')) = ${normalizedAdminEmail}
+      ORDER BY created_at DESC
+      LIMIT 1
+    `;
+    if (inFlight) {
+      throw new ApiError(409, "A signup checkout is already being prepared for this admin email. Please wait before trying again.");
+    }
+    return tx`
+      INSERT INTO "PendingOrganizationSignups" (plan_id, quantity, details, admin_password_hash, currency)
+      VALUES (${plan.id}, ${quantity}, ${sql.json(details)}, ${adminPasswordHash}, ${currency})
+      RETURNING id
+    `;
+  });
 
   try {
     const subscription = await createRazorpaySubscription({
@@ -365,27 +494,14 @@ export const startOrganizationCheckout = async (data) => {
       SET razorpay_subscription_id = ${subscription.id}, updated_at = now()
       WHERE id = ${pending.id}::uuid
     `;
-    return {
-      signup_id: pending.id,
-      subscription_id: subscription.id,
-      razorpay_response: subscription,
-      key_id: getRazorpayKeyId(),
-      organization_name: details.name,
-      plan_name: plan.name,
-      price: currencyPlan.amount,
-      currency,
-      billing_interval: plan.billing_interval,
-      quantity,
-      trial_days: trialDays,
-      trial_previously_used: trialSuppressed,
-      prefill: {
-        name: `${details.admin_first_name} ${details.admin_last_name}`,
-        email: details.admin_email,
-        contact: details.admin_phone,
-      },
-    };
+    return checkoutResponse(pending.id, subscription);
   } catch (error) {
-    await sql`UPDATE "PendingOrganizationSignups" SET status = 'failed', updated_at = now() WHERE id = ${pending.id}::uuid`;
+    // A network timeout or provider 5xx can happen after Razorpay accepted the
+    // subscription. Keep this reservation blocking retries until it can be
+    // reconciled; only a definitive provider 4xx is safe to mark failed.
+    if (Number(error?.statusCode) < 500) {
+      await sql`UPDATE "PendingOrganizationSignups" SET status = 'failed', updated_at = now() WHERE id = ${pending.id}::uuid`;
+    }
     throw error;
   }
 };
@@ -430,16 +546,21 @@ const finalizePendingSignup = async ({
     }
     return { completed: true, organization: null };
   }
+  const recoverableSignupFailure =
+    pending.status === "failed" &&
+    pending.razorpay_subscription_id === subscription.id;
   if (
-    pending.status !== "pending" ||
-    new Date(pending.expires_at).getTime() < authorizedAt
+    (pending.status !== "pending" && !recoverableSignupFailure && pending.status !== "expired")
   ) {
     throw new ApiError(
       410,
       "This signup checkout expired. Start signup again.",
     );
   }
-  if (!["authenticated", "active"].includes(subscription.status)) {
+  if (!isRazorpaySignupAuthorizationConfirmed({
+    subscriptionStatus: subscription.status,
+    checkoutSignatureVerified: true,
+  })) {
     throw new ApiError(
       409,
       "Razorpay has not authorized this subscription yet. Complete the payment authorization and try again.",
@@ -470,7 +591,10 @@ const finalizePendingSignup = async ({
   if (accessBoundary > 0) {
     const daysBeforeBoundary = trialDaysForCheckout > 0 ? 1 : 0;
     const [accessEnd] = await sql`
-      SELECT ((to_timestamp(${accessBoundary}) AT TIME ZONE 'Asia/Kolkata')::date - ${daysBeforeBoundary})::text AS access_end_date
+      SELECT to_char(
+        (to_timestamp(${accessBoundary}) AT TIME ZONE 'Asia/Kolkata')::date - ${daysBeforeBoundary}::int,
+        'YYYY-MM-DD'
+      ) AS access_end_date
     `;
     subscriptionEndsOn = accessEnd?.access_end_date ?? null;
   }
@@ -534,27 +658,112 @@ export const verifySignupCheckout = async ({
       "Razorpay could not verify this payment authorization.",
     );
   }
-  const subscription = await fetchRazorpaySubscription(subscriptionId);
   const [pending] = await sql`
     SELECT id, status, expires_at, razorpay_subscription_id
     FROM "PendingOrganizationSignups" WHERE id = ${signupId}::uuid
   `;
-  if (pending?.status !== "completed" && (
-    !pending || pending.status !== "pending" || new Date(pending.expires_at).getTime() < Date.now()
-  )) {
-    if ((!pending || pending.razorpay_subscription_id === subscriptionId) &&
-        subscription.notes?.visitmi_signup_id === signupId) {
-      await cancelStaleAuthorizedSubscription({ subscription, paymentId, operation: "expired_signup_checkout" });
+  if (!pending) {
+    throw new ApiError(404, "Signup checkout was not found. Start signup again.");
+  }
+  if (pending.razorpay_subscription_id !== subscriptionId) {
+    throw new ApiError(400, "The Razorpay subscription does not match this signup.");
+  }
+  if (pending.status === "completed") {
+    await sql`
+      UPDATE "OrganizationSubscriptions"
+      SET razorpay_payment_id = COALESCE(razorpay_payment_id, ${paymentId}), updated_at = now()
+      WHERE razorpay_subscription_id = ${subscriptionId}
+    `;
+    await sql`
+      UPDATE "PendingOrganizationSignups"
+      SET razorpay_payment_id = COALESCE(razorpay_payment_id, ${paymentId}), updated_at = now()
+      WHERE id = ${pending.id}::uuid
+    `;
+    return { completed: true, organization: null };
+  }
+
+  let subscription = await fetchRazorpaySubscription(subscriptionId);
+  const recoverableSignupFailure =
+    pending.status === "failed" &&
+    pending.razorpay_subscription_id === subscriptionId;
+  // Expiry prevents a new checkout from being opened; it is not proof that a
+  // provider authorization failed. Never cancel an authorized mandate here.
+  if (
+    subscription.id !== pending.razorpay_subscription_id ||
+    subscription.notes?.visitmi_signup_id !== pending.id
+  ) {
+    throw new ApiError(400, "The Razorpay subscription does not match this signup.");
+  }
+  await sql`
+    UPDATE "PendingOrganizationSignups"
+    SET razorpay_payment_id = COALESCE(razorpay_payment_id, ${paymentId}), updated_at = now()
+    WHERE id = ${pending.id}::uuid AND status IN ('pending', 'failed')
+  `;
+  if (isTerminalRazorpaySubscriptionStatus(subscription.status)) {
+    let payment;
+    try {
+      payment = await fetchRazorpayPayment(paymentId);
+    } catch {
+      throw new ApiError(503, "Razorpay closed this subscription, but VisitMI could not confirm the payment outcome. Retry verification later; do not start another checkout yet.");
     }
-    if (pending?.razorpay_subscription_id === subscriptionId) {
+    if (payment?.subscription_id && payment.subscription_id !== subscriptionId) {
+      throw new ApiError(400, "The Razorpay payment does not match this subscription.");
+    }
+    logSafeError(
+      "razorpay_signup_verification_terminal",
+      new Error("Razorpay returned a terminal subscription during signup verification."),
+      {
+        operation: "signup_verification",
+        providerState: `${subscription.status}_${payment.status}`,
+      },
+    );
+    if (payment.status === "captured") {
       await sql`
         UPDATE "PendingOrganizationSignups"
-        SET status = CASE WHEN status = 'pending' THEN 'expired' ELSE status END,
-            updated_at = now()
-        WHERE id = ${signupId}::uuid
+        SET razorpay_payment_id = COALESCE(razorpay_payment_id, ${paymentId}), updated_at = now()
+        WHERE id = ${pending.id}::uuid AND status = 'pending'
       `;
+      throw new ApiError(409, "Razorpay reports that payment was captured, but the subscription is closed. Do not retry checkout to avoid a duplicate charge; contact support to reconcile it.");
     }
-    throw new ApiError(410, "This signup checkout expired. Start signup again.");
+    if (!["authorized", "refunded", "failed"].includes(payment.status)) {
+      await sql`
+        UPDATE "PendingOrganizationSignups"
+        SET razorpay_payment_id = COALESCE(razorpay_payment_id, ${paymentId}), updated_at = now()
+        WHERE id = ${pending.id}::uuid AND status = 'pending'
+      `;
+      throw new ApiError(503, "Razorpay closed this subscription, but the payment outcome is not final yet. VisitMI will retry verification; do not start another checkout yet.");
+    }
+    if (["refunded", "failed"].includes(payment.status)) {
+      await sql`
+        UPDATE "PendingOrganizationSignups"
+        SET status = 'failed', updated_at = now()
+        WHERE id = ${pending.id}::uuid AND status IN ('pending', 'expired')
+      `;
+      return { completed: false, failed: true, reason: "Razorpay closed this subscription. No VisitMI account was created. You can start a new checkout." };
+    }
+    throw new ApiError(409, "Razorpay cancelled this subscription before activation. Your organization was not created. Check the payment status in Razorpay before starting another checkout.");
+  }
+  if (!["authenticated", "active"].includes(subscription.status)) {
+    // Razorpay can invoke Checkout's success handler before its subscription
+    // resource reflects the authorization. The signed callback is bound to
+    // this payment and subscription; confirm the payment itself before
+    // treating that brief status lag as an authenticated subscription.
+    const payment = await fetchRazorpayPayment(paymentId).catch(() => null);
+    if (payment?.subscription_id && payment.subscription_id !== subscriptionId) {
+      throw new ApiError(400, "The Razorpay payment does not match this subscription.");
+    }
+    if (isRazorpaySignupAuthorizationConfirmed({
+      subscriptionStatus: subscription.status,
+      paymentStatus: payment?.status,
+      checkoutSignatureVerified: true,
+    })) {
+      // Razorpay may omit subscription_id from a payment resource. The
+      // verified Checkout signature already binds this payment ID to the
+      // supplied subscription ID; reject only an explicit mismatch.
+      subscription = { ...subscription, status: "authenticated" };
+    } else if (pending.status !== "completed") {
+      return { completed: false, processing: true };
+    }
   }
   return finalizePendingSignup({ signupId, subscription, paymentId });
 };
@@ -2203,8 +2412,22 @@ export const verifyOrganizationPaymentMethodUpdate = async ({
 };
 
 const cancelStaleAuthorizedSubscription = async ({ subscription, paymentId, operation }) => {
+  if (subscription?.notes?.visitmi_signup_id) return;
   if (["authenticated", "active"].includes(subscription?.status)) {
-    await cancelRazorpaySubscription(subscription.id, { atCycleEnd: false });
+    const latest = await fetchRazorpaySubscription(subscription.id);
+    if (["authenticated", "active"].includes(latest.status)) {
+      try {
+        await cancelRazorpaySubscription(subscription.id, { atCycleEnd: false, operation });
+      } catch (error) {
+        // Authorization webhooks can arrive more than once or out of order.
+        // If Razorpay closed the subscription between our read and cancel,
+        // accept that terminal state instead of retrying a doomed cancellation.
+        const afterCancel = await fetchRazorpaySubscription(subscription.id).catch(() => null);
+        if (!afterCancel || !["cancelled", "completed", "expired"].includes(afterCancel.status)) {
+          throw error;
+        }
+      }
+    }
   }
   if (!paymentId) return;
   const payment = await fetchRazorpayPayment(paymentId);
@@ -2272,7 +2495,21 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
       ON CONFLICT (event_id) DO NOTHING
       RETURNING event_id
     `;
-    if (!claimed) return { received: true, duplicate: true };
+    if (!claimed) {
+      const isSignupAuthorization =
+        ["subscription.authenticated", "subscription.activated"].includes(event.event) &&
+        typeof subscription.notes?.visitmi_signup_id === "string";
+      if (!isSignupAuthorization) return { received: true, duplicate: true };
+      const [signup] = await sql`
+        SELECT status FROM "PendingOrganizationSignups"
+        WHERE id = ${subscription.notes.visitmi_signup_id}::uuid
+      `;
+      // Retry signed authorization events until signup commits. The finalizer
+      // locks this row and returns the existing organization on later retries.
+      if (!signup || signup.status === "completed") {
+        return { received: true, duplicate: true };
+      }
+    }
   }
 
   const eventCreatedAt = Number(event.created_at);
@@ -2293,24 +2530,49 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
       SELECT id, status, expires_at, razorpay_subscription_id
       FROM "PendingOrganizationSignups" WHERE id = ${signupId}::uuid
     `;
-    if (pendingSignup?.status === "completed") {
+    if (!pendingSignup) {
+      // Razorpay credentials can be shared by local, staging and production
+      // deployments that use separate databases. This deployment must not
+      // cancel a subscription it cannot prove it owns.
+      logSafeError(
+        "razorpay_webhook_signup_record_missing",
+        new Error("Signup record is not present in this database."),
+        { operation: "signup_authorization" },
+      );
+    } else if (pendingSignup.status === "completed") {
       await finalizePendingSignup({ signupId, subscription, paymentId, authorizedAt });
-    } else if (
-      pendingSignup?.status !== "pending" ||
-      new Date(pendingSignup.expires_at).getTime() <= authorizationAt ||
-      pendingSignup.razorpay_subscription_id !== subscription.id
-    ) {
-      await cancelStaleAuthorizedSubscription({ subscription, paymentId, operation: "late_signup_authorization" });
-      if (pendingSignup?.razorpay_subscription_id === subscription.id) {
-        await sql`
-          UPDATE "PendingOrganizationSignups"
-          SET status = CASE WHEN status = 'pending' THEN 'expired' ELSE status END,
-              updated_at = now()
-          WHERE id = ${signupId}::uuid
-        `;
-      }
     } else {
-      await finalizePendingSignup({ signupId, subscription, paymentId, authorizedAt });
+      const subscriptionMatches = pendingSignup.razorpay_subscription_id === subscription.id;
+      const recoverableFailedSignup = pendingSignup.status === "failed" &&
+        subscriptionMatches;
+      if (
+        (pendingSignup.status !== "pending" && !recoverableFailedSignup && pendingSignup.status !== "expired") ||
+        !subscriptionMatches
+      ) {
+        const staleReason = !subscriptionMatches ? "subscription_mismatch" : `status_${pendingSignup.status}`;
+        logSafeError(
+          "razorpay_webhook_signup_authorization_stale",
+          new Error("Signup authorization no longer matches a pending signup."),
+          { operation: "signup_authorization", providerState: staleReason },
+        );
+        // Preserve provider state for reconciliation. Signup cleanup must
+        // never cancel a subscription that may just have been authorized.
+      } else {
+        const latest = await fetchRazorpaySubscription(subscription.id);
+        if (isTerminalRazorpaySubscriptionStatus(latest.status)) {
+          logSafeError("razorpay_signup_authorization_superseded", new Error("Provider subscription is terminal."), {
+            operation: "signup_authorization",
+            providerState: latest.status,
+          });
+        } else {
+          await finalizePendingSignup({
+            signupId,
+            subscription: ["authenticated", "active"].includes(latest.status) ? latest : subscription,
+            paymentId,
+            authorizedAt,
+          });
+        }
+      }
     }
   }
 
@@ -2324,15 +2586,21 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
       SELECT id, status, expires_at, razorpay_subscription_id
       FROM "PendingOrganizationSubscriptionStarts" WHERE id = ${startId}::uuid
     `;
-    if (pendingStart?.status === "completed") {
+    if (!pendingStart) {
+      logSafeError(
+        "razorpay_webhook_subscription_start_record_missing",
+        new Error("Subscription start record is not present in this database."),
+        { operation: "organization_subscription_start" },
+      );
+    } else if (pendingStart.status === "completed") {
       await finalizeOrganizationSubscriptionStart({ startId, subscription, paymentId, authorizedAt });
     } else if (
-      pendingStart?.status !== "pending" ||
+      pendingStart.status !== "pending" ||
       new Date(pendingStart.expires_at).getTime() <= authorizationAt ||
       pendingStart.razorpay_subscription_id !== subscription.id
     ) {
       await cancelStaleAuthorizedSubscription({ subscription, paymentId, operation: "late_organization_start_authorization" });
-      if (pendingStart?.razorpay_subscription_id === subscription.id) {
+      if (pendingStart.razorpay_subscription_id === subscription.id) {
         await sql`
           UPDATE "PendingOrganizationSubscriptionStarts"
           SET status = CASE WHEN status = 'pending' THEN 'expired' ELSE status END,
@@ -2433,11 +2701,11 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
       }
     } else {
       renewalFinalizationAllowed = false;
-      await cancelStaleAuthorizedSubscription({
-        subscription,
-        paymentId: event?.payload?.payment?.entity?.id ?? null,
-        operation: "orphan_renewal_authorization",
-      });
+      logSafeError(
+        "razorpay_webhook_renewal_record_missing",
+        new Error("Subscription renewal record is not present in this database."),
+        { operation: "organization_subscription_renewal" },
+      );
     }
   }
 

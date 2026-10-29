@@ -1,10 +1,10 @@
 import {
-  useEffect,
-  useRef,
   useState,
   type FormEvent,
   type ReactNode,
 } from "react";
+import { useForm, type UseFormRegister } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
   ArrowLeft,
   ArrowRight,
@@ -32,7 +32,7 @@ import {
   useSubmitEnterpriseQuoteRequestMutation,
   type CheckoutPlan,
 } from "@/lib/features/auth/authApi";
-import { createOrganizationSchema } from "@/schema/createOrganizationSchema";
+import { createOrganizationSchema, type CreateOrganizationFormValues } from "@/schema/createOrganizationSchema";
 import { PLAN_FEATURE_OPTIONS } from "@/data/saasModels";
 import { notify } from "@/lib/utils/toasts";
 
@@ -59,7 +59,6 @@ type RazorpayOptions = {
   handler: (response: RazorpayResponse) => void | Promise<void>;
   modal?: { ondismiss?: () => void };
 };
-const SIGNUP_VERIFICATION_STORAGE_KEY = "iravya_signup_verification_attempt";
 const CURRENCY_OPTIONS = ["INR", "EUR", "USD", "JPY", "GBP"] as const;
 type SignupCurrency = (typeof CURRENCY_OPTIONS)[number];
 declare global {
@@ -120,6 +119,9 @@ function Field({
   maxLength,
   min,
   max,
+  pattern,
+  register,
+  error,
 }: {
   id: string;
   label: string;
@@ -136,6 +138,9 @@ function Field({
   maxLength?: number;
   min?: number;
   max?: number;
+  pattern?: string;
+  register?: UseFormRegister<CreateOrganizationFormValues>;
+  error?: string;
 }) {
   return (
     <div className={`space-y-2 ${className}`}>
@@ -162,6 +167,8 @@ function Field({
           maxLength={maxLength}
           min={min}
           max={max}
+          pattern={pattern}
+          {...(register && name ? register(name as keyof CreateOrganizationFormValues) : {})}
           className={`rounded-md border border-[#e8e8f0] bg-[#fafafa] text-sm text-[#1a1a2e] placeholder:text-xs placeholder:text-muted-foreground ${Icon ? "pl-10" : ""} ${rightElement ? "pr-10" : ""}`}
         />
         {rightElement && (
@@ -170,19 +177,34 @@ function Field({
           </span>
         )}
       </span>
+      {error && <p className="text-xs text-red-600" role="alert">{error}</p>}
     </div>
   );
 }
 
 function errorMessage(error: unknown) {
-  const response = error as { data?: { message?: unknown }; error?: string };
+  const response = error as {
+    data?: { message?: unknown };
+    error?: string;
+    issues?: Array<{ message?: unknown }>;
+  };
   return typeof response?.data?.message === "string"
     ? response.data.message
+    : typeof response?.issues?.[0]?.message === "string"
+      ? response.issues[0].message
     : response?.error || "Please check the details and try again.";
 }
 
 export default function CreateAccountPage() {
-  const formRef = useRef<HTMLFormElement>(null);
+  const {
+    register,
+    handleSubmit,
+    setValue,
+    formState: { errors },
+  } = useForm<CreateOrganizationFormValues>({
+    resolver: zodResolver(createOrganizationSchema),
+    defaultValues: { country: "India", gstin: "", address: "" },
+  });
   const [signupStep, setSignupStep] = useState<"plan" | "details">("plan");
   const [billingInterval, setBillingInterval] = useState<"month" | "year">("month");
   const [currency, setCurrency] = useState<SignupCurrency>("INR");
@@ -195,6 +217,7 @@ export default function CreateAccountPage() {
   const [isFinishingSignup, setIsFinishingSignup] = useState(false);
   const [verificationAttempt, setVerificationAttempt] =
     useState<SignupVerificationAttempt | null>(null);
+  const [checkoutFailure, setCheckoutFailure] = useState("");
   const {
     data: plans = [],
     isLoading: plansLoading,
@@ -217,26 +240,6 @@ export default function CreateAccountPage() {
   );
   const selectedPlan =
     visiblePlans.find((plan) => plan.id === selectedPlanId);
-  useEffect(() => {
-    try {
-      const stored = sessionStorage.getItem(SIGNUP_VERIFICATION_STORAGE_KEY);
-      if (!stored) return;
-      const attempt = JSON.parse(stored) as Partial<SignupVerificationAttempt>;
-      if (
-        typeof attempt.signup_id === "string" &&
-        typeof attempt.razorpay_payment_id === "string" &&
-        typeof attempt.razorpay_subscription_id === "string" &&
-        typeof attempt.razorpay_signature === "string"
-      ) {
-        setVerificationAttempt(attempt as SignupVerificationAttempt);
-      } else {
-        sessionStorage.removeItem(SIGNUP_VERIFICATION_STORAGE_KEY);
-      }
-    } catch {
-      sessionStorage.removeItem(SIGNUP_VERIFICATION_STORAGE_KEY);
-    }
-  }, []);
-
   const selectedPrice = selectedPlan
     ? Number(selectedPlan.currency_prices[currency] ?? 0)
     : 0;
@@ -246,51 +249,51 @@ export default function CreateAccountPage() {
   const finishSignup = async (attempt: SignupVerificationAttempt) => {
     setIsFinishingSignup(true);
     setVerificationAttempt(attempt);
-    sessionStorage.setItem(
-      SIGNUP_VERIFICATION_STORAGE_KEY,
-      JSON.stringify(attempt),
-    );
     try {
-      await verifyPayment(attempt).unwrap();
-      sessionStorage.removeItem(SIGNUP_VERIFICATION_STORAGE_KEY);
-      setVerificationAttempt(null);
-      setSignupComplete(true);
+      const result = await verifyPayment(attempt).unwrap();
+      if (result.completed) {
+        setVerificationAttempt(null);
+        setCheckoutFailure("");
+        setSignupComplete(true);
+        return;
+      }
+      if (result.failed) {
+        setVerificationAttempt(null);
+        setCheckoutFailure(result.reason || "Razorpay closed this subscription. You can start a new checkout.");
+        return;
+      }
+      notify.warning(
+        "Authorization is still being confirmed",
+        "VisitMI will finish setting up your account when Razorpay confirms the authorization. You can close this page; no second payment is needed.",
+        { duration: 10000 },
+      );
     } catch (error) {
-      notify.error("Could not finish signup", errorMessage(error));
+      const status = Number((error as { status?: unknown })?.status);
+      const message = errorMessage(error);
+      if (status === 409 && /cancelled|refunded|failed/i.test(message)) {
+        setVerificationAttempt(null);
+        setCheckoutFailure(message);
+        return;
+      }
+      if ([400, 404].includes(status)) {
+        setVerificationAttempt(null);
+        setCheckoutFailure(message);
+        return;
+      }
+      notify.warning(
+        "Authorization is still being confirmed",
+        "We could not confirm the provider update yet. VisitMI will continue setup when Razorpay confirms it. Please do not start another checkout.",
+        { duration: 10000 },
+      );
     } finally {
       setIsFinishingSignup(false);
     }
   };
 
-  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!selectedPlan || selectedPlan.requires_quote || !formRef.current) return;
-    const form = formRef.current;
-    if (!form.reportValidity()) return;
-    const get = (name: string) =>
-      String(new FormData(form).get(name) ?? "").trim();
+  const onSubmit = handleSubmit(async (validated) => {
+    if (!selectedPlan || selectedPlan.requires_quote) return;
+    setCheckoutFailure("");
     try {
-      const validated = createOrganizationSchema.parse({
-        name: get("organization-name"),
-        slug: get("organization-slug"),
-        planId: selectedPlan.id,
-        tier: selectedPlan.tier,
-        currency,
-        subscriptionEndsOn: "",
-        email: get("organization-email"),
-        phone: get("organization-phone"),
-        gstin: get("gstin"),
-        address: get("address"),
-        city: get("city"),
-        state: get("state"),
-        country: get("country") || "India",
-        pincode: get("pincode"),
-        admin_first_name: get("admin-first-name"),
-        admin_last_name: get("admin-last-name"),
-        admin_email: get("admin-email"),
-        admin_phone: get("admin-phone"),
-        admin_password: get("admin-password"),
-      });
       setIsOpeningCheckout(true);
       const checkout = await createCheckout({
         ...validated,
@@ -320,10 +323,23 @@ export default function CreateAccountPage() {
         theme: { color: "#800d3d" },
         handler: async (response) => {
           setIsOpeningCheckout(false);
+          const returnedSubscriptionId =
+            response.razorpay_subscription_id || checkout.subscription_id;
+          if (
+            !response.razorpay_payment_id ||
+            !response.razorpay_signature ||
+            returnedSubscriptionId !== checkout.subscription_id
+          ) {
+            notify.error(
+              "Razorpay did not return a valid authorization reference",
+              "Your subscription was not submitted for verification. Please contact support before starting another checkout.",
+            );
+            return;
+          }
           await finishSignup({
             signup_id: checkout.signup_id,
             razorpay_payment_id: response.razorpay_payment_id,
-            razorpay_subscription_id: response.razorpay_subscription_id,
+            razorpay_subscription_id: returnedSubscriptionId,
             razorpay_signature: response.razorpay_signature,
           });
         },
@@ -346,7 +362,7 @@ export default function CreateAccountPage() {
         error instanceof Error ? error.message : errorMessage(error),
       );
     }
-  };
+  });
 
   const onQuoteSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -397,7 +413,7 @@ export default function CreateAccountPage() {
           {/* <h1 className="mt-3 text-2xl font-semibold text-[#1a1a2e] sm:text-3xl">
             Create your organization account
           </h1> */}
-          {!signupComplete && <p className="mt-2 text-sm text-[#7a7a8a]">
+          {!signupComplete && !verificationAttempt && <p className="mt-2 text-sm text-[#7a7a8a]">
             {signupStep === "plan"
               ? ""
               : selectedPlan?.requires_quote
@@ -433,6 +449,39 @@ export default function CreateAccountPage() {
           </div>
         ) : (
           <>
+            {checkoutFailure && (
+              <div role="alert" className="mx-auto mb-4 max-w-3xl rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+                {checkoutFailure}
+              </div>
+            )}
+            {verificationAttempt && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="mx-auto flex max-w-3xl items-start gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950"
+              >
+                {isFinishingSignup
+                  ? <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-maroon" />
+                  : <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-maroon" />}
+                <span>
+                  <strong className="block">
+                    {isFinishingSignup ? "Finishing your subscription" : "Authorization is still being confirmed"}
+                  </strong>
+                  Your details are preserved. Please don’t start another checkout while VisitMI verifies this authorization.
+                </span>
+                {!isFinishingSignup && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="shrink-0 border-blue-300 bg-white"
+                    onClick={() => void finishSignup(verificationAttempt)}
+                  >
+                    Check confirmation
+                  </Button>
+                )}
+              </div>
+            )}
+            <div className={verificationAttempt ? "hidden" : ""}>
             <section
               aria-labelledby="plan-heading"
               className={signupStep === "plan" ? "" : "hidden"}
@@ -457,7 +506,18 @@ export default function CreateAccountPage() {
                     Currency
                     <select
                       value={currency}
-                      onChange={(event) => setCurrency(event.target.value as SignupCurrency)}
+                      onChange={(event) => {
+                        const nextCurrency = event.target.value as SignupCurrency;
+                        const selectedType = selectedPlan?.type.toLowerCase();
+                        const matchingPlan = plans.find((plan) =>
+                          plan.billing_interval === billingInterval &&
+                          plan.currency_prices?.[nextCurrency] != null &&
+                          plan.type.toLowerCase() === selectedType,
+                        );
+                        setCurrency(nextCurrency);
+                        setSelectedPlanId(matchingPlan?.id ?? "");
+                        setValue("planId", matchingPlan?.id ?? "", { shouldValidate: true });
+                      }}
                       className="h-9 rounded-md border border-border bg-white px-2.5 text-sm"
                     >
                       {CURRENCY_OPTIONS.map((code) => <option key={code} value={code}>{code}</option>)}
@@ -471,9 +531,14 @@ export default function CreateAccountPage() {
                         aria-pressed={billingInterval === interval}
                         onClick={() => {
                           const selectedType = selectedPlan?.type;
-                          const matchingPlan = plans.find((plan) => plan.billing_interval === interval && plan.type.toLowerCase() === selectedType?.toLowerCase());
+                          const matchingPlan = plans.find((plan) =>
+                            plan.billing_interval === interval &&
+                            plan.currency_prices?.[currency] != null &&
+                            plan.type.toLowerCase() === selectedType?.toLowerCase(),
+                          );
                           setBillingInterval(interval);
-                          if (matchingPlan) setSelectedPlanId(matchingPlan.id);
+                          setSelectedPlanId(matchingPlan?.id ?? "");
+                          setValue("planId", matchingPlan?.id ?? "", { shouldValidate: true });
                         }}
                         className={`rounded-md px-3 py-1.5 text-xs font-medium ${billingInterval === interval ? "bg-maroon text-white" : "text-gray-700 hover:bg-gray-50"}`}
                       >
@@ -551,7 +616,10 @@ export default function CreateAccountPage() {
                         key={plan.id}
                         type="button"
                         aria-pressed={selected}
-                        onClick={() => setSelectedPlanId(plan.id)}
+                        onClick={() => {
+                          setSelectedPlanId(plan.id);
+                          setValue("planId", plan.id, { shouldValidate: true });
+                        }}
                         className={`group relative flex h-full flex-col rounded-xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon focus-visible:ring-offset-2 sm:p-3 ${selected ? "border-maroon bg-maroon/5 shadow-md ring-1 ring-maroon/20" : "border-border bg-white hover:border-maroon/40 hover:shadow-sm"}`}
                       >
                         <span className="flex items-start justify-between gap-3">
@@ -737,7 +805,6 @@ export default function CreateAccountPage() {
               )
             ) : selectedPlan && (
               <form
-                ref={formRef}
                 onSubmit={onSubmit}
                 className="mx-auto mt-8 max-w-3xl space-y-4 px-0 sm:mt-10 sm:px-4"
               >
@@ -759,6 +826,9 @@ export default function CreateAccountPage() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field
                       id="organization-name"
+                      name="name"
+                      register={register}
+                      error={errors.name?.message}
                       label="Organization name"
                       placeholder="Acme Corp"
                       icon={Building2}
@@ -768,6 +838,9 @@ export default function CreateAccountPage() {
                     <div className="space-y-1">
                       <Field
                         id="organization-slug"
+                        name="slug"
+                        register={register}
+                        error={errors.slug?.message}
                         label="Organization URL"
                         placeholder="acme-corp"
                         minLength={2}
@@ -780,6 +853,9 @@ export default function CreateAccountPage() {
                     </div>
                     <Field
                       id="organization-email"
+                      name="email"
+                      register={register}
+                      error={errors.email?.message}
                       label="Organization email"
                       type="email"
                       placeholder="hello@acme.com"
@@ -788,33 +864,47 @@ export default function CreateAccountPage() {
                     />
                     <Field
                       id="organization-phone"
+                      name="phone"
+                      register={register}
+                      error={errors.phone?.message}
                       label="Organization phone"
-                      placeholder="10-digit phone"
+                      placeholder="10-digit Indian mobile or +91 number"
                       type="tel"
                       autoComplete="tel"
+                      pattern="(?:[6-9][0-9]{9}|\\+91[6-9][0-9]{9})"
+                      maxLength={13}
                     />
                     <Field
                       id="gstin"
+                      name="gstin"
+                      register={register}
+                      error={errors.gstin?.message}
                       label="GSTIN"
                       placeholder="Optional"
                       required={false}
                     />
                     <Field
                       id="address"
+                      name="address"
+                      register={register}
+                      error={errors.address?.message}
                       label="Address"
                       placeholder="Street address"
                       required={false}
                       className="sm:col-span-2"
                     />
-                    <Field id="city" label="City" placeholder="City" />
-                    <Field id="state" label="State" placeholder="State" />
+                    <Field id="city" name="city" register={register} error={errors.city?.message} label="City" placeholder="City" />
+                    <Field id="state" name="state" register={register} error={errors.state?.message} label="State" placeholder="State" />
                     <Field
                       id="country"
+                      name="country"
+                      register={register}
+                      error={errors.country?.message}
                       label="Country"
                       placeholder="Country"
                       defaultValue="India"
                     />
-                    <Field id="pincode" label="Pincode" placeholder="Pincode" />
+                    <Field id="pincode" name="pincode" register={register} error={errors.pincode?.message} label="Pincode" placeholder="Pincode" />
                   </div>
                 </section>
 
@@ -836,6 +926,9 @@ export default function CreateAccountPage() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field
                       id="admin-first-name"
+                      name="admin_first_name"
+                      register={register}
+                      error={errors.admin_first_name?.message}
                       label="First name"
                       placeholder="Aman"
                       autoComplete="given-name"
@@ -844,6 +937,9 @@ export default function CreateAccountPage() {
                     />
                     <Field
                       id="admin-last-name"
+                      name="admin_last_name"
+                      register={register}
+                      error={errors.admin_last_name?.message}
                       label="Last name"
                       placeholder="Shah"
                       autoComplete="family-name"
@@ -852,6 +948,9 @@ export default function CreateAccountPage() {
                     />
                     <Field
                       id="admin-email"
+                      name="admin_email"
+                      register={register}
+                      error={errors.admin_email?.message}
                       label="Admin email"
                       type="email"
                       placeholder="admin@acme.com"
@@ -860,13 +959,21 @@ export default function CreateAccountPage() {
                     />
                     <Field
                       id="admin-phone"
+                      name="admin_phone"
+                      register={register}
+                      error={errors.admin_phone?.message}
                       label="Admin phone"
-                      placeholder="10-digit phone"
+                      placeholder="10-digit Indian mobile or +91 number"
                       type="tel"
                       autoComplete="tel"
+                      pattern="(?:[6-9][0-9]{9}|\\+91[6-9][0-9]{9})"
+                      maxLength={13}
                     />
                     <Field
                       id="admin-password"
+                      name="admin_password"
+                      register={register}
+                      error={errors.admin_password?.message}
                       label="Password"
                       type={showPassword ? "text" : "password"}
                       placeholder="Create a secure password"
@@ -923,40 +1030,6 @@ export default function CreateAccountPage() {
                   </p>
                 </div>
 
-                {verificationAttempt && isFinishingSignup && (
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950"
-                  >
-                    <Loader2 className="h-5 w-5 shrink-0 animate-spin text-maroon" />
-                    <span>
-                      Payment authorized. We’re verifying it with Razorpay and creating your organization account. Please keep this page open.
-                    </span>
-                  </div>
-                )}
-
-                {verificationAttempt && !isFinishingSignup && (
-                  <div
-                    role="alert"
-                    className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <p className="text-sm text-amber-950">
-                      We couldn’t finish creating your account. Retry setup
-                      with the existing Razorpay authorization; this won’t
-                      start another payment.
-                    </p>
-                    <Button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void finishSignup(verificationAttempt)}
-                      className="shrink-0 bg-maroon text-white hover:bg-maroon-dark"
-                    >
-                      Retry account setup
-                    </Button>
-                  </div>
-                )}
-
                 <div className="flex justify-end gap-2">
                   <Button asChild variant="outline" disabled={busy}>
                     <Link to="/">Cancel</Link>
@@ -991,6 +1064,7 @@ export default function CreateAccountPage() {
                 </div>
               </form>
             )}
+            </div>
             </div>
           </>
         )}

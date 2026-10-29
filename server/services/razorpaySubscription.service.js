@@ -13,7 +13,7 @@ const credentials = () => {
   return { keyId, keySecret };
 };
 
-const requestRazorpay = async (path, { method = "GET", body } = {}) => {
+const requestRazorpay = async (path, { method = "GET", body, operation = method } = {}) => {
   const { keyId, keySecret } = credentials();
   let response;
   try {
@@ -28,7 +28,7 @@ const requestRazorpay = async (path, { method = "GET", body } = {}) => {
     });
   } catch (error) {
     logSafeError("razorpay_subscription_request_failed", error, {
-      operation: method,
+      operation,
     });
     throw new ApiError(502, "Could not connect to Razorpay. Please try again.");
   }
@@ -46,6 +46,12 @@ const requestRazorpay = async (path, { method = "GET", body } = {}) => {
     const providerCode = String(result?.error?.code ?? "")
       .trim()
       .slice(0, 40);
+    const providerReason = String(result?.error?.reason ?? "").trim().slice(0, 40);
+    const providerStep = String(result?.error?.step ?? "").trim().slice(0, 40);
+    const apiEndpoint = path
+      .split("?")[0]
+      .replace(/\/(?:sub|pay|order|plan)_[A-Za-z0-9]+/g, "/:id")
+      .slice(0, 100);
     const providerError = new ApiError(
       response.status >= 400 && response.status < 500 ? 422 : 502,
       providerMessage || "Razorpay could not process the subscription request.",
@@ -56,7 +62,15 @@ const requestRazorpay = async (path, { method = "GET", body } = {}) => {
     logSafeError(
       "razorpay_subscription_api_rejected",
       Object.assign(new Error(providerMessage), { code: providerCode }),
-      { operation: method, statusCode: response.status },
+      {
+        operation,
+        statusCode: response.status,
+        providerCode,
+        providerReason,
+        providerStep,
+        providerDescription: providerMessage,
+        apiEndpoint,
+      },
     );
     throw providerError;
   }
@@ -180,11 +194,14 @@ export const fetchRazorpayPaymentCard = (paymentId) =>
 export const listRazorpaySubscriptionInvoices = (subscriptionId) =>
   requestRazorpay(`/invoices?subscription_id=${encodeURIComponent(subscriptionId)}&count=100`);
 
-export const cancelRazorpaySubscription = (subscriptionId, { atCycleEnd = true } = {}) =>
-  requestRazorpay(`/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, {
-    method: "POST",
-    body: { cancel_at_cycle_end: Boolean(atCycleEnd) },
-  });
+export const cancelRazorpaySubscription = (
+  subscriptionId,
+  { atCycleEnd = true, operation = "cancel_subscription" } = {},
+) => requestRazorpay(`/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, {
+  method: "POST",
+  operation,
+  body: { cancel_at_cycle_end: Boolean(atCycleEnd) },
+});
 
 export const getRazorpayKeyId = () => credentials().keyId;
 

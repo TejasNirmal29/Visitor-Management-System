@@ -2,10 +2,12 @@ import z from "zod";
 import { strongPasswordSchema } from "./passwordSchema";
 
 export const createOrganizationSchema = z.object({
-  name: z.string().min(2, "Organization name is required"),
+  name: z.string().trim().min(2, "Organization name is required").max(255, "Organization name is too long"),
   slug: z
     .string()
+    .trim()
     .min(2, "Slug is required")
+    .max(200, "Organization URL is too long")
     .regex(
       /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
       "Slug must be lowercase letters, numbers, and hyphens only",
@@ -15,24 +17,18 @@ export const createOrganizationSchema = z.object({
     .min(1, "Plan is required")
     .uuid("Select a valid plan"),
   email: z.string().email("Enter a valid organization email"),
-  phone: z
-    .string()
-    .min(10, "Phone must be at least 10 digits")
-    .max(15, "Phone number is too long"),
-  gstin: z.string().optional().or(z.literal("")),
-  address: z.string().optional().or(z.literal("")),
-  city: z.string().min(1, "City is required"),
-  state: z.string().min(1, "State is required"),
-  country: z.string().min(1, "Country is required"),
-  pincode: z.string().min(1, "Pincode is required"),
+  phone: z.string().regex(/^(?:[6-9][0-9]{9}|\+91[6-9][0-9]{9})$/, "Enter a valid 10-digit Indian mobile number"),
+  gstin: z.string().trim().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/, "Enter a valid GSTIN").or(z.literal("")),
+  address: z.string().max(1000, "Address is too long").optional().or(z.literal("")),
+  city: z.string().trim().min(1, "City is required").max(100),
+  state: z.string().trim().min(1, "State is required").max(100),
+  country: z.string().trim().min(1, "Country is required").max(100),
+  pincode: z.string().trim().min(1, "Pincode is required").max(20),
 
-  admin_first_name: z.string().min(2, "First name must be at least 2 characters"),
-  admin_last_name: z.string().min(2, "Last name must be at least 2 characters"),
-  admin_email: z.string().email("Enter a valid email"),
-  admin_phone: z
-    .string()
-    .min(10, "Phone must be at least 10 digits")
-    .max(15, "Phone number is too long"),
+  admin_first_name: z.string().trim().min(2, "First name must be at least 2 characters").max(100),
+  admin_last_name: z.string().trim().min(2, "Last name must be at least 2 characters").max(100),
+  admin_email: z.string().trim().email("Enter a valid email"),
+  admin_phone: z.string().regex(/^(?:[6-9][0-9]{9}|\+91[6-9][0-9]{9})$/, "Enter a valid 10-digit Indian mobile number"),
   admin_password: strongPasswordSchema,
 });
 

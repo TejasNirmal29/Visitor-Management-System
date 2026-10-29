@@ -16,6 +16,7 @@ const {
 } = await import("../services/razorpaySubscription.service.js");
 const {
   isTerminalRazorpaySubscriptionStatus,
+  isRazorpaySignupAuthorizationConfirmed,
   normalizeRazorpaySubscriptionEvent,
 } = await import("../utils/razorpaySubscriptionState.js");
 
@@ -195,4 +196,29 @@ test("immediate cancel and exhausted retries are terminal when no paid period re
     assert.equal(isTerminalRazorpaySubscriptionStatus(update.status), true);
     assert.equal(update.currentEnd, null);
   }
+});
+
+test("signup accepts an authorized trial payment while subscription state is delayed", () => {
+  assert.equal(isRazorpaySignupAuthorizationConfirmed({
+    subscriptionStatus: "created",
+    paymentStatus: "authorized",
+    checkoutSignatureVerified: true,
+  }), true);
+  assert.equal(isRazorpaySignupAuthorizationConfirmed({
+    subscriptionStatus: "authenticated",
+    checkoutSignatureVerified: true,
+  }), true);
+});
+
+test("signup never treats a refunded payment or unsigned callback as authorization", () => {
+  assert.equal(isRazorpaySignupAuthorizationConfirmed({
+    subscriptionStatus: "created",
+    paymentStatus: "refunded",
+    checkoutSignatureVerified: true,
+  }), false);
+  assert.equal(isRazorpaySignupAuthorizationConfirmed({
+    subscriptionStatus: "created",
+    paymentStatus: "authorized",
+    checkoutSignatureVerified: false,
+  }), false);
 });
