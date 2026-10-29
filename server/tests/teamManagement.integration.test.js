@@ -79,6 +79,7 @@ before(async () => {
     org_admin_id uuid, name text, email text, phone text, address text, city text, state text,
     country text, pincode text, gstin text, slug text, updated_at timestamptz DEFAULT now()
   )`;
+  await db`ALTER TABLE "Organizations" ADD COLUMN subscription_ends_on date`;
   await db`CREATE TABLE "Users" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
     first_name text, last_name text, email text UNIQUE, phone bigint, role text, password text,
@@ -97,6 +98,19 @@ before(async () => {
     vehicle_number text NOT NULL, make text, model text, color text, notes text,
     is_active boolean NOT NULL DEFAULT true, created_by uuid, created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
+  )`;
+  await db`CREATE TABLE "Branches" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL,
+    name text NOT NULL, is_active boolean NOT NULL DEFAULT true
+  )`;
+  await db`CREATE TABLE "BranchMemberships" (
+    user_id uuid NOT NULL, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
+    access_role text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, branch_id)
+  )`;
+  await db`CREATE TABLE "Gates" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL, branch_id uuid NOT NULL,
+    name text NOT NULL, is_active boolean NOT NULL DEFAULT true
   )`;
   await db`CREATE UNIQUE INDEX employee_vehicles_org_number_active_key
     ON "EmployeeVehicles"(organization_id, lower(btrim(vehicle_number))) WHERE is_active`;

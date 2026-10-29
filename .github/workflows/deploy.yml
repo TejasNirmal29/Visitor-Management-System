@@ -114,6 +114,13 @@ jobs:
           APP_ENCRYPTION_KEY_SECRET: ${{ secrets.APP_ENCRYPTION_KEY }}
           OTP_SECRET_VAR: ${{ vars.OTP_SECRET }}
           OTP_SECRET_SECRET: ${{ secrets.OTP_SECRET }}
+          # Razorpay API and webhook credentials
+          RAZORPAY_KEY_ID_VAR: ${{ vars.RAZORPAY_KEY_ID }}
+          RAZORPAY_KEY_ID_SECRET: ${{ secrets.RAZORPAY_KEY_ID }}
+          RAZORPAY_KEY_SECRET_VAR: ${{ vars.RAZORPAY_KEY_SECRET }}
+          RAZORPAY_KEY_SECRET_SECRET: ${{ secrets.RAZORPAY_KEY_SECRET }}
+          RAZORPAY_WEBHOOK_SECRET_VAR: ${{ vars.RAZORPAY_WEBHOOK_SECRET }}
+          RAZORPAY_WEBHOOK_SECRET_SECRET: ${{ secrets.RAZORPAY_WEBHOOK_SECRET }}
         run: |
           set -euo pipefail
           mkdir -p .deploy
@@ -188,6 +195,17 @@ jobs:
           BACKUP_ENCRYPTION_KEY="$(resolve_value "$BACKUP_ENCRYPTION_KEY_VAR" "$BACKUP_ENCRYPTION_KEY_SECRET" "")"
           APP_ENCRYPTION_KEY="$(resolve_value "$APP_ENCRYPTION_KEY_VAR" "$APP_ENCRYPTION_KEY_SECRET" "")"
           OTP_SECRET="$(resolve_value "$OTP_SECRET_VAR" "$OTP_SECRET_SECRET" "")"
+          RAZORPAY_KEY_ID="$(resolve_value "$RAZORPAY_KEY_ID_VAR" "$RAZORPAY_KEY_ID_SECRET" "")"
+          RAZORPAY_KEY_SECRET="$(resolve_value "$RAZORPAY_KEY_SECRET_VAR" "$RAZORPAY_KEY_SECRET_SECRET" "")"
+          RAZORPAY_WEBHOOK_SECRET="$(resolve_value "$RAZORPAY_WEBHOOK_SECRET_VAR" "$RAZORPAY_WEBHOOK_SECRET_SECRET" "")"
+
+          if [[ -z "$RAZORPAY_KEY_ID" || -z "$RAZORPAY_KEY_SECRET" || -z "$RAZORPAY_WEBHOOK_SECRET" ]]; then
+            echo "❌ Razorpay is not fully configured — add GitHub secrets RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET"
+            exit 1
+          fi
+          echo "::add-mask::${RAZORPAY_KEY_ID}"
+          echo "::add-mask::${RAZORPAY_KEY_SECRET}"
+          echo "::add-mask::${RAZORPAY_WEBHOOK_SECRET}"
 
           if [[ -z "$OTP_SECRET" || ${#OTP_SECRET} -lt 32 ]]; then
             echo "❌ OTP_SECRET is required and must be at least 32 characters — add GitHub secret OTP_SECRET"
@@ -260,6 +278,9 @@ jobs:
           GOOGLE_CLIENT_SECRET_ESC="$(escape_dollars "$GOOGLE_CLIENT_SECRET")"
           GOOGLE_REDIRECT_URI_ESC="$(escape_dollars "$GOOGLE_REDIRECT_URI")"
           BACKUP_ENCRYPTION_KEY_ESC="$(escape_dollars "$BACKUP_ENCRYPTION_KEY")"
+          RAZORPAY_KEY_ID_ESC="$(escape_dollars "$RAZORPAY_KEY_ID")"
+          RAZORPAY_KEY_SECRET_ESC="$(escape_dollars "$RAZORPAY_KEY_SECRET")"
+          RAZORPAY_WEBHOOK_SECRET_ESC="$(escape_dollars "$RAZORPAY_WEBHOOK_SECRET")"
 
           {
             printf 'NODE_ENV=production\n'
@@ -302,6 +323,9 @@ jobs:
             printf 'GOOGLE_CLIENT_ID=%s\n'         "${GOOGLE_CLIENT_ID_ESC}"
             printf 'GOOGLE_CLIENT_SECRET=%s\n'     "${GOOGLE_CLIENT_SECRET_ESC}"
             printf 'GOOGLE_REDIRECT_URI=%s\n'      "${GOOGLE_REDIRECT_URI_ESC}"
+            printf 'RAZORPAY_KEY_ID=%s\n'          "${RAZORPAY_KEY_ID_ESC}"
+            printf 'RAZORPAY_KEY_SECRET=%s\n'      "${RAZORPAY_KEY_SECRET_ESC}"
+            printf 'RAZORPAY_WEBHOOK_SECRET=%s\n'  "${RAZORPAY_WEBHOOK_SECRET_ESC}"
             printf 'BACKUP_ENCRYPTION_KEY=%s\n'    "${BACKUP_ENCRYPTION_KEY_ESC}"
             printf 'APP_ENCRYPTION_KEY=%s\n'       "${APP_ENCRYPTION_KEY_ESC}"
             printf 'OTP_SECRET=%s\n'               "${OTP_SECRET_ESC}"
@@ -309,8 +333,8 @@ jobs:
 
           # Backend env receives app credentials only. Keep administrator,
           # migration, and backup-encryption credentials out of the backend.
-          # Compose injects admin/backup credentials into the trusted backup
-          # service separately.
+          # Compose injects database/backup credentials into the backup service
+          # explicitly; that service must not inherit this application env file.
           grep -Ev '^(DB_MIGRATION_|POSTGRES_USER=|POSTGRES_PASSWORD=|BACKUP_ENCRYPTION_KEY=)' .deploy/.env.production > .deploy/.env.production.backend
 
           # scp-action runs in Docker; mode 600 blocks the copy step. Server sets 600 after deploy.

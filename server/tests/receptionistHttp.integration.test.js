@@ -41,6 +41,8 @@ const ids = {
   employee: "74000000-0000-4000-8000-000000000013",
   foreignAdmin: "74000000-0000-4000-8000-000000000014",
   staffUser: "74000000-0000-4000-8000-000000000015",
+  branchA: "74000000-0000-4000-8000-000000000051",
+  branchB: "74000000-0000-4000-8000-000000000052",
   employeeRecord: "74000000-0000-4000-8000-000000000021",
   visitor: "74000000-0000-4000-8000-000000000031",
   secondVisitor: "74000000-0000-4000-8000-000000000032",
@@ -48,6 +50,13 @@ const ids = {
   appointment: "74000000-0000-4000-8000-000000000041",
   foreignAppointment: "74000000-0000-4000-8000-000000000042",
   concurrentAppointment: "74000000-0000-4000-8000-000000000043",
+};
+const sessionIds = {
+  [ids.admin]: "74000000-0000-4000-8000-000000000061",
+  [ids.receptionist]: "74000000-0000-4000-8000-000000000062",
+  [ids.employee]: "74000000-0000-4000-8000-000000000063",
+  [ids.foreignAdmin]: "74000000-0000-4000-8000-000000000064",
+  [ids.staffUser]: "74000000-0000-4000-8000-000000000065",
 };
 
 let adminDb;
@@ -146,7 +155,7 @@ const startVite = async () => {
 };
 
 const sessionCookie = (userId) => `token=${jwt.sign(
-  { id: userId, sessionVersion: 0 }, testSecret, { expiresIn: "3m" },
+  { id: userId, sessionId: sessionIds[userId], sessionVersion: 0 }, testSecret, { expiresIn: "3m" },
 )};`;
 
 const request = (route, { userId = ids.receptionist, method = "GET", body, form, headers = {} } = {}) => {
@@ -208,12 +217,20 @@ before(async () => {
   db = (await import("../db/database.js")).default;
   await db`CREATE TABLE "Plans" (
     id uuid PRIMARY KEY, name text, storage_gb integer NOT NULL, no_of_visitors integer NOT NULL,
-    no_of_users integer NOT NULL DEFAULT 100, is_active boolean NOT NULL DEFAULT true, features jsonb NOT NULL DEFAULT '{}'
+    no_of_users integer NOT NULL DEFAULT 100, no_of_admins integer, no_of_branches integer,
+    price numeric, billing_interval text, support text,
+    is_active boolean NOT NULL DEFAULT true,
+    is_public boolean NOT NULL DEFAULT true, features jsonb NOT NULL DEFAULT '{}'
   )`;
   await db`CREATE TABLE "Organizations" (
     id uuid PRIMARY KEY, name text, plan_id uuid NOT NULL REFERENCES "Plans"(id),
     is_active boolean NOT NULL DEFAULT true, storage_used double precision NOT NULL DEFAULT 0,
-    slug text UNIQUE, org_admin_id uuid
+    slug text UNIQUE, org_admin_id uuid, subscription_ends_on date
+  )`;
+  await db`CREATE TABLE "OrganizationSubscriptions" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL, plan_id uuid,
+    status text, current_end timestamptz, start_at timestamptz, quantity integer,
+    cancel_at_cycle_end boolean, created_at timestamptz DEFAULT now()
   )`;
   await db`CREATE TABLE "Users" (
     id uuid PRIMARY KEY, organization_id uuid REFERENCES "Organizations"(id), first_name text, last_name text,
@@ -224,6 +241,38 @@ before(async () => {
   )`;
   await db`ALTER TABLE "Organizations" ADD CONSTRAINT organizations_admin_fk FOREIGN KEY (org_admin_id) REFERENCES "Users"(id)`;
   await db`CREATE TABLE "Employee" (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES "Users"(id), organization_id uuid, department uuid, position text, company text)`;
+  await db`CREATE TABLE "Branches" (
+    id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text NOT NULL, address text,
+    city text, state text, country text, pincode text,
+    is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`;
+  await db`CREATE TABLE "BranchMemberships" (
+    user_id uuid NOT NULL, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
+    access_role text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (user_id, branch_id)
+  )`;
+  await db`CREATE TABLE "Gates" (
+    id uuid PRIMARY KEY, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
+    name text NOT NULL, is_active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`;
+  await db`CREATE TABLE "GateAssignments" (
+    user_id uuid NOT NULL, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
+    gate_id uuid NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, gate_id)
+  )`;
+  await db`CREATE TABLE "Notifications" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL,
+    organization_id uuid, branch_id uuid, type text NOT NULL, title text NOT NULL,
+    message text NOT NULL, link text, read_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`;
+  await db`CREATE TABLE "AuthSessions" (
+    id uuid PRIMARY KEY, user_id uuid NOT NULL, session_version bigint NOT NULL DEFAULT 0,
+    user_agent text, ip_address inet, created_at timestamptz NOT NULL DEFAULT now(),
+    revoked_at timestamptz, expires_at timestamptz NOT NULL,
+    last_seen_at timestamptz NOT NULL DEFAULT now()
+  )`;
   await db`CREATE TABLE "Departments" (id uuid PRIMARY KEY, organization_id uuid, name text)`;
   await db`CREATE TABLE "Visitors" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
@@ -238,7 +287,7 @@ before(async () => {
     is_laptop boolean, make text, model text, serial_no text, is_vehicle boolean, vehicle_no text,
     visitor_company text, visitor_position text, visitor_img text, purpose text, schedule_by uuid,
     organization_id uuid NOT NULL, other_person_name text, other_department text, other_person_phone text,
-    other_person_email text, is_approve boolean NOT NULL DEFAULT false, is_rejected boolean NOT NULL DEFAULT false,
+    other_person_email text, branch_id uuid, gate_id uuid, is_approve boolean NOT NULL DEFAULT false, is_rejected boolean NOT NULL DEFAULT false,
     UNIQUE (id, organization_id)
   )`;
   await db`CREATE TABLE "AppointmentApprovalTokens" (
@@ -271,6 +320,19 @@ before(async () => {
     (${ids.employee}, ${ids.orgA}, 'Synthetic', 'Host', 'host@a.example.invalid', '9000000003', 'employee'),
     (${ids.foreignAdmin}, ${ids.orgB}, 'Foreign', 'Admin', 'admin@b.example.invalid', '9000000004', 'admin'),
     (${ids.staffUser}, ${ids.orgA}, 'Synthetic', 'Staff', 'staff@a.example.invalid', '9000000005', 'user')`;
+  await db`INSERT INTO "AuthSessions" (id,user_id,session_version,expires_at)
+    VALUES
+      (${sessionIds[ids.admin]},${ids.admin},0,now()+interval '3 minutes'),
+      (${sessionIds[ids.receptionist]},${ids.receptionist},0,now()+interval '3 minutes'),
+      (${sessionIds[ids.employee]},${ids.employee},0,now()+interval '3 minutes'),
+      (${sessionIds[ids.foreignAdmin]},${ids.foreignAdmin},0,now()+interval '3 minutes'),
+      (${sessionIds[ids.staffUser]},${ids.staffUser},0,now()+interval '3 minutes')`;
+  await db`INSERT INTO "Branches" (id,organization_id,name) VALUES
+    (${ids.branchA},${ids.orgA},'Synthetic Branch A'),(${ids.branchB},${ids.orgB},'Synthetic Branch B')`;
+  await db`INSERT INTO "BranchMemberships" (user_id,organization_id,branch_id,access_role) VALUES
+    (${ids.receptionist},${ids.orgA},${ids.branchA},'staff'),
+    (${ids.staffUser},${ids.orgA},${ids.branchA},'staff'),
+    (${ids.employee},${ids.orgA},${ids.branchA},'staff')`;
   await db`UPDATE "Organizations" SET org_admin_id = ${ids.admin} WHERE id = ${ids.orgA}`;
   const adminPassword = "SyntheticCheckinPass42!";
   await db`UPDATE "Users" SET password = ${await bcrypt.hash(adminPassword, 4)} WHERE id = ${ids.admin}`;
@@ -279,10 +341,10 @@ before(async () => {
     (${ids.visitor}, 'Alex', 'Synthetic', 'alex@visitor.example.invalid', '+14155550199', ${ids.orgA}, 'Example Co', 'Guest', '/uploads/visitor_photos/synthetic.jpg'),
     (${ids.secondVisitor}, 'Jordan', 'Synthetic', 'jordan@visitor.example.invalid', '+14155550199', ${ids.orgA}, 'Example Co', 'Guest', null),
     (${ids.foreignVisitor}, 'Rae', 'Foreign', 'rae@visitor.example.invalid', '4155550199', ${ids.orgB}, 'Foreign Co', 'Guest', null)`;
-  await db`INSERT INTO "Appointments" (id, visitor_id, organization_id, employee_id, date_time, pass_id, is_preschedule, is_approve, is_rejected)
-    VALUES (${ids.appointment}, ${ids.visitor}, ${ids.orgA}, ${ids.employeeRecord}, now() + interval '1 hour', 'VIS-SYNTHETIC-123', true, true, false),
-      (${ids.foreignAppointment}, ${ids.foreignVisitor}, ${ids.orgB}, null, now() + interval '1 hour', 'VIS-FOREIGN-123', true, true, false),
-      (${ids.concurrentAppointment}, ${ids.secondVisitor}, ${ids.orgA}, ${ids.employeeRecord}, now() + interval '1 hour', 'VIS-SYNTHETIC-456', true, true, false)`;
+  await db`INSERT INTO "Appointments" (id, visitor_id, organization_id, employee_id, date_time, pass_id, is_preschedule, is_approve, is_rejected, branch_id)
+    VALUES (${ids.appointment}, ${ids.visitor}, ${ids.orgA}, ${ids.employeeRecord}, now() + interval '1 hour', 'VIS-SYNTHETIC-123', true, true, false, ${ids.branchA}),
+      (${ids.foreignAppointment}, ${ids.foreignVisitor}, ${ids.orgB}, null, now() + interval '1 hour', 'VIS-FOREIGN-123', true, true, false, ${ids.branchB}),
+      (${ids.concurrentAppointment}, ${ids.secondVisitor}, ${ids.orgA}, ${ids.employeeRecord}, now() + interval '1 hour', 'VIS-SYNTHETIC-456', true, true, false, ${ids.branchA})`;
   await fs.writeFile(path.join(uploadDir, "visitor_photos", "synthetic.jpg"), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
 
   app = (await import("../app.js")).default;
@@ -398,7 +460,7 @@ test("real HTTP OTP, returning check-in photo validation and idempotent retry", 
   sharedIdempotencyKey = key;
   const fields = {
     visitor_otp: otp, company: "Example Co", position: "Guest", employee_id: ids.employeeRecord,
-    purpose: "Synthetic meeting", is_laptop: "false", is_vehicle: "false",
+    purpose: "Synthetic meeting", branch_id: ids.branchA, is_laptop: "false", is_vehicle: "false",
   };
   const [countBeforeRetry] = await db`SELECT count(*)::int AS count FROM "Appointments" WHERE organization_id = ${ids.orgA}`;
   await db`UPDATE "Organizations" SET storage_used = 10240 WHERE id = ${ids.orgA}`;
@@ -537,6 +599,28 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     const page = await context.newPage();
     const observedRequests = [];
     page.on("request", (item) => observedRequests.push({ url: item.url(), method: item.method() }));
+    const diagnosticCorrelationId = `returning-checkin-${crypto.randomUUID()}`;
+    page.on("console", (message) => {
+      if (message.type() === "error") console.error(`[returning-checkin-browser:${diagnosticCorrelationId}] console error: ${message.text()}`);
+    });
+    page.on("pageerror", (error) => console.error(`[returning-checkin-browser:${diagnosticCorrelationId}] page error: ${error.name}: ${error.message}`));
+    page.on("requestfailed", (request) => {
+      if (request.url().includes(`/api/v1/receptionist/visitors/${ids.visitor}/check-in`)) {
+        console.error(`[returning-checkin-browser:${diagnosticCorrelationId}] request failed: ${request.method()} ${request.url()} ${request.failure()?.errorText ?? "unknown"}`);
+      }
+    });
+    page.on("response", async (response) => {
+      const request = response.request();
+      if (request.method() !== "POST" || !request.url().includes(`/api/v1/receptionist/visitors/${ids.visitor}/check-in`)) return;
+      let body = "[unavailable]";
+      try {
+        const json = await response.json();
+        body = JSON.stringify({ status: json?.status, message: json?.message, error: json?.error?.name });
+      } catch {
+        body = "[non-json response]";
+      }
+      console.error(`[returning-checkin-browser:${diagnosticCorrelationId}] response: ${request.method()} ${request.url()} status=${response.status()} body=${body}`);
+    });
     const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/ZuoAAAAASUVORK5CYII=", "base64");
     const uploadPhoto = async () => {
       await page.getByLabel("Choose a visitor photo").setInputFiles({
@@ -579,10 +663,38 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     await page.getByLabel("Host to meet").fill("Synthetic Host");
     await page.getByRole("option", { name: /Synthetic Host/ }).click();
     await page.getByLabel("Purpose of visit").fill("Returning browser workflow");
+    await page.evaluate(() => {
+      window.__visitmiTestToastMessages = [];
+      const collectToasts = () => {
+        for (const toast of document.querySelectorAll("[data-sonner-toast]")) {
+          const message = toast.textContent?.trim();
+          if (message && !window.__visitmiTestToastMessages.includes(message)) {
+            window.__visitmiTestToastMessages.push(message);
+          }
+        }
+      };
+      new MutationObserver(collectToasts).observe(document.body, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      collectToasts();
+    });
     const returningSubmit = page.getByRole("button", { name: "Complete check-in" });
-    await returningSubmit.evaluate((button) => { button.click(); button.click(); });
-    await page.locator("[data-sonner-toast]").filter({ hasText: "Returning visitor checked in." }).waitFor({ state: "visible" });
+    await returningSubmit.evaluate((button, correlationId) => {
+      button.setAttribute("data-diagnostic-correlation-id", correlationId);
+      button.click(); button.click();
+    }, diagnosticCorrelationId);
+    await page.waitForFunction(
+      () => window.__visitmiTestToastMessages?.some((message) => message.includes("Returning visitor checked in.")),
+      null,
+      { timeout: 5000 },
+    );
     assert.equal(observedRequests.filter((request) => request.method === "POST" && request.url.includes(`/api/v1/receptionist/visitors/${ids.visitor}/check-in`)).length, 1, "rapid double-click must submit one returning check-in");
+    const [returningAppointment] = await db`SELECT check_in FROM "Appointments"
+      WHERE visitor_id = ${ids.visitor} AND organization_id = ${ids.orgA}
+      ORDER BY created_at DESC, id DESC LIMIT 1`;
+    assert.ok(returningAppointment?.check_in, "successful browser check-in must persist arrival");
 
     await page.getByRole("tab", { name: "Prescheduled Visitor" }).click();
     await page.getByLabel("Appointment reference or visit pass ID").fill("VIS-SYNTHETIC-123");
@@ -604,8 +716,9 @@ test("real Playwright browser completes new, returning and prescheduled check-in
 
     await page.getByRole("tab", { name: "New Visitor" }).click();
     await uploadPhoto();
-    await page.getByPlaceholder("Search employee by name or email").fill("Synthetic Host");
-    await page.getByRole("button", { name: /Synthetic Host/ }).last().click();
+    await page.getByRole("combobox", { name: "Search and select a host" }).click();
+    await page.getByLabel("Search by name, email, or phone…").fill("Synthetic Host");
+    await page.getByRole("option", { name: /Synthetic Host/ }).click();
     await page.getByLabel("Purpose of visit").fill("New browser visitor workflow");
     await page.getByLabel("First Name").fill("New");
     await page.getByLabel("Last Name").fill("Browser");

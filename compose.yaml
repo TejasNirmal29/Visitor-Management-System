@@ -125,8 +125,6 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     user: root
-    env_file:
-      - .env.production.backend
     environment:
       PGPASSWORD: "${POSTGRES_PASSWORD}"
       DB_PASSWORD: "${POSTGRES_PASSWORD}"

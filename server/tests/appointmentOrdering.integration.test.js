@@ -42,7 +42,7 @@ before(async () => {
     id uuid PRIMARY KEY, created_at timestamptz DEFAULT now(), check_in timestamptz, check_out timestamptz,
     date_time timestamptz NOT NULL, is_preschedule boolean DEFAULT false, is_approve boolean DEFAULT false,
     is_rejected boolean DEFAULT false, pass_id text, visitor_img text, employee_id uuid, visitor_id uuid,
-    organization_id uuid NOT NULL, is_laptop boolean DEFAULT false, make text, model text, serial_no text,
+    organization_id uuid NOT NULL, branch_id uuid, gate_id uuid, is_laptop boolean DEFAULT false, make text, model text, serial_no text,
     is_vehicle boolean DEFAULT false, vehicle_no text, visitor_company text, visitor_position text, other_person_name text,
     other_department text, other_person_phone text, other_person_email text
   )`;
@@ -54,9 +54,12 @@ before(async () => {
     first_name text, last_name text, email text, phone text, user_id uuid, photo text
   )`;
   await db`CREATE TABLE "Organizations" (id uuid PRIMARY KEY, name text)`;
+  await db`CREATE TABLE "Branches" (id uuid PRIMARY KEY, organization_id uuid, name text, is_active boolean DEFAULT true)`;
+  await db`CREATE TABLE "Gates" (id uuid PRIMARY KEY, organization_id uuid, branch_id uuid, name text, is_active boolean DEFAULT true)`;
   await db`INSERT INTO "Organizations"(id, name) VALUES (${organizationId}, 'Synthetic Organization')`;
   await db`INSERT INTO "Users" VALUES ('43000000-0000-4000-8000-000000000011','Host','One','host@example.invalid','9876543210',${organizationId})`;
   await db`INSERT INTO "Employee" VALUES ('43000000-0000-4000-8000-000000000021','Host',NULL,'43000000-0000-4000-8000-000000000011',${organizationId})`;
+  await db`INSERT INTO "Branches" (id, organization_id, name) VALUES ('43000000-0000-4000-8000-000000000051', ${organizationId}, 'Main Branch')`;
   const tiedTimestamp = new Date(Date.now() - 24 * 60 * 60 * 1000);
   for (let n = 1; n <= 4; n++) {
     const visitorId = `43000000-0000-4000-8000-${String(n + 20).padStart(12, "0")}`;
@@ -65,8 +68,8 @@ before(async () => {
     await db`INSERT INTO "Visitors" (id,organization_id,first_name,last_name,email,phone,user_id) VALUES (${visitorId},${organizationId},'Visitor',${String(n)},${`v${n}@example.invalid`},'9876543211',${visitorUserId})`;
     await db`UPDATE "Visitors" SET is_laptop = true, laptop_make = 'Prior visit laptop', is_vehicle = true, vehicle_no = 'PRIOR-PLATE' WHERE id = ${visitorId}`;
     const timestamp = n <= 2 ? tiedTimestamp : new Date(Date.now() - n * 24 * 60 * 60 * 1000);
-    await db`INSERT INTO "Appointments" (id,date_time,employee_id,visitor_id,organization_id)
-      VALUES (${appointmentIds[n - 1]}, ${timestamp}, '43000000-0000-4000-8000-000000000021', ${visitorId}, ${organizationId})`;
+    await db`INSERT INTO "Appointments" (id,date_time,employee_id,visitor_id,organization_id,branch_id)
+      VALUES (${appointmentIds[n - 1]}, ${timestamp}, '43000000-0000-4000-8000-000000000021', ${visitorId}, ${organizationId}, '43000000-0000-4000-8000-000000000051')`;
   }
 });
 
@@ -79,7 +82,7 @@ after(async () => {
 });
 
 test("past appointments sort newest first consistently across server pages", async () => {
-  const user = { organization_id: organizationId };
+  const user = { id: "43000000-0000-4000-8000-000000000011", role: "admin", organization_id: organizationId };
   const storedOrder = await db`SELECT id FROM "Appointments" ORDER BY date_time DESC, id DESC`;
   assert.deepEqual(storedOrder.map((row) => row.id), appointmentIds.slice(0, 2).reverse().concat(appointmentIds.slice(2)));
   const page1 = await getAppointmentsService({ type: "past", page: 1, limit: 2 }, user);

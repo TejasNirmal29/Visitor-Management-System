@@ -16,6 +16,7 @@ let chekIsApproveService;
 const orgId = "d6100000-0000-4000-8000-000000000001";
 const otherOrgId = "d6100000-0000-4000-8000-000000000002";
 const appointmentId = "d6100000-0000-4000-8000-000000000010";
+const orgAdmin = { id: "d6100000-0000-4000-8000-000000000030", role: "admin", organization_id: orgId };
 
 before(async () => {
   const parsed = process.env.POSTGRES_URL
@@ -46,6 +47,7 @@ before(async () => {
   await db`CREATE TABLE "Appointments" (
     id uuid PRIMARY KEY,
     organization_id uuid NOT NULL,
+    branch_id uuid,
     employee_id uuid,
     visitor_id uuid,
     pass_id text,
@@ -65,6 +67,10 @@ before(async () => {
   )`;
   await db`CREATE TABLE "Employee" (
     id uuid PRIMARY KEY, user_id uuid, organization_id uuid
+  )`;
+  await db`CREATE TABLE "BranchMemberships" (
+    user_id uuid NOT NULL, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
+    access_role text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
   )`;
   await db`CREATE TABLE "Visitors" (
     id uuid PRIMARY KEY, first_name text, last_name text, email text, phone text,
@@ -89,15 +95,15 @@ after(async () => {
 });
 
 test("pass ID assignment is tenant-scoped and cannot overwrite an existing ID", async () => {
-  const assigned = await setPassIdService(appointmentId, { pass_id: "  VM-1001  " }, { organization_id: orgId });
+  const assigned = await setPassIdService(appointmentId, { pass_id: "  VM-1001  " }, orgAdmin);
   assert.equal(assigned.pass_id, "VM-1001");
 
   await assert.rejects(
-    setPassIdService(appointmentId, { pass_id: "VM-1002" }, { organization_id: orgId }),
+    setPassIdService(appointmentId, { pass_id: "VM-1002" }, orgAdmin),
     (error) => error.statusCode === 409,
   );
   await assert.rejects(
-    setPassIdService(appointmentId, { pass_id: "VM-1002" }, { organization_id: otherOrgId }),
+    setPassIdService(appointmentId, { pass_id: "VM-1002" }, { ...orgAdmin, organization_id: otherOrgId }),
     (error) => error.statusCode === 404,
   );
 
@@ -114,15 +120,15 @@ test("only an approved, active appointment can receive a visit pass ID", async (
   await db`UPDATE "Appointments" SET check_out = NOW() WHERE id = ${checkedOutId}`;
 
   await assert.rejects(
-    setPassIdService(pendingId, { pass_id: "VM-PENDING" }, { organization_id: orgId }),
+    setPassIdService(pendingId, { pass_id: "VM-PENDING" }, orgAdmin),
     (error) => error.statusCode === 409 && /approve/i.test(error.message),
   );
   await assert.rejects(
-    setPassIdService(rejectedId, { pass_id: "VM-REJECTED" }, { organization_id: orgId }),
+    setPassIdService(rejectedId, { pass_id: "VM-REJECTED" }, orgAdmin),
     (error) => error.statusCode === 409 && /rejected/i.test(error.message),
   );
   await assert.rejects(
-    setPassIdService(checkedOutId, { pass_id: "VM-CHECKED-OUT" }, { organization_id: orgId }),
+    setPassIdService(checkedOutId, { pass_id: "VM-CHECKED-OUT" }, orgAdmin),
     (error) => error.statusCode === 409 && /checked-out/i.test(error.message),
   );
   const [unchanged] = await db`
@@ -141,9 +147,9 @@ test("receptionist approval generates a visit pass ID and rejection does not", a
       VALUES (${id}, ${orgId}, 'd6100000-0000-4000-8000-000000000021', 'd6100000-0000-4000-8000-000000000022')`;
   }
 
-  const approved = await chekIsApproveService(true, approvedId, { organization_id: orgId }, "127.0.0.1");
+  const approved = await chekIsApproveService(true, approvedId, orgAdmin, "127.0.0.1");
   assert.match(approved.amp.pass_id, /^VIS-[0-9A-F]{16}$/);
-  const rejected = await chekIsApproveService(false, rejectedId, { organization_id: orgId }, "127.0.0.1");
+  const rejected = await chekIsApproveService(false, rejectedId, orgAdmin, "127.0.0.1");
   assert.equal(rejected.amp.pass_id, null);
   assert.equal(rejected.amp.is_rejected, true);
 });
@@ -153,8 +159,8 @@ test("concurrent assignments keep the first committed visit pass ID", async () =
   await db`INSERT INTO "Appointments" (id, organization_id, is_approve) VALUES (${id}, ${orgId}, true)`;
 
   const results = await Promise.allSettled([
-    setPassIdService(id, { pass_id: "VM-RACE-A" }, { organization_id: orgId }),
-    setPassIdService(id, { pass_id: "VM-RACE-B" }, { organization_id: orgId }),
+    setPassIdService(id, { pass_id: "VM-RACE-A" }, orgAdmin),
+    setPassIdService(id, { pass_id: "VM-RACE-B" }, orgAdmin),
   ]);
   assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
   assert.equal(results.filter((result) => result.status === "rejected" && result.reason.statusCode === 409).length, 1);
@@ -166,7 +172,7 @@ test("checkout requires an approved appointment with an assigned visit pass ID",
   const id = "d6100000-0000-4000-8000-000000000012";
   await db`INSERT INTO "Appointments" (id, organization_id, is_approve) VALUES (${id}, ${orgId}, true)`;
   await assert.rejects(
-    checkOutService(id, { organization_id: orgId }, "127.0.0.1"),
+    checkOutService(id, orgAdmin, "127.0.0.1"),
     (error) => error.statusCode === 409 && /pass ID/i.test(error.message),
   );
 });
