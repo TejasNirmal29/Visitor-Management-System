@@ -218,6 +218,7 @@ before(async () => {
   await db`CREATE TABLE "Plans" (
     id uuid PRIMARY KEY, name text, storage_gb integer NOT NULL, no_of_visitors integer NOT NULL,
     no_of_users integer NOT NULL DEFAULT 100, no_of_admins integer, no_of_branches integer,
+    price numeric, billing_interval text, support text,
     is_active boolean NOT NULL DEFAULT true,
     is_public boolean NOT NULL DEFAULT true, features jsonb NOT NULL DEFAULT '{}'
   )`;
@@ -228,7 +229,8 @@ before(async () => {
   )`;
   await db`CREATE TABLE "OrganizationSubscriptions" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL, plan_id uuid,
-    status text, current_end timestamptz, start_at timestamptz, created_at timestamptz DEFAULT now()
+    status text, current_end timestamptz, start_at timestamptz, quantity integer,
+    cancel_at_cycle_end boolean, created_at timestamptz DEFAULT now()
   )`;
   await db`CREATE TABLE "Users" (
     id uuid PRIMARY KEY, organization_id uuid REFERENCES "Organizations"(id), first_name text, last_name text,
@@ -241,7 +243,9 @@ before(async () => {
   await db`CREATE TABLE "Employee" (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES "Users"(id), organization_id uuid, department uuid, position text, company text)`;
   await db`CREATE TABLE "Branches" (
     id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text NOT NULL, address text,
-    is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now()
+    city text, state text, country text, pincode text,
+    is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
   )`;
   await db`CREATE TABLE "BranchMemberships" (
     user_id uuid NOT NULL, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
@@ -249,7 +253,19 @@ before(async () => {
   )`;
   await db`CREATE TABLE "Gates" (
     id uuid PRIMARY KEY, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
-    name text NOT NULL, is_active boolean NOT NULL DEFAULT true
+    name text NOT NULL, is_active boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`;
+  await db`CREATE TABLE "GateAssignments" (
+    user_id uuid NOT NULL, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
+    gate_id uuid NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, gate_id)
+  )`;
+  await db`CREATE TABLE "Notifications" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL,
+    organization_id uuid, branch_id uuid, type text NOT NULL, title text NOT NULL,
+    message text NOT NULL, link text, read_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
   )`;
   await db`CREATE TABLE "AuthSessions" (
     id uuid PRIMARY KEY, user_id uuid NOT NULL, session_version bigint NOT NULL DEFAULT 0,
@@ -647,13 +663,38 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     await page.getByLabel("Host to meet").fill("Synthetic Host");
     await page.getByRole("option", { name: /Synthetic Host/ }).click();
     await page.getByLabel("Purpose of visit").fill("Returning browser workflow");
+    await page.evaluate(() => {
+      window.__visitmiTestToastMessages = [];
+      const collectToasts = () => {
+        for (const toast of document.querySelectorAll("[data-sonner-toast]")) {
+          const message = toast.textContent?.trim();
+          if (message && !window.__visitmiTestToastMessages.includes(message)) {
+            window.__visitmiTestToastMessages.push(message);
+          }
+        }
+      };
+      new MutationObserver(collectToasts).observe(document.body, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      collectToasts();
+    });
     const returningSubmit = page.getByRole("button", { name: "Complete check-in" });
     await returningSubmit.evaluate((button, correlationId) => {
       button.setAttribute("data-diagnostic-correlation-id", correlationId);
       button.click(); button.click();
     }, diagnosticCorrelationId);
-    await page.locator("[data-sonner-toast]").filter({ hasText: "Returning visitor checked in." }).waitFor({ state: "visible" });
+    await page.waitForFunction(
+      () => window.__visitmiTestToastMessages?.some((message) => message.includes("Returning visitor checked in.")),
+      null,
+      { timeout: 5000 },
+    );
     assert.equal(observedRequests.filter((request) => request.method === "POST" && request.url.includes(`/api/v1/receptionist/visitors/${ids.visitor}/check-in`)).length, 1, "rapid double-click must submit one returning check-in");
+    const [returningAppointment] = await db`SELECT check_in FROM "Appointments"
+      WHERE visitor_id = ${ids.visitor} AND organization_id = ${ids.orgA}
+      ORDER BY created_at DESC, id DESC LIMIT 1`;
+    assert.ok(returningAppointment?.check_in, "successful browser check-in must persist arrival");
 
     await page.getByRole("tab", { name: "Prescheduled Visitor" }).click();
     await page.getByLabel("Appointment reference or visit pass ID").fill("VIS-SYNTHETIC-123");
@@ -675,8 +716,9 @@ test("real Playwright browser completes new, returning and prescheduled check-in
 
     await page.getByRole("tab", { name: "New Visitor" }).click();
     await uploadPhoto();
-    await page.getByPlaceholder("Search employee by name or email").fill("Synthetic Host");
-    await page.getByRole("button", { name: /Synthetic Host/ }).last().click();
+    await page.getByRole("combobox", { name: "Search and select a host" }).click();
+    await page.getByLabel("Search by name, email, or phone…").fill("Synthetic Host");
+    await page.getByRole("option", { name: /Synthetic Host/ }).click();
     await page.getByLabel("Purpose of visit").fill("New browser visitor workflow");
     await page.getByLabel("First Name").fill("New");
     await page.getByLabel("Last Name").fill("Browser");

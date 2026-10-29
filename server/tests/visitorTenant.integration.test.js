@@ -101,7 +101,9 @@ before(async () => {
   )`;
   await db`CREATE TABLE "Branches" (
     id uuid PRIMARY KEY, organization_id uuid NOT NULL, name text NOT NULL,
-    is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now()
+    address text, city text, state text, country text, pincode text,
+    is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
   )`;
   await db`CREATE TABLE "BranchMemberships" (
     user_id uuid NOT NULL, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
