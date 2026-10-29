@@ -148,7 +148,6 @@ export interface ReceptionistVisitorMatch {
   first_name: string;
   last_name: string;
   phone_masked: string;
-  email: string;
   company: string | null;
   position: string | null;
   photo: string | null;

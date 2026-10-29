@@ -25,20 +25,41 @@ const decode = (val = "") => {
   }
 };
 
+let urlConfig = {};
+if (process.env.POSTGRES_URL) {
+  try {
+    const url = new URL(process.env.POSTGRES_URL);
+    if (!["postgres:", "postgresql:"].includes(url.protocol)) {
+      throw new Error("Unsupported database URL protocol");
+    }
+    urlConfig = {
+      host: url.hostname,
+      port: url.port,
+      database: decode(url.pathname.slice(1)),
+      username: decode(url.username),
+      password: decode(url.password),
+    };
+  } catch {
+    throw new Error("POSTGRES_URL must be a valid PostgreSQL connection URL");
+  }
+}
+
 const required = {
   POSTGRES_HOST: (
     process.env.POSTGRES_HOST ||
     process.env.DB_HOST ||
+    urlConfig.host ||
     ""
   ).trim(),
-  POSTGRES_DB: (process.env.POSTGRES_DB || process.env.DB_NAME || "").trim(),
+  POSTGRES_DB: (process.env.POSTGRES_DB || process.env.DB_NAME || urlConfig.database || "").trim(),
   POSTGRES_USER: (
     process.env.POSTGRES_USER ||
     process.env.DB_USER ||
+    urlConfig.username ||
     ""
   ).trim(),
   POSTGRES_PASSWORD: decode(
-    process.env.POSTGRES_PASSWORD || process.env.DB_PASSWORD || "",
+    process.env.POSTGRES_PASSWORD || process.env.DB_PASSWORD || urlConfig.password || "",
   ),
 };
 
@@ -53,7 +74,7 @@ if (missing.length > 0) {
 
 const sql = postgres({
   host: required.POSTGRES_HOST || "localhost",
-  port: Number((process.env.POSTGRES_PORT || "5432").trim()),
+  port: Number((process.env.POSTGRES_PORT || urlConfig.port || "5432").trim()),
   database: required.POSTGRES_DB,
   username: required.POSTGRES_USER,
   password: required.POSTGRES_PASSWORD,

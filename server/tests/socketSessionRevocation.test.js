@@ -90,7 +90,12 @@ test("session-version revocation is wired to password, MFA, logout and deactivat
     new URL("../contollers/superAdminController.js", import.meta.url), "utf8",
   );
 
-  for (const handler of ["logoutUser", "revokeSessions", "changePassword", "verifySetup", "disableMFA", "resetPassword"]) {
+  const logoutStart = authController.indexOf("const logoutUser =");
+  const logoutEnd = authController.indexOf("\nconst ", logoutStart + 1);
+  assert.match(authController.slice(logoutStart, logoutEnd), /disconnectSessionSockets\(req\.user\.id, req\.user\.session_id\)/,
+    "logout disconnects only the session being revoked");
+
+  for (const handler of ["revokeSessions", "changePassword", "verifySetup", "disableMFA", "resetPassword"]) {
     const start = authController.indexOf(`const ${handler} =`);
     assert.notEqual(start, -1, `${handler} handler exists`);
     const nextHandler = authController.indexOf("\nconst ", start + 1);

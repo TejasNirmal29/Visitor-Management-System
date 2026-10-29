@@ -24,7 +24,10 @@ export const verifySignupPayment = asyncHandler(async (req, res) => {
     subscriptionId: req.body.razorpay_subscription_id,
     signature: req.body.razorpay_signature,
   });
-  sendResponse(res, 200, result, result.completed ? "Your organization account is ready. Sign in to continue." : "Signup completed");
+  const failed = result.failed === true;
+  sendResponse(res, failed ? 409 : 200, result, result.completed
+    ? "Your organization account is ready. Sign in to continue."
+    : failed ? `Subscription authorization failed. ${result.reason || "No organization account was created."}` : "Subscription confirmation is pending.");
 });
 
 export const razorpaySubscriptionWebhook = asyncHandler(async (req, res) => {

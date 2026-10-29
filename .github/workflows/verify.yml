@@ -177,25 +177,37 @@ jobs:
             --username=visitmi_runtime --dbname="$FRESH_DB" -v ON_ERROR_STOP=1 <<'SQL'
           INSERT INTO public."Audits" (audit_record) VALUES ('{"source":"synthetic-ci"}');
           SQL
+          # Audit row triggers raise P0001 when tampering reaches the trigger;
+          # table ACL denial returns 42501. Both prove UPDATE/DELETE were denied.
           statements=(
-            "UPDATE public.\"Audits\" SET audit_record = '{}'"
-            'DELETE FROM public."Audits"'
-            'TRUNCATE public."Audits"'
-            'CREATE TABLE public.runtime_schema_change_must_fail (id integer)'
-            'ALTER TABLE public."SchemaMigrations" ADD COLUMN runtime_schema_change_must_fail integer'
+            "42501,P0001|UPDATE public.\"Audits\" SET audit_record = '{}'"
+            '42501,P0001|DELETE FROM public."Audits"'
+            '42501|TRUNCATE public."Audits"'
+            '42501|CREATE TABLE public.runtime_schema_change_must_fail (id integer)'
+            '42501|ALTER TABLE public."SchemaMigrations" ADD COLUMN runtime_schema_change_must_fail integer'
           )
-          for statement in "${statements[@]}"; do
+          for check in "${statements[@]}"; do
+            IFS='|' read -r expected_codes statement <<<"$check"
             if output="$(PGPASSWORD="$RUNTIME_PASSWORD" psql -Xv VERBOSITY=verbose --host="$PGHOST" --port="$PGPORT" --username=visitmi_runtime --dbname="$FRESH_DB" -c "$statement" 2>&1)"; then
               echo "Runtime role unexpectedly succeeded: $statement" >&2
               exit 1
             fi
-            grep -q '42501' <<<"$output"
+            expected_codes_regex="${expected_codes//,/|}"
+            if ! grep -Eq "(${expected_codes_regex})" <<<"$output"; then
+              echo "Runtime role denial returned an unexpected SQLSTATE for: $statement" >&2
+              echo "$output" | sed -E 's/(DETAIL:|CONTEXT:).*/\1 [redacted]/'
+              exit 1
+            fi
           done
 
       - name: Syntax check server files
         shell: bash
         run: |
           find server -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
+
+      - name: Install Chromium for backend browser integration test
+        working-directory: ./client
+        run: npx playwright install --with-deps chromium
 
       - name: Run PostgreSQL security integration tests
         working-directory: ./server

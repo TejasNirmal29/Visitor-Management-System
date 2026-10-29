@@ -34,3 +34,15 @@ export const normalizeRazorpaySubscriptionEvent = (event, subscription) => {
 
 export const isTerminalRazorpaySubscriptionStatus = (status) =>
   ["halted", "cancelled", "completed", "expired"].includes(status);
+
+// Checkout signatures are verified before this helper is used. A signed
+// callback plus an authoritative authorized/captured payment can bridge the
+// short delay before Razorpay updates its subscription resource. A refunded
+// payment is never evidence that signup can be activated.
+export const isRazorpaySignupAuthorizationConfirmed = ({
+  subscriptionStatus,
+  paymentStatus,
+  checkoutSignatureVerified,
+}) =>
+  ["authenticated", "active"].includes(String(subscriptionStatus ?? "").toLowerCase()) ||
+  (checkoutSignatureVerified === true && ["authorized", "captured"].includes(String(paymentStatus ?? "").toLowerCase()));

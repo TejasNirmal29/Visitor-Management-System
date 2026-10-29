@@ -115,7 +115,7 @@ const addOrganizationService = async (data, paidSubscription = null) => {
 
     if (paidSubscription?.signupId) {
       const [pendingSignup] = await tx`
-        SELECT id, status, plan_id, organization_id FROM "PendingOrganizationSignups"
+        SELECT id, status, plan_id, organization_id, razorpay_subscription_id FROM "PendingOrganizationSignups"
         WHERE id = ${paidSubscription.signupId}::uuid
         FOR UPDATE
       `;
@@ -141,7 +141,13 @@ const addOrganizationService = async (data, paidSubscription = null) => {
           alreadyCompleted: true,
         };
       }
-      if (!pendingSignup || pendingSignup.status !== "pending" || pendingSignup.plan_id !== planId) {
+      const recoverableSignupFailure = pendingSignup?.status === "failed" &&
+        pendingSignup.razorpay_subscription_id === paidSubscription.subscriptionId;
+      const recoverableExpiredSignup = pendingSignup?.status === "expired" &&
+        pendingSignup.razorpay_subscription_id === paidSubscription.subscriptionId;
+      if (!pendingSignup ||
+          (pendingSignup.status !== "pending" && !recoverableSignupFailure && !recoverableExpiredSignup) ||
+          pendingSignup.plan_id !== planId) {
         throw new ApiError(409, "This signup checkout is no longer pending.");
       }
     }
@@ -313,7 +319,9 @@ const addOrganizationService = async (data, paidSubscription = null) => {
         UPDATE "PendingOrganizationSignups"
         SET status = 'completed', organization_id = ${organization.id},
             razorpay_payment_id = ${paidSubscription.paymentId}, updated_at = now()
-        WHERE id = ${paidSubscription.signupId}::uuid AND status = 'pending'
+        WHERE id = ${paidSubscription.signupId}::uuid
+          AND status IN ('pending', 'failed', 'expired')
+          AND razorpay_subscription_id = ${paidSubscription.subscriptionId}
       `;
     }
 

@@ -17,7 +17,7 @@ export const startSignupCheckoutValidation = [
   body("slug").trim().toLowerCase().matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).isLength({ min: 2, max: 200 }).withMessage("Use lowercase letters, numbers, and hyphens for the organization URL"),
   body("email").trim().isEmail().normalizeEmail().withMessage("Enter a valid organization email"),
   phone("phone"),
-  body("gstin").optional({ nullable: true, checkFalsy: true }).matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/).withMessage("Enter a valid GSTIN"),
+  body("gstin").optional({ nullable: true, checkFalsy: true }).customSanitizer((value) => String(value).trim().toUpperCase()).matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/).withMessage("Enter a valid GSTIN"),
   body("address").optional({ nullable: true }).isString().isLength({ max: 1000 }),
   body("city").optional({ nullable: true }).isString().isLength({ max: 100 }),
   body("state").optional({ nullable: true }).isString().isLength({ max: 100 }),

@@ -770,7 +770,6 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                       <strong className="block break-words">
                         {visitor.first_name} {visitor.last_name}
                       </strong>
-                      <span className="block break-all text-sm text-muted-foreground">{visitor.email}</span>
                       <span className="block break-words text-sm text-muted-foreground">
                         Phone {visitor.phone_masked} · {visitor.last_appointment_status.replaceAll("_", " ")}
                       </span>
@@ -880,11 +879,6 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                 {identity?.first_name ?? scheduledIdentity?.visitor_first_name}{" "}
                 {identity?.last_name ?? scheduledIdentity?.visitor_last_name}
               </h3>
-              {identity?.email && (
-                <p className="break-all text-sm text-muted-foreground">
-                  {identity.email}
-                </p>
-              )}
               <p className="text-sm text-muted-foreground">
                 Phone{" "}
                 {identity?.phone_masked ??

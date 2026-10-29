@@ -216,14 +216,14 @@ export const authApi = api.injectEndpoints({
             extraOptions: { skipToast: true },
         }),
 
-        verifySignupPayment: builder.mutation<{ completed: boolean }, {
+        verifySignupPayment: builder.mutation<{ completed: boolean; processing?: boolean; failed?: boolean; reason?: string }, {
             signup_id: string;
             razorpay_payment_id: string;
             razorpay_subscription_id: string;
             razorpay_signature: string;
         }>({
             query: (body) => ({ url: "/api/v1/auth/signup/verify", method: "POST", body }),
-            transformResponse: (response: AuthApiResponse<{ completed: boolean }>) => response.data,
+            transformResponse: (response: AuthApiResponse<{ completed: boolean; processing?: boolean; failed?: boolean; reason?: string }>) => response.data,
             extraOptions: { skipToast: true },
         }),
         signIn: builder.mutation<AuthApiResponse<User & { otpRequired?: boolean; requires2FA?: boolean; loginToken?: string }>, { email: string; password: string }>({
