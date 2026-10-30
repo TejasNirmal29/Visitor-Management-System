@@ -1310,7 +1310,17 @@ export const startOrganizationPlanUpgrade = async (
   }
 
   const now = Math.floor(Date.now() / 1000);
-  const effectiveAt = Number(current.current_end ?? Math.floor(new Date(source.local_current_end ?? 0).getTime() / 1000));
+  const authenticatedTrialStartAt = current.status === "authenticated" &&
+    !current.current_start &&
+    !current.current_end
+      ? Number(current.start_at ?? Math.floor(new Date(source.local_start_at ?? 0).getTime() / 1000))
+      : 0;
+  const effectiveAt = Number(
+    current.current_end ??
+    (source.local_current_end ? Math.floor(new Date(source.local_current_end).getTime() / 1000) : null) ??
+    (authenticatedTrialStartAt > now ? authenticatedTrialStartAt : null) ??
+    0,
+  );
   if (!Number.isFinite(effectiveAt) || effectiveAt <= now) {
     throw new ApiError(409, "The current billing period has ended. Choose the new plan from Billing instead.");
   }

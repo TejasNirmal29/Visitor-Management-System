@@ -633,6 +633,12 @@ export default function SubscriptionPage({
     billing.subscription.start_at && billing.subscription.start_at * 1000 > Date.now()
       ? formatInvoiceDate(billing.subscription.start_at - 24 * 60 * 60)
       : null;
+  const authenticatedTrialStartAt = billing?.subscription?.status === "authenticated" &&
+    !billing.subscription.current_start &&
+    !billing.subscription.current_end &&
+    billing.subscription.start_at && billing.subscription.start_at * 1000 > Date.now()
+      ? billing.subscription.start_at
+      : null;
   const upcomingBillingStartDate = billing?.subscription?.status === "authenticated" &&
     !billing.subscription.current_start &&
     !billing.subscription.current_end &&
@@ -705,13 +711,13 @@ export default function SubscriptionPage({
     Boolean(currentPlan) &&
     billing?.subscription &&
     ["active", "authenticated"].includes(billing.subscription.status) &&
-    Boolean(billing.subscription.current_end) &&
+    Boolean(billing.subscription.current_end || authenticatedTrialStartAt) &&
     !billing.subscription.cancel_at_cycle_end &&
     !org.subscription_cancel_at_cycle_end,
   );
   const renewalStartAt = billing?.subscription?.status === "cancelled"
     ? billing.subscription.start_at
-    : billing?.subscription?.current_end;
+    : billing?.subscription?.current_end ?? authenticatedTrialStartAt;
   const renewalStartDate = renewalStartAt ? formatInvoiceDate(renewalStartAt) : compactSubscriptionEndDate;
   const isBillingView = view === "billing";
   const isUpgradeView = view === "upgrade";
@@ -1192,17 +1198,17 @@ export default function SubscriptionPage({
                             <fieldset className="space-y-2">
                               <legend className="sr-only">When should the upgrade start?</legend>
                               <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:border-slate-300 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
-                                <input type="radio" name="upgrade-mode" value="now" checked={upgradeMode === "now"} onChange={() => setUpgradeMode("now")} disabled={isChangingPlan || !selectedUpgradeIntervalMatches} className="mt-1 accent-[#800d3d]" />
+                                <input type="radio" name="upgrade-mode" value="now" checked={upgradeMode === "now"} onChange={() => setUpgradeMode("now")} disabled={isChangingPlan || !selectedUpgradeIntervalMatches || Boolean(authenticatedTrialStartAt)} className="mt-1 accent-[#800d3d]" />
                                 <span>
                                   <span className="block text-sm font-semibold text-gray-900">Upgrade now</span>
-                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required.</span>
+                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">{authenticatedTrialStartAt ? "Upgrade now is unavailable during your trial. Schedule the new plan for the first billing date." : "When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required."}</span>
                                 </span>
                               </label>
                               <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:border-slate-300 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
                                 <input type="radio" name="upgrade-mode" value="renewal" checked={upgradeMode === "renewal"} onChange={() => setUpgradeMode("renewal")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />
                                 <span>
                                   <span className="block text-sm font-semibold text-gray-900">At renewal</span>
-                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">Keep today’s limits and features through {compactSubscriptionEndDate ?? "the current period end"}. When Razorpay supports an in-place scheduled change for your payment method, VisitMI schedules it on the existing subscription. Otherwise, a replacement subscription may require a new authorization.</span>
+                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">Keep today’s limits and features through {authenticatedTrialStartAt ? formatInvoiceDate(authenticatedTrialStartAt - 24 * 60 * 60) : compactSubscriptionEndDate ?? "the current period end"}. When Razorpay supports an in-place scheduled change for your payment method, VisitMI schedules it on the existing subscription. Otherwise, a replacement subscription may require a new authorization.</span>
                                 </span>
                               </label>
                             </fieldset>
@@ -1211,12 +1217,12 @@ export default function SubscriptionPage({
                               <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">A successful update uses your existing card mandate without another ₹5 authorization checkout. If Razorpay rejects an in-place update, your current plan stays active.</p>
                             )}
                             {upgradeMode === "renewal" && (
-                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">No prorated charge is collected today. The new {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} plan starts on {compactSubscriptionEndDate ?? "your renewal date"}.</p>
+                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">No prorated charge is collected today. The new {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} plan starts on {authenticatedTrialStartAt ? formatInvoiceDate(authenticatedTrialStartAt) : compactSubscriptionEndDate ?? "your renewal date"}.</p>
                             )}
                             <Button
                               className="h-10 w-full bg-maroon text-sm text-white hover:bg-maroon-dark"
                               disabled={isChangingPlan || isPlansLoading || (upgradeMode === "now" && !selectedUpgradeIntervalMatches)}
-                              onClick={() => void handleStartPlanUpgrade(selectedUpgradePlan.id)}
+                              onClick={() => void handleStartPlanUpgrade(selectedUpgradePlan.id, false, authenticatedTrialStartAt ? "renewal" : upgradeMode)}
                             >
                               {isChangingPlan && <Loader2 className="mr-2 size-4 animate-spin" />}
                               {isChangingPlan ? "Preparing secure checkout…" : "Continue with " + selectedUpgradePlan.name}
