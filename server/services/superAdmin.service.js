@@ -305,14 +305,19 @@ const addOrganizationService = async (data, paidSubscription = null) => {
         INSERT INTO "OrganizationSubscriptions" (
           organization_id, plan_id, razorpay_plan_id,
           razorpay_subscription_id, razorpay_payment_id, quantity, currency,
-          status, start_at, current_start, current_end
+          status, start_at, current_start, current_end, price,
+          taxable_amount, tax_rate_bps, tax_amount, gross_amount, tax_jurisdiction
         ) VALUES (
           ${organization.id}, ${planId}, ${paidSubscription.razorpayPlanId},
           ${paidSubscription.subscriptionId}, ${paidSubscription.paymentId},
           ${paidSubscription.quantity}, ${paidSubscription.currency ?? "INR"}, ${paidSubscription.status},
           ${paidSubscription.startAt ? new Date(Number(paidSubscription.startAt) * 1000) : null},
           ${paidSubscription.currentStart ? new Date(Number(paidSubscription.currentStart) * 1000) : null},
-          ${currentEnd}
+          ${currentEnd}, ${paidSubscription.amount ?? 0},
+          ${paidSubscription.taxableAmount ?? paidSubscription.amount ?? 0},
+          ${paidSubscription.taxRateBps ?? 0}, ${paidSubscription.taxAmount ?? 0},
+          ${paidSubscription.grossAmount ?? paidSubscription.amount ?? 0},
+          ${paidSubscription.taxJurisdiction ?? "UNKNOWN"}
         )
       `;
       await tx`

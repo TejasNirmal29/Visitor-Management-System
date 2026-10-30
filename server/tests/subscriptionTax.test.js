@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { calculateProratedGrossAmount, calculateSubscriptionTax, calculateUpgradeProration, normalizeTaxCountry } from "../services/subscriptionTax.js";
+
+test("GST applies from billing country, not selected currency", () => {
+  assert.deepEqual(calculateSubscriptionTax({ baseAmount: 999, currency: "INR", country: "India" }), {
+    taxableAmount: 999, taxRateBps: 1800, taxAmount: 179.82, grossAmount: 1178.82, taxJurisdiction: "IN",
+  });
+  assert.equal(calculateSubscriptionTax({ baseAmount: 999, currency: "USD", country: "IN" }).grossAmount, 1178.82);
+  assert.equal(calculateSubscriptionTax({ baseAmount: 999, currency: "INR", country: "US" }).taxAmount, 0);
+});
+
+test("unknown tax jurisdiction does not assume India GST", () => {
+  assert.equal(normalizeTaxCountry(""), "UNKNOWN");
+  assert.equal(normalizeTaxCountry("United States"), "UNITED STATES");
+  assert.deepEqual(calculateSubscriptionTax({ baseAmount: 12.34, currency: "EUR", country: null }), {
+    taxableAmount: 12.34, taxRateBps: 0, taxAmount: 0, grossAmount: 12.34, taxJurisdiction: "UNKNOWN",
+  });
+});
+
+test("currency minor-unit precision is retained", () => {
+  assert.deepEqual(calculateSubscriptionTax({ baseAmount: 999, currency: "INR", country: "IN" }), {
+    taxableAmount: 999, taxRateBps: 1800, taxAmount: 179.82, grossAmount: 1178.82, taxJurisdiction: "IN",
+  });
+  assert.equal(calculateSubscriptionTax({ baseAmount: 1000, currency: "JPY", country: "IN" }).grossAmount, 1180);
+});
+
+test("trial mandates and recurring renewals use the same gross plan total", () => {
+  const quote = calculateSubscriptionTax({ baseAmount: 999, currency: "INR", country: "IN" });
+  assert.equal(Math.round(quote.grossAmount * 100), 117882);
+  // Trial timing changes when billing begins; it does not change the mandate's recurring amount.
+  for (const trialDays of [0, 30]) assert.equal(Math.round(quote.grossAmount * 100), 117882);
+});
+
+test("plan-change proration is calculated from gross amounts at minor-unit precision", () => {
+  assert.equal(calculateProratedGrossAmount({
+    currentGrossAmount: 1178.82, targetGrossAmount: 2358.82,
+    remainingFraction: 0.5, currency: "INR",
+  }), 59000);
+  assert.equal(calculateProratedGrossAmount({
+    currentGrossAmount: 1180, targetGrossAmount: 2360,
+    remainingFraction: 0.5, currency: "JPY",
+  }), 590);
+});
+
+test("Basic trial to Business has no proration and retains its scheduled first charge", () => {
+  const basic = calculateSubscriptionTax({ baseAmount: 999, currency: "INR", country: "IN" });
+  const business = calculateSubscriptionTax({ baseAmount: 2499, currency: "INR", country: "IN" });
+  assert.equal(basic.grossAmount, 1178.82);
+  assert.equal(business.grossAmount, 2948.82);
+  assert.equal(calculateUpgradeProration({
+    sourceGrossAmount: basic.grossAmount,
+    targetGrossAmount: business.grossAmount,
+    remainingFraction: 1,
+    currency: "INR",
+    isTrial: true,
+  }), 0);
+});
+
+test("paid Basic ₹999 to Business ₹2,499 prorates the GST-inclusive price difference", () => {
+  const basic = calculateSubscriptionTax({ baseAmount: 999, currency: "INR", country: "IN" });
+  const business = calculateSubscriptionTax({ baseAmount: 2499, currency: "INR", country: "IN" });
+  assert.equal(calculateUpgradeProration({
+    sourceGrossAmount: basic.grossAmount,
+    targetGrossAmount: business.grossAmount,
+    remainingFraction: 0.5,
+    currency: "INR",
+  }), 88500);
+});

@@ -183,6 +183,11 @@ export type SignupCheckoutResponse = {
   organization_name: string;
   plan_name: string;
   price: number;
+  taxable_amount: number;
+  tax_rate_bps: number;
+  tax_amount: number;
+  gross_amount: number;
+  tax_jurisdiction: string;
   currency: "INR" | "EUR" | "USD" | "JPY" | "GBP";
   billing_interval: "month" | "year";
   quantity: number;

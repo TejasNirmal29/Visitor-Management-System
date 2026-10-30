@@ -137,7 +137,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
         <div>
           <h2 className="text-base font-semibold text-gray-800">Plan details</h2>
           <p className="text-xs text-muted-foreground">
-            Set the organization price per billing interval, compare-at price and trial duration.
+            Set the organization base price before GST per billing interval, compare-at price and trial duration.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 rounded-lg bg-gray-50 p-3">
@@ -249,7 +249,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
 
       <div className="bg-white border rounded-2xl p-4 lg:p-6 space-y-3">
         <div>
-          <h2 className="text-base font-semibold text-gray-800">Currency pricing</h2>
+          <h2 className="text-base font-semibold text-gray-800">Currency base pricing (before GST)</h2>
           <p className="text-xs text-muted-foreground">
             INR uses the organization price above. Add a price for each currency you want to offer; saving creates or links its Razorpay plan for this billing interval. Leave a price blank to disable that currency for this tier.
           </p>
