@@ -3,7 +3,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { useForm, type UseFormRegister } from "react-hook-form";
+import { useForm, useWatch, type UseFormRegister } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   ArrowLeft,
@@ -88,6 +88,15 @@ function money(value: number, currency: SignupCurrency = "INR") {
     currency,
     maximumFractionDigits: currency === "JPY" ? 0 : 2,
   }).format(value);
+}
+
+function subscriptionTax(base: number, currency: SignupCurrency, country: string | undefined) {
+  const scale = currency === "JPY" ? 1 : 100;
+  const baseMinor = Math.round((Number(base) || 0) * scale);
+  const normalizedCountry = String(country ?? "").trim().toUpperCase();
+  const taxRateBps = ["IN", "INDIA", "IND"].includes(normalizedCountry) ? 1800 : 0;
+  const taxMinor = Math.round(baseMinor * taxRateBps / 10_000);
+  return { taxableAmount: baseMinor / scale, taxRateBps, taxAmount: taxMinor / scale, grossAmount: (baseMinor + taxMinor) / scale };
 }
 
 function featureNames(features: CheckoutPlan["features"]) {
@@ -198,6 +207,7 @@ function errorMessage(error: unknown) {
 export default function CreateAccountPage() {
   const {
     register,
+    control,
     handleSubmit,
     setValue,
     formState: { errors },
@@ -205,6 +215,7 @@ export default function CreateAccountPage() {
     resolver: zodResolver(createOrganizationSchema),
     defaultValues: { country: "India", gstin: "", address: "" },
   });
+  const billingCountry = useWatch({ control, name: "country" }) ?? "India";
   const [signupStep, setSignupStep] = useState<"plan" | "details">("plan");
   const [billingInterval, setBillingInterval] = useState<"month" | "year">("month");
   const [currency, setCurrency] = useState<SignupCurrency>("INR");
@@ -309,16 +320,21 @@ export default function CreateAccountPage() {
       if (checkout.trial_previously_used) {
         notify.warning(
           "Free trial already used",
-          "This admin email has already used a VisitMI trial. The new subscription will be billed immediately, without another trial period.",
+          `This admin email has already used a VisitMI trial. No trial is available, so ${money(checkout.gross_amount, checkout.currency)} is due today and will recur ${checkout.billing_interval === "year" ? "yearly" : "monthly"}.`,
           { duration: 8000 },
         );
       }
 
+      const intervalLabel = checkout.billing_interval === "year" ? "year" : "month";
+      const recurringPrice = money(checkout.gross_amount, checkout.currency);
+      const checkoutDescription = checkout.trial_days > 0
+        ? `${checkout.plan_name} subscription: ${recurringPrice} per ${intervalLabel} incl. applicable GST · no subscription charge today; Razorpay may collect a temporary ₹5 card verification amount and automatically refund it · first charge after ${checkout.trial_days}-day trial`
+        : `${checkout.plan_name} subscription: ${recurringPrice} per ${intervalLabel}${checkout.tax_rate_bps ? ` incl. GST (${checkout.tax_rate_bps / 100}%)` : ""}`;
       const modal = new window.Razorpay({
         key: checkout.key_id,
         subscription_id: checkout.subscription_id,
         name: "Iravya",
-        description: `${checkout.plan_name} organization subscription${checkout.trial_previously_used ? " · previous trial used; billing starts now" : checkout.trial_days > 0 ? ` · ${checkout.trial_days}-day trial` : ""} · ${money(checkout.price, checkout.currency)} / ${checkout.billing_interval === "year" ? "year" : "month"}`,
+        description: checkoutDescription,
         prefill: checkout.prefill,
         theme: { color: "#800d3d" },
         handler: async (response) => {
@@ -495,7 +511,7 @@ export default function CreateAccountPage() {
                     Choose a plan
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Choose monthly or annual billing. Annual plans are billed once per year. Prices exclude GST.
+                    Choose monthly or annual billing. Annual plans are billed once per year. Listed plan prices are before tax.
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Plan prices and Razorpay checkout use the selected currency.
@@ -699,7 +715,7 @@ export default function CreateAccountPage() {
                               className="h-2.5 w-2.5"
                               aria-hidden="true"
                             />
-                            {plan.trial_days}-day free trial
+                            Up to {plan.trial_days}-day free trial for eligible new accounts
                           </span>
                         )}
                         <span
@@ -1011,11 +1027,22 @@ export default function CreateAccountPage() {
                     <p className="text-sm font-semibold text-[#1a1a2e]">
                       {selectedPlan.name} · Organization subscription
                     </p>
-                    <p className="text-xs text-muted-foreground">
-                      {selectedPlan.trial_days > 0
-                        ? `${selectedPlan.trial_days}-day free trial, then ${money(selectedPrice, selectedPriceCurrency)} per ${selectedPlan.billing_interval === "year" ? "year" : "month"}`
-                        : `Recurring base charge: ${money(selectedPrice, selectedPriceCurrency)} per ${selectedPlan.billing_interval === "year" ? "year" : "month"}`}
-                    </p>
+                    {(() => {
+                      const breakdown = subscriptionTax(selectedPrice, selectedPriceCurrency, billingCountry);
+                      const trialDays = selectedPlan.trial_days;
+                      const firstCharge = new Date(Date.now() + trialDays * 86_400_000);
+                      const interval = selectedPlan.billing_interval === "year" ? "year" : "month";
+                      return <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                        <p>Base price: {money(breakdown.taxableAmount, selectedPriceCurrency)} / {interval}</p>
+                        <p>{breakdown.taxRateBps ? `GST (${breakdown.taxRateBps / 100}%): ${money(breakdown.taxAmount, selectedPriceCurrency)}` : "GST: not applicable under the India GST rule for this billing country"}</p>
+                        <p className="font-semibold text-foreground">Total recurring charge: {money(breakdown.grossAmount, selectedPriceCurrency)} / {interval}</p>
+                        {trialDays > 0 ? <>
+                          <p className="font-semibold text-foreground">Due today if eligible for the trial: {money(0, selectedPriceCurrency)} subscription charge.</p>
+                          <p>Razorpay may collect a temporary ₹5 card verification amount; it is automatically refunded. The first recurring charge is on or around {firstCharge.toLocaleDateString()}.</p>
+                          <p>Trial eligibility is checked before checkout. If this admin email has used a trial before, the recurring total is due today instead.</p>
+                        </> : <p>Billing begins after authorization. The recurring total is due today.</p>}
+                      </div>;
+                    })()}
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       User, super admin, visitor and storage limits follow the selected plan. Razorpay will ask you to authorize the organization subscription billed {selectedPlan.billing_interval === "year" ? "yearly" : "monthly"}.
                       Your account is created after that authorization is
@@ -1023,9 +1050,13 @@ export default function CreateAccountPage() {
                     </p>
                   </div>
                   <p className="text-xl font-bold text-maroon">
-                    {selectedPlan.type.toLowerCase() === "enterprise" ? `From ${money(selectedPrice, selectedPriceCurrency)}+` : money(selectedPrice, selectedPriceCurrency)}
+                    {selectedPlan.type.toLowerCase() === "enterprise"
+                      ? `From ${money(selectedPrice, selectedPriceCurrency)}+`
+                      : selectedPlan.trial_days > 0
+                        ? money(0, selectedPriceCurrency)
+                        : money(subscriptionTax(selectedPrice, selectedPriceCurrency, billingCountry).grossAmount, selectedPriceCurrency)}
                     <span className="text-xs font-normal text-muted-foreground">
-                      {" "}/ {selectedPlan.billing_interval === "year" ? "year" : "month"}
+                      {" "}/ {selectedPlan.trial_days > 0 ? "today if trial eligible" : selectedPlan.billing_interval === "year" ? "year" : "month"}
                     </span>
                   </p>
                 </div>
@@ -1048,7 +1079,9 @@ export default function CreateAccountPage() {
                       ? "Verifying authorization…"
                       : isCreatingCheckout || isOpeningCheckout
                         ? "Opening Razorpay…"
-                        : `Continue to Razorpay · ${money(selectedPrice, selectedPriceCurrency)}`}
+                        : selectedPlan.trial_days > 0
+                          ? "Continue to Razorpay · ₹0 subscription charge today"
+                          : `Continue to Razorpay · ${money(subscriptionTax(selectedPrice, selectedPriceCurrency, billingCountry).grossAmount, selectedPriceCurrency)}`}
                   </Button>
                 </div>
                 <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">

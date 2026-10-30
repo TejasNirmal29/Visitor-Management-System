@@ -237,6 +237,12 @@ export type ApiOrganizationBilling = {
     quantity: number;
     plan_name: string;
     plan_price: number;
+    base_price?: number;
+    taxable_amount?: number;
+    tax_rate_bps?: number;
+    tax_amount?: number;
+    gross_amount?: number;
+    tax_jurisdiction?: string;
     currency: "INR" | "EUR" | "USD" | "JPY" | "GBP";
     billing_interval: "month" | "year";
     created_at: number;
@@ -287,6 +293,11 @@ export type ApiOrganizationBilling = {
     payment_id: string | null;
     short_url: string | null;
     description: string | null;
+    taxable_amount?: number;
+    tax_rate_bps?: number;
+    tax_amount?: number;
+    tax_jurisdiction?: string;
+    tax_collected?: boolean;
   }>;
   razorpay_key_id?: string;
 };

@@ -78,6 +78,24 @@ function formatBillingAmount(amountInSubunits: number, currency = "INR") {
   }).format(currency === "JPY" ? amountInSubunits : amountInSubunits / 100);
 }
 
+function subscriptionTaxBreakdown(baseAmount: number, currency: string, country?: string | null) {
+  const scale = currency === "JPY" ? 1 : 100;
+  const taxableMinor = Math.round((Number(baseAmount) || 0) * scale);
+  const normalizedCountry = String(country ?? "").trim().toUpperCase();
+  const taxRateBps = ["IN", "INDIA", "IND"].includes(normalizedCountry) ? 1800 : 0;
+  const taxMinor = Math.round(taxableMinor * taxRateBps / 10_000);
+  return {
+    taxableAmount: taxableMinor / scale,
+    taxRateBps,
+    taxAmount: taxMinor / scale,
+    grossAmount: (taxableMinor + taxMinor) / scale,
+  };
+}
+
+function formatSubscriptionAmount(amount: number, currency: string) {
+  return formatBillingAmount(Math.round(amount * (currency === "JPY" ? 1 : 100)), currency);
+}
+
 function formatInvoiceDate(timestamp: number | null | undefined) {
   if (!timestamp) return "Date unavailable";
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
@@ -633,6 +651,12 @@ export default function SubscriptionPage({
     billing.subscription.start_at && billing.subscription.start_at * 1000 > Date.now()
       ? formatInvoiceDate(billing.subscription.start_at - 24 * 60 * 60)
       : null;
+  const authenticatedTrialStartAt = billing?.subscription?.status === "authenticated" &&
+    !billing.subscription.current_start &&
+    !billing.subscription.current_end &&
+    billing.subscription.start_at && billing.subscription.start_at * 1000 > Date.now()
+      ? billing.subscription.start_at
+      : null;
   const upcomingBillingStartDate = billing?.subscription?.status === "authenticated" &&
     !billing.subscription.current_start &&
     !billing.subscription.current_end &&
@@ -691,6 +715,13 @@ export default function SubscriptionPage({
   const selectedUpgradePlan = eligibleUpgradePlans.find((plan) => plan.id === selectedPlanId)
     ?? sameIntervalUpgradePlan
     ?? eligibleUpgradePlans[0];
+  const subscriptionCurrency = billing?.subscription?.currency ?? "INR";
+  const selectedUpgradeBasePrice = selectedUpgradePlan
+    ? Number(selectedUpgradePlan.currency_prices?.[subscriptionCurrency] ?? (subscriptionCurrency === "INR" ? selectedUpgradePlan.price : Number.NaN))
+    : Number.NaN;
+  const selectedUpgradePrice = selectedUpgradePlan && Number.isFinite(selectedUpgradeBasePrice)
+    ? subscriptionTaxBreakdown(selectedUpgradeBasePrice, subscriptionCurrency, org.country)
+    : null;
   const selectedUpgradeIntervalMatches = Boolean(
     selectedUpgradePlan && selectedUpgradePlan.billing_interval === billing?.subscription?.billing_interval,
   );
@@ -705,13 +736,13 @@ export default function SubscriptionPage({
     Boolean(currentPlan) &&
     billing?.subscription &&
     ["active", "authenticated"].includes(billing.subscription.status) &&
-    Boolean(billing.subscription.current_end) &&
+    Boolean(billing.subscription.current_end || authenticatedTrialStartAt) &&
     !billing.subscription.cancel_at_cycle_end &&
     !org.subscription_cancel_at_cycle_end,
   );
   const renewalStartAt = billing?.subscription?.status === "cancelled"
     ? billing.subscription.start_at
-    : billing?.subscription?.current_end;
+    : billing?.subscription?.current_end ?? authenticatedTrialStartAt;
   const renewalStartDate = renewalStartAt ? formatInvoiceDate(renewalStartAt) : compactSubscriptionEndDate;
   const isBillingView = view === "billing";
   const isUpgradeView = view === "upgrade";
@@ -734,6 +765,10 @@ export default function SubscriptionPage({
         currency: billing?.subscription?.currency ?? "INR",
         maximumFractionDigits: billing?.subscription?.currency === "JPY" ? 0 : 2,
       }).format(planPrice)
+    : null;
+  const currentSubscription = billing?.subscription ?? null;
+  const formattedTaxablePrice = Number.isFinite(Number(currentSubscription?.taxable_amount))
+    ? formatBillingAmount(Math.round(Number(currentSubscription?.taxable_amount) * (currentSubscription?.currency === "JPY" ? 1 : 100)), currentSubscription?.currency)
     : null;
   const billingAddress = [org.address, org.city, org.state, org.pincode, org.country]
     .filter(Boolean)
@@ -817,6 +852,7 @@ export default function SubscriptionPage({
                       ? `${formattedPlanPrice} per organization / ${billingInterval}`
                       : "Plan pricing details are not available."}
                   </p>
+                  {formattedTaxablePrice && Number(currentSubscription?.tax_rate_bps ?? 0) > 0 && <p className="mt-1 text-xs text-muted-foreground">Base {formattedTaxablePrice} · GST {Number(currentSubscription?.tax_rate_bps) / 100}% {formatBillingAmount(Math.round(Number(currentSubscription?.tax_amount) * (currentSubscription?.currency === "JPY" ? 1 : 100)), currentSubscription?.currency)} · total recurring {formattedPlanPrice}</p>}
                   {billing?.subscription && (
                     <dl className="mt-4 grid gap-3 border-t pt-3 text-sm sm:grid-cols-2">
                       <div>
@@ -1139,8 +1175,17 @@ export default function SubscriptionPage({
                             <Badge className="shrink-0 bg-maroon text-white">Upgrade</Badge>
                           </div>
                           <div className="mt-3 flex flex-wrap items-baseline gap-x-1 border-b pb-2">
-                            <span className="text-lg font-bold text-maroon">{formatBillingAmount(selectedUpgradePlan.price * 100)}</span>
+                            <span className="text-lg font-bold text-maroon">{selectedUpgradePrice ? formatSubscriptionAmount(selectedUpgradePrice.grossAmount, subscriptionCurrency) : "Price unavailable"}</span>
                             <span className="text-xs text-muted-foreground">/ organization / {selectedUpgradePlan.billing_interval === "year" ? "year" : "month"}</span>
+                            {selectedUpgradePrice && (
+                              <span className="w-full text-xs text-muted-foreground">
+                                Base {formatSubscriptionAmount(selectedUpgradePrice.taxableAmount, subscriptionCurrency)}
+                                {selectedUpgradePrice.taxRateBps > 0
+                                  ? ` · GST ${selectedUpgradePrice.taxRateBps / 100}% ${formatSubscriptionAmount(selectedUpgradePrice.taxAmount, subscriptionCurrency)}`
+                                  : " · GST not applicable for this billing country"}
+                                {" · total recurring"}
+                              </span>
+                            )}
                           </div>
                           {upgradeIntervalPlans.length > 1 && (
                             <div className="mt-2 flex gap-1.5" aria-label="Choose Business billing interval">
@@ -1156,7 +1201,14 @@ export default function SubscriptionPage({
                                   aria-pressed={plan.id === selectedUpgradePlan.id}
                                   className={`rounded-md border px-3 py-2 text-xs font-medium ${plan.id === selectedUpgradePlan.id ? "border-maroon bg-rose-50 text-maroon" : "border-slate-200 text-gray-700 hover:border-maroon/50"}`}
                                 >
-                                  {plan.billing_interval === "year" ? "Annual" : "Monthly"} · {formatBillingAmount(plan.price * 100)}
+                                  {plan.billing_interval === "year" ? "Annual" : "Monthly"} · {formatSubscriptionAmount(
+                                    subscriptionTaxBreakdown(
+                                      Number(plan.currency_prices?.[subscriptionCurrency] ?? (subscriptionCurrency === "INR" ? plan.price : Number.NaN)),
+                                      subscriptionCurrency,
+                                      org.country,
+                                    ).grossAmount,
+                                    subscriptionCurrency,
+                                  )}
                                 </button>
                               ))}
                             </div>
@@ -1195,28 +1247,28 @@ export default function SubscriptionPage({
                                 <input type="radio" name="upgrade-mode" value="now" checked={upgradeMode === "now"} onChange={() => setUpgradeMode("now")} disabled={isChangingPlan || !selectedUpgradeIntervalMatches} className="mt-1 accent-[#800d3d]" />
                                 <span>
                                   <span className="block text-sm font-semibold text-gray-900">Upgrade now</span>
-                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required.</span>
+                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">{authenticatedTrialStartAt ? "Your Business limits start now. No prorated payment is due during the trial; the Business subscription begins on the first billing date." : "When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required."}</span>
                                 </span>
                               </label>
                               <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:border-slate-300 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
                                 <input type="radio" name="upgrade-mode" value="renewal" checked={upgradeMode === "renewal"} onChange={() => setUpgradeMode("renewal")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />
                                 <span>
                                   <span className="block text-sm font-semibold text-gray-900">At renewal</span>
-                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">Keep today’s limits and features through {compactSubscriptionEndDate ?? "the current period end"}. When Razorpay supports an in-place scheduled change for your payment method, VisitMI schedules it on the existing subscription. Otherwise, a replacement subscription may require a new authorization.</span>
+                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">Keep today’s limits and features through {authenticatedTrialStartAt ? formatInvoiceDate(authenticatedTrialStartAt - 24 * 60 * 60) : compactSubscriptionEndDate ?? "the current period end"}. When Razorpay supports an in-place scheduled change for your payment method, VisitMI schedules it on the existing subscription. Otherwise, a replacement subscription may require a new authorization.</span>
                                 </span>
                               </label>
                             </fieldset>
                             {!selectedUpgradeIntervalMatches && <p className="text-xs leading-4 text-amber-800">Changing monthly or annual billing takes effect at renewal.</p>}
                             {upgradeMode === "now" && selectedUpgradeIntervalMatches && (
-                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">A successful update uses your existing card mandate without another ₹5 authorization checkout. If Razorpay rejects an in-place update, your current plan stays active.</p>
+                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">{authenticatedTrialStartAt ? "Razorpay will ask you to authorize the Business subscription. Business limits take effect after authorization; the first recurring charge remains scheduled for the end of your trial." : "A successful update uses your existing card mandate without another ₹5 authorization checkout. If Razorpay rejects an in-place update, your current plan stays active."}</p>
                             )}
                             {upgradeMode === "renewal" && (
-                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">No prorated charge is collected today. The new {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} plan starts on {compactSubscriptionEndDate ?? "your renewal date"}.</p>
+                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">No prorated charge is collected today. The new {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} plan starts on {authenticatedTrialStartAt ? formatInvoiceDate(authenticatedTrialStartAt) : compactSubscriptionEndDate ?? "your renewal date"}.</p>
                             )}
                             <Button
                               className="h-10 w-full bg-maroon text-sm text-white hover:bg-maroon-dark"
                               disabled={isChangingPlan || isPlansLoading || (upgradeMode === "now" && !selectedUpgradeIntervalMatches)}
-                              onClick={() => void handleStartPlanUpgrade(selectedUpgradePlan.id)}
+                              onClick={() => void handleStartPlanUpgrade(selectedUpgradePlan.id, false, upgradeMode)}
                             >
                               {isChangingPlan && <Loader2 className="mr-2 size-4 animate-spin" />}
                               {isChangingPlan ? "Preparing secure checkout…" : "Continue with " + selectedUpgradePlan.name}
@@ -1323,6 +1375,10 @@ export default function SubscriptionPage({
                         </p>
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           Invoice {invoice.invoice_number} · {formatInvoiceDate(invoice.paid_at || invoice.issued_at)}
+                        </p>
+                        <p className="mt-0.5 text-xs text-muted-foreground">
+                          Base {formatBillingAmount(invoice.taxable_amount ?? invoice.amount, invoice.currency)}
+                          {invoice.tax_rate_bps ? ` · GST ${invoice.tax_rate_bps / 100}% ${formatBillingAmount(invoice.tax_amount ?? 0, invoice.currency)}${invoice.tax_collected ? " collected" : " not confirmed in Razorpay total"}` : " · No GST amount recorded"}
                         </p>
                       </div>
                       <div className="flex items-center gap-3">
