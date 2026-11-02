@@ -47,6 +47,7 @@ test("local initialization and deployment apply the same transactional migration
     "037_enterprise_upgrade_offers.sql",
     "038_feedback_submissions.sql",
     "039_basic_annual_no_trial.sql",
+    "040_restore_basic_trial_access_after_cancelled_upgrade.sql",
   ];
 
   let lastInitIndex = -1;
