@@ -1011,7 +1011,7 @@ test("employee vehicle save, add-another and cancel reset form-local state", asy
   await expect(page.getByText("Employee added successfully")).toBeVisible();
 });
 
-test("vehicle page modal supports cancel, save and save-and-add-another", async ({ page }) => {
+test("vehicle page modal supports cancel, save and reopening to add another vehicle", async ({ page }) => {
   await installApiMocks(page);
   await page.route("**/api/v1/admin/vehicles/employees**", async (route) => {
     await route.fulfill({
@@ -1050,17 +1050,18 @@ test("vehicle page modal supports cancel, save and save-and-add-another", async 
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText(/valid Indian registration/i);
   await page.getByLabel("Vehicle registration number *").fill("KA01AB1234");
-  const saveAndAddAnother = page.getByRole("button", { name: "Save & Add Another" });
-  await saveAndAddAnother.click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await expect(page.getByText("KA01AB1234 saved. Add another vehicle or change the employee.")).toBeVisible();
-  await expect(saveAndAddAnother).toHaveText("Save & Add Another");
-  const vehicleNumberInput = page.getByLabel("Vehicle registration number *");
-  await vehicleNumberInput.fill("MH12EF1234");
-  await expect(vehicleNumberInput).toHaveValue("MH12EF1234");
   const saveButton = page.getByRole("button", { name: "Save", exact: true });
   await expect(saveButton).toBeEnabled();
   await saveButton.click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Add employee vehicle" }).click();
+  await expect(page.getByLabel("Vehicle registration number *")).toHaveValue("");
+  await expect(page.locator('button[role="combobox"]')).toContainText("Search and select an employee");
+  await page.locator('button[role="combobox"]').click();
+  await page.getByRole("button", { name: /Asha Host/ }).click();
+  await page.getByLabel("Vehicle registration number *").fill("MH12EF1234");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Add employee vehicle" }).click();
