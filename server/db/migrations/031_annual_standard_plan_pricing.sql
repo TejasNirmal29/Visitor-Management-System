@@ -67,7 +67,7 @@ SELECT
   source.name, source.type, source.no_of_users, source.no_of_admins,
   source.no_of_visitors, source.storage_gb, source.features,
   source.description, source.support, source.annual_price, NULL, 'year',
-  source.trial_days, NULL, TRUE, now(), TRUE
+  0, NULL, TRUE, now(), TRUE
 FROM standard_monthly AS source
 WHERE NOT EXISTS (
   SELECT 1

@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import {
   Bug,
   Check,
   ChevronRight,
   CircleHelp,
   Lightbulb,
+  Loader2,
   MessageSquareText,
   Send,
   ShieldCheck,
@@ -15,16 +16,41 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useSubmitFeedbackMutation, type FeedbackType } from "@/lib/features/feedback/feedbackApi";
+import { notify as toast } from "@/lib/utils/toasts";
 
 const feedbackTypes = [
   { label: "Share an idea", value: "idea", icon: Lightbulb },
   { label: "Report a problem", value: "issue", icon: Bug },
   { label: "General feedback", value: "general", icon: MessageSquareText },
-];
+] as const;
 
 export default function FeedbackReviewsPage() {
-  const [feedbackType, setFeedbackType] = useState("idea");
+  const [feedbackType, setFeedbackType] = useState<FeedbackType>("idea");
   const [rating, setRating] = useState(0);
+  const [subject, setSubject] = useState("");
+  const [details, setDetails] = useState("");
+  const [submitFeedback, { isLoading: isSubmitting }] = useSubmitFeedbackMutation();
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    try {
+      await submitFeedback({
+        feedback_type: feedbackType,
+        rating: rating || null,
+        subject: subject.trim(),
+        details: details.trim(),
+      }).unwrap();
+      setFeedbackType("idea");
+      setRating(0);
+      setSubject("");
+      setDetails("");
+      toast.success("Thanks for sharing your feedback.");
+    } catch (error) {
+      const message = (error as { data?: { message?: string } })?.data?.message;
+      toast.error(message || "We couldn’t submit your feedback. Please try again.");
+    }
+  };
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-6">
@@ -53,7 +79,7 @@ export default function FeedbackReviewsPage() {
             </div>
           </div>
 
-          <form className="space-y-6 p-5 sm:p-7" onSubmit={(event) => event.preventDefault()}>
+          <form className="space-y-6 p-5 sm:p-7" onSubmit={handleSubmit}>
             <fieldset className="space-y-3">
               <legend className="text-sm font-semibold text-slate-800">What would you like to share?</legend>
               <div className="grid gap-2 sm:grid-cols-3">
@@ -77,7 +103,7 @@ export default function FeedbackReviewsPage() {
             </fieldset>
 
             <fieldset className="space-y-2">
-              <legend className="text-sm font-semibold text-slate-800">How would you rate your experience?</legend>
+              <legend className="text-sm font-semibold text-slate-800">How would you rate your experience? <span className="font-normal text-slate-500">(optional)</span></legend>
               <div className="flex items-center gap-1" role="radiogroup" aria-label="Rate your experience">
                 {[1, 2, 3, 4, 5].map((value) => (
                   <button
@@ -98,7 +124,17 @@ export default function FeedbackReviewsPage() {
 
             <div className="space-y-2">
               <Label htmlFor="feedback-subject" className="text-sm font-semibold text-slate-800">Subject</Label>
-              <Input id="feedback-subject" name="subject" placeholder="A short summary" className="h-11 rounded-xl border-slate-200 bg-white" />
+              <Input
+                id="feedback-subject"
+                name="subject"
+                placeholder="A short summary"
+                className="h-11 rounded-xl border-slate-200 bg-white"
+                value={subject}
+                onChange={(event) => setSubject(event.target.value)}
+                minLength={3}
+                maxLength={160}
+                required
+              />
             </div>
 
             <div className="space-y-2">
@@ -108,6 +144,11 @@ export default function FeedbackReviewsPage() {
                 name="details"
                 placeholder="Share what happened, what you expected, or what would make your experience better…"
                 className="min-h-36 resize-y rounded-xl border-slate-200 bg-white"
+                value={details}
+                onChange={(event) => setDetails(event.target.value)}
+                minLength={10}
+                maxLength={5000}
+                required
               />
               <p className="text-xs text-slate-500">Please avoid including passwords or other sensitive information.</p>
             </div>
@@ -117,9 +158,11 @@ export default function FeedbackReviewsPage() {
                 <ShieldCheck className="size-4 text-emerald-700" aria-hidden="true" />
                 Your feedback is used to improve Iravya.
               </p>
-              <Button type="submit" className="bg-maroon text-white hover:bg-maroon-dark">
-                <Send className="mr-2 size-4" aria-hidden="true" />
-                Submit feedback
+              <Button type="submit" className="bg-maroon text-white hover:bg-maroon-dark" disabled={isSubmitting}>
+                {isSubmitting
+                  ? <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
+                  : <Send className="mr-2 size-4" aria-hidden="true" />}
+                {isSubmitting ? "Submitting…" : "Submit feedback"}
               </Button>
             </div>
           </form>

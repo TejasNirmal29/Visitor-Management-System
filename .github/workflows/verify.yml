@@ -143,6 +143,8 @@ jobs:
             035-subscription-email-outbox-v1
             036-subscription-gst-pricing-v1
             037-enterprise-upgrade-offers-v1
+            038-feedback-submissions-v1
+            039-basic-annual-no-trial-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"

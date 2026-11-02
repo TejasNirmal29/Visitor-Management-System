@@ -40,7 +40,6 @@ export default function VehicleManagement() {
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [debouncedEmployeeSearch, setDebouncedEmployeeSearch] = useState("");
   const [employeeSearchPage, setEmployeeSearchPage] = useState(1);
-  const [savedVehicleNumber, setSavedVehicleNumber] = useState("");
   const [vehicleError, setVehicleError] = useState("");
   const [isCheckingVehicle, setIsCheckingVehicle] = useState(false);
   const [vehicle, setVehicle] = useState<VehiclePayload>({ vehicle_type: "car", vehicle_number: "" });
@@ -75,7 +74,6 @@ export default function VehicleManagement() {
     setEmployeeSearch("");
     setDebouncedEmployeeSearch("");
     setEmployeeSearchPage(1);
-    setSavedVehicleNumber("");
     setVehicleError("");
     setVehicle({ vehicle_type: "car", vehicle_number: "" });
   };
@@ -86,10 +84,9 @@ export default function VehicleManagement() {
   };
   const openAddDialog = () => {
     resetVehicleDialog();
-    setSavedVehicleNumber("");
     setDialogOpen(true);
   };
-  const submitVehicle = async (closeAfterSave: boolean) => {
+  const submitVehicle = async () => {
     if (!selectedEmployee || !vehicle.vehicle_number.trim()) return;
     const parsed = employeeVehicleNumberSchema.safeParse(vehicle.vehicle_number);
     if (!parsed.success) {
@@ -105,11 +102,10 @@ export default function VehicleManagement() {
         return;
       }
       await addVehicle({ userId: selectedEmployee.id, vehicle: { ...vehicle, vehicle_number: vehicleNumber } }).unwrap();
-      setSavedVehicleNumber(vehicleNumber);
       setVehicleError("");
       toast.success(`${vehicleNumber} added for ${selectedEmployee.name}`);
-      setVehicle({ vehicle_type: "car", vehicle_number: "" });
-      if (closeAfterSave) handleVehicleDialogOpenChange(false);
+      setDialogOpen(false);
+      resetVehicleDialog();
     } catch (error) {
       const message = (error as { data?: { message?: string } })?.data?.message || "Could not save this vehicle. Please try again.";
       setVehicleError(message);
@@ -156,7 +152,7 @@ export default function VehicleManagement() {
     <Dialog open={dialogOpen} onOpenChange={handleVehicleDialogOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader><DialogTitle>Add employee vehicle</DialogTitle><DialogDescription>Employee fleet information stays separate from visitor visit records.</DialogDescription></DialogHeader>
-        <form onSubmit={(event) => { event.preventDefault(); void submitVehicle(true); }} className="space-y-4">
+        <form onSubmit={(event) => { event.preventDefault(); void submitVehicle(); }} className="space-y-4">
           <div className="space-y-1 text-sm font-medium">Employee *
             <Popover open={employeePickerOpen} onOpenChange={setEmployeePickerOpen}>
               <PopoverTrigger asChild><Button type="button" variant="outline" role="combobox" aria-expanded={employeePickerOpen} className="h-10 w-full justify-between font-normal">
@@ -175,17 +171,15 @@ export default function VehicleManagement() {
           {selectedEmployee && <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs"><span className="text-slate-600">Adding for <strong className="text-slate-900">{selectedEmployee.name}</strong></span><button type="button" className="font-medium text-maroon hover:underline" onClick={() => setEmployeePickerOpen(true)}>Change employee</button></div>}
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-1 text-sm font-medium">Type<select className="h-10 w-full rounded-md border bg-white px-3 font-normal" value={vehicle.vehicle_type} onChange={(event) => setVehicle((item) => ({ ...item, vehicle_type: event.target.value }))}>{["car", "motorcycle", "scooter", "van", "truck", "other"].map((type) => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}</select></label>
-            <label className="block space-y-1 text-sm font-medium">Vehicle registration number *<Input required maxLength={64} aria-invalid={Boolean(vehicleError)} className={`uppercase ${vehicleError ? "border-red-500" : ""}`} value={vehicle.vehicle_number} onChange={(event) => { setVehicleError(""); setVehicle((item) => ({ ...item, vehicle_number: event.target.value.toUpperCase() })); }} />{vehicleError && <span role="alert" className="block text-xs font-normal text-red-600">{vehicleError}</span>}</label>
-            <label className="block space-y-1 text-sm font-medium">Make<Input maxLength={100} value={vehicle.make || ""} onChange={(event) => setVehicle((item) => ({ ...item, make: event.target.value }))} /></label>
-            <label className="block space-y-1 text-sm font-medium">Model<Input maxLength={100} value={vehicle.model || ""} onChange={(event) => setVehicle((item) => ({ ...item, model: event.target.value }))} /></label>
-            <label className="block space-y-1 text-sm font-medium">Color<Input maxLength={50} value={vehicle.color || ""} onChange={(event) => setVehicle((item) => ({ ...item, color: event.target.value }))} /></label>
+            <label className="block space-y-1 text-sm font-medium">Vehicle registration number *<Input required maxLength={64} aria-invalid={Boolean(vehicleError)} className={`h-10 rounded-md border border-input bg-white px-3 font-normal uppercase ${vehicleError ? "border-red-500" : ""}`} value={vehicle.vehicle_number} onChange={(event) => { setVehicleError(""); setVehicle((item) => ({ ...item, vehicle_number: event.target.value.toUpperCase() })); }} />{vehicleError && <span role="alert" className="block text-xs font-normal text-red-600">{vehicleError}</span>}</label>
+            <label className="block space-y-1 text-sm font-medium">Make<Input maxLength={100} className="h-10 rounded-md border border-input bg-white px-3 font-normal" value={vehicle.make || ""} onChange={(event) => setVehicle((item) => ({ ...item, make: event.target.value }))} /></label>
+            <label className="block space-y-1 text-sm font-medium">Model<Input maxLength={100} className="h-10 rounded-md border border-input bg-white px-3 font-normal" value={vehicle.model || ""} onChange={(event) => setVehicle((item) => ({ ...item, model: event.target.value }))} /></label>
+            <label className="block space-y-1 text-sm font-medium">Color<Input maxLength={50} className="h-10 rounded-md border border-input bg-white px-3 font-normal" value={vehicle.color || ""} onChange={(event) => setVehicle((item) => ({ ...item, color: event.target.value }))} /></label>
             <label className="block space-y-1 text-sm font-medium sm:col-span-2">Notes<textarea maxLength={500} rows={2} className="w-full rounded-md border px-3 py-2 font-normal" value={vehicle.notes || ""} onChange={(event) => setVehicle((item) => ({ ...item, notes: event.target.value }))} /></label>
           </div>
-          {savedVehicleNumber && <p className="text-sm font-medium text-emerald-700">{savedVehicleNumber} saved. Add another vehicle or change the employee.</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={isAdding || isCheckingVehicle} onClick={() => handleVehicleDialogOpenChange(false)}>Cancel</Button>
-            <Button type="button" variant="outline" disabled={!selectedEmployee || !vehicle.vehicle_number.trim() || isAdding || isCheckingVehicle} onClick={() => void submitVehicle(true)}>{isAdding || isCheckingVehicle ? "Checking…" : "Save"}</Button>
-            <Button type="button" disabled={!selectedEmployee || !vehicle.vehicle_number.trim() || isAdding || isCheckingVehicle} className="bg-maroon hover:bg-maroon-dark" onClick={() => void submitVehicle(false)}>{isAdding || isCheckingVehicle ? "Checking…" : "Save & Add Another"}</Button>
+            <Button type="submit" disabled={!selectedEmployee || !vehicle.vehicle_number.trim() || isAdding || isCheckingVehicle} className="bg-maroon hover:bg-maroon-dark">{isAdding || isCheckingVehicle ? "Checking…" : "Save"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
