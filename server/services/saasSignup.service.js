@@ -1596,13 +1596,21 @@ export const startOrganizationPlanUpgrade = async (
   })
       ? Number(current.start_at ?? Math.floor(new Date(source.local_start_at ?? 0).getTime() / 1000))
       : 0;
-  const effectiveAt = Number(
+  const currentPeriodEndAt = Number(
     current.current_end ??
     (source.local_current_end ? Math.floor(new Date(source.local_current_end).getTime() / 1000) : null) ??
     (hasPaidReplacementForCurrentPeriod && paidReplacementPeriodEnd > now ? paidReplacementPeriodEnd : null) ??
     (authenticatedTrialStartAt > now ? authenticatedTrialStartAt : null) ??
     0,
   );
+  const trialUpgradeCycleSeconds = (target.billing_interval === "year" ? 365 : 30) * 24 * 60 * 60;
+  const chargeFullTrialUpgradeInterval = Boolean(
+    mode === "now" && authenticatedTrialStartAt > now && target.is_public &&
+    ["basic", "business"].includes(String(target.type).toLowerCase()),
+  );
+  const effectiveAt = chargeFullTrialUpgradeInterval
+    ? now + trialUpgradeCycleSeconds
+    : currentPeriodEndAt;
   if (!Number.isFinite(effectiveAt) || effectiveAt <= now) {
     throw new ApiError(409, "The current billing period has ended. Choose the new plan from Billing instead.");
   }
@@ -1643,17 +1651,17 @@ export const startOrganizationPlanUpgrade = async (
   }
   if (mode === "now") {
     const billingIntervalMatches = target.billing_interval === sourceBillingInterval;
-    // During an authorized trial, charge the higher plan for the remaining
-    // trial interval before applying its limits immediately. The recurring
-    // subscription still begins on the original trial end date.
+    // During a Basic trial, its used days stay free. An immediate public-plan
+    // upgrade buys one full interval now and schedules recurring billing at
+    // the end of that paid interval.
     if (authenticatedTrialStartAt > now) {
       const trialStartedAt = Math.floor(new Date(source.activated_at).getTime() / 1000);
-      if (!Number.isFinite(trialStartedAt) || trialStartedAt <= 0 || trialStartedAt >= effectiveAt) {
+      if (!Number.isFinite(trialStartedAt) || trialStartedAt <= 0 || trialStartedAt >= currentPeriodEndAt) {
         throw new ApiError(409, "The trial dates could not be confirmed, so VisitMI cannot safely price an immediate upgrade. Choose At renewal or contact support.");
       }
       const secondsPerDay = 24 * 60 * 60;
       const targetCycleDays = target.billing_interval === "year" ? 365 : 30;
-      const trialDays = Math.ceil((effectiveAt - trialStartedAt) / secondsPerDay);
+      const trialDays = Math.ceil((currentPeriodEndAt - trialStartedAt) / secondsPerDay);
       const elapsedTrialDays = Math.max(0, Math.floor((now - trialStartedAt) / secondsPerDay));
       const remainingTrialDays = Math.max(0, Math.min(targetCycleDays, trialDays - elapsedTrialDays));
       proratedAmount = calculateUpgradeProration({
@@ -1661,7 +1669,7 @@ export const startOrganizationPlanUpgrade = async (
         targetGrossAmount: Number(target.gross_price),
         remainingFraction: remainingTrialDays / targetCycleDays,
         currency: subscriptionCurrency,
-        isTrial: true,
+        isTrial: chargeFullTrialUpgradeInterval,
       });
       if (!Number.isSafeInteger(proratedAmount)) {
         throw new ApiError(409, "The immediate upgrade amount could not be calculated safely. Choose At renewal or contact support.");
@@ -1983,7 +1991,9 @@ export const startOrganizationPlanUpgrade = async (
       billingInterval: target.billing_interval,
       startAtEpoch: effectiveAt,
       upfrontAmount: mode === "now" ? proratedAmount : 0,
-      upfrontDescription: `${target.name} upgrade access through renewal (includes applicable tax)`,
+      upfrontDescription: chargeFullTrialUpgradeInterval
+        ? `${target.name} first billing interval (includes applicable tax)`
+        : `${target.name} upgrade access through renewal (includes applicable tax)`,
       currency: subscriptionCurrency,
       expiresInSeconds: 30 * 60,
       notes: {
@@ -2035,21 +2045,30 @@ export const startOrganizationPlanUpgrade = async (
   }
 };
 
-const scheduleSourceSubscriptionEnd = async (organizationId, sourceSubscriptionId, effectiveAt) => {
+const scheduleSourceSubscriptionEnd = async (
+  organizationId,
+  sourceSubscriptionId,
+  effectiveAt,
+  { cancelImmediately = false } = {},
+) => {
   const current = await fetchRazorpaySubscription(sourceSubscriptionId);
   const terminalStates = new Set(["cancelled", "completed", "expired", "halted"]);
   if (!current.cancel_at_cycle_end && !terminalStates.has(String(current.status).toLowerCase())) {
-    try {
-      await cancelRazorpaySubscription(sourceSubscriptionId, { atCycleEnd: true });
-    } catch (error) {
-      // Razorpay cannot schedule end-of-cycle cancellation before the first
-      // billing cycle begins (for example, an authorized trial mandate). In
-      // that state there is no current cycle to preserve, so cancel the old
-      // subscription immediately while the replacement remains scheduled
-      // for effectiveAt. This prevents the old mandate from charging too.
-      const description = String(error?.providerDescription ?? error?.message ?? "").toLowerCase();
-      if (!description.includes("no billing cycle is going on")) throw error;
+    if (cancelImmediately) {
       await cancelRazorpaySubscription(sourceSubscriptionId, { atCycleEnd: false });
+    } else {
+      try {
+        await cancelRazorpaySubscription(sourceSubscriptionId, { atCycleEnd: true });
+      } catch (error) {
+        // Razorpay cannot schedule end-of-cycle cancellation before the first
+        // billing cycle begins (for example, an authorized trial mandate). In
+        // that state there is no current cycle to preserve, so cancel the old
+        // subscription immediately while the replacement remains scheduled
+        // for effectiveAt. This prevents the old mandate from charging too.
+        const description = String(error?.providerDescription ?? error?.message ?? "").toLowerCase();
+        if (!description.includes("no billing cycle is going on")) throw error;
+        await cancelRazorpaySubscription(sourceSubscriptionId, { atCycleEnd: false });
+      }
     }
   }
   await sql.begin(async (tx) => {
@@ -2212,10 +2231,36 @@ const completeImmediatePlanUpgrade = async ({ pending, paymentId }) => {
       AND mapping.currency = ${pending.currency ?? "INR"}
   `;
   const effectiveAt = Math.floor(new Date(pending.start_at).getTime() / 1000);
+  const sourceSubscription = await fetchRazorpaySubscription(pending.source_subscription_id);
+  const [sourceTrial] = await sql`
+    SELECT plan.trial_days,
+           EXISTS (
+             SELECT 1
+             FROM "PendingOrganizationSubscriptionRenewals" paid_change
+             WHERE paid_change.organization_id = source_record.organization_id
+               AND paid_change.razorpay_subscription_id = source_record.razorpay_subscription_id
+               AND paid_change.status = 'completed'
+               AND paid_change.proration_payment_id IS NOT NULL
+               AND paid_change.start_at > now()
+           ) AS has_paid_upgrade_for_current_period
+    FROM "OrganizationSubscriptions" source_record
+    JOIN "Plans" plan ON plan.id = source_record.plan_id
+    WHERE source_record.organization_id = ${pending.organization_id}
+      AND source_record.razorpay_subscription_id = ${pending.source_subscription_id}
+  `;
+  const cancelTrialSubscriptionImmediately = Number(sourceTrial?.trial_days ?? 0) > 0 &&
+    Number(sourceSubscription?.start_at ?? 0) > Math.floor(Date.now() / 1000) &&
+    isAuthenticatedTrialAuthorization({
+      status: sourceSubscription?.status,
+      currentStart: sourceSubscription?.current_start,
+      currentEnd: sourceSubscription?.current_end,
+      hasPaidProrationForCurrentPeriod: Boolean(sourceTrial?.has_paid_upgrade_for_current_period),
+    });
   await scheduleSourceSubscriptionEnd(
     pending.organization_id,
     pending.source_subscription_id,
     effectiveAt,
+    { cancelImmediately: cancelTrialSubscriptionImmediately },
   );
   await sql.begin(async (tx) => {
     await tx`
@@ -3020,7 +3065,9 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
     SELECT change.id, change.source_subscription_id, change.razorpay_subscription_id,
            change.razorpay_payment_id, change.start_at, change.plan_id, target.name AS plan_name,
            target.type AS target_plan_type, source_plan.type AS source_plan_type,
-           source_plan.name AS source_plan_name,
+           source_plan.name AS source_plan_name, source_plan.trial_days AS source_trial_days,
+           source.start_at AS source_start_at, source.current_start AS source_current_start,
+           source.current_end AS source_current_end,
            target_mapping.razorpay_plan_id AS target_razorpay_plan_id
     FROM "PendingOrganizationSubscriptionRenewals" change
     JOIN "Organizations" organization ON organization.id = change.organization_id
@@ -3077,6 +3124,21 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
       SET status = 'cancelled', updated_at = now()
       WHERE id = ${change.id}::uuid AND status = 'completed'
     `;
+    const sourceTrialBillingStart = change.source_start_at
+      ? new Date(change.source_start_at).getTime()
+      : 0;
+    const sourceWasInFreeTrial = Number(change.source_trial_days ?? 0) > 0 &&
+      !change.source_current_start && !change.source_current_end &&
+      Number.isFinite(sourceTrialBillingStart) && sourceTrialBillingStart > Date.now();
+    if (sourceWasInFreeTrial) {
+      await sql`
+        UPDATE "Organizations"
+        SET subscription_ends_on = (
+          (to_timestamp(${Math.floor(sourceTrialBillingStart / 1000)}) AT TIME ZONE 'Asia/Kolkata')::date - 1
+        )
+        WHERE id = ${organizationId}
+      `;
+    }
     return {
       cancelled: true,
       plan_name: change.plan_name,
@@ -3633,7 +3695,14 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
         WHERE id = ${record.organization_id}
       `;
     } else if (isTerminalRazorpaySubscriptionStatus(status)) {
-      await tx`UPDATE "Organizations" SET subscription_ends_on = CURRENT_DATE - 1 WHERE id = ${record.organization_id}`;
+      await tx`
+        UPDATE "Organizations"
+        SET subscription_ends_on = CASE
+          WHEN subscription_ends_on >= CURRENT_DATE THEN subscription_ends_on
+          ELSE CURRENT_DATE - 1
+        END
+        WHERE id = ${record.organization_id}
+      `;
     }
     return record;
   });

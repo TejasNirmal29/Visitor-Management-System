@@ -50,7 +50,7 @@ test("plan-change proration is calculated from gross amounts at minor-unit preci
   }), 590);
 });
 
-test("Basic trial to Business charges prorated Business access through trial end", () => {
+test("Basic trial to Business charges one full Business interval regardless of Basic trial days used", () => {
   const basic = calculateSubscriptionTax({ baseAmount: 999, currency: "INR", country: "IN" });
   const business = calculateSubscriptionTax({ baseAmount: 2499, currency: "INR", country: "IN" });
   assert.equal(basic.grossAmount, 1178.82);
@@ -68,10 +68,10 @@ test("Basic trial to Business charges prorated Business access through trial end
     remainingFraction: 0.5,
     currency: "INR",
     isTrial: true,
-  }), 147441);
+  }), 294882);
 });
 
-test("a 30-day trial upgrade to annual Business prorates the annual gross price over 365 days", () => {
+test("a trial upgrade to annual Business charges one full annual interval", () => {
   const businessAnnual = calculateSubscriptionTax({ baseAmount: 24999, currency: "INR", country: "IN" });
   assert.equal(businessAnnual.grossAmount, 29498.82);
   assert.equal(calculateUpgradeProration({
@@ -80,7 +80,7 @@ test("a 30-day trial upgrade to annual Business prorates the annual gross price 
     remainingFraction: 30 / 365,
     currency: "INR",
     isTrial: true,
-  }), 242456);
+  }), 2949882);
 });
 
 test("paid Basic ₹999 to Business ₹2,499 prorates the GST-inclusive price difference", () => {

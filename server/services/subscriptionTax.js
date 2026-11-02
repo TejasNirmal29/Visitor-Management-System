@@ -70,11 +70,12 @@ export const calculateIntervalAwareProratedGrossAmount = ({
 
 export const calculateUpgradeProration = ({ sourceGrossAmount, targetGrossAmount, remainingFraction, currency, isTrial = false }) => {
   return calculateProratedGrossAmount({
-    // A free trial has no paid source-period value to credit against the new
-    // plan. Charge the prorated target price for the trial time that remains.
+    // Trial time on the source plan is free. When a customer upgrades during
+    // that trial, charge one full target-plan interval and begin its recurring
+    // cycle after the paid interval.
     currentGrossAmount: isTrial ? 0 : sourceGrossAmount,
     targetGrossAmount,
-    remainingFraction,
+    remainingFraction: isTrial ? 1 : remainingFraction,
     currency,
   });
 };

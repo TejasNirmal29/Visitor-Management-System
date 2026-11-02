@@ -443,6 +443,10 @@ export default function SubscriptionPage({
     mode = upgradeMode,
   ) => {
     if (!org || !planId || planId === org.plan_id) return;
+    const isTrialBusinessUpgrade = Boolean(
+      planId !== billing?.enterprise_upgrade_offer?.plan_id && authenticatedTrialStartAt && mode === "now",
+    );
+    const immediateChargeLabel = isTrialBusinessUpgrade ? "full first Business interval charge" : "pro-rated charge";
     const checkoutPrice = planId === billing?.enterprise_upgrade_offer?.plan_id
       ? subscriptionTaxBreakdown(
           billing.enterprise_upgrade_offer.plan_price,
@@ -481,8 +485,11 @@ export default function SubscriptionPage({
         const scale = trialUpgradeQuote.currency === "JPY" ? 1 : 100;
         const serverQuoteMinor = Math.round(change.proration_amount * scale);
         if (serverQuoteMinor !== trialUpgradeQuote.totalMinor) {
+          const chargeLabel = trialUpgradeQuote.currency === subscriptionCurrency
+            ? "Business charge"
+            : "upgrade charge";
           const accepted = window.confirm(
-            `The prorated charge was recalculated. The estimate was ${formatBillingAmount(trialUpgradeQuote.totalMinor, trialUpgradeQuote.currency)}; the current charge is ${formatBillingAmount(serverQuoteMinor, trialUpgradeQuote.currency)}. Continue to Razorpay with the current amount?`,
+            `The ${chargeLabel} was recalculated. The estimate was ${formatBillingAmount(trialUpgradeQuote.totalMinor, trialUpgradeQuote.currency)}; the current charge is ${formatBillingAmount(serverQuoteMinor, trialUpgradeQuote.currency)}. Continue to Razorpay with the current amount?`,
           );
           if (!accepted) {
             await abortPlanUpgrade({ renewal_id: activeRenewalId }).unwrap().catch(() => undefined);
@@ -537,7 +544,7 @@ export default function SubscriptionPage({
                 navigate("/org/settings?section=billing");
               } else {
                 dispatch(authApi.util.invalidateTags(["Auth"]));
-                toast.success(`Upgraded to ${change.plan_name}. The pro-rated charge was ${formatBillingAmount(Math.round(change.proration_amount * 100))}.`);
+                toast.success(`Upgraded to ${change.plan_name}. The ${immediateChargeLabel} was ${formatBillingAmount(Math.round(change.proration_amount * 100))}.`);
               }
             } catch (error) {
               const result = error as { data?: { message?: string }; message?: string };
@@ -545,7 +552,7 @@ export default function SubscriptionPage({
                 const reconciled = await reconcilePlanUpgrade({ renewal_id: activeRenewalId }).unwrap();
                 await Promise.all([refetchBilling(), refetchOrg()]);
                 dispatch(authApi.util.invalidateTags(["Auth"]));
-                toast.success(`Upgraded to ${reconciled.plan_name ?? change.plan_name}. The pro-rated charge was ${formatBillingAmount(Math.round((reconciled.proration_amount ?? change.proration_amount) * 100))}.`);
+                toast.success(`Upgraded to ${reconciled.plan_name ?? change.plan_name}. The ${immediateChargeLabel} was ${formatBillingAmount(Math.round((reconciled.proration_amount ?? change.proration_amount) * 100))}.`);
               } catch (reconcileError) {
                 const reconcileResult = reconcileError as { data?: { message?: string }; message?: string };
                 toast.error(reconcileResult.data?.message || result.data?.message || result.message || "Payment was authorized, but VisitMI could not confirm the plan change yet. Check Billing before retrying.");
@@ -596,7 +603,7 @@ export default function SubscriptionPage({
                 razorpay_signature: response.razorpay_signature,
               }).unwrap();
               if (!verified.subscription_id) throw new Error("The upgrade subscription could not be prepared.");
-              openSubscriptionAuthorization(verified.subscription_id, ` · ${formatBillingAmount(Math.round(change.proration_amount * 100))} pro-rated today`);
+              openSubscriptionAuthorization(verified.subscription_id, ` · ${formatBillingAmount(Math.round(change.proration_amount * 100))} ${immediateChargeLabel} today`);
             } catch (error) {
               const result = error as { data?: { message?: string }; message?: string };
               toast.error(result.data?.message || result.message || "Could not verify the upgrade payment.");
@@ -618,7 +625,7 @@ export default function SubscriptionPage({
         });
         orderModal.on?.("payment.failed", (event) => {
           const failure = event as { error?: { description?: string } };
-          toast.error(failure.error?.description || "The pro-rated charge failed. Your current plan remains unchanged.");
+          toast.error(failure.error?.description || `The ${immediateChargeLabel} failed. Your current plan remains unchanged.`);
           void abortPlanUpgrade({ renewal_id: activeRenewalId });
           setIsChangingPlan(false);
           setChangingPlanId(null);
@@ -634,7 +641,7 @@ export default function SubscriptionPage({
           : "Mandate authorization may apply";
         const upfrontDetails = change.mode === "now"
           ? change.proration_amount > 0
-            ? ` · ${formatUpgradeCheckoutDescription(change.plan_name, change.proration_amount, checkoutCurrency, checkoutPrice?.taxRateBps ?? 0)} today · recurring ${recurringDescription} from ${renewalDate} · ${mandateVerificationDescription}`
+            ? ` · ${formatUpgradeCheckoutDescription(change.plan_name, change.proration_amount, checkoutCurrency, checkoutPrice?.taxRateBps ?? 0)} today · ${isTrialBusinessUpgrade ? "first Business interval paid now" : "pro-rated charge"} · recurring ${recurringDescription} from ${renewalDate} · ${mandateVerificationDescription}`
             : ` · recurring ${recurringDescription} from ${renewalDate}; no prorated charge today · ${mandateVerificationDescription}`
           : ` · starts ${renewalDate}; recurring ${recurringDescription}; no plan fee today · ${mandateVerificationDescription}`;
         openSubscriptionAuthorization(change.subscription_id, upfrontDetails);
@@ -824,6 +831,9 @@ export default function SubscriptionPage({
     subscriptionEndDate &&
     subscriptionEndDate >= todayUtc,
   );
+  const hasFutureSubscriptionAccess = Boolean(
+    subscriptionEndDate && subscriptionEndDate >= todayUtc,
+  );
   const cancellationPeriodHasEnded = Boolean(
     org.subscription_cancel_at_cycle_end &&
     subscriptionEndDate &&
@@ -831,6 +841,11 @@ export default function SubscriptionPage({
   );
   const subscriptionAccessHasEnded = Boolean(
     user?.billing_only && subscriptionEndDate && subscriptionEndDate < todayUtc,
+  );
+  const cancelledSubscriptionWithAccess = Boolean(
+    billing?.subscription &&
+    ["cancelled", "completed", "expired"].includes(billing.subscription.status) &&
+    hasFutureSubscriptionAccess,
   );
   const canRenewScheduledSubscription = Boolean(
     cancellationScheduledForFuture,
@@ -840,7 +855,7 @@ export default function SubscriptionPage({
     (!billing?.subscription || (
       ["cancelled", "completed", "expired"].includes(billing.subscription.status) &&
       (!subscriptionEndDate || subscriptionEndDate < todayUtc)
-    ) || user?.billing_only) &&
+    ) || (user?.billing_only && (!subscriptionEndDate || subscriptionEndDate < todayUtc))) &&
     !canRenewScheduledSubscription,
   );
   const selfServePlans = availablePlans.filter((plan) =>
@@ -885,17 +900,8 @@ export default function SubscriptionPage({
         const scale = subscriptionCurrency === "JPY" ? 1 : 100;
         const secondsPerDay = 24 * 60 * 60;
         const cycleDays = selectedUpgradePlan.billing_interval === "year" ? 365 : 30;
-        const trialStartedAt = Number(billing?.subscription?.activated_at ?? 0);
-        const remainingDays = trialStartedAt > 0
-          ? Math.max(0, Math.min(
-              cycleDays,
-              Math.ceil((authenticatedTrialStartAt - trialStartedAt) / secondsPerDay) -
-                Math.max(0, Math.floor((Math.floor(Date.now() / 1000) - trialStartedAt) / secondsPerDay)),
-            ))
-          : Math.ceil(Math.max(0, authenticatedTrialStartAt - Math.floor(Date.now() / 1000)) / secondsPerDay);
-        const remainingFraction = remainingDays / cycleDays;
-        const totalMinor = Math.round(selectedUpgradePrice.grossAmount * remainingFraction * scale);
-        const baseMinor = Math.round(selectedUpgradePrice.taxableAmount * remainingFraction * scale);
+        const totalMinor = Math.round(selectedUpgradePrice.grossAmount * scale);
+        const baseMinor = Math.round(selectedUpgradePrice.taxableAmount * scale);
         return {
           baseMinor,
           taxMinor: totalMinor - baseMinor,
@@ -903,8 +909,7 @@ export default function SubscriptionPage({
           taxRateBps: selectedUpgradePrice.taxRateBps,
           recurringAmount: selectedUpgradePrice.grossAmount,
           currency: subscriptionCurrency,
-          startsAt: authenticatedTrialStartAt,
-          remainingDays,
+          startsAt: Math.floor(Date.now() / 1000) + cycleDays * secondsPerDay,
         };
       })()
     : null;
@@ -980,6 +985,8 @@ export default function SubscriptionPage({
   ].filter(Boolean).join(" ");
   const statusLabel = scheduledPlanChange
     ? `${scheduledPlanChange.plan_name} upgrade scheduled`
+    : cancelledSubscriptionWithAccess
+    ? "Access through period end"
     : cancellationScheduledForFuture
     ? "Cancels at period end"
     : isAssignedPrivateEnterprise && user?.billing_only
@@ -1109,6 +1116,8 @@ export default function SubscriptionPage({
                         <dt className="text-xs text-muted-foreground">
                           {scheduledPlanChange
                             ? `${scheduledPlanChange.plan_name} starts`
+                            : cancelledSubscriptionWithAccess
+                              ? "Access through"
                             : cancellationScheduledForFuture
                               ? "Access through"
                               : subscriptionAccessHasEnded || cancellationPeriodHasEnded ? "Plan ended" : "Next renewal"}
@@ -1116,6 +1125,8 @@ export default function SubscriptionPage({
                         <dd className="mt-1 font-medium text-gray-900">
                           {scheduledPlanChange
                             ? formatInvoiceDate(scheduledPlanChange.effective_at)
+                            : cancelledSubscriptionWithAccess
+                              ? compactSubscriptionEndDate ?? "End of trial"
                             : cancellationScheduledForFuture
                             ? compactSubscriptionEndDate ?? nextRenewalDate ?? "End of current period"
                             : subscriptionAccessHasEnded || cancellationPeriodHasEnded
@@ -1134,6 +1145,8 @@ export default function SubscriptionPage({
                 <p className="text-sm font-medium text-gray-900">
                   {scheduledPlanChange
                     ? `${scheduledPlanChange.plan_name} upgrade scheduled for ${formatInvoiceDate(scheduledPlanChange.effective_at)}.`
+                    : cancelledSubscriptionWithAccess
+                    ? `Your Basic trial remains available through ${compactSubscriptionEndDate ?? "the end of the trial"}.`
                     : cancellationScheduledForFuture
                     ? `Your plan is scheduled to end${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the current billing period"}.`
                     : subscriptionAccessHasEnded || cancellationPeriodHasEnded
@@ -1157,6 +1170,8 @@ export default function SubscriptionPage({
                         billing?.subscription?.currency ?? "INR",
                         scheduledPlanChange.billing_interval === "year" ? "year" : "month",
                       )}. No Business charge is due today.`
+                    : cancelledSubscriptionWithAccess && billing?.cancelled_scheduled_plan_change_requires_current_plan_reauthorization
+                    ? `Your Basic trial stays available through ${compactSubscriptionEndDate ?? "the end of the trial"}, but its Razorpay authorization will not renew automatically. Authorize a plan before then if you want access to continue afterward.`
                     : cancellationScheduledForFuture
                     ? "Your team keeps access through the current period. No further renewal charge is scheduled."
                     : subscriptionAccessHasEnded || cancellationPeriodHasEnded
@@ -1207,7 +1222,7 @@ export default function SubscriptionPage({
                   </div>
                 )}
                 </>}
-                {!isUpgradeView && user?.role === "admin" && canStartAssignedSubscription && (
+                {!isUpgradeView && user?.role === "admin" && canStartAssignedSubscription && !scheduledPlanChange && (
                   <Button
                     type="button"
                     className="mt-4 bg-maroon text-white hover:bg-maroon-dark"
@@ -1221,7 +1236,7 @@ export default function SubscriptionPage({
                       : isAssignedPrivateEnterprise ? "Authorize Enterprise subscription" : "Choose a plan"}
                   </Button>
                 )}
-                {isUpgradeView && user?.role === "admin" && canStartAssignedSubscription && (
+                {isUpgradeView && user?.role === "admin" && canStartAssignedSubscription && !scheduledPlanChange && (
                   <div className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
                     <div>
                       <h3 className="text-sm font-semibold text-gray-900">Choose a plan</h3>
@@ -1395,7 +1410,7 @@ export default function SubscriptionPage({
                     Renew plan
                   </Button>
                 )}
-                {!isUpgradeView && user?.role === "admin" && canUpgradeActiveSubscription && (
+                {!isUpgradeView && user?.role === "admin" && canUpgradeActiveSubscription && !scheduledPlanChange && (
                   <Button
                     type="button"
                     className="mt-4 bg-maroon text-white hover:bg-maroon-dark"
@@ -1404,7 +1419,7 @@ export default function SubscriptionPage({
                     Compare plans & upgrade
                   </Button>
                 )}
-                {isUpgradeView && user?.role === "admin" && canUpgradeActiveSubscription && (
+                {isUpgradeView && user?.role === "admin" && canUpgradeActiveSubscription && !scheduledPlanChange && (
                   <section className="mt-4 space-y-5" aria-labelledby="plan-comparison-heading">
                     <div>
                       <h3 id="plan-comparison-heading" className="text-base font-semibold text-gray-900">Compare plans & upgrade</h3>
@@ -1541,7 +1556,7 @@ export default function SubscriptionPage({
                                 <input type="radio" name="upgrade-mode" value="now" checked={upgradeMode === "now"} onChange={() => setUpgradeMode("now")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />
                                 <span>
                                   <span className="block text-sm font-semibold text-gray-900">Upgrade now</span>
-                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">{authenticatedTrialStartAt ? "Your Business limits start after authorization. You pay a prorated Business amount for the rest of the trial; recurring Business billing begins on the first billing date." : "When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required."}</span>
+                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">{authenticatedTrialStartAt ? "Your Basic usage before upgrading stays free. Business limits start after authorization; the full first Business billing interval is charged now, and recurring billing starts after that interval." : "When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required."}</span>
                                 </span>
                               </label>
                               <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:border-slate-300 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
@@ -1552,20 +1567,20 @@ export default function SubscriptionPage({
                                 </span>
                               </label>
                             </fieldset>
-                            {!selectedUpgradeIntervalMatches && upgradeMode === "now" && <p className="text-xs leading-4 text-amber-800">Your new {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} recurring cycle begins at renewal. The amount due now is prorated using the new plan’s billing interval.</p>}
+                            {!selectedUpgradeIntervalMatches && upgradeMode === "now" && <p className="text-xs leading-4 text-amber-800">{authenticatedTrialStartAt ? `The full first ${selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} Business interval is charged now. Recurring billing starts after that interval.` : `Your new ${selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} recurring cycle begins at renewal. The amount due now is prorated using the new plan’s billing interval.`}</p>}
                             {upgradeMode === "now" && trialUpgradeQuote && (
                               <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
-                                <p className="font-semibold">Estimated Business charge today</p>
+                                <p className="font-semibold">Business charge today</p>
                                 <dl className="mt-2 space-y-1.5">
-                                  <div className="flex justify-between gap-3"><dt>Prorated base</dt><dd className="font-medium">{formatBillingAmount(trialUpgradeQuote.baseMinor, trialUpgradeQuote.currency)}</dd></div>
+                                  <div className="flex justify-between gap-3"><dt>Business plan base</dt><dd className="font-medium">{formatBillingAmount(trialUpgradeQuote.baseMinor, trialUpgradeQuote.currency)}</dd></div>
                                   {trialUpgradeQuote.taxRateBps > 0 && <div className="flex justify-between gap-3"><dt>{trialUpgradeQuote.currency === "INR" ? `GST (${trialUpgradeQuote.taxRateBps / 100}%)` : `Tax (${trialUpgradeQuote.taxRateBps / 100}%)`}</dt><dd className="font-medium">{formatBillingAmount(trialUpgradeQuote.taxMinor, trialUpgradeQuote.currency)}</dd></div>}
                                   <div className="flex justify-between gap-3 border-t border-amber-200 pt-1.5"><dt className="font-semibold">Total due now</dt><dd className="font-semibold">{formatBillingAmount(trialUpgradeQuote.totalMinor, trialUpgradeQuote.currency)}</dd></div>
                                 </dl>
-                                <p className="mt-2">Calculated by remaining trial days, so it stays steady during the day. Regular Business billing of {formatSubscriptionAmount(trialUpgradeQuote.recurringAmount, trialUpgradeQuote.currency)} per {selectedUpgradePlan.billing_interval} starts {formatInvoiceDate(trialUpgradeQuote.startsAt)}.</p>
+                                <p className="mt-2">Your Basic trial days remain free. The full first Business interval is charged now; recurring billing of {formatSubscriptionAmount(trialUpgradeQuote.recurringAmount, trialUpgradeQuote.currency)} per {selectedUpgradePlan.billing_interval} starts {formatInvoiceDate(trialUpgradeQuote.startsAt)}.</p>
                               </div>
                             )}
                             {upgradeMode === "now" && selectedUpgradeIntervalMatches && (
-                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">{authenticatedTrialStartAt ? "One Razorpay checkout collects the prorated Business amount and authorizes recurring billing. Business limits take effect after authorization; recurring Business charges begin at the end of your trial. Any mandate verification amount is shown separately by Razorpay." : "A successful update uses your existing card mandate without another ₹5 authorization checkout. If Razorpay rejects an in-place update, your current plan stays active."}</p>
+                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">{authenticatedTrialStartAt ? "One Razorpay checkout collects the full first Business interval and authorizes recurring billing. Business limits take effect after authorization; recurring Business charges begin after the paid interval. Any mandate verification amount is shown separately by Razorpay." : "A successful update uses your existing card mandate without another ₹5 authorization checkout. If Razorpay rejects an in-place update, your current plan stays active."}</p>
                             )}
                             {upgradeMode === "renewal" && (
                               <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">No Business plan charge is collected today. {subscriptionCurrency === "INR" ? "Razorpay may collect a temporary ₹5 mandate-verification amount and automatically refund it." : "Razorpay may collect a temporary mandate-verification amount and refund it."} The {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} Business charge of {selectedUpgradePrice ? formatSubscriptionAmount(selectedUpgradePrice.grossAmount, subscriptionCurrency) : "the displayed recurring total"} begins on {authenticatedTrialStartAt ? formatInvoiceDate(authenticatedTrialStartAt) : compactSubscriptionEndDate ?? "your renewal date"}.</p>
@@ -1681,7 +1696,7 @@ export default function SubscriptionPage({
                     {isPlansError && <p role="alert" className="text-xs text-amber-800">Could not load all plan details. Refresh Billing and try again.</p>}
                   </section>
                 )}
-                {isUpgradeView && user?.role === "admin" && !canStartAssignedSubscription && !canUpgradeActiveSubscription && (
+                {isUpgradeView && user?.role === "admin" && (Boolean(scheduledPlanChange) || (!canStartAssignedSubscription && !canUpgradeActiveSubscription)) && (
                   <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm leading-5 text-gray-700">
                     {billing?.scheduled_plan_change ? (
                       <>
