@@ -115,6 +115,9 @@ export const planColumns = [
     header: "Razorpay",
     cell: ({ row }: any) => {
       const razorpayPlanId = row.original.razorpay_plan_id as string | null | undefined;
+      if (row.original.inr_mapping_price_mismatch) {
+        return <Badge className="border-0 bg-red-100 text-xs font-medium text-red-700">INR price mismatch</Badge>;
+      }
       if (!razorpayPlanId && row.original.code === "enterprise" && row.original.is_public) {
         return <Badge className="border-0 bg-blue-50 text-xs font-medium text-blue-700">Quote-based</Badge>;
       }

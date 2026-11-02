@@ -35,13 +35,57 @@ export const calculateProratedGrossAmount = ({ currentGrossAmount, targetGrossAm
   return Math.max(0, amountMinor);
 };
 
+// For an immediate plan change that also changes the billing interval, compare
+// the plans' daily gross rates over the unused portion of the current cycle.
+// The source cycle duration comes from Razorpay's actual period boundaries;
+// the target plan uses its standard monthly/yearly cycle length.
+export const calculateIntervalAwareProratedGrossAmount = ({
+  currentGrossAmount,
+  targetGrossAmount,
+  remainingSeconds,
+  currentPeriodSeconds,
+  targetInterval,
+  currency,
+}) => {
+  const scale = currencyScale(currency);
+  const currentAmount = Number(currentGrossAmount);
+  const targetAmount = Number(targetGrossAmount);
+  const unusedSeconds = Number(remainingSeconds);
+  const sourceCycleSeconds = Number(currentPeriodSeconds);
+  const targetCycleSeconds = (targetInterval === "year" ? 365 : 30) * 24 * 60 * 60;
+  if (
+    !Number.isFinite(currentAmount) || currentAmount < 0 ||
+    !Number.isFinite(targetAmount) || targetAmount < 0 ||
+    !Number.isFinite(unusedSeconds) || unusedSeconds < 0 ||
+    !Number.isFinite(sourceCycleSeconds) || sourceCycleSeconds <= 0 ||
+    !Number.isFinite(targetCycleSeconds) ||
+    !["month", "year"].includes(targetInterval)
+  ) {
+    throw new RangeError("Plan-change period and amounts must be valid finite values.");
+  }
+  const billableSeconds = Math.min(unusedSeconds, sourceCycleSeconds);
+  const dailyDifference = targetAmount / targetCycleSeconds - currentAmount / sourceCycleSeconds;
+  return Math.max(0, Math.round(dailyDifference * billableSeconds * scale));
+};
+
 export const calculateUpgradeProration = ({ sourceGrossAmount, targetGrossAmount, remainingFraction, currency, isTrial = false }) => {
-  if (isTrial) return 0;
   return calculateProratedGrossAmount({
-    currentGrossAmount: sourceGrossAmount,
+    // A free trial has no paid source-period value to credit against the new
+    // plan. Charge the prorated target price for the trial time that remains.
+    currentGrossAmount: isTrial ? 0 : sourceGrossAmount,
     targetGrossAmount,
     remainingFraction,
     currency,
   });
 };
+
+export const isAuthenticatedTrialAuthorization = ({
+  status,
+  currentStart,
+  currentEnd,
+  hasPaidProrationForCurrentPeriod,
+}) => status === "authenticated" &&
+  !currentStart &&
+  !currentEnd &&
+  !hasPaidProrationForCurrentPeriod;
 

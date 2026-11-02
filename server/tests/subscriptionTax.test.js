@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateProratedGrossAmount, calculateSubscriptionTax, calculateUpgradeProration, normalizeTaxCountry } from "../services/subscriptionTax.js";
+import {
+  calculateIntervalAwareProratedGrossAmount,
+  calculateProratedGrossAmount,
+  calculateSubscriptionTax,
+  calculateUpgradeProration,
+  isAuthenticatedTrialAuthorization,
+  normalizeTaxCountry,
+} from "../services/subscriptionTax.js";
 
 test("GST applies from billing country, not selected currency", () => {
   assert.deepEqual(calculateSubscriptionTax({ baseAmount: 999, currency: "INR", country: "India" }), {
@@ -43,7 +50,7 @@ test("plan-change proration is calculated from gross amounts at minor-unit preci
   }), 590);
 });
 
-test("Basic trial to Business has no proration and retains its scheduled first charge", () => {
+test("Basic trial to Business charges prorated Business access through trial end", () => {
   const basic = calculateSubscriptionTax({ baseAmount: 999, currency: "INR", country: "IN" });
   const business = calculateSubscriptionTax({ baseAmount: 2499, currency: "INR", country: "IN" });
   assert.equal(basic.grossAmount, 1178.82);
@@ -54,7 +61,26 @@ test("Basic trial to Business has no proration and retains its scheduled first c
     remainingFraction: 1,
     currency: "INR",
     isTrial: true,
-  }), 0);
+  }), 294882);
+  assert.equal(calculateUpgradeProration({
+    sourceGrossAmount: basic.grossAmount,
+    targetGrossAmount: business.grossAmount,
+    remainingFraction: 0.5,
+    currency: "INR",
+    isTrial: true,
+  }), 147441);
+});
+
+test("a 30-day trial upgrade to annual Business prorates the annual gross price over 365 days", () => {
+  const businessAnnual = calculateSubscriptionTax({ baseAmount: 24999, currency: "INR", country: "IN" });
+  assert.equal(businessAnnual.grossAmount, 29498.82);
+  assert.equal(calculateUpgradeProration({
+    sourceGrossAmount: 1178.82,
+    targetGrossAmount: businessAnnual.grossAmount,
+    remainingFraction: 30 / 365,
+    currency: "INR",
+    isTrial: true,
+  }), 242456);
 });
 
 test("paid Basic ₹999 to Business ₹2,499 prorates the GST-inclusive price difference", () => {
@@ -66,4 +92,75 @@ test("paid Basic ₹999 to Business ₹2,499 prorates the GST-inclusive price di
     remainingFraction: 0.5,
     currency: "INR",
   }), 88500);
+});
+
+test("paid Basic and Business upgrades to Enterprise credit the current plan for the remaining period", () => {
+  const basic = calculateSubscriptionTax({ baseAmount: 999, currency: "INR", country: "IN" });
+  const business = calculateSubscriptionTax({ baseAmount: 2499, currency: "INR", country: "IN" });
+  const enterprise = calculateSubscriptionTax({ baseAmount: 6999, currency: "INR", country: "IN" });
+  const remainingFraction = 1769.25 / (business.grossAmount - basic.grossAmount);
+
+  assert.equal(calculateUpgradeProration({
+    sourceGrossAmount: business.grossAmount,
+    targetGrossAmount: enterprise.grossAmount,
+    remainingFraction,
+    currency: "INR",
+  }), 530775);
+  assert.equal(calculateUpgradeProration({
+    sourceGrossAmount: basic.grossAmount,
+    targetGrossAmount: enterprise.grossAmount,
+    remainingFraction,
+    currency: "INR",
+  }), 707700);
+  assert.equal(calculateUpgradeProration({
+    sourceGrossAmount: 0,
+    targetGrossAmount: enterprise.grossAmount,
+    remainingFraction: 1,
+    currency: "INR",
+    isTrial: true,
+  }), 825882);
+});
+
+test("a paid replacement authorization is not mistaken for a free-trial subscription", () => {
+  assert.equal(isAuthenticatedTrialAuthorization({
+    status: "authenticated",
+    currentStart: null,
+    currentEnd: null,
+    hasPaidProrationForCurrentPeriod: true,
+  }), false);
+  assert.equal(isAuthenticatedTrialAuthorization({
+    status: "authenticated",
+    currentStart: null,
+    currentEnd: null,
+    hasPaidProrationForCurrentPeriod: false,
+  }), true);
+  assert.equal(isAuthenticatedTrialAuthorization({
+    status: "active",
+    currentStart: null,
+    currentEnd: null,
+    hasPaidProrationForCurrentPeriod: false,
+  }), false);
+});
+
+test("monthly to annual upgrade proration compares daily gross prices", () => {
+  const amount = calculateIntervalAwareProratedGrossAmount({
+    currentGrossAmount: 1178.82,
+    targetGrossAmount: 29498.82,
+    remainingSeconds: 15 * 24 * 60 * 60,
+    currentPeriodSeconds: 30 * 24 * 60 * 60,
+    targetInterval: "year",
+    currency: "INR",
+  });
+  assert.equal(amount, 62287);
+});
+
+test("interval-aware proration never charges a positive difference for a lower daily rate", () => {
+  assert.equal(calculateIntervalAwareProratedGrossAmount({
+    currentGrossAmount: 1178.82,
+    targetGrossAmount: 9999,
+    remainingSeconds: 15 * 24 * 60 * 60,
+    currentPeriodSeconds: 30 * 24 * 60 * 60,
+    targetInterval: "year",
+    currency: "INR",
+  }), 0);
 });

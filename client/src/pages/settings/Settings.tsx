@@ -38,6 +38,7 @@ type SectionKey =
   | "devices"
   | "billing"
   | "usage"
+  | "upgrade"
   | "feedback"
   | "videos"
   | "faq"
@@ -56,7 +57,7 @@ type SettingsGroup = {
 
 export default function Settings() {
   const user = useSelector(selectUser);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const role = user?.role;
   const isOrgAdmin = role === "admin";
   const isSuperAdmin = role === "super_admin";
@@ -122,24 +123,10 @@ export default function Settings() {
     return groups;
   }, [isBillingOnly, isBranchManager, isOrgAdmin, isSuperAdmin, user?.branch_id]);
 
-  const SECTION_MAP: Record<SectionKey, React.ReactNode> = {
-    organization: <OrganizationSettings />,
-    branches: <BranchManagement />,
-    profile: <Profile />,
-    password: <ChangePassword />,
-    calendar: <GoogleCalendarSettings />,
-    authentication: <AuthenticatorSettings />,
-    devices: <DeviceSessionsSettings />,
-    billing: <SubscriptionPage embedded view="billing" />,
-    usage: <SubscriptionPage embedded view="usage" />,
-    feedback: <FeedbackReviewsPage />,
-    videos: null,
-    faq: null,
-    expert: null,
-  };
-
   const initialSection = isBillingOnly
     ? "billing"
+    : searchParams.get("section") === "upgrade" && isOrgAdmin
+      ? "upgrade"
     : searchParams.get("section") === "billing" && isOrgAdmin
       ? "billing"
       : searchParams.has("status") && !isSuperAdmin
@@ -149,11 +136,30 @@ export default function Settings() {
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   useEffect(() => {
     const requestedSection = searchParams.get("section") as SectionKey | null;
-    if (requestedSection && settingsGroups.some((group) => group.items.some((item) => item.key === requestedSection))) {
+    if (requestedSection === "upgrade" && isOrgAdmin) {
+      setActive("upgrade");
+    } else if (requestedSection && settingsGroups.some((group) => group.items.some((item) => item.key === requestedSection))) {
       setActive(requestedSection);
     }
-  }, [searchParams, settingsGroups]);
+  }, [searchParams, settingsGroups, isOrgAdmin]);
   const activeGroup = settingsGroups.find((group) => group.items.some((item) => item.key === active))?.label;
+
+  const SECTION_MAP: Record<SectionKey, React.ReactNode> = {
+    organization: <OrganizationSettings />,
+    branches: <BranchManagement />,
+    profile: <Profile />,
+    password: <ChangePassword />,
+    calendar: <GoogleCalendarSettings />,
+    authentication: <AuthenticatorSettings />,
+    devices: <DeviceSessionsSettings />,
+    billing: <SubscriptionPage embedded view="billing" />,
+    usage: <SubscriptionPage embedded view="usage" onUpgradeClick={() => { setActive("upgrade"); setSearchParams({ section: "upgrade" }); }} />,
+    upgrade: <SubscriptionPage embedded view="upgrade" />,
+    feedback: <FeedbackReviewsPage />,
+    videos: null,
+    faq: null,
+    expert: null,
+  };
 
   return (
     <section>
@@ -174,7 +180,11 @@ export default function Settings() {
           <select
             id="mobile-settings-section"
             value={active}
-            onChange={(event) => setActive(event.target.value as SectionKey)}
+            onChange={(event) => {
+              const section = event.target.value as SectionKey;
+              setActive(section);
+              setSearchParams({ section });
+            }}
             className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-maroon focus:ring-2 focus:ring-maroon/20"
           >
             {settingsGroups.map((group) => group.items.length > 0 && (
@@ -219,7 +229,7 @@ export default function Settings() {
                             <button
                               key={key}
                               type="button"
-                              onClick={() => { setActive(key); setOpenGroup(null); }}
+                              onClick={() => { setActive(key); setOpenGroup(null); setSearchParams({ section: key }); }}
                               aria-current={active === key ? "page" : undefined}
                               className={`flex w-full items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/40 ${active === key ? "bg-maroon/5 font-semibold text-maroon" : "text-slate-700 hover:bg-gray-200"}`}
                             >
