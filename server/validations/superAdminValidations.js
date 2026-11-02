@@ -508,6 +508,10 @@ export const abortOrganizationPlanUpgradeValidators = [
   body("renewal_id").isUUID().withMessage("Invalid plan change reference"),
 ];
 
+export const reconcileOrganizationPlanUpgradeValidators = [
+  body("renewal_id").isUUID().withMessage("Invalid plan change reference"),
+];
+
 export const verifyOrganizationSubscriptionStartValidators = [
   body("start_id").isUUID().withMessage("Invalid subscription checkout reference"),
   body("razorpay_payment_id").isString().matches(/^pay_[A-Za-z0-9]+$/).withMessage("Invalid Razorpay payment reference"),

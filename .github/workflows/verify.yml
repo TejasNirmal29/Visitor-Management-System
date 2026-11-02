@@ -141,6 +141,8 @@ jobs:
             033-plan-currency-mappings-v1
             034-scheduled-plan-change-cancellation-v1
             035-subscription-email-outbox-v1
+            036-subscription-gst-pricing-v1
+            037-enterprise-upgrade-offers-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"

@@ -75,6 +75,8 @@ const razorpayCurrencyPlanMappingMigrationFilePath = path.resolve("db/migrations
 const planCurrencyMappingsMigrationFilePath = path.resolve("db/migrations/033_plan_currency_mappings.sql");
 const scheduledPlanChangeCancellationMigrationFilePath = path.resolve("db/migrations/034_scheduled_plan_change_cancellation.sql");
 const subscriptionEmailOutboxMigrationFilePath = path.resolve("db/migrations/035_subscription_email_outbox.sql");
+const subscriptionGstPricingMigrationFilePath = path.resolve("db/migrations/036_subscription_gst_pricing.sql");
+const enterpriseUpgradeOffersMigrationFilePath = path.resolve("db/migrations/037_enterprise_upgrade_offers.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -111,6 +113,8 @@ const razorpayCurrencyPlanMappingMigrationSql = fs.readFileSync(razorpayCurrency
 const planCurrencyMappingsMigrationSql = fs.readFileSync(planCurrencyMappingsMigrationFilePath, "utf8");
 const scheduledPlanChangeCancellationMigrationSql = fs.readFileSync(scheduledPlanChangeCancellationMigrationFilePath, "utf8");
 const subscriptionEmailOutboxMigrationSql = fs.readFileSync(subscriptionEmailOutboxMigrationFilePath, "utf8");
+const subscriptionGstPricingMigrationSql = fs.readFileSync(subscriptionGstPricingMigrationFilePath, "utf8");
+const enterpriseUpgradeOffersMigrationSql = fs.readFileSync(enterpriseUpgradeOffersMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -194,6 +198,8 @@ const run = async () => {
     await client.query(planCurrencyMappingsMigrationSql);
     await client.query(scheduledPlanChangeCancellationMigrationSql);
     await client.query(subscriptionEmailOutboxMigrationSql);
+    await client.query(subscriptionGstPricingMigrationSql);
+    await client.query(enterpriseUpgradeOffersMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

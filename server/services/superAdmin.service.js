@@ -595,6 +595,29 @@ const getAllPlansService = async ({
   const plans = await sql`
     SELECT
       p.*,
+      COALESCE(
+        (
+          SELECT mapping.razorpay_plan_id
+          FROM "RazorpayPlanCurrencyMappings" mapping
+          WHERE mapping.plan_id = p.id AND mapping.currency = 'INR'
+            AND mapping.amount = p.price
+        ),
+        CASE WHEN NOT EXISTS (
+          SELECT 1 FROM "RazorpayPlanCurrencyMappings" mapping
+          WHERE mapping.plan_id = p.id AND mapping.currency = 'INR'
+        ) THEN p.razorpay_plan_id END
+      ) AS inr_razorpay_plan_id,
+      EXISTS (
+        SELECT 1
+        FROM "RazorpayPlanCurrencyMappings" mapping
+        WHERE mapping.plan_id = p.id AND mapping.currency = 'INR'
+          AND mapping.amount <> p.price
+      ) AS inr_mapping_price_mismatch,
+      COALESCE((
+        SELECT jsonb_object_agg(mapping.currency, mapping.amount)
+        FROM "RazorpayPlanCurrencyMappings" mapping
+        WHERE mapping.plan_id = p.id
+      ), '{}'::jsonb) AS currency_prices,
       COUNT(o.id)::INT AS assigned_org_count
     FROM "Plans" p
     LEFT JOIN "Organizations" o
@@ -778,18 +801,34 @@ const getPlanByIdService = async (id) => {
   const [plan] = await sql`
     SELECT
       p.*,
+      COALESCE(
+        (
+          SELECT mapping.razorpay_plan_id
+          FROM "RazorpayPlanCurrencyMappings" mapping
+          WHERE mapping.plan_id = p.id AND mapping.currency = 'INR'
+            AND mapping.amount = p.price
+        ),
+        CASE WHEN NOT EXISTS (
+          SELECT 1 FROM "RazorpayPlanCurrencyMappings" mapping
+          WHERE mapping.plan_id = p.id AND mapping.currency = 'INR'
+        ) THEN p.razorpay_plan_id END
+      ) AS inr_razorpay_plan_id,
+      EXISTS (
+        SELECT 1
+        FROM "RazorpayPlanCurrencyMappings" mapping
+        WHERE mapping.plan_id = p.id AND mapping.currency = 'INR'
+          AND mapping.amount <> p.price
+      ) AS inr_mapping_price_mismatch,
       COUNT(o.id)::INT AS assigned_org_count,
       COALESCE((
         SELECT jsonb_object_agg(mapping.currency, mapping.amount)
         FROM "RazorpayPlanCurrencyMappings" mapping
         WHERE mapping.plan_id = p.id
-          AND mapping.currency <> 'INR'
       ), '{}'::jsonb) AS currency_prices,
       COALESCE((
         SELECT jsonb_object_agg(mapping.currency, mapping.razorpay_plan_id)
         FROM "RazorpayPlanCurrencyMappings" mapping
         WHERE mapping.plan_id = p.id
-          AND mapping.currency <> 'INR'
       ), '{}'::jsonb) AS currency_plan_ids
     FROM "Plans" p
     LEFT JOIN "Organizations" o
@@ -853,6 +892,8 @@ const updateOrganizationService = async (data, id) => {
   } = data;
 
   const updateData = {};
+  let enterpriseUpgradeOfferCreated = false;
+  let enterpriseUpgradeOfferReused = false;
 
   if (name !== undefined) updateData.name = name;
   if (phone !== undefined) updateData.phone = phone;
@@ -875,6 +916,11 @@ const updateOrganizationService = async (data, id) => {
     const [currentOrganization] = await sql`
       SELECT o.plan_id, o.subscription_ends_on,
         (o.subscription_ends_on >= CURRENT_DATE) AS has_unexpired_manual_period,
+        active_subscription.razorpay_subscription_id AS active_subscription_id,
+        active_subscription.currency AS active_subscription_currency,
+        active_subscription.current_end AS active_subscription_current_end,
+        active_subscription.start_at AS active_subscription_start_at,
+        active_subscription.status AS active_subscription_status,
         EXISTS (
           SELECT 1
           FROM "OrganizationSubscriptions" os
@@ -886,12 +932,80 @@ const updateOrganizationService = async (data, id) => {
             )
         ) AS has_current_provider_period
       FROM "Organizations" o
+      LEFT JOIN LATERAL (
+        SELECT os.razorpay_subscription_id, os.currency, os.current_end, os.start_at, os.status
+        FROM "OrganizationSubscriptions" os
+        WHERE os.organization_id = o.id
+          AND os.status IN ('authenticated', 'active')
+          AND (
+            os.current_end >= now()
+            OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
+          )
+        ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC
+        LIMIT 1
+      ) active_subscription ON TRUE
       WHERE o.id = ${id}
     `;
     if (!currentOrganization) throw new ApiError(404, "Organization not found");
 
     const changesPlan = String(planId) !== String(currentOrganization.plan_id);
-    if (changesPlan && (currentOrganization.has_unexpired_manual_period || currentOrganization.has_current_provider_period)) {
+    const [activePlan] = await sql`
+      SELECT id, type, is_public FROM "Plans" WHERE id = ${planId} AND is_active = true
+    `;
+    if (!activePlan) throw new ApiError(400, "Select an active subscription plan");
+
+    const isEnterpriseUpgradeOffer = changesPlan &&
+      (currentOrganization.has_unexpired_manual_period || currentOrganization.has_current_provider_period) &&
+      String(activePlan.type).toLowerCase() === "enterprise" &&
+      activePlan.is_public === false &&
+      Boolean(currentOrganization.active_subscription_id);
+
+    if (isEnterpriseUpgradeOffer) {
+      const effectiveAt = currentOrganization.active_subscription_current_end ??
+        currentOrganization.active_subscription_start_at ??
+        (currentOrganization.subscription_ends_on ? new Date(currentOrganization.subscription_ends_on) : null);
+      if (!effectiveAt || new Date(effectiveAt).getTime() <= Date.now()) {
+        throw new ApiError(409, "The current subscription renewal date is unavailable. Refresh the subscription before preparing an Enterprise offer.");
+      }
+      const [existingChange] = await sql`
+        SELECT id, plan_id, status FROM "PendingOrganizationSubscriptionRenewals"
+        WHERE organization_id = ${id}
+          AND source_subscription_id = ${currentOrganization.active_subscription_id}
+          AND status IN ('pending', 'completed')
+          AND start_at > now()
+        ORDER BY created_at DESC LIMIT 1
+      `;
+      if (existingChange) {
+        if (String(existingChange.plan_id) === String(planId)) {
+          // Editing the organization to the same Enterprise target should be
+          // idempotent. Reuse its existing offer/checkout instead of treating
+          // the administrator's repeat save as a conflicting second change.
+          delete updateData.plan_id;
+          enterpriseUpgradeOfferCreated = true;
+          enterpriseUpgradeOfferReused = true;
+        } else {
+          throw new ApiError(409, "This subscription already has a future billing change in progress. Cancel or complete that change before preparing a different Enterprise offer.");
+        }
+      } else {
+        await sql`
+          UPDATE "PendingOrganizationSubscriptionRenewals"
+          SET status = 'expired', updated_at = now()
+          WHERE organization_id = ${id} AND status = 'offered'
+        `;
+        await sql`
+          INSERT INTO "PendingOrganizationSubscriptionRenewals" (
+            organization_id, source_subscription_id, plan_id, quantity, start_at,
+            currency, status, expires_at
+          ) VALUES (
+            ${id}, ${currentOrganization.active_subscription_id}, ${planId}, 1,
+            ${effectiveAt}, ${currentOrganization.active_subscription_currency ?? "INR"},
+            'offered', 'infinity'::timestamptz
+          )
+        `;
+        delete updateData.plan_id;
+        enterpriseUpgradeOfferCreated = true;
+      }
+    } else if (changesPlan && (currentOrganization.has_unexpired_manual_period || currentOrganization.has_current_provider_period)) {
       const currentEnd = currentOrganization.subscription_ends_on
         ? String(currentOrganization.subscription_ends_on).slice(0, 10)
         : null;
@@ -901,25 +1015,28 @@ const updateOrganizationService = async (data, id) => {
         `This organization’s current plan is still active${endDetail}. Assign a different package after it expires.`,
       );
     }
-
-    const [activePlan] = await sql`
-      SELECT id FROM "Plans" WHERE id = ${planId} AND is_active = true
-    `;
-    if (!activePlan) throw new ApiError(400, "Select an active subscription plan");
   }
 
-  const [organization] = await sql`
-    UPDATE "Organizations"
-    SET ${sql(updateData)}, updated_at = NOW()
-    WHERE id = ${id}
-    RETURNING *;
-  `;
+  const [organization] = Object.keys(updateData).length > 0
+    ? await sql`
+        UPDATE "Organizations"
+        SET ${sql(updateData)}, updated_at = NOW()
+        WHERE id = ${id}
+        RETURNING *;
+      `
+    : await sql`SELECT * FROM "Organizations" WHERE id = ${id}`;
 
   if (!organization) {
     throw new ApiError(404, "Organization not found");
   }
 
-  return organization;
+  return enterpriseUpgradeOfferCreated
+    ? {
+        ...organization,
+        enterprise_upgrade_offer_created: true,
+        enterprise_upgrade_offer_reused: enterpriseUpgradeOfferReused,
+      }
+    : organization;
 };
 
 const updateSuperAdminService = async (data, id, actor) => {
@@ -1327,6 +1444,8 @@ const getOrganizationsService = async (id) => {
        WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1) AS subscription_quantity,
 
       p.name AS plan_name,
+      p.type AS plan_type,
+      p.is_public AS plan_is_public,
       p.price AS plan_price,
       p.billing_interval,
       p.no_of_users,

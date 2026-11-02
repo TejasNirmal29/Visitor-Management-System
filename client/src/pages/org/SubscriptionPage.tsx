@@ -24,6 +24,7 @@ import {
   useStartMyOrganizationPlanUpgradeMutation,
   useVerifyMyOrganizationPlanUpgradePaymentMutation,
   useAbortMyOrganizationPlanUpgradeMutation,
+  useReconcileMyOrganizationPlanUpgradeMutation,
 } from "@/lib/features/platform/platformApi";
 import {
   Dialog,
@@ -96,11 +97,58 @@ function formatSubscriptionAmount(amount: number, currency: string) {
   return formatBillingAmount(Math.round(amount * (currency === "JPY" ? 1 : 100)), currency);
 }
 
+function formatRecurringPriceDescription(
+  planName: string,
+  taxableAmount: number,
+  taxRateBps: number,
+  taxAmount: number,
+  grossAmount: number,
+  currency: string,
+  interval: string,
+) {
+  const taxDetails = taxRateBps > 0
+    ? `Base ${formatSubscriptionAmount(taxableAmount, currency)} + GST ${taxRateBps / 100}% ${formatSubscriptionAmount(taxAmount, currency)} = total ${formatSubscriptionAmount(grossAmount, currency)}`
+    : `Base ${formatSubscriptionAmount(taxableAmount, currency)} · GST not applicable · total ${formatSubscriptionAmount(grossAmount, currency)}`;
+  return `${planName} · ${taxDetails} / ${interval}`;
+}
+
+function formatUpgradeCheckoutDescription(
+  planName: string,
+  totalAmount: number,
+  currency: string,
+  taxRateBps: number,
+) {
+  const scale = currency === "JPY" ? 1 : 100;
+  const totalMinor = Math.round(totalAmount * scale);
+  const taxMinor = taxRateBps > 0
+    ? Math.round(totalMinor * taxRateBps / (10_000 + taxRateBps))
+    : 0;
+  const baseMinor = totalMinor - taxMinor;
+  if (taxMinor === 0) {
+    return `${planName} upgrade · Base ${formatBillingAmount(baseMinor, currency)} · Total ${formatBillingAmount(totalMinor, currency)}`;
+  }
+  const taxLabel = currency === "INR" ? "GST" : "Tax";
+  const taxRate = Number((taxRateBps / 100).toFixed(2));
+  return `${planName} upgrade · Base ${formatBillingAmount(baseMinor, currency)} + ${taxLabel} ${taxRate}% ${formatBillingAmount(taxMinor, currency)} · Total ${formatBillingAmount(totalMinor, currency)}`;
+}
+
+function razorpayDescription(value: string) {
+  // Razorpay rejects checkout descriptions longer than 255 characters.
+  return value.trim().slice(0, 255);
+}
+
 function formatInvoiceDate(timestamp: number | null | undefined) {
   if (!timestamp) return "Date unavailable";
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
     new Date(timestamp * 1000),
   );
+}
+
+function formatDayBeforeInvoiceDate(timestamp: number | null | undefined) {
+  if (!timestamp) return "the day before the plan starts";
+  const date = new Date(timestamp * 1000);
+  date.setDate(date.getDate() - 1);
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
 }
 
 function paymentMethodLabel(method?: string | null) {
@@ -118,11 +166,13 @@ function paymentMethodLabel(method?: string | null) {
 type SubscriptionPageProps = {
   embedded?: boolean;
   view?: "billing" | "upgrade" | "usage";
+  onUpgradeClick?: () => void;
 };
 
 export default function SubscriptionPage({
   embedded = false,
   view = "billing",
+  onUpgradeClick,
 }: SubscriptionPageProps) {
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -179,13 +229,18 @@ export default function SubscriptionPage({
     planName: string;
     mode: "now" | "renewal";
     prorationAmount: number;
+    currency: string;
+    taxRateBps: number;
+    effectiveAt: number;
     reason: string;
   } | null>(null);
   const [isUpdatingPaymentMethod, setIsUpdatingPaymentMethod] = useState(false);
   const [isRenewingSubscription, setIsRenewingSubscription] = useState(false);
   const [isStartingSubscription, setIsStartingSubscription] = useState(false);
   const [isChangingPlan, setIsChangingPlan] = useState(false);
+  const [changingPlanId, setChangingPlanId] = useState<string | null>(null);
   const [upgradeMode, setUpgradeMode] = useState<"now" | "renewal">("renewal");
+  const [enterpriseUpgradeMode, setEnterpriseUpgradeMode] = useState<"now" | "renewal">("renewal");
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [billingIntervalChoice, setBillingIntervalChoice] = useState<"month" | "year">("month");
   const [enterpriseQuoteOpen, setEnterpriseQuoteOpen] = useState(false);
@@ -207,6 +262,7 @@ export default function SubscriptionPage({
   const [startPlanUpgrade] = useStartMyOrganizationPlanUpgradeMutation();
   const [verifyUpgradePayment] = useVerifyMyOrganizationPlanUpgradePaymentMutation();
   const [abortPlanUpgrade] = useAbortMyOrganizationPlanUpgradeMutation();
+  const [reconcilePlanUpgrade] = useReconcileMyOrganizationPlanUpgradeMutation();
   const [updatePaymentMethod] = useUpdateMyOrganizationPaymentMethodMutation();
   const [submitEnterpriseQuote, { isLoading: isSubmittingEnterpriseQuote }] =
     useSubmitEnterpriseQuoteRequestMutation();
@@ -254,7 +310,14 @@ export default function SubscriptionPage({
     try {
       const result = await cancelScheduledPlanChange().unwrap();
       await Promise.all([refetchBilling(), refetchOrg()]);
-      toast.success(`The scheduled change to ${result.plan_name} was cancelled. Your current plan will continue.`);
+      if (result.requires_current_plan_reauthorization) {
+        const effectiveDate = result.effective_at ? formatInvoiceDate(result.effective_at) : "the renewal date";
+        const currentPlanName = result.current_plan_name ?? "current plan";
+        toast.success(`The ${result.plan_name} upgrade was cancelled. ${currentPlanName} access continues through ${effectiveDate}.`);
+        toast.info(`To keep ${currentPlanName} after that date, choose Renew plan and authorize a new subscription. Razorpay may request a temporary verification amount; in Test Mode this was refunded.`);
+      } else {
+        toast.success(`The scheduled change to ${result.plan_name} was cancelled. Your current plan will continue.`);
+      }
     } catch (error) {
       const response = error as { data?: { message?: string } };
       toast.error(response.data?.message || "Could not cancel the scheduled plan change. Refresh Billing and try again.");
@@ -277,7 +340,15 @@ export default function SubscriptionPage({
         key: checkout.key_id,
         subscription_id: checkout.subscription_id,
         name: "Iravya",
-        description: `${checkout.plan_name} organization subscription · ${formatBillingAmount(checkout.price * (checkout.currency === "JPY" ? 1 : 100), checkout.currency)} / ${billing?.subscription?.billing_interval === "year" ? "year" : "month"}`,
+        description: formatRecurringPriceDescription(
+          checkout.plan_name,
+          checkout.taxable_amount,
+          checkout.tax_rate_bps,
+          checkout.tax_amount,
+          checkout.gross_amount,
+          checkout.currency,
+          billing?.subscription?.billing_interval === "year" ? "year" : "month",
+        ),
         prefill: checkout.prefill,
         theme: { color: "#800d3d" },
         handler: async (response: RazorpayCheckoutResponse) => {
@@ -326,7 +397,15 @@ export default function SubscriptionPage({
         key: checkout.key_id,
         subscription_id: checkout.subscription_id,
         name: "Iravya",
-        description: `${checkout.plan_name} organization subscription · ${formatBillingAmount(checkout.price * (checkout.currency === "JPY" ? 1 : 100), checkout.currency)} / ${billingUnit}`,
+        description: formatRecurringPriceDescription(
+          checkout.plan_name,
+          checkout.taxable_amount,
+          checkout.tax_rate_bps,
+          checkout.tax_amount,
+          checkout.gross_amount,
+          checkout.currency,
+          billingUnit,
+        ),
         prefill: checkout.prefill,
         theme: { color: "#800d3d" },
         handler: async (response: RazorpayCheckoutResponse) => {
@@ -364,7 +443,15 @@ export default function SubscriptionPage({
     mode = upgradeMode,
   ) => {
     if (!org || !planId || planId === org.plan_id) return;
+    const checkoutPrice = planId === billing?.enterprise_upgrade_offer?.plan_id
+      ? subscriptionTaxBreakdown(
+          billing.enterprise_upgrade_offer.plan_price,
+          billing.enterprise_upgrade_offer.currency,
+          org.country,
+        )
+      : selectedUpgradePrice;
     setIsChangingPlan(true);
+    setChangingPlanId(planId);
     let renewalId: string | null = null;
     try {
       const change = await startPlanUpgrade({
@@ -378,14 +465,33 @@ export default function SubscriptionPage({
           planName: change.plan_name,
           mode: change.mode,
           prorationAmount: change.proration_amount,
+          currency: change.currency ?? subscriptionCurrency,
+          taxRateBps: change.tax_rate_bps ?? checkoutPrice?.taxRateBps ?? 0,
+          effectiveAt: change.start_at,
           reason: change.replacement_reason || "Razorpay requires a new subscription authorization for this payment method.",
         });
         setIsChangingPlan(false);
+        setChangingPlanId(null);
         return;
       }
       const activeRenewalId = change.renewal_id;
       if (!activeRenewalId) throw new Error("The plan change reference was not returned.");
       renewalId = activeRenewalId;
+      if (planId !== billing?.enterprise_upgrade_offer?.plan_id && authenticatedTrialStartAt && mode === "now" && trialUpgradeQuote) {
+        const scale = trialUpgradeQuote.currency === "JPY" ? 1 : 100;
+        const serverQuoteMinor = Math.round(change.proration_amount * scale);
+        if (serverQuoteMinor !== trialUpgradeQuote.totalMinor) {
+          const accepted = window.confirm(
+            `The prorated charge was recalculated. The estimate was ${formatBillingAmount(trialUpgradeQuote.totalMinor, trialUpgradeQuote.currency)}; the current charge is ${formatBillingAmount(serverQuoteMinor, trialUpgradeQuote.currency)}. Continue to Razorpay with the current amount?`,
+          );
+          if (!accepted) {
+            await abortPlanUpgrade({ renewal_id: activeRenewalId }).unwrap().catch(() => undefined);
+            setIsChangingPlan(false);
+            setChangingPlanId(null);
+            return;
+          }
+        }
+      }
       if (change.in_place) {
         await Promise.all([refetchBilling(), refetchOrg()]);
         if (change.applied_now) {
@@ -395,6 +501,7 @@ export default function SubscriptionPage({
           toast.success(`Your ${change.plan_name} plan change is scheduled for ${formatInvoiceDate(change.start_at)}. Your current plan stays active until then.`);
         }
         setIsChangingPlan(false);
+        setChangingPlanId(null);
         return;
       }
       let handingOffToSubscriptionAuthorization = false;
@@ -404,14 +511,18 @@ export default function SubscriptionPage({
 
       const openSubscriptionAuthorization = (subscriptionId: string, descriptionSuffix = "") => {
         handingOffToSubscriptionAuthorization = true;
+        let authorizationReturned = false;
         const modal = new Razorpay({
           key: change.key_id,
           subscription_id: subscriptionId,
           name: "Iravya",
-          description: `${change.plan_name} organization subscription${descriptionSuffix}`,
+          description: razorpayDescription(`${change.plan_name} organization subscription${descriptionSuffix}`),
           prefill: change.prefill,
           theme: { color: "#800d3d" },
           handler: async (response: RazorpayCheckoutResponse) => {
+            // Razorpay closes the checkout after invoking the success handler.
+            // Do not let ondismiss race verification and abort a paid upgrade.
+            authorizationReturned = true;
             try {
               if (!response.razorpay_subscription_id) throw new Error("Razorpay did not return the subscription reference.");
               const result = await verifyRenewal({
@@ -423,21 +534,33 @@ export default function SubscriptionPage({
               await Promise.all([refetchBilling(), refetchOrg()]);
               if (result.scheduled) {
                 toast.success(`Upgrade to ${change.plan_name} is scheduled for ${formatInvoiceDate(change.start_at)}.`);
+                navigate("/org/settings?section=billing");
               } else {
                 dispatch(authApi.util.invalidateTags(["Auth"]));
                 toast.success(`Upgraded to ${change.plan_name}. The pro-rated charge was ${formatBillingAmount(Math.round(change.proration_amount * 100))}.`);
               }
             } catch (error) {
               const result = error as { data?: { message?: string }; message?: string };
-              toast.error(result.data?.message || result.message || "Could not verify the plan change.");
-              void abortPlanUpgrade({ renewal_id: activeRenewalId });
+              try {
+                const reconciled = await reconcilePlanUpgrade({ renewal_id: activeRenewalId }).unwrap();
+                await Promise.all([refetchBilling(), refetchOrg()]);
+                dispatch(authApi.util.invalidateTags(["Auth"]));
+                toast.success(`Upgraded to ${reconciled.plan_name ?? change.plan_name}. The pro-rated charge was ${formatBillingAmount(Math.round((reconciled.proration_amount ?? change.proration_amount) * 100))}.`);
+              } catch (reconcileError) {
+                const reconcileResult = reconcileError as { data?: { message?: string }; message?: string };
+                toast.error(reconcileResult.data?.message || result.data?.message || result.message || "Payment was authorized, but VisitMI could not confirm the plan change yet. Check Billing before retrying.");
+              }
             } finally {
               setIsChangingPlan(false);
+              setChangingPlanId(null);
             }
           },
           modal: { ondismiss: () => {
-            void abortPlanUpgrade({ renewal_id: activeRenewalId });
+            if (!authorizationReturned) {
+              void abortPlanUpgrade({ renewal_id: activeRenewalId });
+            }
             setIsChangingPlan(false);
+            setChangingPlanId(null);
           } },
         });
         modal.on?.("payment.failed", (event) => {
@@ -445,6 +568,7 @@ export default function SubscriptionPage({
           toast.error(failure.error?.description || "Plan change authorization failed. The existing subscription remains in place.");
           void abortPlanUpgrade({ renewal_id: activeRenewalId });
           setIsChangingPlan(false);
+          setChangingPlanId(null);
         });
         modal.open();
       };
@@ -454,7 +578,12 @@ export default function SubscriptionPage({
           key: change.key_id,
           order_id: change.order_id,
           name: "Iravya",
-          description: `${change.plan_name} pro-rated upgrade charge · ${formatBillingAmount(Math.round(change.proration_amount * 100))}`,
+          description: formatUpgradeCheckoutDescription(
+            change.plan_name,
+            change.proration_amount,
+            change.currency ?? subscriptionCurrency,
+            checkoutPrice?.taxRateBps ?? 0,
+          ),
           prefill: change.prefill,
           theme: { color: "#800d3d" },
           handler: async (response: RazorpayCheckoutResponse) => {
@@ -473,6 +602,7 @@ export default function SubscriptionPage({
               toast.error(result.data?.message || result.message || "Could not verify the upgrade payment.");
               await abortPlanUpgrade({ renewal_id: activeRenewalId }).unwrap().catch(() => undefined);
               setIsChangingPlan(false);
+              setChangingPlanId(null);
             }
           },
           modal: { ondismiss: () => {
@@ -482,6 +612,7 @@ export default function SubscriptionPage({
             if (!handingOffToSubscriptionAuthorization) {
               void abortPlanUpgrade({ renewal_id: activeRenewalId });
               setIsChangingPlan(false);
+              setChangingPlanId(null);
             }
           } },
         });
@@ -490,10 +621,23 @@ export default function SubscriptionPage({
           toast.error(failure.error?.description || "The pro-rated charge failed. Your current plan remains unchanged.");
           void abortPlanUpgrade({ renewal_id: activeRenewalId });
           setIsChangingPlan(false);
+          setChangingPlanId(null);
         });
         orderModal.open();
       } else if (change.subscription_id) {
-        openSubscriptionAuthorization(change.subscription_id);
+        const checkoutCurrency = change.currency ?? subscriptionCurrency;
+        const recurringAmount = checkoutPrice?.grossAmount ?? Number(change.plan_price);
+        const recurringDescription = `${formatSubscriptionAmount(recurringAmount, checkoutCurrency)}/${change.billing_interval}${checkoutPrice?.taxRateBps ? " incl. GST" : ""}`;
+        const renewalDate = formatInvoiceDate(change.start_at);
+        const mandateVerificationDescription = checkoutCurrency === "INR"
+          ? "₹5 authorization may be refunded"
+          : "Mandate authorization may apply";
+        const upfrontDetails = change.mode === "now"
+          ? change.proration_amount > 0
+            ? ` · ${formatUpgradeCheckoutDescription(change.plan_name, change.proration_amount, checkoutCurrency, checkoutPrice?.taxRateBps ?? 0)} today · recurring ${recurringDescription} from ${renewalDate} · ${mandateVerificationDescription}`
+            : ` · recurring ${recurringDescription} from ${renewalDate}; no prorated charge today · ${mandateVerificationDescription}`
+          : ` · starts ${renewalDate}; recurring ${recurringDescription}; no plan fee today · ${mandateVerificationDescription}`;
+        openSubscriptionAuthorization(change.subscription_id, upfrontDetails);
       } else {
         throw new Error("Razorpay checkout could not be prepared for this plan change.");
       }
@@ -502,6 +646,7 @@ export default function SubscriptionPage({
       toast.error(result.data?.message || result.message || "Could not start the plan change.");
       if (renewalId) void abortPlanUpgrade({ renewal_id: renewalId });
       setIsChangingPlan(false);
+      setChangingPlanId(null);
     }
   };
 
@@ -701,7 +846,17 @@ export default function SubscriptionPage({
   const selfServePlans = availablePlans.filter((plan) =>
     !plan.requires_quote && ["basic", "business"].includes(plan.type.toLowerCase()),
   );
-  const currentPlan = selfServePlans.find((plan) => plan.id === org.plan_id);
+  const subscriptionPlanName = billing?.subscription?.plan_name?.trim().toLowerCase();
+  const currentPlan = selfServePlans.find((plan) => plan.id === org.plan_id)
+    // The public catalog collapses identical plan rows. Existing organizations
+    // can still reference a duplicate row that is no longer in that response.
+    ?? selfServePlans.find((plan) =>
+      subscriptionPlanName && plan.name.trim().toLowerCase() === subscriptionPlanName &&
+      plan.billing_interval === billing?.subscription?.billing_interval,
+    )
+    ?? selfServePlans.find((plan) =>
+      subscriptionPlanName && plan.name.trim().toLowerCase() === subscriptionPlanName,
+    );
   const currentPlanTier = currentPlan?.type.toLowerCase() === "business" ? 2 : 1;
   const eligibleUpgradePlans = selfServePlans.filter((plan) =>
     plan.id !== org.plan_id && (plan.type.toLowerCase() === "business" ? 2 : 1) > currentPlanTier,
@@ -716,11 +871,42 @@ export default function SubscriptionPage({
     ?? sameIntervalUpgradePlan
     ?? eligibleUpgradePlans[0];
   const subscriptionCurrency = billing?.subscription?.currency ?? "INR";
+  const isAssignedPrivateEnterprise = Boolean(
+    org.plan_type?.toLowerCase() === "enterprise" && org.plan_is_public === false,
+  );
   const selectedUpgradeBasePrice = selectedUpgradePlan
     ? Number(selectedUpgradePlan.currency_prices?.[subscriptionCurrency] ?? (subscriptionCurrency === "INR" ? selectedUpgradePlan.price : Number.NaN))
     : Number.NaN;
   const selectedUpgradePrice = selectedUpgradePlan && Number.isFinite(selectedUpgradeBasePrice)
     ? subscriptionTaxBreakdown(selectedUpgradeBasePrice, subscriptionCurrency, org.country)
+    : null;
+  const trialUpgradeQuote = authenticatedTrialStartAt && selectedUpgradePlan && selectedUpgradePrice
+    ? (() => {
+        const scale = subscriptionCurrency === "JPY" ? 1 : 100;
+        const secondsPerDay = 24 * 60 * 60;
+        const cycleDays = selectedUpgradePlan.billing_interval === "year" ? 365 : 30;
+        const trialStartedAt = Number(billing?.subscription?.activated_at ?? 0);
+        const remainingDays = trialStartedAt > 0
+          ? Math.max(0, Math.min(
+              cycleDays,
+              Math.ceil((authenticatedTrialStartAt - trialStartedAt) / secondsPerDay) -
+                Math.max(0, Math.floor((Math.floor(Date.now() / 1000) - trialStartedAt) / secondsPerDay)),
+            ))
+          : Math.ceil(Math.max(0, authenticatedTrialStartAt - Math.floor(Date.now() / 1000)) / secondsPerDay);
+        const remainingFraction = remainingDays / cycleDays;
+        const totalMinor = Math.round(selectedUpgradePrice.grossAmount * remainingFraction * scale);
+        const baseMinor = Math.round(selectedUpgradePrice.taxableAmount * remainingFraction * scale);
+        return {
+          baseMinor,
+          taxMinor: totalMinor - baseMinor,
+          totalMinor,
+          taxRateBps: selectedUpgradePrice.taxRateBps,
+          recurringAmount: selectedUpgradePrice.grossAmount,
+          currency: subscriptionCurrency,
+          startsAt: authenticatedTrialStartAt,
+          remainingDays,
+        };
+      })()
     : null;
   const selectedUpgradeIntervalMatches = Boolean(
     selectedUpgradePlan && selectedUpgradePlan.billing_interval === billing?.subscription?.billing_interval,
@@ -731,6 +917,14 @@ export default function SubscriptionPage({
   const enterprisePlan = enterprisePlans.find(
     (plan) => plan.billing_interval === billing?.subscription?.billing_interval,
   ) ?? enterprisePlans[0];
+  const enterpriseUpgradeOffer = billing?.enterprise_upgrade_offer ?? null;
+  const enterpriseUpgradePrice = enterpriseUpgradeOffer
+    ? subscriptionTaxBreakdown(
+        enterpriseUpgradeOffer.plan_price,
+        enterpriseUpgradeOffer.currency,
+        org.country,
+      )
+    : null;
   const canUpgradeActiveSubscription = Boolean(
     !user?.billing_only &&
     Boolean(currentPlan) &&
@@ -766,7 +960,14 @@ export default function SubscriptionPage({
         maximumFractionDigits: billing?.subscription?.currency === "JPY" ? 0 : 2,
       }).format(planPrice)
     : null;
+  const assignedPlanBasePrice = org.plan_price == null || org.plan_price === ""
+    ? Number.NaN
+    : Number(org.plan_price);
+  const assignedPlanPriceBreakdown = isAssignedPrivateEnterprise && Number.isFinite(assignedPlanBasePrice)
+    ? subscriptionTaxBreakdown(assignedPlanBasePrice, subscriptionCurrency, org.country)
+    : null;
   const currentSubscription = billing?.subscription ?? null;
+  const scheduledPlanChange = billing?.scheduled_plan_change ?? null;
   const formattedTaxablePrice = Number.isFinite(Number(currentSubscription?.taxable_amount))
     ? formatBillingAmount(Math.round(Number(currentSubscription?.taxable_amount) * (currentSubscription?.currency === "JPY" ? 1 : 100)), currentSubscription?.currency)
     : null;
@@ -777,15 +978,23 @@ export default function SubscriptionPage({
     org.primary_admin?.first_name,
     org.primary_admin?.last_name,
   ].filter(Boolean).join(" ");
-  const statusLabel = cancellationScheduledForFuture
+  const statusLabel = scheduledPlanChange
+    ? `${scheduledPlanChange.plan_name} upgrade scheduled`
+    : cancellationScheduledForFuture
     ? "Cancels at period end"
+    : isAssignedPrivateEnterprise && user?.billing_only
+      ? "Authorization required"
     : subscriptionAccessHasEnded
       ? "Ended"
       : org.subscription_status
       ? org.subscription_status.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase())
       : "No linked subscription";
-  const statusTone = cancellationScheduledForFuture
+  const statusTone = scheduledPlanChange
+    ? "border-blue-200 bg-blue-50 text-blue-900"
+    : cancellationScheduledForFuture
     ? "border-amber-200 bg-amber-50 text-amber-800"
+    : isAssignedPrivateEnterprise && user?.billing_only
+      ? "border-amber-200 bg-amber-50 text-amber-800"
     : subscriptionAccessHasEnded
       ? "border-slate-200 bg-slate-50 text-slate-700"
     : org.subscription_status && !["cancelled", "completed", "expired"].includes(org.subscription_status)
@@ -796,6 +1005,16 @@ export default function SubscriptionPage({
       (invoice) => invoice.payment_id === billing.latest_payment?.id,
     ),
   );
+
+  if ((isBillingView || isUpgradeView) && (isLoading || isBillingLoading || isPlansLoading)) {
+    return (
+      <div className={embedded ? "min-h-56 w-full rounded-2xl border bg-white p-6" : "mx-auto min-h-56 w-full px-4 py-6 lg:px-10"} aria-busy="true">
+        <div className="flex min-h-44 items-center justify-center rounded-xl border bg-slate-50/70 text-sm text-muted-foreground">
+          Loading subscription details…
+        </div>
+      </div>
+    );
+  }
 
   return (
     <section>
@@ -840,6 +1059,21 @@ export default function SubscriptionPage({
             Back to Billing
           </Button>
         )}
+        {!isUpgradeView && user?.role === "admin" && canUpgradeActiveSubscription && enterpriseUpgradeOffer && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
+            <div>
+              <p className="text-sm font-semibold">
+                {enterpriseUpgradeOffer.status === "pending" ? "Enterprise checkout needs attention" : "Your Enterprise quote is ready"}
+              </p>
+              <p className="mt-1 text-sm leading-relaxed text-amber-900">
+                Your Basic plan remains active until the Enterprise payment and subscription authorization are confirmed.
+              </p>
+            </div>
+            <Button type="button" variant="outline" className="border-amber-300 bg-white" onClick={() => navigate("/org/upgrade")}>
+              {enterpriseUpgradeOffer.status === "pending" ? "Review Enterprise checkout" : "Review Enterprise quote"}
+            </Button>
+          </div>
+        )}
         {isBillingView || isUpgradeView ? (
           <>
             <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-4">
@@ -852,7 +1086,17 @@ export default function SubscriptionPage({
                       ? `${formattedPlanPrice} per organization / ${billingInterval}`
                       : "Plan pricing details are not available."}
                   </p>
-                  {formattedTaxablePrice && Number(currentSubscription?.tax_rate_bps ?? 0) > 0 && <p className="mt-1 text-xs text-muted-foreground">Base {formattedTaxablePrice} · GST {Number(currentSubscription?.tax_rate_bps) / 100}% {formatBillingAmount(Math.round(Number(currentSubscription?.tax_amount) * (currentSubscription?.currency === "JPY" ? 1 : 100)), currentSubscription?.currency)} · total recurring {formattedPlanPrice}</p>}
+                  {assignedPlanPriceBreakdown ? (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Base {formatSubscriptionAmount(assignedPlanPriceBreakdown.taxableAmount, subscriptionCurrency)}
+                      {assignedPlanPriceBreakdown.taxRateBps > 0
+                        ? ` · GST ${assignedPlanPriceBreakdown.taxRateBps / 100}% ${formatSubscriptionAmount(assignedPlanPriceBreakdown.taxAmount, subscriptionCurrency)}`
+                        : " · GST not applicable"}
+                      {` · total recurring ${formatSubscriptionAmount(assignedPlanPriceBreakdown.grossAmount, subscriptionCurrency)}`}
+                    </p>
+                  ) : formattedTaxablePrice && Number(currentSubscription?.tax_rate_bps ?? 0) > 0 && (
+                    <p className="mt-1 text-xs text-muted-foreground">Base {formattedTaxablePrice} · GST {Number(currentSubscription?.tax_rate_bps) / 100}% {formatBillingAmount(Math.round(Number(currentSubscription?.tax_amount) * (currentSubscription?.currency === "JPY" ? 1 : 100)), currentSubscription?.currency)} · total recurring {formattedPlanPrice}</p>
+                  )}
                   {billing?.subscription && (
                     <dl className="mt-4 grid gap-3 border-t pt-3 text-sm sm:grid-cols-2">
                       <div>
@@ -863,10 +1107,16 @@ export default function SubscriptionPage({
                       </div>
                       <div>
                         <dt className="text-xs text-muted-foreground">
-                          {cancellationScheduledForFuture ? "Access through" : subscriptionAccessHasEnded || cancellationPeriodHasEnded ? "Plan ended" : "Next renewal"}
+                          {scheduledPlanChange
+                            ? `${scheduledPlanChange.plan_name} starts`
+                            : cancellationScheduledForFuture
+                              ? "Access through"
+                              : subscriptionAccessHasEnded || cancellationPeriodHasEnded ? "Plan ended" : "Next renewal"}
                         </dt>
                         <dd className="mt-1 font-medium text-gray-900">
-                          {cancellationScheduledForFuture
+                          {scheduledPlanChange
+                            ? formatInvoiceDate(scheduledPlanChange.effective_at)
+                            : cancellationScheduledForFuture
                             ? compactSubscriptionEndDate ?? nextRenewalDate ?? "End of current period"
                             : subscriptionAccessHasEnded || cancellationPeriodHasEnded
                               ? compactSubscriptionEndDate ?? "Expired"
@@ -882,10 +1132,14 @@ export default function SubscriptionPage({
               <div className={isUpgradeView ? "space-y-4" : "rounded-xl border bg-slate-50/70 p-4"}>
                 {!isUpgradeView && <>
                 <p className="text-sm font-medium text-gray-900">
-                  {cancellationScheduledForFuture
+                  {scheduledPlanChange
+                    ? `${scheduledPlanChange.plan_name} upgrade scheduled for ${formatInvoiceDate(scheduledPlanChange.effective_at)}.`
+                    : cancellationScheduledForFuture
                     ? `Your plan is scheduled to end${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the current billing period"}.`
                     : subscriptionAccessHasEnded || cancellationPeriodHasEnded
-                      ? `Your plan ended${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the billing period"}. Choose a plan to restore access.`
+                      ? isAssignedPrivateEnterprise
+                        ? "Your assigned Enterprise package is ready. Authorize its subscription below to restore access."
+                        : `Your plan ended${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the billing period"}. Choose a plan to restore access.`
                     : trialAccessThrough
                       ? `Your plan remains available through ${trialAccessThrough}.`
                     : org.subscription_status
@@ -893,23 +1147,48 @@ export default function SubscriptionPage({
                       : "Your assigned package is ready. Authorize its Razorpay subscription to start recurring billing."}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {cancellationScheduledForFuture
+                  {scheduledPlanChange
+                    ? `Your ${currentSubscription?.plan_name ?? org.plan_name ?? "current plan"} plan and limits stay active through ${formatDayBeforeInvoiceDate(scheduledPlanChange.effective_at)}. ${scheduledPlanChange.plan_name} recurring billing begins ${formatInvoiceDate(scheduledPlanChange.effective_at)} at ${formatRecurringPriceDescription(
+                        scheduledPlanChange.plan_name,
+                        scheduledPlanChange.taxable_amount ?? scheduledPlanChange.plan_price,
+                        scheduledPlanChange.tax_rate_bps ?? 0,
+                        scheduledPlanChange.tax_amount ?? 0,
+                        scheduledPlanChange.gross_amount ?? scheduledPlanChange.plan_price,
+                        billing?.subscription?.currency ?? "INR",
+                        scheduledPlanChange.billing_interval === "year" ? "year" : "month",
+                      )}. No Business charge is due today.`
+                    : cancellationScheduledForFuture
                     ? "Your team keeps access through the current period. No further renewal charge is scheduled."
                     : subscriptionAccessHasEnded || cancellationPeriodHasEnded
-                      ? "Your organization is limited to billing. Previous invoices and payment records remain available."
+                      ? isAssignedPrivateEnterprise
+                        ? "Your workspace stays limited to billing until Razorpay confirms the Enterprise subscription. Review the base price, GST, and recurring total above before continuing."
+                        : "Your organization is limited to billing. Previous invoices and payment records remain available."
                     : upcomingBillingStartDate
                       ? `Your next billing cycle is scheduled to start on ${upcomingBillingStartDate}.`
                     : org.subscription_status
                       ? "Your plan renews through Razorpay according to its billing interval unless auto-renewal is cancelled."
                       : "You will review the billing amount and authorize the payment method with Razorpay. No charge is made by VisitMI before you confirm there."}
                 </p>
-                {billing?.scheduled_plan_change && (
+                {scheduledPlanChange && (
                   <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
-                    <p className="font-semibold">Plan change scheduled</p>
+                    <p className="font-semibold">{scheduledPlanChange.plan_name} upgrade scheduled</p>
                     <p className="mt-1 text-xs leading-relaxed">
-                      Your current plan and limits stay in place through {formatInvoiceDate(billing.scheduled_plan_change.effective_at)}. Then {billing.scheduled_plan_change.plan_name} takes effect at {formatBillingAmount(billing.scheduled_plan_change.plan_price * 100)} per {billing.scheduled_plan_change.billing_interval === "year" ? "year" : "month"}.
+                      Your current {currentSubscription?.plan_name ?? org.plan_name ?? "plan"} plan and limits stay in place through {formatDayBeforeInvoiceDate(scheduledPlanChange.effective_at)}. Starting {formatInvoiceDate(scheduledPlanChange.effective_at)}, your plan changes to {formatRecurringPriceDescription(
+                        scheduledPlanChange.plan_name,
+                        scheduledPlanChange.taxable_amount ?? scheduledPlanChange.plan_price,
+                        scheduledPlanChange.tax_rate_bps ?? 0,
+                        scheduledPlanChange.tax_amount ?? 0,
+                        scheduledPlanChange.gross_amount ?? scheduledPlanChange.plan_price,
+                        billing?.subscription?.currency ?? "INR",
+                        scheduledPlanChange.billing_interval === "year" ? "year" : "month",
+                      )}.
                     </p>
-                    {billing.scheduled_plan_change.can_cancel ? (
+                    {scheduledPlanChange.requires_current_plan_reauthorization && (
+                      <p className="mt-2 text-xs leading-relaxed text-blue-900">
+                        Canceling this upgrade stops the future {scheduledPlanChange.plan_name} subscription. Your {scheduledPlanChange.source_plan_name ?? "current"} plan remains available through this date but will not renew automatically. To keep it afterward, click Renew plan and authorize a new Razorpay subscription.
+                      </p>
+                    )}
+                    {scheduledPlanChange.can_cancel ? (
                       <Button
                         type="button"
                         variant="outline"
@@ -918,7 +1197,7 @@ export default function SubscriptionPage({
                         disabled={isCancellingScheduledPlanChange}
                         onClick={() => void handleCancelScheduledPlanChange()}
                       >
-                        {isCancellingScheduledPlanChange ? "Cancelling change…" : "Keep current plan"}
+                        {isCancellingScheduledPlanChange ? "Cancelling change…" : "Cancel scheduled upgrade"}
                       </Button>
                     ) : (
                       <p className="mt-3 text-xs leading-relaxed text-blue-900">
@@ -932,9 +1211,14 @@ export default function SubscriptionPage({
                   <Button
                     type="button"
                     className="mt-4 bg-maroon text-white hover:bg-maroon-dark"
-                    onClick={() => navigate("/org/upgrade")}
+                    disabled={isStartingSubscription}
+                    onClick={() => isAssignedPrivateEnterprise
+                      ? void handleStartSubscription(org.plan_id)
+                      : navigate("/org/upgrade")}
                   >
-                    Choose a plan
+                    {isStartingSubscription
+                      ? <><Loader2 className="mr-2 size-4 animate-spin" />Opening checkout…</>
+                      : isAssignedPrivateEnterprise ? "Authorize Enterprise subscription" : "Choose a plan"}
                   </Button>
                 )}
                 {isUpgradeView && user?.role === "admin" && canStartAssignedSubscription && (
@@ -942,7 +1226,7 @@ export default function SubscriptionPage({
                     <div>
                       <h3 className="text-sm font-semibold text-gray-900">Choose a plan</h3>
                       <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                        Compare plan limits and features, then choose monthly or annual billing. Your selected plan begins after Razorpay authorization is verified. Prices exclude GST.
+                        Compare plan limits and features, then choose monthly or annual billing. Listed plan prices are base prices and exclude GST; the recurring total before payment shows GST separately.
                       </p>
                     </div>
                     {isPlansLoading ? (
@@ -1028,6 +1312,7 @@ export default function SubscriptionPage({
                                 <span className="mt-3 flex flex-wrap items-baseline gap-x-1 border-b pb-2">
                                   <span className="text-lg font-bold tracking-tight text-maroon">{isQuotePlan ? `From ${formatBillingAmount(plan.price * 100)}+` : formatBillingAmount(displayPrice * (displayCurrency === "JPY" ? 1 : 100), displayCurrency)}</span>
                                   <span className="text-[11px] text-muted-foreground">/ organization / {plan.billing_interval === "year" ? "year" : "month"}</span>
+                                  {!isQuotePlan && <span className="w-full text-[10px] text-muted-foreground">Base price · excludes GST</span>}
                                   {displayCurrency === "INR" && plan.list_price != null && plan.list_price > plan.price && (
                                     <span className="w-full text-[10px] text-muted-foreground"><span className="line-through">{formatBillingAmount(plan.list_price * 100)}</span> regular price per interval</span>
                                   )}
@@ -1105,7 +1390,7 @@ export default function SubscriptionPage({
                       Cancel auto-renewal
                     </Button>
                   )}
-                {!isUpgradeView && user?.role === "admin" && canRenewScheduledSubscription && (
+                {!isUpgradeView && user?.role === "admin" && canRenewScheduledSubscription && !billing?.scheduled_plan_change && (
                   <Button className="mt-3" size="sm" disabled={isRenewingSubscription} onClick={() => setRenewDialogOpen(true)}>
                     Renew plan
                   </Button>
@@ -1139,6 +1424,15 @@ export default function SubscriptionPage({
                         <p className="mt-3 border-b pb-2 text-base font-bold text-gray-900">
                           {formattedPlanPrice ?? "Price unavailable"}<span className="ml-1 text-xs font-normal text-muted-foreground">/ organization / {billingInterval}</span>
                         </p>
+                        {formattedTaxablePrice && Number.isFinite(Number(currentSubscription?.tax_rate_bps)) && (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Base {formattedTaxablePrice}
+                            {Number(currentSubscription?.tax_rate_bps) > 0
+                              ? ` · GST ${Number(currentSubscription?.tax_rate_bps) / 100}% ${formatBillingAmount(Math.round(Number(currentSubscription?.tax_amount ?? 0) * (currentSubscription?.currency === "JPY" ? 1 : 100)), currentSubscription?.currency)}`
+                              : " · GST not applicable"}
+                            {" · total recurring"}
+                          </p>
+                        )}
                         <dl className="mt-3 grid grid-cols-2 gap-2">
                           {[
                             ["Users", usersLimit == null ? "Unlimited" : `Up to ${formatLimit(usersLimit)}`],
@@ -1244,10 +1538,10 @@ export default function SubscriptionPage({
                             <fieldset className="space-y-2">
                               <legend className="sr-only">When should the upgrade start?</legend>
                               <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:border-slate-300 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
-                                <input type="radio" name="upgrade-mode" value="now" checked={upgradeMode === "now"} onChange={() => setUpgradeMode("now")} disabled={isChangingPlan || !selectedUpgradeIntervalMatches} className="mt-1 accent-[#800d3d]" />
+                                <input type="radio" name="upgrade-mode" value="now" checked={upgradeMode === "now"} onChange={() => setUpgradeMode("now")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />
                                 <span>
                                   <span className="block text-sm font-semibold text-gray-900">Upgrade now</span>
-                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">{authenticatedTrialStartAt ? "Your Business limits start now. No prorated payment is due during the trial; the Business subscription begins on the first billing date." : "When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required."}</span>
+                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">{authenticatedTrialStartAt ? "Your Business limits start after authorization. You pay a prorated Business amount for the rest of the trial; recurring Business billing begins on the first billing date." : "When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required."}</span>
                                 </span>
                               </label>
                               <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:border-slate-300 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
@@ -1258,20 +1552,31 @@ export default function SubscriptionPage({
                                 </span>
                               </label>
                             </fieldset>
-                            {!selectedUpgradeIntervalMatches && <p className="text-xs leading-4 text-amber-800">Changing monthly or annual billing takes effect at renewal.</p>}
+                            {!selectedUpgradeIntervalMatches && upgradeMode === "now" && <p className="text-xs leading-4 text-amber-800">Your new {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} recurring cycle begins at renewal. The amount due now is prorated using the new plan’s billing interval.</p>}
+                            {upgradeMode === "now" && trialUpgradeQuote && (
+                              <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
+                                <p className="font-semibold">Estimated Business charge today</p>
+                                <dl className="mt-2 space-y-1.5">
+                                  <div className="flex justify-between gap-3"><dt>Prorated base</dt><dd className="font-medium">{formatBillingAmount(trialUpgradeQuote.baseMinor, trialUpgradeQuote.currency)}</dd></div>
+                                  {trialUpgradeQuote.taxRateBps > 0 && <div className="flex justify-between gap-3"><dt>{trialUpgradeQuote.currency === "INR" ? `GST (${trialUpgradeQuote.taxRateBps / 100}%)` : `Tax (${trialUpgradeQuote.taxRateBps / 100}%)`}</dt><dd className="font-medium">{formatBillingAmount(trialUpgradeQuote.taxMinor, trialUpgradeQuote.currency)}</dd></div>}
+                                  <div className="flex justify-between gap-3 border-t border-amber-200 pt-1.5"><dt className="font-semibold">Total due now</dt><dd className="font-semibold">{formatBillingAmount(trialUpgradeQuote.totalMinor, trialUpgradeQuote.currency)}</dd></div>
+                                </dl>
+                                <p className="mt-2">Calculated by remaining trial days, so it stays steady during the day. Regular Business billing of {formatSubscriptionAmount(trialUpgradeQuote.recurringAmount, trialUpgradeQuote.currency)} per {selectedUpgradePlan.billing_interval} starts {formatInvoiceDate(trialUpgradeQuote.startsAt)}.</p>
+                              </div>
+                            )}
                             {upgradeMode === "now" && selectedUpgradeIntervalMatches && (
-                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">{authenticatedTrialStartAt ? "Razorpay will ask you to authorize the Business subscription. Business limits take effect after authorization; the first recurring charge remains scheduled for the end of your trial." : "A successful update uses your existing card mandate without another ₹5 authorization checkout. If Razorpay rejects an in-place update, your current plan stays active."}</p>
+                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">{authenticatedTrialStartAt ? "One Razorpay checkout collects the prorated Business amount and authorizes recurring billing. Business limits take effect after authorization; recurring Business charges begin at the end of your trial. Any mandate verification amount is shown separately by Razorpay." : "A successful update uses your existing card mandate without another ₹5 authorization checkout. If Razorpay rejects an in-place update, your current plan stays active."}</p>
                             )}
                             {upgradeMode === "renewal" && (
-                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">No prorated charge is collected today. The new {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} plan starts on {authenticatedTrialStartAt ? formatInvoiceDate(authenticatedTrialStartAt) : compactSubscriptionEndDate ?? "your renewal date"}.</p>
+                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">No Business plan charge is collected today. {subscriptionCurrency === "INR" ? "Razorpay may collect a temporary ₹5 mandate-verification amount and automatically refund it." : "Razorpay may collect a temporary mandate-verification amount and refund it."} The {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} Business charge of {selectedUpgradePrice ? formatSubscriptionAmount(selectedUpgradePrice.grossAmount, subscriptionCurrency) : "the displayed recurring total"} begins on {authenticatedTrialStartAt ? formatInvoiceDate(authenticatedTrialStartAt) : compactSubscriptionEndDate ?? "your renewal date"}.</p>
                             )}
                             <Button
                               className="h-10 w-full bg-maroon text-sm text-white hover:bg-maroon-dark"
-                              disabled={isChangingPlan || isPlansLoading || (upgradeMode === "now" && !selectedUpgradeIntervalMatches)}
+                              disabled={isChangingPlan || isPlansLoading}
                               onClick={() => void handleStartPlanUpgrade(selectedUpgradePlan.id, false, upgradeMode)}
                             >
-                              {isChangingPlan && <Loader2 className="mr-2 size-4 animate-spin" />}
-                              {isChangingPlan ? "Preparing secure checkout…" : "Continue with " + selectedUpgradePlan.name}
+                              {isChangingPlan && changingPlanId === selectedUpgradePlan.id && <Loader2 className="mr-2 size-4 animate-spin" />}
+                              {isChangingPlan && changingPlanId === selectedUpgradePlan.id ? "Preparing secure checkout…" : "Continue with " + selectedUpgradePlan.name}
                             </Button>
                           </section>
                         </article>
@@ -1280,22 +1585,35 @@ export default function SubscriptionPage({
                       <article className="flex h-full flex-col rounded-xl border border-amber-200 bg-amber-50/40 p-4 sm:p-5">
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <h4 className="text-sm font-semibold text-gray-900">Enterprise</h4>
-                            <p className="mt-1 text-[11px] text-muted-foreground">A package tailored to your organization</p>
+                            <h4 className="text-sm font-semibold text-gray-900">{enterpriseUpgradeOffer?.plan_name ?? "Enterprise"}</h4>
+                            <p className="mt-1 text-[11px] text-muted-foreground">{enterpriseUpgradeOffer ? "Approved custom package" : "A package tailored to your organization"}</p>
                           </div>
-                          <Badge variant="outline" className="shrink-0 border-amber-300 bg-white text-amber-800">Custom quote</Badge>
+                          <Badge variant="outline" className="shrink-0 border-amber-300 bg-white text-amber-800">{enterpriseUpgradeOffer ? enterpriseUpgradeOffer.status === "pending" ? "Checkout pending" : "Quote ready" : "Custom quote"}</Badge>
                         </div>
-                          <p className="mt-3 border-b pb-3 text-lg font-bold text-maroon">
-                          {monthlyEnterprisePlan && annualEnterprisePlan
-                            ? `From ${formatBillingAmount(monthlyEnterprisePlan.price * 100)}+ / month · ${formatBillingAmount(annualEnterprisePlan.price * 100)}+ / year`
-                            : enterprisePlan ? `From ${formatBillingAmount(enterprisePlan.price * 100)}+ / ${enterprisePlan.billing_interval === "year" ? "year" : "month"}` : "Custom pricing"}
-                        </p>
+                        <div className="mt-3 border-b pb-3">
+                          <p className="text-lg font-bold text-maroon">
+                            {enterpriseUpgradeOffer && enterpriseUpgradePrice
+                              ? `${formatSubscriptionAmount(enterpriseUpgradePrice.grossAmount, enterpriseUpgradeOffer.currency)} / organization / ${enterpriseUpgradeOffer.billing_interval === "year" ? "year" : "month"}`
+                              : monthlyEnterprisePlan && annualEnterprisePlan
+                                ? `From ${formatBillingAmount(monthlyEnterprisePlan.price * 100)}+ / month · ${formatBillingAmount(annualEnterprisePlan.price * 100)}+ / year`
+                                : enterprisePlan ? `From ${formatBillingAmount(enterprisePlan.price * 100)}+ / ${enterprisePlan.billing_interval === "year" ? "year" : "month"}` : "Custom pricing"}
+                          </p>
+                          {enterpriseUpgradeOffer && enterpriseUpgradePrice && (
+                            <p className="mt-1 text-xs text-muted-foreground">
+                              Base {formatSubscriptionAmount(enterpriseUpgradePrice.taxableAmount, enterpriseUpgradeOffer.currency)}
+                              {enterpriseUpgradePrice.taxRateBps > 0
+                                ? ` · GST ${enterpriseUpgradePrice.taxRateBps / 100}% ${formatSubscriptionAmount(enterpriseUpgradePrice.taxAmount, enterpriseUpgradeOffer.currency)}`
+                                : " · GST not applicable"}
+                              {` · total recurring ${formatSubscriptionAmount(enterpriseUpgradePrice.grossAmount, enterpriseUpgradeOffer.currency)}`}
+                            </p>
+                          )}
+                        </div>
                         <dl className="mt-3 grid grid-cols-2 gap-2">
                           {[
-                            ["Users", "Customized"],
-                            ["Super admins", "Customized"],
-                            ["Visitors / month", "Unlimited"],
-                            ["Storage", "Customized"],
+                            ["Users", enterpriseUpgradeOffer?.users == null ? "Customized" : `Up to ${formatLimit(enterpriseUpgradeOffer.users)}`],
+                            ["Super admins", enterpriseUpgradeOffer?.admins == null ? "Customized" : formatLimit(enterpriseUpgradeOffer.admins)],
+                            ["Visitors / month", enterpriseUpgradeOffer?.visitors == null ? "Unlimited" : `Up to ${formatLimit(enterpriseUpgradeOffer.visitors)}`],
+                            ["Storage", enterpriseUpgradeOffer?.storage_gb == null ? "Customized" : formatStorage(enterpriseUpgradeOffer.storage_gb)],
                           ].map(([label, value]) => (
                             <div key={label} className="rounded-md bg-white px-3 py-2">
                               <dt className="text-xs leading-4 text-muted-foreground">{label}</dt>
@@ -1306,8 +1624,10 @@ export default function SubscriptionPage({
                         <div className="mt-3 border-t pt-3">
                           <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Included features</p>
                           <ul className="grid grid-cols-2 gap-x-3 gap-y-2">
-                            {(enterprisePlan
-                              ? PLAN_FEATURE_OPTIONS.filter((feature) => enabledFeatureKeys(enterprisePlan.features).has(feature.key))
+                            {(enterpriseUpgradeOffer?.features
+                              ? PLAN_FEATURE_OPTIONS.filter((feature) => enabledFeatureKeys(enterpriseUpgradeOffer.features).has(feature.key))
+                              : enterprisePlan
+                                ? PLAN_FEATURE_OPTIONS.filter((feature) => enabledFeatureKeys(enterprisePlan.features).has(feature.key))
                               : PLAN_FEATURE_OPTIONS.filter((feature) => feature.key !== "basic_visitor_reports")
                             ).map((feature) => (
                               <li key={feature.key} className="flex items-start gap-1.5 text-xs leading-5 text-gray-800">
@@ -1317,14 +1637,45 @@ export default function SubscriptionPage({
                             <li className="flex items-start gap-1.5 text-xs leading-5 text-gray-800"><Check className="mt-1 size-3.5 shrink-0 text-green-600" strokeWidth={2.5} aria-hidden="true" />Customized secure storage</li>
                           </ul>
                         </div>
-                        <p className="mt-auto pt-4 text-xs leading-5 text-muted-foreground">Final price and limits are agreed with the VisitMI team before subscription.</p>
-                        <Button
-                          type="button"
-                          className="mt-3 h-10 w-full bg-maroon text-sm font-semibold text-white shadow-sm hover:bg-maroon-dark"
-                          onClick={() => setEnterpriseQuoteOpen(true)}
-                        >
-                          Request Enterprise quote
-                        </Button>
+                        {enterpriseUpgradeOffer ? (
+                          <section className="mt-4 space-y-3 border-t pt-4" aria-labelledby="enterprise-upgrade-timing-heading">
+                            {enterpriseUpgradeOffer.status === "pending" && (
+                              <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-4 text-amber-950">
+                                An Enterprise checkout was started but has not been confirmed. Continue below to check its status or retry. Enterprise access will not start until payment and subscription authorization are confirmed.
+                              </p>
+                            )}
+                            <div>
+                              <h5 id="enterprise-upgrade-timing-heading" className="text-sm font-semibold text-gray-900">When should Enterprise begin?</h5>
+                              <p className="mt-1 text-xs leading-4 text-muted-foreground">Choose when the agreed custom limits and features take effect.</p>
+                            </div>
+                            <fieldset className="space-y-2">
+                              <legend className="sr-only">When should the Enterprise upgrade start?</legend>
+                              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
+                                <input type="radio" name="enterprise-upgrade-mode" value="now" checked={enterpriseUpgradeMode === "now"} onChange={() => setEnterpriseUpgradeMode("now")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />
+                                <span><span className="block text-sm font-semibold text-gray-900">Upgrade now</span><span className="mt-1 block text-xs leading-4 text-muted-foreground">VisitMI calculates the prorated Enterprise total from the remaining time in your current period and shows the amount with applicable tax before checkout. Enterprise access starts after payment and authorization; recurring Enterprise billing starts {formatInvoiceDate(enterpriseUpgradeOffer.effective_at)}.</span></span>
+                              </label>
+                              <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
+                                <input type="radio" name="enterprise-upgrade-mode" value="renewal" checked={enterpriseUpgradeMode === "renewal"} onChange={() => setEnterpriseUpgradeMode("renewal")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />
+                                <span><span className="block text-sm font-semibold text-gray-900">At renewal</span><span className="mt-1 block text-xs leading-4 text-muted-foreground">Keep your current plan through {formatDayBeforeInvoiceDate(enterpriseUpgradeOffer.effective_at)}. No Enterprise plan fee is collected today; recurring Enterprise billing starts {formatInvoiceDate(enterpriseUpgradeOffer.effective_at)} after you authorize the new subscription.</span></span>
+                              </label>
+                            </fieldset>
+                            <p className="rounded-md bg-white/80 px-3 py-2 text-xs leading-4 text-gray-700">Razorpay may require a new recurring-payment authorization. It will show any authorization amount separately from the agreed Enterprise charge.</p>
+                            <Button type="button" className="h-10 w-full bg-maroon text-sm font-semibold text-white shadow-sm hover:bg-maroon-dark" disabled={isChangingPlan} onClick={() => void handleStartPlanUpgrade(enterpriseUpgradeOffer.plan_id, false, enterpriseUpgradeMode)}>
+                              {isChangingPlan && changingPlanId === enterpriseUpgradeOffer.plan_id ? <><Loader2 className="mr-2 size-4 animate-spin" />Preparing secure checkout…</> : `Continue with ${enterpriseUpgradeOffer.plan_name}`}
+                            </Button>
+                          </section>
+                        ) : (
+                          <>
+                            <p className="mt-auto pt-4 text-xs leading-5 text-muted-foreground">Final price and limits are agreed with the VisitMI team before subscription.</p>
+                            <Button
+                              type="button"
+                              className="mt-3 h-10 w-full bg-maroon text-sm font-semibold text-white shadow-sm hover:bg-maroon-dark"
+                              onClick={() => setEnterpriseQuoteOpen(true)}
+                            >
+                              Request Enterprise quote
+                            </Button>
+                          </>
+                        )}
                       </article>
                     </div>
                     {isPlansError && <p role="alert" className="text-xs text-amber-800">Could not load all plan details. Refresh Billing and try again.</p>}
@@ -1332,13 +1683,52 @@ export default function SubscriptionPage({
                 )}
                 {isUpgradeView && user?.role === "admin" && !canStartAssignedSubscription && !canUpgradeActiveSubscription && (
                   <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm leading-5 text-gray-700">
-                    Plan changes aren’t available right now. Check your subscription status in Billing, or request an Enterprise quote from your platform team.
+                    {billing?.scheduled_plan_change ? (
+                      <>
+                        <h3 className="font-semibold text-gray-900">
+                          {billing.scheduled_plan_change.plan_name} upgrade scheduled
+                        </h3>
+                        <p className="mt-2">
+                          Your current plan and limits stay in place through {formatInvoiceDate(billing.scheduled_plan_change.effective_at)}. Then {formatRecurringPriceDescription(
+                            billing.scheduled_plan_change.plan_name,
+                            billing.scheduled_plan_change.taxable_amount ?? billing.scheduled_plan_change.plan_price,
+                            billing.scheduled_plan_change.tax_rate_bps ?? 0,
+                            billing.scheduled_plan_change.tax_amount ?? 0,
+                            billing.scheduled_plan_change.gross_amount ?? billing.scheduled_plan_change.plan_price,
+                            billing.subscription?.currency ?? subscriptionCurrency,
+                            billing.scheduled_plan_change.billing_interval === "year" ? "year" : "month",
+                          )} takes effect.
+                        </p>
+                        <Button className="mt-3" size="sm" variant="outline" onClick={() => navigate("/org/settings?section=billing")}>
+                          View Billing details
+                        </Button>
+                      </>
+                    ) : isAssignedPrivateEnterprise ? (
+                      <>
+                        <h3 className="font-semibold text-gray-900">Your Enterprise package is active</h3>
+                        <p className="mt-2">To change your custom limits or pricing, request an updated Enterprise quote from the platform team.</p>
+                        <Button className="mt-3 bg-maroon text-white hover:bg-maroon-dark" size="sm" onClick={() => setEnterpriseQuoteOpen(true)}>
+                          Request Enterprise quote
+                        </Button>
+                      </>
+                    ) : (
+                      "Plan changes aren’t available right now. Check your subscription status in Billing."
+                    )}
                   </div>
                 )}
-                {!isUpgradeView && user?.role === "admin" && !canStartAssignedSubscription && !canUpgradeActiveSubscription && (
-                  <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-                    Your current plan change is already scheduled or your billing period has ended. You can choose a public Basic or Business plan from Billing after access ends, or request a custom Enterprise quote at any time.
-                  </p>
+                {!isUpgradeView && user?.role === "admin" && !canStartAssignedSubscription && !canUpgradeActiveSubscription && !scheduledPlanChange && (subscriptionAccessHasEnded || cancellationPeriodHasEnded) && (
+                  <>
+                    <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                      {cancellationScheduledForFuture
+                        ? "Your current plan will end on the date above. Use Renew plan to keep this plan after that date, or choose another plan after access ends."
+                        : "Your billing period has ended. Choose a public Basic or Business plan to restore access, or request a custom Enterprise quote."}
+                    </p>
+                    {billing?.cancelled_scheduled_plan_change_requires_current_plan_reauthorization && (
+                      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                        Keeping your current plan after this date requires a new Razorpay authorization because its subscription was canceled when the upgrade was scheduled. Razorpay may request a temporary verification amount; in Test Mode this was refunded.
+                      </p>
+                    )}
+                  </>
                 )}
                 {!isUpgradeView && user?.role === "admin" && !canUpgradeActiveSubscription && (
                   <Button className="mt-3 bg-maroon text-white hover:bg-maroon-dark" size="sm" onClick={() => setEnterpriseQuoteOpen(true)}>
@@ -1505,9 +1895,13 @@ export default function SubscriptionPage({
                 Contact platform support to upgrade your user, visitor, or storage limits.
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {compactSubscriptionEndDate
+                {cancellationScheduledForFuture && compactSubscriptionEndDate
                   ? `Plan ends on ${compactSubscriptionEndDate}`
-                  : "No subscription end date is set."}
+                  : nextRenewalDate && billing?.subscription && ["active", "authenticated"].includes(billing.subscription.status)
+                    ? `Next renewal: ${nextRenewalDate}`
+                    : compactSubscriptionEndDate
+                      ? `Plan ends on ${compactSubscriptionEndDate}`
+                      : "No subscription end date is set."}
               </p>
               {org.subscription_cancel_at_cycle_end && (
                 <p className="mt-1 text-xs font-medium text-amber-700">
@@ -1560,7 +1954,7 @@ export default function SubscriptionPage({
               <p className="mt-1 text-xs text-muted-foreground">See how your organization is using its plan limits.</p>
             </div>
             {user?.role === "admin" && !user?.billing_only && (
-              <Button type="button" size="sm" className="bg-maroon text-white hover:bg-maroon-dark" onClick={() => navigate("/org/upgrade")}>
+              <Button type="button" size="sm" className="bg-maroon text-white hover:bg-maroon-dark" onClick={() => onUpgradeClick ? onUpgradeClick() : navigate("/org/upgrade")}>
                 Upgrade plan
               </Button>
             )}
@@ -1714,16 +2108,24 @@ export default function SubscriptionPage({
             {replacementAuthorization?.mode === "now" ? (
               <>
                 <div className="flex items-start justify-between gap-4 border-t pt-3">
-                  <span className="text-muted-foreground">Estimated prorated charge</span>
-                  <span className="text-right font-medium">{formatBillingAmount(Math.round((replacementAuthorization.prorationAmount || 0) * 100))}</span>
+                  <span className="text-muted-foreground">Prorated charge today</span>
+                  <span className="text-right font-medium">{formatBillingAmount(Math.round((replacementAuthorization.prorationAmount || 0) * (replacementAuthorization.currency === "JPY" ? 1 : 100)), replacementAuthorization.currency)}</span>
                 </div>
                 <p className="border-t pt-3 text-xs text-muted-foreground">
-                  Continuing opens checkout for the prorated amount, then checkout to authorize the replacement subscription. Razorpay may also show a separate mandate verification amount; the amount and refund timing depend on Razorpay and the payment method. Your new plan starts after both steps are confirmed.
+                  {formatUpgradeCheckoutDescription(
+                    replacementAuthorization.planName,
+                    replacementAuthorization.prorationAmount,
+                    replacementAuthorization.currency,
+                    replacementAuthorization.taxRateBps,
+                  )}
+                </p>
+                <p className="border-t pt-3 text-xs text-muted-foreground">
+                  Razorpay first collects this prorated amount, then opens subscription authorization. Enterprise access starts only after both steps are confirmed; recurring Enterprise billing starts {formatInvoiceDate(replacementAuthorization.effectiveAt)}. The current plan remains paid through its current period, and its auto-renewal is stopped after the replacement is confirmed.
                 </p>
               </>
             ) : (
               <p className="border-t pt-3 text-xs text-muted-foreground">
-                Continuing opens checkout to authorize a replacement subscription. Razorpay may also show a separate mandate verification amount; the amount and refund timing depend on Razorpay and the payment method. Your current plan stays in effect until the renewal date.
+                No Enterprise plan charge is collected today. Continuing authorizes recurring billing for {formatInvoiceDate(replacementAuthorization?.effectiveAt)}. {replacementAuthorization?.currency === "INR" ? "Razorpay may show a temporary ₹5 mandate-verification amount, which it automatically refunds." : "Razorpay may show a temporary mandate-verification amount and refund it."} Your current plan stays in effect through the end of this billing period.
               </p>
             )}
           </div>

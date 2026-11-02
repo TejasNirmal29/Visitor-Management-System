@@ -35,7 +35,9 @@ export type ApiPlan = {
   description?: string | null;
   price?: number | string | null;
   razorpay_plan_id?: string | null;
-  currency_prices?: Partial<Record<"EUR" | "USD" | "JPY" | "GBP", number | string | null>>;
+  inr_razorpay_plan_id?: string | null;
+  inr_mapping_price_mismatch?: boolean;
+  currency_prices?: Partial<Record<"INR" | "EUR" | "USD" | "JPY" | "GBP", number | string | null>>;
   currency_plan_ids?: Partial<Record<"EUR" | "USD" | "JPY" | "GBP", string>>;
   list_price?: number | string | null;
   billing_interval?: "month" | "year" | null;
@@ -183,6 +185,9 @@ export type ApiOrganization = {
   plan_id: string;
   plan_name?: string | null;
   plan_type?: string | null;
+  plan_is_public?: boolean;
+  enterprise_upgrade_offer_created?: boolean;
+  enterprise_upgrade_offer_reused?: boolean;
   is_active: boolean;
   subscription_ends_on?: string | null;
   subscription_status?: string | null;
@@ -277,10 +282,34 @@ export type ApiOrganizationBilling = {
   scheduled_plan_change: null | {
     plan_name: string;
     plan_price: number;
+    taxable_amount?: number;
+    tax_rate_bps?: number;
+    tax_amount?: number;
+    gross_amount?: number;
     billing_interval: "month" | "year";
     effective_at: number;
     can_cancel: boolean;
+    requires_basic_reauthorization?: boolean;
+    requires_current_plan_reauthorization?: boolean;
+    source_plan_name?: string;
   };
+  enterprise_upgrade_offer?: null | {
+    id: string;
+    status: "offered" | "pending";
+    plan_id: string;
+    plan_name: string;
+    plan_price: number;
+    billing_interval: "month" | "year";
+    effective_at: number;
+    currency: "INR" | "EUR" | "USD" | "JPY" | "GBP";
+    users: number | null;
+    admins: number | null;
+    visitors: number | null;
+    storage_gb: number | null;
+    features?: PlanFeatureKey[] | Record<string, boolean> | null;
+  };
+  cancelled_scheduled_plan_change_requires_basic_reauthorization?: boolean;
+  cancelled_scheduled_plan_change_requires_current_plan_reauthorization?: boolean;
   transactions: Array<{
     id: string;
     invoice_number: string;
@@ -553,7 +582,8 @@ export function mapApiPlanToFrontend(plan: ApiPlan): Plan {
     name: plan.name,
     description: plan.description ?? "",
     price: Number(plan.price ?? 0),
-    razorpay_plan_id: plan.razorpay_plan_id ?? null,
+    razorpay_plan_id: plan.inr_razorpay_plan_id ?? plan.razorpay_plan_id ?? null,
+    inr_mapping_price_mismatch: Boolean(plan.inr_mapping_price_mismatch),
     currency_prices: Object.fromEntries(
       Object.entries(plan.currency_prices ?? {}).map(([currency, amount]) => [currency, amount == null ? null : Number(amount)]),
     ),
@@ -991,7 +1021,7 @@ export const platformApi = api.injectEndpoints({
     }),
 
     cancelMyOrganizationScheduledPlanChange: builder.mutation<
-      { cancelled: boolean; plan_name: string },
+      { cancelled: boolean; plan_name: string; current_plan_name?: string; requires_basic_reauthorization?: boolean; requires_current_plan_reauthorization?: boolean; effective_at?: number },
       void
     >({
       query: () => ({ url: "/api/v1/admin/my-organization/subscription/upgrade/cancel-scheduled", method: "POST" }),
@@ -1001,12 +1031,14 @@ export const platformApi = api.injectEndpoints({
     startMyOrganizationSubscription: builder.mutation<{
       start_id: string; subscription_id: string; key_id: string;
       plan_name: string; price: number; currency: string; billing_interval: "month" | "year";
+      taxable_amount: number; tax_rate_bps: number; tax_amount: number; gross_amount: number;
       trial_days: number; prefill: { name: string; email: string; contact: string };
     }, { plan_id?: string; currency?: string }>({
       query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/start", method: "POST", body }),
       transformResponse: (response: { data: {
         start_id: string; subscription_id: string; key_id: string;
         plan_name: string; price: number; currency: string; billing_interval: "month" | "year";
+        taxable_amount: number; tax_rate_bps: number; tax_amount: number; gross_amount: number;
         trial_days: number; prefill: { name: string; email: string; contact: string };
       } }) => response.data,
     }),
@@ -1027,6 +1059,7 @@ export const platformApi = api.injectEndpoints({
       organization_name: string;
       currency: string;
       price: number;
+      taxable_amount: number; tax_rate_bps: number; tax_amount: number; gross_amount: number;
       quantity: number;
       start_at: number;
       prefill: { name: string; email: string; contact: string };
@@ -1040,6 +1073,7 @@ export const platformApi = api.injectEndpoints({
         organization_name: string;
         currency: string;
         price: number;
+        taxable_amount: number; tax_rate_bps: number; tax_amount: number; gross_amount: number;
         quantity: number;
         start_at: number;
         prefill: { name: string; email: string; contact: string };
@@ -1057,8 +1091,9 @@ export const platformApi = api.injectEndpoints({
 
     startMyOrganizationPlanUpgrade: builder.mutation<{
       renewal_id: string | null; subscription_id: string | null; order_id: string | null; key_id: string;
-      plan_name: string; plan_price: number; billing_interval: "month" | "year";
+      plan_name: string; plan_price: number; currency: string; billing_interval: "month" | "year";
       mode: "now" | "renewal"; proration_amount: number; start_at: number;
+      taxable_amount?: number; tax_rate_bps?: number; tax_amount?: number; gross_amount?: number;
       in_place?: boolean; scheduled?: boolean; applied_now?: boolean;
       replacement_required?: boolean; replacement_reason?: string;
       prefill: { name: string; email: string; contact: string };
@@ -1066,8 +1101,9 @@ export const platformApi = api.injectEndpoints({
       query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/upgrade", method: "POST", body }),
       transformResponse: (response: { data: {
         renewal_id: string | null; subscription_id: string | null; order_id: string | null; key_id: string;
-        plan_name: string; plan_price: number; billing_interval: "month" | "year";
+        plan_name: string; plan_price: number; currency: string; billing_interval: "month" | "year";
         mode: "now" | "renewal"; proration_amount: number; start_at: number;
+        taxable_amount?: number; tax_rate_bps?: number; tax_amount?: number; gross_amount?: number;
         in_place?: boolean; scheduled?: boolean; applied_now?: boolean;
         replacement_required?: boolean; replacement_reason?: string;
         prefill: { name: string; email: string; contact: string };
@@ -1090,6 +1126,15 @@ export const platformApi = api.injectEndpoints({
 
     abortMyOrganizationPlanUpgrade: builder.mutation<{ cancelled: boolean }, { renewal_id: string }>({
       query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/upgrade/abort", method: "POST", body }),
+      invalidatesTags: ["Organizations"],
+    }),
+
+    reconcileMyOrganizationPlanUpgrade: builder.mutation<
+      { completed: boolean; applied_now?: boolean; plan_name?: string; effective_at?: number; proration_amount?: number },
+      { renewal_id: string }
+    >({
+      query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/upgrade/reconcile", method: "POST", body }),
+      transformResponse: (response: { data: { completed: boolean; applied_now?: boolean; plan_name?: string; effective_at?: number; proration_amount?: number } }) => response.data,
       invalidatesTags: ["Organizations"],
     }),
 
@@ -1226,6 +1271,7 @@ export const {
   useStartMyOrganizationPlanUpgradeMutation,
   useVerifyMyOrganizationPlanUpgradePaymentMutation,
   useAbortMyOrganizationPlanUpgradeMutation,
+  useReconcileMyOrganizationPlanUpgradeMutation,
   useUpdateMyOrganizationPaymentMethodMutation,
   useGetOrganizationsPaginatedQuery,
   useGetSuperAdminsPaginatedQuery,

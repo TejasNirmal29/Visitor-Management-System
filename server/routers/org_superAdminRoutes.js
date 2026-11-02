@@ -19,6 +19,7 @@ import { getALLEmployees,
     startMyOrganizationPlanUpgrade,
     verifyMyOrganizationPlanUpgradePayment,
     abortMyOrganizationPlanUpgrade,
+    reconcileMyOrganizationPlanUpgrade,
     getMyOrganizationBilling,
     updateMyOrganizationPaymentMethod,
     updateMyOrganization,
@@ -37,7 +38,7 @@ import { getALLEmployees,
     getAllAudits
  } from "../contollers/org_superAdmin.controller.js";
 
-import { addEmployeeValidator, updateEmployeeValidator, organizationAdminValidators, updateOrganizationAdminValidators, updateMyOrganizationValidators, updateMyOrganizationPaymentMethodValidators, startOrganizationSubscriptionValidators, verifyOrganizationRenewalValidators, verifyOrganizationSubscriptionStartValidators, startOrganizationPlanUpgradeValidators, verifyOrganizationPlanUpgradePaymentValidators, abortOrganizationPlanUpgradeValidators } from "../validations/superAdminValidations.js";
+import { addEmployeeValidator, updateEmployeeValidator, organizationAdminValidators, updateOrganizationAdminValidators, updateMyOrganizationValidators, updateMyOrganizationPaymentMethodValidators, startOrganizationSubscriptionValidators, verifyOrganizationRenewalValidators, verifyOrganizationSubscriptionStartValidators, startOrganizationPlanUpgradeValidators, verifyOrganizationPlanUpgradePaymentValidators, abortOrganizationPlanUpgradeValidators, reconcileOrganizationPlanUpgradeValidators } from "../validations/superAdminValidations.js";
 import { addEmployeeVehicle, archiveEmployeeVehicle, getEmployeeVehicles, getEmployeeVehiclesForUser, getVisitorVehicles } from "../contollers/vehicleController.js";
 import {
     addGate,
@@ -73,6 +74,7 @@ router.post('/my-organization/subscription/renew/verify', protect, organizationA
 router.post('/my-organization/subscription/upgrade', protect, organizationAdminOnly, startOrganizationPlanUpgradeValidators, validate, startMyOrganizationPlanUpgrade)
 router.post('/my-organization/subscription/upgrade/payment/verify', protect, organizationAdminOnly, verifyOrganizationPlanUpgradePaymentValidators, validate, verifyMyOrganizationPlanUpgradePayment)
 router.post('/my-organization/subscription/upgrade/abort', protect, organizationAdminOnly, abortOrganizationPlanUpgradeValidators, validate, abortMyOrganizationPlanUpgrade)
+router.post('/my-organization/subscription/upgrade/reconcile', protect, organizationAdminOnly, reconcileOrganizationPlanUpgradeValidators, validate, reconcileMyOrganizationPlanUpgrade)
 router.get('/my-organization/billing', protect, organizationAdminOnly, getMyOrganizationBilling)
 router.post('/my-organization/billing/payment-method/verify', protect, organizationAdminOnly, updateMyOrganizationPaymentMethodValidators, validate, updateMyOrganizationPaymentMethod)
 router.put('/my-organization', protect, organizationAdminOnly, updateMyOrganizationValidators, validate, updateMyOrganization)

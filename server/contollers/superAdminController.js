@@ -96,12 +96,15 @@ const updateOrganization = asyncHandler(async (req, res) => {
             }),
           ]).catch(() => {});
         }
-        if (req.body.planId !== undefined || req.body.subscriptionEndsOn !== undefined) {
+        if ((req.body.planId !== undefined || req.body.subscriptionEndsOn !== undefined) &&
+            !org.enterprise_upgrade_offer_reused) {
           await Promise.all([
           notifyOrganizationAdmins({
             organizationId: org.id,
               title: "Subscription details updated",
-              message: req.body.subscriptionEndsOn !== undefined
+              message: org.enterprise_upgrade_offer_created
+                ? `A custom Enterprise plan offer is ready for ${org.name}. Review Billing to choose when to upgrade and authorize the plan.`
+                : req.body.subscriptionEndsOn !== undefined
                 ? req.body.subscriptionEndsOn
                   ? `Your subscription end date was set to ${req.body.subscriptionEndsOn}. Review your plan details.`
                   : "Your subscription no longer has a scheduled end date. Review your plan details."
@@ -110,8 +113,10 @@ const updateOrganization = asyncHandler(async (req, res) => {
             link: "/org/subscription",
           }),
           notifyPlatformSuperAdmins({
-            title: "Organization subscription updated",
-            message: `${org.name}'s plan or subscription end date was updated.`,
+            title: org.enterprise_upgrade_offer_created ? "Enterprise upgrade offer prepared" : "Organization subscription updated",
+            message: org.enterprise_upgrade_offer_created
+              ? `${org.name} has a custom Enterprise plan offer ready for customer authorization.`
+              : `${org.name}'s plan or subscription end date was updated.`,
             type: "subscription_update",
             link: `/admin/organizations/${org.id}`,
             excludeUserId: req.user.id,

@@ -43,7 +43,8 @@ export type Plan = {
   description: string;
   price: number;
   razorpay_plan_id?: string | null;
-  currency_prices?: Partial<Record<"EUR" | "USD" | "JPY" | "GBP", number | null>>;
+  inr_mapping_price_mismatch?: boolean;
+  currency_prices?: Partial<Record<"INR" | "EUR" | "USD" | "JPY" | "GBP", number | null>>;
   currency_plan_ids?: Partial<Record<"EUR" | "USD" | "JPY" | "GBP", string>>;
   list_price: number | null;
   billing_interval: "month" | "year";

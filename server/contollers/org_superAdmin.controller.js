@@ -46,6 +46,7 @@ import {
   startOrganizationPlanUpgrade,
   verifyOrganizationPlanUpgradePayment,
   abortOrganizationPlanUpgrade,
+  reconcileOrganizationPlanUpgrade,
   verifyOrganizationSubscriptionRenewal,
     verifyOrganizationPaymentMethodUpdate,
     cancelOrganizationScheduledPlanChange,
@@ -619,6 +620,14 @@ const abortMyOrganizationPlanUpgrade = asyncHandler(async (req, res) => {
     sendResponse(res, 200, result, "Plan change checkout cancelled");
 });
 
+const reconcileMyOrganizationPlanUpgrade = asyncHandler(async (req, res) => {
+    const result = await reconcileOrganizationPlanUpgrade({
+        organizationId: req.user.organization_id,
+        renewalId: req.body.renewal_id,
+    });
+    sendResponse(res, 200, result, "Plan upgrade reconciled with Razorpay");
+});
+
 const getMyOrganizationBilling = asyncHandler(async (req, res) => {
     const billing = await getOrganizationBillingService(req.user.organization_id);
     sendResponse(res, 200, billing, "Billing information loaded");
@@ -830,6 +839,7 @@ export {
     startMyOrganizationPlanUpgrade,
     verifyMyOrganizationPlanUpgradePayment,
     abortMyOrganizationPlanUpgrade,
+    reconcileMyOrganizationPlanUpgrade,
     getMyOrganizationBilling,
     updateMyOrganizationPaymentMethod,
     updateMyOrganization,

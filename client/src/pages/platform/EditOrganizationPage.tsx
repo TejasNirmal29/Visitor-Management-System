@@ -72,6 +72,11 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
         : !savedAccessEnd || savedPeriodIsActive),
   );
   const currentPlanPeriodIsActive = savedPeriodIsActive || providerPeriodIsActive;
+  const selectablePlans = currentPlanPeriodIsActive
+    ? activePlans.filter((plan) => plan.id === org.plan_id || (
+        plan.code?.toLowerCase() === "enterprise" && plan.is_public === false
+      ))
+    : activePlans;
   const activePeriodEnd = currentPeriodEnd != null && currentPeriodEnd >= Date.now()
     ? new Date(currentPeriodEnd)
     : savedPeriodIsActive ? savedAccessEnd : null;
@@ -87,8 +92,12 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
     const { slug, ...body } = data;
     void slug;
     try {
-      await updateOrganization({ id: org.id, body }).unwrap();
-      notify.success("Organization updated successfully.");
+      const result = await updateOrganization({ id: org.id, body }).unwrap();
+      notify.success(result.data.enterprise_upgrade_offer_reused
+        ? "This Enterprise quote already has a checkout in progress. The existing offer was kept; no duplicate was created."
+        : result.data.enterprise_upgrade_offer_created
+        ? "Enterprise quote prepared. The organization keeps its current plan until the customer authorizes the upgrade."
+        : "Organization updated successfully.");
       navigate(`/admin/organizations/${org.id}`);
     } catch (error) {
       const response = error as { data?: { message?: string } };
@@ -140,15 +149,15 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
             name="planId"
             label="Plan"
             control={control}
-            disabled={plansLoading || activePlans.length === 0 || currentPlanPeriodIsActive}
-            options={activePlans.map((p) => ({
-              label: `${p.name} · ₹${Number(p.price).toLocaleString()} / organization / ${p.billing_interval} · ${p.no_users != null ? `Up to ${p.no_users}` : "Customized"} users · ${p.no_org_admins != null ? p.no_org_admins : "Customized"} super admins · ${p.no_visitors != null ? `${p.no_visitors.toLocaleString()} visitors/month` : "Unlimited visitors"} · Customized secure storage`,
+            disabled={plansLoading || selectablePlans.length === 0}
+            options={selectablePlans.map((p) => ({
+              label: `${p.name} · ₹${Number(p.currency_prices?.INR ?? p.price).toLocaleString()} / organization / ${p.billing_interval} · ${p.no_users != null ? `Up to ${p.no_users}` : "Customized"} users · ${p.no_org_admins != null ? p.no_org_admins : "Customized"} super admins · ${p.no_visitors != null ? `${p.no_visitors.toLocaleString()} visitors/month` : "Unlimited visitors"} · Customized secure storage`,
               value: p.id,
             }))}
           />
           {currentPlanPeriodIsActive && (
             <p className="-mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 sm:col-span-2">
-              This organization’s current plan is still active{activePeriodEndLabel ? ` through ${activePeriodEndLabel}` : " for its current billing period"}. Plan assignment will be available after it expires. Other organization details can still be edited.
+              This organization’s current plan is still active{activePeriodEndLabel ? ` through ${activePeriodEndLabel}` : " for its current billing period"}. You can prepare a private Enterprise offer now; the current plan and limits remain in place until the customer authorizes the change. Other plan changes wait until the current period ends.
             </p>
           )}
           <div>

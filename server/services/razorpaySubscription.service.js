@@ -85,6 +85,9 @@ export const createRazorpaySubscription = async ({
   startAtEpoch,
   notes = {},
   billingInterval,
+  upfrontAmount,
+  upfrontDescription = "One-time upfront charge",
+  currency = "INR",
   expiresInSeconds = 24 * 60 * 60,
 }) => {
   const now = Math.floor(Date.now() / 1000);
@@ -104,6 +107,9 @@ export const createRazorpaySubscription = async ({
       customer_notify: true,
       expire_by: now + checkoutLifetime,
       ...(startAt ? { start_at: startAt } : {}),
+      ...(Number.isSafeInteger(Number(upfrontAmount)) && Number(upfrontAmount) > 0
+        ? { addons: [{ item: { name: upfrontDescription, amount: Number(upfrontAmount), currency } }] }
+        : {}),
       notes: {
         ...(signupId ? { visitmi_signup_id: signupId } : {}),
         ...notes,
@@ -164,6 +170,9 @@ export const cancelRazorpayScheduledSubscriptionChanges = (subscriptionId) => {
 
 export const fetchRazorpayPayment = (paymentId) =>
   requestRazorpay(`/payments/${encodeURIComponent(paymentId)}`);
+
+export const fetchRazorpayInvoice = (invoiceId) =>
+  requestRazorpay(`/invoices/${encodeURIComponent(invoiceId)}`);
 
 export const fetchRazorpayOrder = (orderId) =>
   requestRazorpay(`/orders/${encodeURIComponent(orderId)}`);

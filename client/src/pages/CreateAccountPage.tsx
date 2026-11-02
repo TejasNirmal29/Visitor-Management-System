@@ -327,9 +327,12 @@ export default function CreateAccountPage() {
 
       const intervalLabel = checkout.billing_interval === "year" ? "year" : "month";
       const recurringPrice = money(checkout.gross_amount, checkout.currency);
+      const recurringBreakdown = checkout.tax_rate_bps
+        ? `Base ${money(checkout.taxable_amount, checkout.currency)} + GST ${checkout.tax_rate_bps / 100}% ${money(checkout.tax_amount, checkout.currency)} = total ${recurringPrice}`
+        : `Base ${money(checkout.taxable_amount, checkout.currency)} · GST not applicable · total ${recurringPrice}`;
       const checkoutDescription = checkout.trial_days > 0
-        ? `${checkout.plan_name} subscription: ${recurringPrice} per ${intervalLabel} incl. applicable GST · no subscription charge today; Razorpay may collect a temporary ₹5 card verification amount and automatically refund it · first charge after ${checkout.trial_days}-day trial`
-        : `${checkout.plan_name} subscription: ${recurringPrice} per ${intervalLabel}${checkout.tax_rate_bps ? ` incl. GST (${checkout.tax_rate_bps / 100}%)` : ""}`;
+        ? `${checkout.plan_name} · ${recurringBreakdown} per ${intervalLabel} · no subscription charge today · recurring billing starts after ${checkout.trial_days}-day trial`
+        : `${checkout.plan_name} · ${recurringBreakdown} per ${intervalLabel} · due today`;
       const modal = new window.Razorpay({
         key: checkout.key_id,
         subscription_id: checkout.subscription_id,
@@ -502,8 +505,8 @@ export default function CreateAccountPage() {
               aria-labelledby="plan-heading"
               className={signupStep === "plan" ? "" : "hidden"}
             >
-              <div className="mb-4 flex flex-col gap-1 sm:mb-5 sm:flex-row sm:items-end sm:justify-between">
-                <div>
+              <div className="mb-4 grid gap-3 sm:mb-5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
+                <div className="min-w-0 sm:max-w-5xl">
                   <h2
                     id="plan-heading"
                     className="text-lg font-semibold text-[#1a1a2e]"
@@ -511,13 +514,13 @@ export default function CreateAccountPage() {
                     Choose a plan
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Choose monthly or annual billing. Annual plans are billed once per year. Listed plan prices are before tax.
+                    Choose monthly or annual billing. Annual plans are billed once per year. Listed base prices exclude GST where applicable; applicable GST is added to the total shown before checkout.
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Plan prices and Razorpay checkout use the selected currency.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-nowrap items-center justify-start gap-2 sm:justify-end">
                   <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
                     Currency
                     <select
@@ -659,6 +662,9 @@ export default function CreateAccountPage() {
                           </span>
                           <span className="text-[11px] text-muted-foreground">
                             / organization / {plan.billing_interval === "year" ? "year" : "month"}
+                          </span>
+                          <span className="w-full text-[10px] text-muted-foreground">
+                            Base price · excludes GST
                           </span>
                           {currency === "INR" && plan.list_price != null &&
                             plan.list_price > plan.price && (
