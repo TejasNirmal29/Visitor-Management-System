@@ -586,7 +586,7 @@ export default function CreateAccountPage() {
               ) : null}
               {!plansLoading && !plansError && hasPaidPlansForInterval && !hasConfiguredCurrencyPlans && (
                 <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                  Paid {currency} plans are not configured for this billing interval yet. Choose another currency or contact Iravya.
+                  {currency} billing is coming soon. Choose another currency for now.
                 </div>
               )}
               {visiblePlans.length > 0 && (
@@ -738,7 +738,7 @@ export default function CreateAccountPage() {
               )}
               {!plansLoading && !plansError && plans.length > 0 && !hasPaidPlansForInterval && visiblePlans.length === 0 && (
                 <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                  No {currency} plans are configured for this billing interval yet. Choose another currency or contact Iravya.
+                  {currency} billing is coming soon. Choose another currency for now.
                 </div>
               )}
             </section>
