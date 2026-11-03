@@ -535,6 +535,17 @@ export const updateEnterpriseQuoteRequestValidator = [
     .withMessage("Choose a valid Enterprise quote status"),
 ];
 
+export const createEnterpriseOfferValidator = [
+  body("organization_id").isUUID().withMessage("Choose a valid organization"),
+  ...addPlanValidator,
+];
+
+export const updateEnterpriseOfferStatusValidator = [
+  param("id").isUUID().withMessage("Invalid Enterprise offer id"),
+  body("status").isIn(["draft", "quoted", "closed", "cancelled"])
+    .withMessage("Choose a valid Enterprise offer status"),
+];
+
 export const editPlanValidator = [
   param("id")
     .isUUID()

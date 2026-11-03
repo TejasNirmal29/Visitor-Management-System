@@ -163,6 +163,34 @@ export type EnterpriseQuoteRequestsResult = {
   };
 };
 
+export type EnterpriseOfferStatus = "draft" | "quoted" | "converted" | "closed" | "cancelled";
+export type EnterpriseOfferListItem = {
+  id: string;
+  organization_id: string;
+  organization_name: string;
+  plan_id: string;
+  plan_name: string;
+  plan_price: number | string;
+  billing_interval: "month" | "year";
+  status: EnterpriseOfferStatus;
+  created_at: string;
+  updated_at: string;
+};
+export type EnterpriseOffersResult = {
+  offers: EnterpriseOfferListItem[];
+  pagination: PlansPagination;
+};
+export type EnterpriseOfferDetail = {
+  id: string;
+  organization_id: string;
+  organization_name: string;
+  plan_id: string;
+  status: EnterpriseOfferStatus;
+  created_at: string;
+  updated_at: string;
+  plan: ApiPlan;
+};
+
 export type ApiOrganizationUsageBucket = {
   used: number;
   limit: number | null;
@@ -965,6 +993,41 @@ export const platformApi = api.injectEndpoints({
       invalidatesTags: ["Plans"],
     }),
 
+    getEnterpriseOffers: builder.query<EnterpriseOffersResult, { page?: number; limit?: number; search?: string }>({
+      query: ({ page = 1, limit = 10, search = "" }) => ({
+        url: "/api/v1/super-admin/enterprise-offers",
+        params: { page, limit, ...(search.trim() ? { search: search.trim() } : {}) },
+      }),
+      transformResponse: (response: { data: EnterpriseOffersResult }) => response.data,
+      providesTags: ["Plans", "Organizations"],
+      extraOptions: { skipToast: true },
+    }),
+
+    getEnterpriseOffer: builder.query<EnterpriseOfferDetail, string>({
+      query: (id) => ({ url: `/api/v1/super-admin/enterprise-offers/${id}` }),
+      transformResponse: (response: { data: EnterpriseOfferDetail }) => response.data,
+      providesTags: (_result, _error, id) => [{ type: "Plans", id }],
+      extraOptions: { skipToast: true },
+    }),
+
+    createEnterpriseOffer: builder.mutation<EnterpriseOfferDetail, CreatePlanBody & { organization_id: string }>({
+      query: (body) => ({ url: "/api/v1/super-admin/enterprise-offers", method: "POST", body }),
+      transformResponse: (response: { data: EnterpriseOfferDetail }) => response.data,
+      invalidatesTags: ["Plans", "Organizations"],
+    }),
+
+    editEnterpriseOffer: builder.mutation<EnterpriseOfferDetail, { id: string; body: UpdatePlanBody }>({
+      query: ({ id, body }) => ({ url: `/api/v1/super-admin/enterprise-offers/${id}`, method: "PUT", body }),
+      transformResponse: (response: { data: EnterpriseOfferDetail }) => response.data,
+      invalidatesTags: (_result, _error, { id }) => [{ type: "Plans", id }, "Plans", "Organizations"],
+    }),
+
+    updateEnterpriseOfferStatus: builder.mutation<Pick<EnterpriseOfferDetail, "id" | "status">, { id: string; status: Exclude<EnterpriseOfferStatus, "converted"> }>({
+      query: ({ id, status }) => ({ url: `/api/v1/super-admin/enterprise-offers/${id}/status`, method: "PATCH", body: { status } }),
+      transformResponse: (response: { data: Pick<EnterpriseOfferDetail, "id" | "status"> }) => response.data,
+      invalidatesTags: ["Plans", "Organizations"],
+    }),
+
     createOrganization: builder.mutation<
       CreateOrganizationResponse,
       CreateOrganizationFormValues
@@ -1256,6 +1319,11 @@ export const {
   useUpdatePlanMutation,
   useGetEnterpriseQuotesQuery,
   useUpdateEnterpriseQuoteStatusMutation,
+  useGetEnterpriseOffersQuery,
+  useGetEnterpriseOfferQuery,
+  useCreateEnterpriseOfferMutation,
+  useEditEnterpriseOfferMutation,
+  useUpdateEnterpriseOfferStatusMutation,
   useCreateOrganizationMutation,
   useGetOrganizationByIdQuery,
   useGetMyOrganizationQuery,

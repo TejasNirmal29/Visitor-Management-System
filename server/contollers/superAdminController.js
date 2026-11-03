@@ -20,7 +20,12 @@ import { addOrganizationService,
     getAllSuperAdminsService,
     getSuperAdminByIdService,
     getPlatformOverviewService,
-    deleteOrgAdminService
+    deleteOrgAdminService,
+    createEnterpriseOfferService,
+    listEnterpriseOffersService,
+    getEnterpriseOfferByIdService,
+    setEnterpriseOfferStatusService,
+    editEnterpriseOfferPlanService
  } from "../services/superAdmin.service.js";
 import { log } from "console";
 import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
@@ -400,6 +405,54 @@ const updateEnterpriseQuoteStatus = asyncHandler(async (req, res) => {
   sendResponse(res, 200, request, "Enterprise quote request updated");
 });
 
+const listEnterpriseOffers = asyncHandler(async (req, res) => {
+  const result = await listEnterpriseOffersService({
+    page: req.query.page,
+    limit: req.query.limit,
+    search: req.query.search,
+  });
+  sendResponse(res, 200, result, "Enterprise offers loaded");
+});
+
+const getEnterpriseOffer = asyncHandler(async (req, res) => {
+  const offer = await getEnterpriseOfferByIdService(req.params.id);
+  sendResponse(res, 200, offer, "Enterprise offer loaded");
+});
+
+const createEnterpriseOffer = asyncHandler(async (req, res) => {
+  const { organization_id, ...planData } = req.body;
+  const offer = await createEnterpriseOfferService(organization_id, planData);
+  sendResponse(res, 201, offer, "Enterprise offer created as draft");
+});
+
+const editEnterpriseOfferPlan = asyncHandler(async (req, res) => {
+  const offer = await editEnterpriseOfferPlanService(req.params.id, req.body);
+  if (offer.status === "quoted") {
+    await notifyOrganizationAdmins({
+      organizationId: offer.organization_id,
+      title: "Enterprise offer updated",
+      message: "Your quoted Enterprise package has been updated. Review it in Billing.",
+      type: "subscription_update",
+      link: "/org/subscription",
+    }).catch(() => {});
+  }
+  sendResponse(res, 200, offer, "Enterprise offer updated");
+});
+
+const setEnterpriseOfferStatus = asyncHandler(async (req, res) => {
+  const offer = await setEnterpriseOfferStatusService(req.params.id, req.body.status);
+  if (offer.status === "quoted") {
+    await notifyOrganizationAdmins({
+      organizationId: offer.organization_id,
+      title: "Enterprise offer ready",
+      message: "Your negotiated Enterprise offer is ready. Review it in Billing to choose when to upgrade.",
+      type: "subscription_update",
+      link: "/org/subscription",
+    }).catch(() => {});
+  }
+  sendResponse(res, 200, offer, "Enterprise offer status updated");
+});
+
 const getOrganization = asyncHandler(async (req, res) => {
     const {id} = req.params
 
@@ -442,6 +495,11 @@ export{
     getAllPlans,
     getEnterpriseQuotes,
     updateEnterpriseQuoteStatus,
+    listEnterpriseOffers,
+    getEnterpriseOffer,
+    createEnterpriseOffer,
+    editEnterpriseOfferPlan,
+    setEnterpriseOfferStatus,
     getPlan,
     editPlan,
     updateOrganization,
