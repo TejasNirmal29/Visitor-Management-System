@@ -72,11 +72,11 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
         : !savedAccessEnd || savedPeriodIsActive),
   );
   const currentPlanPeriodIsActive = savedPeriodIsActive || providerPeriodIsActive;
-  const selectablePlans = currentPlanPeriodIsActive
-    ? activePlans.filter((plan) => plan.id === org.plan_id || (
-        plan.code?.toLowerCase() === "enterprise" && plan.is_public === false
-      ))
-    : activePlans;
+  const selectablePlans = activePlans.filter((plan) => {
+    if (plan.id === org.plan_id) return true;
+    if (plan.code?.toLowerCase() === "enterprise" && plan.is_public === false) return false;
+    return !currentPlanPeriodIsActive;
+  });
   const activePeriodEnd = currentPeriodEnd != null && currentPeriodEnd >= Date.now()
     ? new Date(currentPeriodEnd)
     : savedPeriodIsActive ? savedAccessEnd : null;
@@ -157,7 +157,7 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
           />
           {currentPlanPeriodIsActive && (
             <p className="-mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 sm:col-span-2">
-              This organization’s current plan is still active{activePeriodEndLabel ? ` through ${activePeriodEndLabel}` : " for its current billing period"}. You can prepare a private Enterprise offer now; the current plan and limits remain in place until the customer authorizes the change. Other plan changes wait until the current period ends.
+              This organization’s current plan is still active{activePeriodEndLabel ? ` through ${activePeriodEndLabel}` : " for its current billing period"}. Create organization-specific Enterprise offers from Plans. The assigned plan and limits remain in place until the customer accepts the quoted offer.
             </p>
           )}
           <div>

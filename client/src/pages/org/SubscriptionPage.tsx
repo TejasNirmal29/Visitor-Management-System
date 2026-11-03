@@ -446,7 +446,7 @@ export default function SubscriptionPage({
     const isTrialBusinessUpgrade = Boolean(
       planId !== billing?.enterprise_upgrade_offer?.plan_id && authenticatedTrialStartAt && mode === "now",
     );
-    const immediateChargeLabel = isTrialBusinessUpgrade ? "full first Business interval charge" : "pro-rated charge";
+    const immediateChargeLabel = isTrialBusinessUpgrade ? "pro-rated Business charge" : "pro-rated charge";
     const checkoutPrice = planId === billing?.enterprise_upgrade_offer?.plan_id
       ? subscriptionTaxBreakdown(
           billing.enterprise_upgrade_offer.plan_price,
@@ -641,7 +641,7 @@ export default function SubscriptionPage({
           : "Mandate authorization may apply";
         const upfrontDetails = change.mode === "now"
           ? change.proration_amount > 0
-            ? ` · ${formatUpgradeCheckoutDescription(change.plan_name, change.proration_amount, checkoutCurrency, checkoutPrice?.taxRateBps ?? 0)} today · ${isTrialBusinessUpgrade ? "first Business interval paid now" : "pro-rated charge"} · recurring ${recurringDescription} from ${renewalDate} · ${mandateVerificationDescription}`
+            ? ` · ${formatUpgradeCheckoutDescription(change.plan_name, change.proration_amount, checkoutCurrency, checkoutPrice?.taxRateBps ?? 0)} today · ${isTrialBusinessUpgrade ? "pro-rated Business charge" : "pro-rated charge"} · recurring ${recurringDescription} from ${renewalDate} · ${mandateVerificationDescription}`
             : ` · recurring ${recurringDescription} from ${renewalDate}; no prorated charge today · ${mandateVerificationDescription}`
           : ` · starts ${renewalDate}; recurring ${recurringDescription}; no plan fee today · ${mandateVerificationDescription}`;
         openSubscriptionAuthorization(change.subscription_id, upfrontDetails);
@@ -900,8 +900,17 @@ export default function SubscriptionPage({
         const scale = subscriptionCurrency === "JPY" ? 1 : 100;
         const secondsPerDay = 24 * 60 * 60;
         const cycleDays = selectedUpgradePlan.billing_interval === "year" ? 365 : 30;
-        const totalMinor = Math.round(selectedUpgradePrice.grossAmount * scale);
-        const baseMinor = Math.round(selectedUpgradePrice.taxableAmount * scale);
+        const trialStartedAt = Number(billing?.subscription?.activated_at ?? 0);
+        const remainingDays = trialStartedAt > 0
+          ? Math.max(0, Math.min(
+              cycleDays,
+              Math.ceil((authenticatedTrialStartAt - trialStartedAt) / secondsPerDay) -
+                Math.max(0, Math.floor((Math.floor(Date.now() / 1000) - trialStartedAt) / secondsPerDay)),
+            ))
+          : Math.ceil(Math.max(0, authenticatedTrialStartAt - Math.floor(Date.now() / 1000)) / secondsPerDay);
+        const chargeFraction = remainingDays / cycleDays;
+        const totalMinor = Math.round(selectedUpgradePrice.grossAmount * chargeFraction * scale);
+        const baseMinor = Math.round(selectedUpgradePrice.taxableAmount * chargeFraction * scale);
         return {
           baseMinor,
           taxMinor: totalMinor - baseMinor,
@@ -909,7 +918,8 @@ export default function SubscriptionPage({
           taxRateBps: selectedUpgradePrice.taxRateBps,
           recurringAmount: selectedUpgradePrice.grossAmount,
           currency: subscriptionCurrency,
-          startsAt: Math.floor(Date.now() / 1000) + cycleDays * secondsPerDay,
+          remainingDays,
+          startsAt: authenticatedTrialStartAt,
         };
       })()
     : null;
@@ -1556,7 +1566,7 @@ export default function SubscriptionPage({
                                 <input type="radio" name="upgrade-mode" value="now" checked={upgradeMode === "now"} onChange={() => setUpgradeMode("now")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />
                                 <span>
                                   <span className="block text-sm font-semibold text-gray-900">Upgrade now</span>
-                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">{authenticatedTrialStartAt ? "Your Basic usage before upgrading stays free. Business limits start after authorization; the full first Business billing interval is charged now, and recurring billing starts after that interval." : "When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required."}</span>
+                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">{authenticatedTrialStartAt ? "Your Basic trial stays free. Business limits start after authorization; today’s prorated charge covers the remaining trial days, and regular Business billing starts when the trial ends." : "When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required."}</span>
                                 </span>
                               </label>
                               <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:border-slate-300 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
@@ -1567,7 +1577,7 @@ export default function SubscriptionPage({
                                 </span>
                               </label>
                             </fieldset>
-                            {!selectedUpgradeIntervalMatches && upgradeMode === "now" && <p className="text-xs leading-4 text-amber-800">{authenticatedTrialStartAt ? `The full first ${selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} Business interval is charged now. Recurring billing starts after that interval.` : `Your new ${selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} recurring cycle begins at renewal. The amount due now is prorated using the new plan’s billing interval.`}</p>}
+                            {!selectedUpgradeIntervalMatches && upgradeMode === "now" && <p className="text-xs leading-4 text-amber-800">{authenticatedTrialStartAt ? "The prorated charge covers the remaining Basic trial days. Regular billing starts when the trial ends." : `Your new ${selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} recurring cycle begins at renewal. The amount due now is prorated using the new plan’s billing interval.`}</p>}
                             {upgradeMode === "now" && trialUpgradeQuote && (
                               <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-950">
                                 <p className="font-semibold">Business charge today</p>
@@ -1576,11 +1586,11 @@ export default function SubscriptionPage({
                                   {trialUpgradeQuote.taxRateBps > 0 && <div className="flex justify-between gap-3"><dt>{trialUpgradeQuote.currency === "INR" ? `GST (${trialUpgradeQuote.taxRateBps / 100}%)` : `Tax (${trialUpgradeQuote.taxRateBps / 100}%)`}</dt><dd className="font-medium">{formatBillingAmount(trialUpgradeQuote.taxMinor, trialUpgradeQuote.currency)}</dd></div>}
                                   <div className="flex justify-between gap-3 border-t border-amber-200 pt-1.5"><dt className="font-semibold">Total due now</dt><dd className="font-semibold">{formatBillingAmount(trialUpgradeQuote.totalMinor, trialUpgradeQuote.currency)}</dd></div>
                                 </dl>
-                                <p className="mt-2">Your Basic trial days remain free. The full first Business interval is charged now; recurring billing of {formatSubscriptionAmount(trialUpgradeQuote.recurringAmount, trialUpgradeQuote.currency)} per {selectedUpgradePlan.billing_interval} starts {formatInvoiceDate(trialUpgradeQuote.startsAt)}.</p>
+                                <p className="mt-2">Your Basic trial days remain free. Today’s prorated Business charge covers the remaining {trialUpgradeQuote.remainingDays} Basic trial days. Regular {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} billing of {formatSubscriptionAmount(trialUpgradeQuote.recurringAmount, trialUpgradeQuote.currency)} starts when the trial ends on {formatInvoiceDate(trialUpgradeQuote.startsAt)}.</p>
                               </div>
                             )}
                             {upgradeMode === "now" && selectedUpgradeIntervalMatches && (
-                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">{authenticatedTrialStartAt ? "One Razorpay checkout collects the full first Business interval and authorizes recurring billing. Business limits take effect after authorization; recurring Business charges begin after the paid interval. Any mandate verification amount is shown separately by Razorpay." : "A successful update uses your existing card mandate without another ₹5 authorization checkout. If Razorpay rejects an in-place update, your current plan stays active."}</p>
+                              <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">{authenticatedTrialStartAt ? "One Razorpay checkout collects the prorated amount for the remaining Basic trial days and authorizes recurring billing. Business limits take effect after authorization; regular billing at your selected interval begins when the trial ends. Any mandate verification amount is shown separately by Razorpay." : "A successful update uses your existing card mandate without another ₹5 authorization checkout. If Razorpay rejects an in-place update, your current plan stays active."}</p>
                             )}
                             {upgradeMode === "renewal" && (
                               <p className="rounded-md bg-slate-50 px-3 py-2 text-xs leading-4 text-gray-700">No Business plan charge is collected today. {subscriptionCurrency === "INR" ? "Razorpay may collect a temporary ₹5 mandate-verification amount and automatically refund it." : "Razorpay may collect a temporary mandate-verification amount and refund it."} The {selectedUpgradePlan.billing_interval === "year" ? "annual" : "monthly"} Business charge of {selectedUpgradePrice ? formatSubscriptionAmount(selectedUpgradePrice.grossAmount, subscriptionCurrency) : "the displayed recurring total"} begins on {authenticatedTrialStartAt ? formatInvoiceDate(authenticatedTrialStartAt) : compactSubscriptionEndDate ?? "your renewal date"}.</p>

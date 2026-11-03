@@ -71,16 +71,15 @@ test("Basic trial to Business charges one full Business interval regardless of B
   }), 294882);
 });
 
-test("a trial upgrade to annual Business charges one full annual interval", () => {
+test("a trial upgrade to annual Business prorates the remaining Basic trial days", () => {
   const businessAnnual = calculateSubscriptionTax({ baseAmount: 24999, currency: "INR", country: "IN" });
   assert.equal(businessAnnual.grossAmount, 29498.82);
   assert.equal(calculateUpgradeProration({
-    sourceGrossAmount: 1178.82,
+    sourceGrossAmount: 0,
     targetGrossAmount: businessAnnual.grossAmount,
     remainingFraction: 30 / 365,
     currency: "INR",
-    isTrial: true,
-  }), 2949882);
+  }), Math.round(businessAnnual.grossAmount * (30 / 365) * 100));
 });
 
 test("paid Basic ₹999 to Business ₹2,499 prorates the GST-inclusive price difference", () => {

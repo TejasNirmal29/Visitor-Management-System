@@ -624,6 +624,7 @@ const getAllPlansService = async ({
       ON o.plan_id = p.id
     WHERE
       (${searchPattern}::text IS NULL OR p.name ILIKE ${searchPattern})
+      AND NOT EXISTS (SELECT 1 FROM "EnterpriseOffers" offer WHERE offer.plan_id = p.id AND offer.status <> 'converted')
       AND (
         ${is_active}::boolean IS NULL
         OR COALESCE(p.is_active, true) = ${is_active}
@@ -639,6 +640,7 @@ const getAllPlansService = async ({
     FROM "Plans" p
     WHERE
       (${searchPattern}::text IS NULL OR p.name ILIKE ${searchPattern})
+      AND NOT EXISTS (SELECT 1 FROM "EnterpriseOffers" offer WHERE offer.plan_id = p.id AND offer.status <> 'converted')
       AND (
         ${is_active}::boolean IS NULL
         OR COALESCE(p.is_active, true) = ${is_active}
@@ -845,6 +847,226 @@ const getPlanByIdService = async (id) => {
   return plan;
 };
 
+const createEnterpriseOfferService = async (organizationId, planData) => {
+  const [organization] = await sql`
+    SELECT organization.id, organization.name, lower(current_plan.type) AS plan_type
+    FROM "Organizations" organization
+    JOIN "Plans" current_plan ON current_plan.id = organization.plan_id
+    WHERE organization.id = ${organizationId}::uuid
+  `;
+  if (!organization) throw new ApiError(404, "Organization not found");
+  if (!["basic", "business"].includes(organization.plan_type)) {
+    throw new ApiError(409, "Enterprise offers can only be created for organizations on Basic or Business.");
+  }
+  const [existingOffer] = await sql`
+    SELECT id FROM "EnterpriseOffers"
+    WHERE organization_id = ${organizationId}::uuid AND status IN ('draft', 'quoted')
+    LIMIT 1
+  `;
+  if (existingOffer) throw new ApiError(409, "This organization already has an open Enterprise offer. Edit or close it before creating another.");
+
+  const plan = await addPlanService({
+    ...planData,
+    type: "enterprise",
+    is_public: false,
+    trial_days: 0,
+  });
+  try {
+    const [offer] = await sql`
+      INSERT INTO "EnterpriseOffers" (organization_id, plan_id, status)
+      VALUES (${organizationId}::uuid, ${plan.id}::uuid, 'draft')
+      RETURNING id, organization_id, plan_id, status, created_at, updated_at
+    `;
+    return { ...offer, organization_name: organization.name, plan };
+  } catch (error) {
+    if (error?.code === "23505") throw new ApiError(409, "This organization already has an open Enterprise offer.");
+    throw error;
+  }
+};
+
+const getEnterpriseOfferByIdService = async (id) => {
+  const [offer] = await sql`
+    SELECT offer.id, offer.organization_id, offer.plan_id, offer.status,
+           offer.created_at, offer.updated_at, organization.name AS organization_name
+    FROM "EnterpriseOffers" offer
+    JOIN "Organizations" organization ON organization.id = offer.organization_id
+    WHERE offer.id = ${id}::uuid
+  `;
+  if (!offer) throw new ApiError(404, "Enterprise offer not found");
+  return { ...offer, plan: await getPlanByIdService(offer.plan_id) };
+};
+
+const listEnterpriseOffersService = async ({ page = 1, limit = 10, search = "" } = {}) => {
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 10, 100));
+  const trimmedSearch = String(search ?? "").trim();
+  const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
+  const offers = await sql`
+    SELECT offer.id, offer.organization_id, organization.name AS organization_name,
+           offer.plan_id, plan.name AS plan_name, plan.price AS plan_price,
+           plan.billing_interval, offer.status, offer.created_at, offer.updated_at
+    FROM "EnterpriseOffers" offer
+    JOIN "Organizations" organization ON organization.id = offer.organization_id
+    JOIN "Plans" plan ON plan.id = offer.plan_id
+    WHERE ${searchPattern}::text IS NULL OR organization.name ILIKE ${searchPattern}
+      OR plan.name ILIKE ${searchPattern} OR offer.status ILIKE ${searchPattern}
+    ORDER BY offer.updated_at DESC, offer.created_at DESC
+    LIMIT ${safeLimit} OFFSET ${(safePage - 1) * safeLimit}
+  `;
+  const [{ total }] = await sql`
+    SELECT COUNT(*)::int AS total
+    FROM "EnterpriseOffers" offer
+    JOIN "Organizations" organization ON organization.id = offer.organization_id
+    JOIN "Plans" plan ON plan.id = offer.plan_id
+    WHERE ${searchPattern}::text IS NULL OR organization.name ILIKE ${searchPattern}
+      OR plan.name ILIKE ${searchPattern} OR offer.status ILIKE ${searchPattern}
+  `;
+  return {
+    offers,
+    pagination: { page: safePage, limit: safeLimit, total, total_pages: Math.max(1, Math.ceil(total / safeLimit)) },
+  };
+};
+
+const setEnterpriseOfferStatusService = async (id, status) => {
+  if (!["draft", "quoted", "closed", "cancelled"].includes(status)) {
+    throw new ApiError(400, "Choose draft, quoted, closed, or cancelled for the offer status.");
+  }
+  const [offer] = await sql`
+    SELECT offer.id, offer.organization_id, offer.plan_id, offer.status AS current_status,
+           lower(current_plan.type) AS current_plan_type
+    FROM "EnterpriseOffers" offer
+    JOIN "Organizations" organization ON organization.id = offer.organization_id
+    JOIN "Plans" current_plan ON current_plan.id = organization.plan_id
+    WHERE offer.id = ${id}::uuid
+  `;
+  if (!offer) throw new ApiError(404, "Enterprise offer not found");
+  if (offer.current_status === "converted") throw new ApiError(409, "This Enterprise offer has already been accepted by the organization.");
+  const [checkout] = await sql`
+    SELECT id, status FROM "PendingOrganizationSubscriptionRenewals"
+    WHERE enterprise_offer_id = ${id}::uuid AND status IN ('pending', 'completed')
+    ORDER BY created_at DESC LIMIT 1
+  `;
+  if (checkout?.status === "pending") throw new ApiError(409, "The organization has started checkout. Wait for it to finish before changing this offer.");
+  if (checkout?.status === "completed") throw new ApiError(409, "This Enterprise offer has already been accepted by the organization.");
+
+  let quotedRenewal = null;
+  if (status === "quoted") {
+    const [existingPlanChange] = await sql`
+      SELECT id, status FROM "PendingOrganizationSubscriptionRenewals"
+      WHERE organization_id = ${offer.organization_id}::uuid
+        AND (status = 'pending' OR (status = 'completed' AND start_at > now()
+          AND plan_id <> (SELECT plan_id FROM "Organizations" WHERE id = ${offer.organization_id}::uuid)))
+      ORDER BY created_at DESC LIMIT 1
+    `;
+    if (existingPlanChange) {
+      throw new ApiError(409, "This organization already has a plan change or checkout in progress. Resolve it before quoting another Enterprise offer.");
+    }
+    if (!["basic", "business"].includes(offer.current_plan_type)) {
+      throw new ApiError(409, "The organization must be on Basic or Business to receive an Enterprise offer.");
+    }
+    const [source] = await sql`
+      SELECT subscription.razorpay_subscription_id, subscription.currency,
+             COALESCE(subscription.current_end, subscription.start_at, organization.subscription_ends_on::timestamptz) AS effective_at
+      FROM "Organizations" organization
+      JOIN "OrganizationSubscriptions" subscription
+        ON subscription.organization_id = organization.id AND subscription.plan_id = organization.plan_id
+      WHERE organization.id = ${offer.organization_id}::uuid
+        AND subscription.status IN ('authenticated', 'active')
+        AND (subscription.current_end > now() OR
+             (subscription.current_end IS NULL AND
+              (subscription.start_at > now() OR organization.subscription_ends_on >= CURRENT_DATE)))
+      ORDER BY subscription.created_at DESC LIMIT 1
+    `;
+    if (!source?.razorpay_subscription_id || !source.effective_at || new Date(source.effective_at).getTime() <= Date.now()) {
+      throw new ApiError(409, "The organization needs an active Basic or Business subscription before this offer can be quoted.");
+    }
+    const currency = String(source.currency ?? "INR").toUpperCase();
+    const [targetPlan] = await sql`
+      SELECT plan.id, plan.is_public, plan.is_active,
+             COALESCE(mapping.razorpay_plan_id, plan.razorpay_plan_id) AS razorpay_plan_id
+      FROM "Plans" plan
+      LEFT JOIN "RazorpayPlanCurrencyMappings" mapping
+        ON mapping.plan_id = plan.id AND mapping.currency = ${currency}
+      WHERE plan.id = ${offer.plan_id}::uuid AND lower(plan.type) = 'enterprise'
+    `;
+    if (!targetPlan || targetPlan.is_public || !targetPlan.is_active || !targetPlan.razorpay_plan_id) {
+      throw new ApiError(409, `The Enterprise offer has no active Razorpay plan configured for ${currency}.`);
+    }
+    quotedRenewal = {
+      sourceSubscriptionId: source.razorpay_subscription_id,
+      effectiveAt: new Date(source.effective_at),
+      currency,
+    };
+  }
+
+  return sql.begin(async (tx) => {
+    if (status === "quoted") {
+      await tx`
+        UPDATE "PendingOrganizationSubscriptionRenewals"
+        SET status = 'cancelled', updated_at = now()
+        WHERE organization_id = ${offer.organization_id}::uuid AND status = 'offered'
+      `;
+      await tx`
+        INSERT INTO "PendingOrganizationSubscriptionRenewals" (
+          organization_id, source_subscription_id, plan_id, quantity, start_at,
+          currency, status, expires_at, enterprise_offer_id
+        ) VALUES (
+          ${offer.organization_id}::uuid, ${quotedRenewal.sourceSubscriptionId},
+          ${offer.plan_id}::uuid, 1, ${quotedRenewal.effectiveAt}, ${quotedRenewal.currency},
+          'offered', 'infinity'::timestamptz, ${id}::uuid
+        )
+      `;
+    } else {
+      await tx`
+        UPDATE "PendingOrganizationSubscriptionRenewals"
+        SET status = 'cancelled', updated_at = now()
+        WHERE enterprise_offer_id = ${id}::uuid AND status = 'offered'
+      `;
+    }
+    const [updated] = await tx`
+      UPDATE "EnterpriseOffers" SET status = ${status}, updated_at = now()
+      WHERE id = ${id}::uuid
+      RETURNING id, organization_id, plan_id, status, created_at, updated_at
+    `;
+    return updated;
+  });
+};
+
+const editEnterpriseOfferPlanService = async (id, planData) => {
+  const [offer] = await sql`
+    SELECT id, plan_id, status FROM "EnterpriseOffers" WHERE id = ${id}::uuid
+  `;
+  if (!offer) throw new ApiError(404, "Enterprise offer not found");
+  if (["converted", "cancelled", "closed"].includes(offer.status)) {
+    throw new ApiError(409, "Only an open Enterprise offer can be edited.");
+  }
+  if (offer.status === "quoted") {
+    const [quotedCurrency] = await sql`
+      SELECT currency FROM "PendingOrganizationSubscriptionRenewals"
+      WHERE enterprise_offer_id = ${id}::uuid AND status = 'offered'
+      ORDER BY created_at DESC LIMIT 1
+    `;
+    const currency = String(quotedCurrency?.currency ?? "INR").toUpperCase();
+    const currencyPrice = currency === "INR" ? planData.price : planData.currency_prices?.[currency];
+    if (currencyPrice == null || currencyPrice === "") {
+      throw new ApiError(409, `This offer must retain a ${currency} price for the organization's current subscription currency.`);
+    }
+  }
+  const [checkout] = await sql`
+    SELECT id FROM "PendingOrganizationSubscriptionRenewals"
+    WHERE enterprise_offer_id = ${id}::uuid AND status = 'pending'
+    LIMIT 1
+  `;
+  if (checkout) throw new ApiError(409, "The organization has started checkout. Wait for it to finish before editing this offer.");
+  const plan = await editPlanService({
+    ...planData,
+    type: "enterprise",
+    is_public: false,
+    trial_days: 0,
+  }, offer.plan_id);
+  return { ...(await getEnterpriseOfferByIdService(id)), plan };
+};
+
 // const getOrganizationByIdService = async (id) => {
 //   const [organization] = await sql`
 //     SELECT
@@ -892,8 +1114,6 @@ const updateOrganizationService = async (data, id) => {
   } = data;
 
   const updateData = {};
-  let enterpriseUpgradeOfferCreated = false;
-  let enterpriseUpgradeOfferReused = false;
 
   if (name !== undefined) updateData.name = name;
   if (phone !== undefined) updateData.phone = phone;
@@ -954,58 +1174,10 @@ const updateOrganizationService = async (data, id) => {
     `;
     if (!activePlan) throw new ApiError(400, "Select an active subscription plan");
 
-    const isEnterpriseUpgradeOffer = changesPlan &&
-      (currentOrganization.has_unexpired_manual_period || currentOrganization.has_current_provider_period) &&
-      String(activePlan.type).toLowerCase() === "enterprise" &&
-      activePlan.is_public === false &&
-      Boolean(currentOrganization.active_subscription_id);
-
-    if (isEnterpriseUpgradeOffer) {
-      const effectiveAt = currentOrganization.active_subscription_current_end ??
-        currentOrganization.active_subscription_start_at ??
-        (currentOrganization.subscription_ends_on ? new Date(currentOrganization.subscription_ends_on) : null);
-      if (!effectiveAt || new Date(effectiveAt).getTime() <= Date.now()) {
-        throw new ApiError(409, "The current subscription renewal date is unavailable. Refresh the subscription before preparing an Enterprise offer.");
-      }
-      const [existingChange] = await sql`
-        SELECT id, plan_id, status FROM "PendingOrganizationSubscriptionRenewals"
-        WHERE organization_id = ${id}
-          AND source_subscription_id = ${currentOrganization.active_subscription_id}
-          AND status IN ('pending', 'completed')
-          AND start_at > now()
-        ORDER BY created_at DESC LIMIT 1
-      `;
-      if (existingChange) {
-        if (String(existingChange.plan_id) === String(planId)) {
-          // Editing the organization to the same Enterprise target should be
-          // idempotent. Reuse its existing offer/checkout instead of treating
-          // the administrator's repeat save as a conflicting second change.
-          delete updateData.plan_id;
-          enterpriseUpgradeOfferCreated = true;
-          enterpriseUpgradeOfferReused = true;
-        } else {
-          throw new ApiError(409, "This subscription already has a future billing change in progress. Cancel or complete that change before preparing a different Enterprise offer.");
-        }
-      } else {
-        await sql`
-          UPDATE "PendingOrganizationSubscriptionRenewals"
-          SET status = 'expired', updated_at = now()
-          WHERE organization_id = ${id} AND status = 'offered'
-        `;
-        await sql`
-          INSERT INTO "PendingOrganizationSubscriptionRenewals" (
-            organization_id, source_subscription_id, plan_id, quantity, start_at,
-            currency, status, expires_at
-          ) VALUES (
-            ${id}, ${currentOrganization.active_subscription_id}, ${planId}, 1,
-            ${effectiveAt}, ${currentOrganization.active_subscription_currency ?? "INR"},
-            'offered', 'infinity'::timestamptz
-          )
-        `;
-        delete updateData.plan_id;
-        enterpriseUpgradeOfferCreated = true;
-      }
-    } else if (changesPlan && (currentOrganization.has_unexpired_manual_period || currentOrganization.has_current_provider_period)) {
+    if (changesPlan && String(activePlan.type).toLowerCase() === "enterprise" && activePlan.is_public === false) {
+      throw new ApiError(409, "Create a separate Enterprise offer from the organization page instead of changing its assigned plan.");
+    }
+    if (changesPlan && (currentOrganization.has_unexpired_manual_period || currentOrganization.has_current_provider_period)) {
       const currentEnd = currentOrganization.subscription_ends_on
         ? String(currentOrganization.subscription_ends_on).slice(0, 10)
         : null;
@@ -1030,13 +1202,7 @@ const updateOrganizationService = async (data, id) => {
     throw new ApiError(404, "Organization not found");
   }
 
-  return enterpriseUpgradeOfferCreated
-    ? {
-        ...organization,
-        enterprise_upgrade_offer_created: true,
-        enterprise_upgrade_offer_reused: enterpriseUpgradeOfferReused,
-      }
-    : organization;
+  return organization;
 };
 
 const updateSuperAdminService = async (data, id, actor) => {
@@ -1711,6 +1877,11 @@ export const getPlatformOverviewService = async () => {
 export{
   addOrganizationService,
   addPlanService,
+  createEnterpriseOfferService,
+  listEnterpriseOffersService,
+  getEnterpriseOfferByIdService,
+  setEnterpriseOfferStatusService,
+  editEnterpriseOfferPlanService,
   getAllPlansService,
   getPlanByIdService,
   editPlanService,

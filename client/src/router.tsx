@@ -44,6 +44,7 @@ const OrganizationDetailPage = lazy(
 const PlansPage = lazy(() => import("@/pages/platform/PlansPage"));
 const CreatePlanPage = lazy(() => import("@/pages/platform/CreatePlanPage"));
 const EditPlanPage = lazy(() => import("@/pages/platform/EditPlanPage"));
+const EnterpriseOfferFormPage = lazy(() => import("@/pages/platform/EnterpriseOfferFormPage"));
 const OverviewPage = lazy(() => import("@/pages/platform/OverviewPage"));
 const AdminsPage = lazy(() => import("@/pages/platform/AdminsPage"));
 const CreateAdminPage = lazy(() => import("@/pages/platform/CreateAdminPage"));
@@ -108,6 +109,8 @@ const router = createBrowserRouter([
           { path: "plans", element: <PlansPage /> },
           { path: "plans/new", element: <CreatePlanPage /> },
           { path: "plans/:id/edit", element: <EditPlanPage /> },
+          { path: "enterprise-offers/new", element: <EnterpriseOfferFormPage /> },
+          { path: "enterprise-offers/:id/edit", element: <EnterpriseOfferFormPage /> },
           { path: "admins", element: <AdminsPage /> },
           { path: "admins/new", element: <CreateAdminPage /> },
           { path: "admins/:id/edit", element: <EditAdminPage /> },

@@ -1523,12 +1523,18 @@ export const startOrganizationPlanUpgrade = async (
   let enterpriseOffer = null;
   if (isEnterpriseUpgrade) {
     [enterpriseOffer] = await sql`
-      SELECT id, start_at, currency, status, expires_at, razorpay_subscription_id
+      SELECT id, start_at, currency, status, expires_at, razorpay_subscription_id,
+             enterprise_offer_id
       FROM "PendingOrganizationSubscriptionRenewals"
       WHERE organization_id = ${organizationId}
         AND source_subscription_id = ${source.razorpay_subscription_id}
         AND plan_id = ${target.id}::uuid
         AND status IN ('offered', 'pending')
+        AND (enterprise_offer_id IS NULL OR EXISTS (
+          SELECT 1 FROM "EnterpriseOffers" enterprise_offer
+          WHERE enterprise_offer.id = "PendingOrganizationSubscriptionRenewals".enterprise_offer_id
+            AND enterprise_offer.status = 'quoted'
+        ))
         AND start_at > now()
       ORDER BY created_at DESC LIMIT 1
     `;
@@ -1603,14 +1609,7 @@ export const startOrganizationPlanUpgrade = async (
     (authenticatedTrialStartAt > now ? authenticatedTrialStartAt : null) ??
     0,
   );
-  const trialUpgradeCycleSeconds = (target.billing_interval === "year" ? 365 : 30) * 24 * 60 * 60;
-  const chargeFullTrialUpgradeInterval = Boolean(
-    mode === "now" && authenticatedTrialStartAt > now && target.is_public &&
-    ["basic", "business"].includes(String(target.type).toLowerCase()),
-  );
-  const effectiveAt = chargeFullTrialUpgradeInterval
-    ? now + trialUpgradeCycleSeconds
-    : currentPeriodEndAt;
+  const effectiveAt = currentPeriodEndAt;
   if (!Number.isFinite(effectiveAt) || effectiveAt <= now) {
     throw new ApiError(409, "The current billing period has ended. Choose the new plan from Billing instead.");
   }
@@ -1651,9 +1650,8 @@ export const startOrganizationPlanUpgrade = async (
   }
   if (mode === "now") {
     const billingIntervalMatches = target.billing_interval === sourceBillingInterval;
-    // During a Basic trial, its used days stay free. An immediate public-plan
-    // upgrade buys one full interval now and schedules recurring billing at
-    // the end of that paid interval.
+    // During a Basic trial, used days stay free. Prorate the target plan for
+    // the remaining trial days, then begin recurring billing at trial end.
     if (authenticatedTrialStartAt > now) {
       const trialStartedAt = Math.floor(new Date(source.activated_at).getTime() / 1000);
       if (!Number.isFinite(trialStartedAt) || trialStartedAt <= 0 || trialStartedAt >= currentPeriodEndAt) {
@@ -1669,7 +1667,6 @@ export const startOrganizationPlanUpgrade = async (
         targetGrossAmount: Number(target.gross_price),
         remainingFraction: remainingTrialDays / targetCycleDays,
         currency: subscriptionCurrency,
-        isTrial: chargeFullTrialUpgradeInterval,
       });
       if (!Number.isSafeInteger(proratedAmount)) {
         throw new ApiError(409, "The immediate upgrade amount could not be calculated safely. Choose At renewal or contact support.");
@@ -1991,9 +1988,7 @@ export const startOrganizationPlanUpgrade = async (
       billingInterval: target.billing_interval,
       startAtEpoch: effectiveAt,
       upfrontAmount: mode === "now" ? proratedAmount : 0,
-      upfrontDescription: chargeFullTrialUpgradeInterval
-        ? `${target.name} first billing interval (includes applicable tax)`
-        : `${target.name} upgrade access through renewal (includes applicable tax)`,
+      upfrontDescription: `${target.name} upgrade access through renewal (includes applicable tax)`,
       currency: subscriptionCurrency,
       expiresInSeconds: 30 * 60,
       notes: {
@@ -2214,6 +2209,12 @@ const completeScheduledPlanChange = async ({ pending, paymentId }) => {
     SET status = 'completed', razorpay_payment_id = ${paymentId}, updated_at = now()
     WHERE id = ${pending.id}::uuid AND status = 'pending'
   `;
+  if (pending.enterprise_offer_id) {
+    await sql`
+      UPDATE "EnterpriseOffers" SET status = 'converted', updated_at = now()
+      WHERE id = ${pending.enterprise_offer_id}::uuid AND status = 'quoted'
+    `;
+  }
 };
 
 const completeImmediatePlanUpgrade = async ({ pending, paymentId }) => {
@@ -2296,6 +2297,12 @@ const completeImmediatePlanUpgrade = async ({ pending, paymentId }) => {
       SET status = 'completed', razorpay_payment_id = ${paymentId}, updated_at = now()
       WHERE id = ${pending.id}::uuid AND status = 'pending'
     `;
+    if (pending.enterprise_offer_id) {
+      await tx`
+        UPDATE "EnterpriseOffers" SET status = 'converted', updated_at = now()
+        WHERE id = ${pending.enterprise_offer_id}::uuid AND status = 'quoted'
+      `;
+    }
   });
 };
 
@@ -2309,7 +2316,7 @@ export const verifyOrganizationPlanUpgradePayment = async ({
   const [pending] = await sql`
     SELECT id, organization_id, source_subscription_id, plan_id, start_at, currency,
            taxable_amount, tax_rate_bps, tax_amount, gross_amount, tax_jurisdiction,
-           razorpay_subscription_id, razorpay_payment_id, razorpay_order_id,
+           enterprise_offer_id, razorpay_subscription_id, razorpay_payment_id, razorpay_order_id,
            proration_payment_id, status
     FROM "PendingOrganizationSubscriptionRenewals"
     WHERE id = ${renewalId}::uuid AND organization_id = ${organizationId}
@@ -2468,7 +2475,7 @@ export const verifyOrganizationSubscriptionRenewal = async ({
   const [pending] = await sql`
     SELECT id, organization_id, source_subscription_id, plan_id, quantity,
            taxable_amount, tax_rate_bps, tax_amount, gross_amount, tax_jurisdiction,
-           start_at, currency, razorpay_subscription_id, razorpay_payment_id,
+           start_at, currency, enterprise_offer_id, razorpay_subscription_id, razorpay_payment_id,
            razorpay_order_id, proration_payment_id, status, expires_at
     FROM "PendingOrganizationSubscriptionRenewals"
     WHERE id = ${renewalId}::uuid AND organization_id = ${organizationId}
@@ -2641,7 +2648,7 @@ export const reconcileOrganizationPlanUpgrade = async ({ organizationId, renewal
   const [pending] = await sql`
     SELECT id, organization_id, source_subscription_id, plan_id, quantity, start_at,
            expires_at, currency, taxable_amount, tax_rate_bps, tax_amount,
-           gross_amount, tax_jurisdiction, razorpay_subscription_id,
+           gross_amount, tax_jurisdiction, enterprise_offer_id, razorpay_subscription_id,
            razorpay_payment_id, razorpay_order_id, proration_payment_id, status
     FROM "PendingOrganizationSubscriptionRenewals"
     WHERE id = ${renewalId}::uuid AND organization_id = ${organizationId}
@@ -2937,11 +2944,13 @@ export const getOrganizationBillingService = async (organizationId) => {
            target.no_of_visitors AS visitors, target.storage_gb, target.features
     FROM "PendingOrganizationSubscriptionRenewals" change
     JOIN "Plans" target ON target.id = change.plan_id
+    LEFT JOIN "EnterpriseOffers" enterprise_offer ON enterprise_offer.id = change.enterprise_offer_id
     LEFT JOIN "RazorpayPlanCurrencyMappings" offer_mapping
       ON offer_mapping.plan_id = target.id AND offer_mapping.currency = change.currency
     WHERE change.organization_id = ${organizationId}
       AND change.source_subscription_id = ${record.razorpay_subscription_id}
       AND change.status IN ('offered', 'pending')
+      AND (change.enterprise_offer_id IS NULL OR enterprise_offer.status = 'quoted')
       AND lower(target.type) = 'enterprise'
       AND target.is_public IS FALSE
       AND change.start_at > now()
@@ -3545,7 +3554,7 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
     renewalFinalizationAllowed
   ) {
     const [pendingChange] = await sql`
-      SELECT id, organization_id, source_subscription_id, plan_id, quantity,
+      SELECT id, organization_id, source_subscription_id, plan_id, quantity, enterprise_offer_id,
               currency, start_at, status, taxable_amount, tax_rate_bps, tax_amount, gross_amount, tax_jurisdiction,
              razorpay_subscription_id, razorpay_payment_id, razorpay_order_id, proration_payment_id
       FROM "PendingOrganizationSubscriptionRenewals"
@@ -3614,6 +3623,12 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
               updated_at = now()
           WHERE id = ${pendingChange.id}::uuid AND status = 'pending'
         `;
+        if (pendingChange.enterprise_offer_id && ["now", "renewal"].includes(mode)) {
+          await tx`
+            UPDATE "EnterpriseOffers" SET status = 'converted', updated_at = now()
+            WHERE id = ${pendingChange.enterprise_offer_id}::uuid AND status = 'quoted'
+          `;
+        }
       };
 
       if (isPlanChange && isVerifiedProration) {

@@ -70,9 +70,9 @@ export const calculateIntervalAwareProratedGrossAmount = ({
 
 export const calculateUpgradeProration = ({ sourceGrossAmount, targetGrossAmount, remainingFraction, currency, isTrial = false }) => {
   return calculateProratedGrossAmount({
-    // Trial time on the source plan is free. When a customer upgrades during
-    // that trial, charge one full target-plan interval and begin its recurring
-    // cycle after the paid interval.
+    // Trial time on the source plan is free. Use isTrial only when a flow
+    // intentionally charges one full target interval; otherwise pass the
+    // remaining-time fraction for the free-trial window.
     currentGrossAmount: isTrial ? 0 : sourceGrossAmount,
     targetGrossAmount,
     remainingFraction: isTrial ? 1 : remainingFraction,

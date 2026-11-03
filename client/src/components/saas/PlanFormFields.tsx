@@ -11,6 +11,8 @@ type Props = {
   control: Control<PlanFormValues>;
   setValue: UseFormSetValue<PlanFormValues>;
   showRazorpayLinkField?: boolean;
+  hideSignupVisibility?: boolean;
+  showTierPresets?: boolean;
   currencyPlanIds?: Partial<Record<"EUR" | "USD" | "JPY" | "GBP", string>>;
 };
 
@@ -75,7 +77,7 @@ function FeatureCheckboxes({ control }: Pick<Props, "control">) {
   );
 }
 
-export default function PlanFormFields({ control, setValue, showRazorpayLinkField = false, currencyPlanIds = {} }: Props) {
+export default function PlanFormFields({ control, setValue, showRazorpayLinkField = false, hideSignupVisibility = false, showTierPresets = true, currencyPlanIds = {} }: Props) {
   const applyTierPreset = (tier: "basic" | "business" | "enterprise") => {
     const presets = {
       basic: {
@@ -140,7 +142,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
             Set the organization base price before GST per billing interval, compare-at price and trial duration.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-gray-50 p-3">
+        {showTierPresets && <div className="flex flex-wrap items-center gap-2 rounded-lg bg-gray-50 p-3">
           <span className="text-xs text-gray-600">Fill from your tier:</span>
           {(["basic", "business", "enterprise"] as const).map((tier) => (
             <button
@@ -152,7 +154,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
               {tier}
             </button>
           ))}
-        </div>
+        </div>}
         <div className="grid gap-3 sm:grid-cols-2">
           <CustomInputField
             name="name"
@@ -360,7 +362,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
         <FeatureCheckboxes control={control} />
       </div>
 
-      <div className="bg-white border rounded-2xl p-4 lg:p-6">
+      {!hideSignupVisibility && <div className="bg-white border rounded-2xl p-4 lg:p-6">
         <div className="mb-3">
           <h2 className="text-base font-semibold text-gray-800">Signup visibility</h2>
           <p className="text-xs text-muted-foreground">
@@ -385,7 +387,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
             </label>
           )}
         />
-      </div>
+      </div>}
     </div>
   );
 }
