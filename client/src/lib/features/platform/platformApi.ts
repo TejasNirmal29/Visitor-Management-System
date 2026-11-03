@@ -1114,32 +1114,26 @@ export const platformApi = api.injectEndpoints({
       invalidatesTags: ["Organizations"],
     }),
 
-    startMyOrganizationSubscriptionRenewal: builder.mutation<{
-      renewal_id: string;
-      subscription_id: string;
-      key_id: string;
-      plan_name: string;
-      organization_name: string;
-      currency: string;
-      price: number;
-      taxable_amount: number; tax_rate_bps: number; tax_amount: number; gross_amount: number;
-      quantity: number;
-      start_at: number;
-      prefill: { name: string; email: string; contact: string };
-    }, void>({
+    startMyOrganizationSubscriptionRenewal: builder.mutation<
+      | { completed: true; already_authorized: true; renewal_id: string; plan_name: string }
+      | {
+          completed?: false;
+          renewal_id: string; subscription_id: string; key_id: string; plan_name: string;
+          organization_name: string; currency: string; price: number;
+          taxable_amount: number; tax_rate_bps: number; tax_amount: number; gross_amount: number;
+          quantity: number; start_at: number; prefill: { name: string; email: string; contact: string };
+        },
+      void
+    >({
       query: () => ({ url: "/api/v1/admin/my-organization/subscription/renew", method: "POST" }),
       transformResponse: (response: { data: {
-        renewal_id: string;
-        subscription_id: string;
-        key_id: string;
-        plan_name: string;
-        organization_name: string;
-        currency: string;
-        price: number;
+        completed: true; already_authorized: true; renewal_id: string; plan_name: string;
+      } | {
+        completed?: false;
+        renewal_id: string; subscription_id: string; key_id: string; plan_name: string;
+        organization_name: string; currency: string; price: number;
         taxable_amount: number; tax_rate_bps: number; tax_amount: number; gross_amount: number;
-        quantity: number;
-        start_at: number;
-        prefill: { name: string; email: string; contact: string };
+        quantity: number; start_at: number; prefill: { name: string; email: string; contact: string };
       } }) => response.data,
     }),
 
@@ -1148,6 +1142,10 @@ export const platformApi = api.injectEndpoints({
       { renewal_id: string; razorpay_payment_id: string; razorpay_subscription_id: string; razorpay_signature: string }
     >({
       query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/renew/verify", method: "POST", body }),
+      // Subscription upgrades can be confirmed by the reconciliation call if
+      // Razorpay's immediate verification response is temporarily stale. Let
+      // the page show the final result instead of a premature global error toast.
+      extraOptions: { skipToast: true },
       transformResponse: (response: { data: { completed: boolean; scheduled?: boolean; applied_now?: boolean; plan_name?: string; effective_at?: number; proration_amount?: number } }) => response.data,
       invalidatesTags: ["Organizations"],
     }),
@@ -1193,11 +1191,11 @@ export const platformApi = api.injectEndpoints({
     }),
 
     reconcileMyOrganizationPlanUpgrade: builder.mutation<
-      { completed: boolean; applied_now?: boolean; plan_name?: string; effective_at?: number; proration_amount?: number },
+      { completed: boolean; scheduled?: boolean; applied_now?: boolean; plan_name?: string; effective_at?: number; proration_amount?: number },
       { renewal_id: string }
     >({
       query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/upgrade/reconcile", method: "POST", body }),
-      transformResponse: (response: { data: { completed: boolean; applied_now?: boolean; plan_name?: string; effective_at?: number; proration_amount?: number } }) => response.data,
+      transformResponse: (response: { data: { completed: boolean; scheduled?: boolean; applied_now?: boolean; plan_name?: string; effective_at?: number; proration_amount?: number } }) => response.data,
       invalidatesTags: ["Organizations"],
     }),
 
