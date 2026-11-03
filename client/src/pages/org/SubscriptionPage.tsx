@@ -328,6 +328,13 @@ export default function SubscriptionPage({
     setIsRenewingSubscription(true);
     try {
       const checkout = await startRenewal().unwrap();
+      if (checkout.completed) {
+        setRenewDialogOpen(false);
+        await Promise.all([refetchBilling(), refetchOrg()]);
+        toast.success(`${checkout.plan_name} renewal is already authorized. Billing has been refreshed.`);
+        setIsRenewingSubscription(false);
+        return;
+      }
       const loaded = await loadRazorpayCheckout();
       if (!loaded || !window.Razorpay) {
         throw new Error("Could not load Razorpay Checkout. Please try again.");
@@ -551,8 +558,13 @@ export default function SubscriptionPage({
               try {
                 const reconciled = await reconcilePlanUpgrade({ renewal_id: activeRenewalId }).unwrap();
                 await Promise.all([refetchBilling(), refetchOrg()]);
-                dispatch(authApi.util.invalidateTags(["Auth"]));
-                toast.success(`Upgraded to ${reconciled.plan_name ?? change.plan_name}. The ${immediateChargeLabel} was ${formatBillingAmount(Math.round((reconciled.proration_amount ?? change.proration_amount) * 100))}.`);
+                if (reconciled.scheduled) {
+                  toast.success(`Upgrade to ${reconciled.plan_name ?? change.plan_name} is scheduled for ${formatInvoiceDate(reconciled.effective_at ?? change.start_at)}.`);
+                  navigate("/org/settings?section=billing");
+                } else {
+                  dispatch(authApi.util.invalidateTags(["Auth"]));
+                  toast.success(`Upgraded to ${reconciled.plan_name ?? change.plan_name}. The ${immediateChargeLabel} was ${formatBillingAmount(Math.round((reconciled.proration_amount ?? change.proration_amount) * 100))}.`);
+                }
               } catch (reconcileError) {
                 const reconcileResult = reconcileError as { data?: { message?: string }; message?: string };
                 toast.error(reconcileResult.data?.message || result.data?.message || result.message || "Payment was authorized, but VisitMI could not confirm the plan change yet. Check Billing before retrying.");
