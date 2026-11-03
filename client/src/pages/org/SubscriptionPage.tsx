@@ -470,6 +470,19 @@ export default function SubscriptionPage({
         mode,
         allow_replacement: allowReplacement,
       }).unwrap();
+      if (change.reconciled) {
+        await Promise.all([refetchBilling(), refetchOrg()]);
+        if (change.scheduled) {
+          toast.success(`Upgrade to ${change.plan_name} is scheduled for ${formatInvoiceDate(change.start_at)}.`);
+          navigate("/org/settings?section=billing");
+        } else {
+          dispatch(authApi.util.invalidateTags(["Auth"]));
+          toast.success(`Upgraded to ${change.plan_name}. The ${immediateChargeLabel} was ${formatBillingAmount(Math.round(change.proration_amount * 100))}.`);
+        }
+        setIsChangingPlan(false);
+        setChangingPlanId(null);
+        return;
+      }
       if (change.replacement_required) {
         setReplacementAuthorization({
           planId,

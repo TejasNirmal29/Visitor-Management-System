@@ -10,6 +10,7 @@ import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emai
 import { logSafeError } from "../utils/safeLogger.js";
 import { assertPasswordPolicy } from "../utils/passwordPolicy.js";
 import { createOrReuseRazorpayPlan, createRazorpayPlan, fetchRazorpayPlan } from "./razorpayPlan.service.js";
+import { fetchRazorpaySubscription } from "./razorpaySubscription.service.js";
 import { SUPPORTED_RAZORPAY_CURRENCIES, toRazorpaySubunits } from "./razorpayCurrency.js";
 
 const FOREIGN_RAZORPAY_CURRENCIES = SUPPORTED_RAZORPAY_CURRENCIES.filter((currency) => currency !== "INR");
@@ -533,13 +534,20 @@ const addPlanService = async (data) => {
     if (duplicateTier) throw new ApiError(409, `An active public ${tier} plan already exists. Edit it to change its public pricing; private custom packages can be created separately.`);
   }
 
-  const razorpayPlan = await createOrReuseRazorpayPlan({
+  const razorpayPlanDetails = {
     name,
     type: normalizedType,
     price,
     billing_interval: interval,
     description,
-  });
+  };
+  // Private organization offers need their own local catalog row and their
+  // own provider plan ID. Reusing by amount/interval can select another
+  // Enterprise offer's Razorpay plan, violating Plans.razorpay_plan_id's
+  // unique index and rolling back the local offer transaction.
+  const razorpayPlan = isPublicPlan
+    ? await createOrReuseRazorpayPlan(razorpayPlanDetails)
+    : await createRazorpayPlan(razorpayPlanDetails);
 
   const currencyPlanMappings = await createCurrencyPlans({
     currencyPrices: currency_prices,
@@ -575,7 +583,7 @@ const addPlanService = async (data) => {
       operation: "save_plan_after_razorpay_create",
       razorpayPlanId: razorpayPlan.id,
     });
-    throw new ApiError(500, "Razorpay created the billing plan, but VisitMI could not save the local plan. Contact support before retrying.");
+    throw new ApiError(500, "VisitMI could not save the local plan after preparing its Razorpay billing plan. Contact support before retrying.");
   }
 
   return plan;
@@ -951,14 +959,32 @@ const setEnterpriseOfferStatusService = async (id, status) => {
 
   let quotedRenewal = null;
   if (status === "quoted") {
-    const [existingPlanChange] = await sql`
-      SELECT id, status FROM "PendingOrganizationSubscriptionRenewals"
+    const existingPlanChanges = await sql`
+      SELECT id, status, razorpay_subscription_id
+      FROM "PendingOrganizationSubscriptionRenewals"
       WHERE organization_id = ${offer.organization_id}::uuid
         AND (status = 'pending' OR (status = 'completed' AND start_at > now()
           AND plan_id <> (SELECT plan_id FROM "Organizations" WHERE id = ${offer.organization_id}::uuid)))
-      ORDER BY created_at DESC LIMIT 1
+      ORDER BY created_at DESC
     `;
-    if (existingPlanChange) {
+    let hasBlockingPlanChange = false;
+    for (const change of existingPlanChanges) {
+      if (change.status === "completed" && change.razorpay_subscription_id) {
+        const replacement = await fetchRazorpaySubscription(change.razorpay_subscription_id)
+          .catch(() => null);
+        if (replacement && ["cancelled", "completed", "expired"].includes(replacement.status)) {
+          await sql`
+            UPDATE "PendingOrganizationSubscriptionRenewals"
+            SET status = 'cancelled', updated_at = now()
+            WHERE id = ${change.id}::uuid AND status = 'completed'
+          `;
+          continue;
+        }
+      }
+      hasBlockingPlanChange = true;
+      break;
+    }
+    if (hasBlockingPlanChange) {
       throw new ApiError(409, "This organization already has a plan change or checkout in progress. Resolve it before quoting another Enterprise offer.");
     }
     if (!["basic", "business"].includes(offer.current_plan_type)) {
