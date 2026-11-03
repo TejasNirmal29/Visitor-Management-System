@@ -1150,17 +1150,31 @@ export const platformApi = api.injectEndpoints({
       invalidatesTags: ["Organizations"],
     }),
 
-    startMyOrganizationPlanUpgrade: builder.mutation<{
-      renewal_id: string | null; subscription_id: string | null; order_id: string | null; key_id: string;
-      plan_name: string; plan_price: number; currency: string; billing_interval: "month" | "year";
-      mode: "now" | "renewal"; proration_amount: number; start_at: number;
-      taxable_amount?: number; tax_rate_bps?: number; tax_amount?: number; gross_amount?: number;
-      in_place?: boolean; scheduled?: boolean; applied_now?: boolean;
-      replacement_required?: boolean; replacement_reason?: string;
-      prefill: { name: string; email: string; contact: string };
-    }, { plan_id: string; mode: "now" | "renewal"; allow_replacement?: boolean }>({
+    startMyOrganizationPlanUpgrade: builder.mutation<
+      | {
+          reconciled: true; renewal_id: string; subscription_id: string; plan_name: string;
+          mode: "now" | "renewal"; proration_amount: number; start_at: number;
+          scheduled: boolean; applied_now: boolean;
+        }
+      | {
+          reconciled?: false;
+          renewal_id: string | null; subscription_id: string | null; order_id: string | null; key_id: string;
+          plan_name: string; plan_price: number; currency: string; billing_interval: "month" | "year";
+          mode: "now" | "renewal"; proration_amount: number; start_at: number;
+          taxable_amount?: number; tax_rate_bps?: number; tax_amount?: number; gross_amount?: number;
+          in_place?: boolean; scheduled?: boolean; applied_now?: boolean;
+          replacement_required?: boolean; replacement_reason?: string;
+          prefill: { name: string; email: string; contact: string };
+        },
+      { plan_id: string; mode: "now" | "renewal"; allow_replacement?: boolean }
+    >({
       query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/upgrade", method: "POST", body }),
       transformResponse: (response: { data: {
+        reconciled: true; renewal_id: string; subscription_id: string; plan_name: string;
+        mode: "now" | "renewal"; proration_amount: number; start_at: number;
+        scheduled: boolean; applied_now: boolean;
+      } | {
+        reconciled?: false;
         renewal_id: string | null; subscription_id: string | null; order_id: string | null; key_id: string;
         plan_name: string; plan_price: number; currency: string; billing_interval: "month" | "year";
         mode: "now" | "renewal"; proration_amount: number; start_at: number;

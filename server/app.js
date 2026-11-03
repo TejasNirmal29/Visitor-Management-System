@@ -47,7 +47,9 @@ app.use(cors({ origin: getAllowedOrigins(), credentials: true }));
 app.use(
   rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 100,
+    // Local development uses several authenticated API calls per page load
+    // and often shares one IP across multiple open browser tabs.
+    max: IS_PRODUCTION ? 300 : 1000,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: "Too many requests, please try again later." },
