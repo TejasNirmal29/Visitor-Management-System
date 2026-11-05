@@ -26,10 +26,9 @@ export interface AuthWaysResponse {
 }
 
  export interface ResetPasswordPayload{
-    otp?: string,
-    newPassword?: string
-    confirmPassword? : string
-    email: string
+    token: string;
+    newPassword: string;
+    confirmPassword: string;
  }
 export interface ChangePasswordPayload {
     old_pass: string;
@@ -327,6 +326,7 @@ export const authApi = api.injectEndpoints({
                 body,
             }),
 
+            extraOptions: { skipToast: true },
             invalidatesTags: ['Auth']
         }),
 
@@ -431,6 +431,7 @@ export const authApi = api.injectEndpoints({
                 method: "PUT",
                 body,
             }),
+            extraOptions: { skipToast: true },
             invalidatesTags: ["Auth"]
 
         }),

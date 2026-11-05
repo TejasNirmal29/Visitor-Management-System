@@ -83,7 +83,7 @@ export default function DeleteModal({
                     <DialogDescription>
                         {isCancel
                             ? "This admin will lose sign-in access. Your organization must keep at least one active admin."
-                            : "This permanently removes the team account and employee profile from this organization."}
+                            : "This permanently deletes the team account. Related appointment history is kept."}
                     </DialogDescription>
 
                     <div className="pt-2">

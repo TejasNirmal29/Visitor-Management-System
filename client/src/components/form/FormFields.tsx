@@ -35,6 +35,7 @@ export function CustomInputField<T extends FieldValues>({
   className = "",
   inputClassName = "",
   rightElement,
+  autoComplete,
   onChange,
 }: InputFieldProps<T>) {
   return (
@@ -63,6 +64,7 @@ export function CustomInputField<T extends FieldValues>({
                 }}
                 id={name}
                 type={type}
+                autoComplete={autoComplete}
                 placeholder={placeholder}
                 disabled={disabled}
                 className={`

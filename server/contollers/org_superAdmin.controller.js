@@ -22,7 +22,9 @@ import {
     deleteOrganizationAdminService,
     setOrganizationAdminStatusService,
     updateMyOrganizationService,
-    getEmpbySearchService
+    getEmpbySearchService,
+    getAllAuditService,
+    getAuditExportService,
 } from "../services/org_superAdmin.service.js";
 import { request } from "http";
 import fs from "node:fs";
@@ -32,7 +34,6 @@ import { sendEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
-import { getAllAuditService } from "../services/org_superAdmin.service.js";
 import { auditService } from "../services/audit.service.js";
 import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
 import { createUserNotification, notifyBranchAdministrators, notifyOrganizationAdmins, notifyPlatformSuperAdmins } from "../services/inAppNotification.service.js";
@@ -495,19 +496,21 @@ const deleteEmployee = asyncHandler(async (req, res) => {
                 type: "branch_membership",
             })),
         ]).catch(() => {});
-        const audit_data = {
-            "ip": req.ip,
-            "action": 'delete_employee',
-            "audit_record": {
-                "updated_by": {
-                    ...login_user,
+        try {
+            await auditService({
+                ip: req.ip,
+                action: "delete_employee",
+                audit_record: {
+                    updated_by: { id: login_user.id, email: login_user.email },
+                    ...employee,
+                    message: "Team account deleted successfully",
                 },
-                ...employee,
-                "message": "Employee deleted successfully"
-            },
+            }, login_user.organization_id);
+        } catch (error) {
+            // Deletion already committed; audit failure should not leave the UI stale.
+            logSafeError("team_account_delete_audit_failed", error, { operation: "audit_team_account_delete" });
         }
-        await auditService(audit_data, login_user.organization_id)
-        sendResponse(res, 200, employee, "Employee deleted successfully");
+        sendResponse(res, 200, employee, "Team account deleted successfully");
     } else {
         const audit_data = {
             "ip": req.ip,
@@ -860,6 +863,18 @@ const getAllAudits = asyncHandler(async (req, res) => {
     sendResponse(res, 200, audits, "All Audits");
 });
 
+const exportAllAudits = asyncHandler(async (req, res) => {
+    const { fileName, mimeType, fileBuffer } = await getAuditExportService({
+        from_date: req.query.from_date,
+        to_date: req.query.to_date,
+        format: req.query.format,
+    }, req.user);
+    res.setHeader("Content-Type", mimeType);
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    res.setHeader("Content-Length", fileBuffer.length);
+    res.end(fileBuffer);
+});
+
 export {
     addEmployee,
     getALLEmployees,
@@ -889,5 +904,6 @@ export {
     deleteEmployee,
     addEmployees,
     getEmpbySearch,
-    getAllAudits
+    getAllAudits,
+    exportAllAudits,
 };

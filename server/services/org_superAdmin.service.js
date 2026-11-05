@@ -11,6 +11,9 @@ import { auditService } from "./audit.service.js";
 import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
 import { normalizeEmployeeVehicle } from "../utils/employeeVehicleValidation.js";
 import { logSafeError } from "../utils/safeLogger.js";
+import XLSX from "xlsx";
+import { Parser } from "json2csv";
+import PDFDocument from "pdfkit";
 
 const mapStaffUniqueConflict = (error) => {
   if (error?.code !== "23505") return error;
@@ -966,13 +969,17 @@ const deleteDeparmentService = async (id, user) => {
   });
 };
 const deleteEmployeeService = async (id, user) => {
-  return await sql.begin(async (sql) => {
+  return await sql.begin(async (tx) => {
+    if (String(id).toLowerCase() === String(user.id).toLowerCase()) {
+      throw new ApiError(400, "You cannot delete your own organization account");
+    }
     // Verify the user belongs to the organization
-    const [existingUser] = await sql`
-      SELECT *
+    const [existingUser] = await tx`
+      SELECT id, first_name, last_name, email, phone, role, organization_id, is_active, created_at
       FROM "Users"
-        WHERE id = ${id}
-        AND organization_id = ${user.organization_id};
+      WHERE id = ${id}
+        AND organization_id = ${user.organization_id}
+      FOR UPDATE
     `;
 
     if (!existingUser) {
@@ -982,25 +989,49 @@ const deleteEmployeeService = async (id, user) => {
       throw new ApiError(409, "Organization admins must be deactivated through the organization admin workflow");
     }
 
-    // Remove the reference from appointments
-    await sql`
+    // Retain appointment records while removing references to the deleted team account.
+    await tx`
       UPDATE "Appointments"
-      SET schedule_by = NULL
-      WHERE schedule_by = ${id}
-        AND organization_id = ${user.organization_id};
+      SET schedule_by = CASE WHEN schedule_by = ${id} THEN NULL ELSE schedule_by END,
+          approved_by = CASE WHEN approved_by = ${id} THEN NULL ELSE approved_by END,
+          checkout_by = CASE WHEN checkout_by = ${id} THEN NULL ELSE checkout_by END,
+          employee_id = CASE
+            WHEN employee_id IN (SELECT e.id FROM "Employee" e WHERE e.user_id = ${id}) THEN NULL
+            ELSE employee_id
+          END
+      WHERE (schedule_by = ${id} OR approved_by = ${id} OR checkout_by = ${id}
+        OR employee_id IN (SELECT e.id FROM "Employee" e WHERE e.user_id = ${id}));
     `;
 
-    await sql`
-      UPDATE "Appointments"
-      SET employee_id = NULL
-      WHERE employee_id IN (
-        SELECT e.id FROM "Employee" e WHERE e.user_id = ${id}
+    // Notifications belong to the removed account and cannot be retained without its user FK.
+    await tx`
+      DELETE FROM "Notifications"
+      WHERE user_id = ${id}
+    `;
+
+    // Preserve visitor history but detach any legacy visitor profile linked to this account.
+    await tx`
+      UPDATE "Visitors"
+      SET user_id = NULL
+      WHERE user_id = ${id}
+    `;
+
+    await tx`
+      DELETE FROM "Receptionist" WHERE user_id = ${id}
+    `;
+
+    await tx`
+      UPDATE "Organizations" o
+      SET org_admin_id = (
+        SELECT u.id FROM "Users" u
+        WHERE u.organization_id = o.id AND u.role = 'admin' AND u.is_active = true
+        ORDER BY u.created_at, u.id LIMIT 1
       )
-        AND organization_id = ${user.organization_id};
+      WHERE o.id = ${user.organization_id} AND o.org_admin_id = ${id}
     `;
 
     // Delete employee if it exists
-    await sql`
+    await tx`
       DELETE FROM "Employee"
       WHERE user_id = ${id}
         AND EXISTS (
@@ -1011,7 +1042,7 @@ const deleteEmployeeService = async (id, user) => {
     `;
 
     // Delete the user
-    const [deletedUser] = await sql`
+    const [deletedUser] = await tx`
       DELETE FROM "Users"
       WHERE id = ${id}
         AND organization_id = ${user.organization_id}
@@ -1136,6 +1167,168 @@ const getAllAuditService = async (
   };
 };
 
+const getAuditActorLabel = (auditRecord, action) => {
+  let record = auditRecord && typeof auditRecord === "object" ? auditRecord : {};
+  if (typeof auditRecord === "string") {
+    try {
+      const parsed = JSON.parse(auditRecord);
+      if (parsed && typeof parsed === "object") record = parsed;
+    } catch {
+      record = {};
+    }
+  }
+  const candidates = [
+    record.updated_by,
+    record.performed_by,
+    record.actor,
+    record.checkin_by,
+    record.login_user,
+    record.profile,
+    record.user,
+  ];
+
+  for (const candidate of candidates) {
+    const source = candidate?.email && typeof candidate.email === "object"
+      ? candidate.email
+      : candidate;
+    if (source && typeof source === "object") {
+      const name = typeof source.name === "string"
+        ? source.name.trim()
+        : [source.first_name, source.last_name]
+          .filter((part) => typeof part === "string" && part.trim())
+          .join(" ")
+          .trim();
+      const email = typeof source.email === "string" ? source.email.trim() : "";
+      const role = typeof source.role === "string" ? source.role.trim() : "";
+      const label = [name, email].filter(Boolean).join(" · ");
+      if (label) return label;
+      if (role) return role;
+    }
+  }
+
+  // Successful sign-in events record the signed-in account at the root of
+  // audit_record rather than under updated_by.
+  if (["signin", "signin_failed"].includes(String(action).toLowerCase())) {
+    const name = typeof record.name === "string" ? record.name.trim() : "";
+    const email = typeof record.email === "string" ? record.email.trim() : "";
+    const label = [name, email].filter(Boolean).join(" · ");
+    if (label) return label;
+  }
+
+  return "Not recorded";
+};
+
+const getAuditExportService = async ({ from_date, to_date, format = "xlsx" }, login_user) => {
+  if (!["csv", "xlsx", "pdf"].includes(format)) {
+    throw new ApiError(400, "Choose CSV, XLSX, or PDF format.");
+  }
+
+  const audits = await sql`
+    SELECT
+      TO_CHAR("created_at" AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD HH24:MI:SS') AS date_time,
+      audit."action"::text AS action,
+      COALESCE(audit."ip_address", '') AS ip_address,
+      audit."audit_record",
+      actor.first_name AS actor_first_name,
+      actor.last_name AS actor_last_name,
+      actor.email AS actor_email
+    FROM "Audits" audit
+    LEFT JOIN LATERAL (
+      SELECT user_account.first_name, user_account.last_name, user_account.email
+      FROM "Users" user_account
+      WHERE user_account.id::text = COALESCE(
+        audit."audit_record"->'updated_by'->>'id',
+        audit."audit_record"->'performed_by'->>'id',
+        audit."audit_record"->'actor'->>'id',
+        audit."audit_record"->'checkin_by'->>'id',
+        audit."audit_record"->'login_user'->>'id',
+        audit."audit_record"->'profile'->>'id',
+        audit."audit_record"->'user'->>'id',
+        audit."audit_record"->>'user_id'
+      )
+        OR (
+          audit."action"::text IN ('signin', 'signin_failed')
+          AND LOWER(BTRIM(user_account.email)) = LOWER(BTRIM(audit."audit_record"->>'email'))
+        )
+      LIMIT 1
+    ) actor ON true
+    WHERE audit.organization_id = ${login_user.organization_id}
+      AND DATE(audit."created_at" AT TIME ZONE 'Asia/Kolkata') BETWEEN ${from_date}::date AND ${to_date}::date
+    ORDER BY audit."created_at" DESC
+  `;
+
+  const rows = audits.map((row) => ({
+    date_time: row.date_time,
+    action: row.action,
+    performed_by: [row.actor_first_name, row.actor_last_name].filter(Boolean).join(" ").trim()
+      ? `${[row.actor_first_name, row.actor_last_name].filter(Boolean).join(" ").trim()}${row.actor_email ? ` · ${row.actor_email}` : ""}`
+      : row.actor_email || getAuditActorLabel(row.audit_record, row.action),
+    ip_address: row.ip_address || "",
+    details: typeof row.audit_record === "string"
+      ? row.audit_record
+      : JSON.stringify(row.audit_record ?? {}),
+  }));
+  const safeRows = rows.map((row) => Object.fromEntries(
+    Object.entries(row).map(([key, value]) => {
+      const text = String(value ?? "");
+      return [key, /^[=+@-]/.test(text) ? `'${text}` : text];
+    }),
+  ));
+  const fileName = `audit-trail-${from_date}-to-${to_date}.${format}`;
+  let fileBuffer;
+  let mimeType;
+
+  if (format === "csv") {
+    const fields = [
+      { label: "Date & time", value: "date_time" },
+      { label: "Action", value: "action" },
+      { label: "Performed by", value: "performed_by" },
+      { label: "IP address", value: "ip_address" },
+      { label: "Details", value: "details" },
+    ];
+    fileBuffer = Buffer.from(new Parser({ fields }).parse(safeRows), "utf8");
+    mimeType = "text/csv; charset=utf-8";
+  } else if (format === "xlsx") {
+    const worksheet = XLSX.utils.aoa_to_sheet([
+      ["Date & time", "Action", "Performed by", "IP address", "Details"],
+      ...safeRows.map((row) => [row.date_time, row.action, row.performed_by, row.ip_address, row.details]),
+    ]);
+    worksheet["!cols"] = [{ wch: 22 }, { wch: 28 }, { wch: 38 }, { wch: 20 }, { wch: 80 }];
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Audit Trail");
+    fileBuffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+    mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  } else {
+    fileBuffer = await new Promise((resolve, reject) => {
+      const doc = new PDFDocument({ size: "A4", margin: 42, bufferPages: true });
+      const chunks = [];
+      doc.on("data", (chunk) => chunks.push(chunk));
+      doc.on("error", reject);
+      doc.on("end", () => resolve(Buffer.concat(chunks)));
+
+      doc.fontSize(18).fillColor("#6f142b").text("Audit Trail", { align: "left" });
+      doc.moveDown(0.35);
+      doc.fontSize(9).fillColor("#555555").text(`Date range: ${from_date} to ${to_date}`);
+      doc.moveDown();
+      if (audits.length === 0) {
+        doc.fontSize(11).fillColor("#222222").text("No audit records found for this date range.");
+      } else {
+        for (const row of rows) {
+          doc.fontSize(10).fillColor("#222222").text(`${row.date_time}  |  ${row.action}  |  ${row.performed_by}`);
+          doc.fontSize(8).fillColor("#555555").text(`IP address: ${row.ip_address || "—"}`);
+          doc.fontSize(8).fillColor("#555555").text(`Details: ${row.details || "{}"}`, { width: 510 });
+          doc.moveDown(0.65);
+          if (doc.y > 735) doc.addPage();
+        }
+      }
+      doc.end();
+    });
+    mimeType = "application/pdf";
+  }
+
+  return { fileName, mimeType, fileBuffer };
+};
+
 export {
   getALLEmployeesservice,
   getAllUserService,
@@ -1152,4 +1345,5 @@ export {
   setOrganizationAdminStatusService,
   getEmpbySearchService,
   getAllAuditService,
+  getAuditExportService,
 };

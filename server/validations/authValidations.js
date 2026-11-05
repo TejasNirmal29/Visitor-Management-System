@@ -172,12 +172,10 @@ const changePassValidation = [
 ]
 
 const resetPassValidation =[
-     body("email")
-        .trim()
-        .notEmpty()
-        .withMessage("Email is required")
-        .isEmail()
-        .withMessage("Invalid email format"),
+body("token")
+  .trim()
+  .matches(/^[A-Za-z0-9_-]{43}$/)
+  .withMessage("This reset link is invalid or expired. Request a new one."),
 
 body("newPassword")
   .notEmpty()
@@ -202,7 +200,6 @@ body("confirmPassword")
 
 
 ]
-
 
 const setAuthWaysValidation = [
     body("is_2fa_enabled")

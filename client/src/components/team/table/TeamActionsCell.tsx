@@ -51,13 +51,13 @@ export default function TeamActionsCell({ row, table }: CellContext<Employee, un
         toast.success("Organization admin deactivated");
         return true;
       }
-      await deleteEmployee(member.id).unwrap();
-      toast.success("Employee removed");
+      await deleteEmployee(member.user_id || member.id).unwrap();
+      toast.success("Team account deleted");
       return true;
     } catch (error) {
       const message = (error as { data?: { message?: string } })?.data?.message;
-      toast.error(message || (isAdmin ? "Could not deactivate admin" : "Could not remove employee"));
-      console.error(isAdmin ? "Failed to delete admin" : "Failed to delete employee", error);
+      toast.error(message || (isAdmin ? "Could not deactivate admin" : "Could not delete team account"));
+      console.error(isAdmin ? "Failed to deactivate admin" : "Failed to delete team account", error);
       return false;
     }
   };
@@ -95,7 +95,9 @@ export default function TeamActionsCell({ row, table }: CellContext<Employee, un
         who={member.full_name}
         m1active={isAdmin
           ? "This admin will be deactivated and will no longer be able to sign in."
-          : "Employee will not be assignable for visitor appointments."}
+          : member.role === "employee"
+            ? "This permanently deletes the employee account and profile. Past appointment records are kept."
+            : "This permanently deletes the user account and removes its branch access. Past appointment records are kept."}
         onConfirm={handleDelete}
         isLoading={isDeletingEmployee || isUpdatingAdminStatus}
         isCancel={isAdmin}

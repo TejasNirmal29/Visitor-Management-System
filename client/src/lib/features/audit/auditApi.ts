@@ -33,6 +33,12 @@ export interface GetAllAuditsParams {
   date?: string;
 }
 
+export interface DownloadAuditsPayload {
+  from_date: string;
+  to_date: string;
+  format: "csv" | "xlsx" | "pdf";
+}
+
 export const auditApi = api.injectEndpoints({
   endpoints: (builder) => ({
 
@@ -63,10 +69,21 @@ export const auditApi = api.injectEndpoints({
       providesTags: ["Audit"],
     }),
 
+    downloadAudits: builder.mutation<Blob, DownloadAuditsPayload>({
+      query: ({ from_date, to_date, format }) => ({
+        url: "/api/v1/admin/audits/export",
+        method: "GET",
+        params: { from_date, to_date, format },
+        responseHandler: async (response) => response.blob(),
+      }),
+      extraOptions: { skipToast: true },
+    }),
+
   }),
 });
 
 export const {
   useGetAllAuditsQuery,
   useLazyGetAllAuditsQuery,
+  useDownloadAuditsMutation,
 } = auditApi;

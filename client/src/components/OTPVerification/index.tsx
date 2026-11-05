@@ -1,7 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Loader2 } from "lucide-react";
-import { useLocation } from "react-router-dom";
 
 type OTPVerificationProps = {
     otp: string[];
@@ -42,8 +41,6 @@ export default function OTPVerification({
 
     className = "",
 }: OTPVerificationProps) {
-    const { pathname } = useLocation();
-    console.log("pathname", pathname);
     return (
 <>
     <div className={`flex flex-col gap-4  sm:items-center justify-center`}>
@@ -57,7 +54,8 @@ export default function OTPVerification({
                     value={digit}
                     maxLength={1}
                     inputMode="numeric"
-                    autoComplete="one-time-code"
+                    autoComplete={index === 0 ? "one-time-code" : "off"}
+                    aria-label={`Verification code digit ${index + 1}`}
                     className="
                         h-9 w-9
                         sm:h-10 sm:w-10
@@ -92,6 +90,15 @@ export default function OTPVerification({
 
                             (next as HTMLInputElement)?.focus();
                         }
+                    }}
+                    onPaste={(event) => {
+                        const pasted = event.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+                        if (!pasted) return;
+                        event.preventDefault();
+                        const nextOtp = Array.from({ length: 6 }, (_, digitIndex) => pasted[digitIndex] ?? "");
+                        setOtp(nextOtp);
+                        const nextIndex = Math.min(pasted.length - 1, 5);
+                        (document.getElementById(`otp-${nextIndex}`) as HTMLInputElement | null)?.focus();
                     }}
                     onKeyDown={(e) => {
                         if (e.key === "Backspace") {

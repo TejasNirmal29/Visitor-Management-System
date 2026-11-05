@@ -1,6 +1,32 @@
 import nodemailer from "nodemailer";
 import { logSafeError } from "./safeLogger.js";
-import { buildBrandedEmail } from "./emailTemplate.js";
+import { buildBrandedEmail, emailButton } from "./emailTemplate.js";
+import { getPublicAppUrl } from "../config/runtimeUrls.js";
+
+export const buildPasswordResetLinkMessage = (token) => {
+  const value = String(token ?? "");
+  if (!/^[A-Za-z0-9_-]{43}$/.test(value)) {
+    throw new TypeError("A valid password reset token is required");
+  }
+  const resetUrl = new URL("/forget-password", getPublicAppUrl());
+  resetUrl.searchParams.set("token", value);
+  const link = resetUrl.toString();
+  const text = `Use this secure link to reset your VisitMI password: ${link}\n\nThe link expires in 5 minutes and can only be used once. If you did not request a password reset, you can ignore this email.`;
+  const html = buildBrandedEmail({
+    title: "Reset your VisitMI password",
+    preheader: "Your secure password reset link expires in 5 minutes.",
+    content: `
+      <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#51464a;">We received a request to reset the password for your VisitMI account.</p>
+      <p style="margin:0 0 22px;">${emailButton(link, "Reset password")}</p>
+      <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#51464a;"><strong>This link expires in 5 minutes and can only be used once.</strong></p>
+      <p style="margin:0;font-size:13px;line-height:1.6;color:#7b7174;">If you did not request this, you can ignore this email. Your password will not change.</p>
+    `,
+  });
+  return { subject: "Reset your VisitMI password", text, html };
+};
+
+export const sendPasswordResetLinkEmail = ({ to, token }) =>
+  sendEmail({ to, ...buildPasswordResetLinkMessage(token) });
 
 const OTP_COPY = Object.freeze({
   email_login: {

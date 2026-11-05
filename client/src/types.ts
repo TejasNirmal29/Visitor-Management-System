@@ -19,6 +19,7 @@ export type InputFieldProps<T extends FieldValues> = BaseFieldProps<T> & {
     icon?: LucideIcon;
     inputClassName?: string;
     rightElement?: React.ReactNode;
+    autoComplete?: string;
     onChange?: (value: string) => void;
 }
 

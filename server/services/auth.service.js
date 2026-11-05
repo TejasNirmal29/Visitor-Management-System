@@ -9,7 +9,7 @@ import { sendEmail } from "../utils/mailer.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { encryptSecret, decryptSecret } from "../utils/cryptoSecrets.js";
-import { consumeEmailOtp, verifyAuthenticatorOtp } from "./emailOtp.service.js";
+import { consumePasswordResetToken, verifyAuthenticatorOtp } from "./emailOtp.service.js";
 import { logSafeError } from "../utils/safeLogger.js";
 import { assertPasswordPolicy } from "../utils/passwordPolicy.js";
 
@@ -648,17 +648,15 @@ const askAuthenticationWaysService = async (data) => {
 
 const resetPasswordService = async (data) => {
   const {
-    email,
-    otp,
+    token,
     newPassword,
     confirmPassword,
   } = data;
 
-  // Validate input
-  if (!email || !otp || !newPassword || !confirmPassword) {
+  if (!token || !newPassword || !confirmPassword) {
     throw new ApiError(
       400,
-      "Email, OTP, new password and confirm password are required"
+      "Reset link, new password and confirm password are required"
     );
   }
   assertPasswordPolicy(newPassword);
@@ -668,42 +666,31 @@ const resetPasswordService = async (data) => {
     throw new ApiError(400, "Passwords do not match");
   }
 
-  // Find user
-  const matchingUsers = await sql`
-    SELECT id, email, organization_id
-    FROM "Users"
-    WHERE LOWER(BTRIM(email)) = LOWER(BTRIM(${String(email).trim()}))
-  `;
-  if (matchingUsers.length > 1) {
-    throw new ApiError(409, "This email is linked to multiple accounts. Contact support to resolve it.");
-  }
-  const [user] = matchingUsers;
-
-  if (!user) {
-    throw new ApiError(404, "User not found");
-  }
-
-  const hashedPassword = await bcrypt.hash(newPassword, 10);
-  const verified = await consumeEmailOtp(
-    email,
-    otp,
-    user.organization_id ?? null,
-    "password_reset",
-    async (tx) => {
+  const result = await consumePasswordResetToken(token, async (tx, link) => {
+      const [user] = await tx`
+        SELECT id, email, organization_id
+        FROM "Users"
+        WHERE LOWER(BTRIM(email)) = ${String(link.email).trim().toLowerCase()}
+          AND organization_id IS NOT DISTINCT FROM ${link.organization_id}
+          AND is_active = true
+        LIMIT 1
+      `;
+      if (!user) throw new ApiError(400, "This reset link is invalid or expired. Request a new one.");
+      const hashedPassword = await bcrypt.hash(newPassword, 10);
       const [updatedUser] = await tx`
       UPDATE "Users"
       SET password = ${hashedPassword},
           session_version = session_version + 1
-      WHERE id = ${user.id}
+      WHERE id = ${user.id} AND is_active = true
       RETURNING id, session_version
     `;
-      if (!updatedUser) throw new ApiError(404, "User not found");
-    },
-  );
-  if (!verified) throw new ApiError(400, "Invalid or expired OTP");
+      if (!updatedUser) throw new ApiError(400, "This reset link is invalid or expired. Request a new one.");
+      return { ...user, session_version: updatedUser.session_version };
+  });
+  if (!result) throw new ApiError(400, "This reset link is invalid, expired, or already used. Request a new one.");
 
   return {
-    user,
+    user: result.value,
     message: "Password reset successfully",
   };
 };

@@ -1,4 +1,5 @@
 import express, { Router } from "express";
+import { query } from "express-validator";
 import {protect} from "../middlewares/authmiddleware.js";
 import { authorize } from "../middlewares/authoriseRoleMiddleware.js";
 import validate from "../middlewares/validate.js";
@@ -36,7 +37,8 @@ import { getALLEmployees,
     deleteEmployee,
     addEmployees,
     getEmpbySearch,
-    getAllAudits
+    getAllAudits,
+    exportAllAudits
  } from "../contollers/org_superAdmin.controller.js";
 
 import { addEmployeeValidator, updateEmployeeValidator, organizationAdminValidators, updateOrganizationAdminValidators, setOrganizationAdminStatusValidators, updateMyOrganizationValidators, updateMyOrganizationPaymentMethodValidators, startOrganizationSubscriptionValidators, verifyOrganizationRenewalValidators, verifyOrganizationSubscriptionStartValidators, startOrganizationPlanUpgradeValidators, verifyOrganizationPlanUpgradePaymentValidators, abortOrganizationPlanUpgradeValidators, reconcileOrganizationPlanUpgradeValidators } from "../validations/superAdminValidations.js";
@@ -65,6 +67,17 @@ import {
 } from "../contollers/branch.controller.js";
 
 const router = express.Router();
+const auditExportValidators = [
+    query("from_date").isISO8601({ strict: true }).withMessage("Choose a valid start date."),
+    query("to_date").isISO8601({ strict: true }).withMessage("Choose a valid end date."),
+    query("format").isIn(["csv", "xlsx", "pdf"]).withMessage("Choose CSV, XLSX, or PDF format."),
+    query("to_date").custom((toDate, { req }) => {
+        if (typeof req.query.from_date === "string" && toDate < req.query.from_date) {
+            throw new Error("The start date must be on or before the end date.");
+        }
+        return true;
+    }),
+];
 router.get('/my-organization', protect, authorize('admin', 'user'), getMyOrganization)
 router.post('/my-organization/subscription/cancel', protect, organizationAdminOnly, cancelMyOrganizationSubscription)
 router.post('/my-organization/subscription/upgrade/cancel-scheduled', protect, organizationAdminOnly, cancelMyOrganizationScheduledPlanChange)
@@ -104,6 +117,7 @@ router.put('/update-user/:id', protect, authorize('admin'), updateUser)
 router.delete('/delete-dept/:id', protect, authorize('admin', 'user'), branchManagerOrOrganizationAdmin, deleteDeparment)
 router.delete('/delete-emp/:id', protect,authorize('admin'), deleteEmployee)
 router.get("/employee", protect, authorize("admin", "user", "receptionist"), getEmpbySearch)
+router.get("/audits/export", protect, authorize('admin'), requirePlanFeature("audit_logs"), auditExportValidators, validate, exportAllAudits)
 router.get("/audits",protect, authorize('admin'), requirePlanFeature("audit_logs"), getAllAudits) //
 router.get('/vehicles/employees', protect, authorize('admin', 'user'), getEmployeeVehicles)
 router.get('/vehicles/employees/:userId', protect, authorize('admin', 'user'), getEmployeeVehiclesForUser)
