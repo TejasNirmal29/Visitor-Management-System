@@ -28,7 +28,6 @@ import {
     disableMFA,
     askAuthenticationWays,
     resetPassword,
-    verifyOTP,
     setAuthenticationWays
 } from "../contollers/authController.js";
 
@@ -91,7 +90,6 @@ router.put(
 )
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp)
-router.post("/otp-verify", verifyOTP)
 
 router.post(
     "/2fa/reauthenticate",

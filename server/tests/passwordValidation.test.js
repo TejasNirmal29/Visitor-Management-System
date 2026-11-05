@@ -18,7 +18,7 @@ test("change-password API uses the shared 8–128 uppercase, number and special-
 });
 
 test("password reset uses the same policy and reports confirmation mismatch separately", async () => {
-  const validBase = { email: "user@example.invalid", newPassword: "NewPass2!", confirmPassword: "NewPass2!" };
+  const validBase = { token: "A".repeat(43), newPassword: "NewPass2!", confirmPassword: "NewPass2!" };
   assert.deepEqual(await validateBody(resetPassValidation, validBase), []);
   assert.ok((await validateBody(resetPassValidation, { ...validBase, newPassword: "NoDigit!", confirmPassword: "NoDigit!" }))
     .some((message) => /8–128 characters/i.test(message)));

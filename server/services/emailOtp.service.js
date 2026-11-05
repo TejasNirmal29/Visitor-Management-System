@@ -11,12 +11,14 @@ const MAX_ATTEMPTS = 5;
 const PURPOSES = new Set([
   "email_login",
   "password_reset",
+  "password_reset_link",
   "visitor_check_in",
   "visitor_preschedule",
   "employee_preschedule",
 ]);
 
 export const generateEmailOtp = () => String(crypto.randomInt(100000, 1000000));
+export const generatePasswordResetToken = () => crypto.randomBytes(32).toString("base64url");
 
 const normalizeEmail = (email) => String(email ?? "").trim().toLowerCase();
 
@@ -107,7 +109,7 @@ export const verifyEmailOtp = async (
   enteredOtp,
   organizationId = null,
   purpose,
-  { consume = false, onConsumed, verifiedTtlSeconds = 0 } = {},
+  { consume = false, onConsumed, verifiedTtlSeconds = 0, allowAlreadyVerified = false } = {},
 ) => {
   const normalizedEmail = validateScope(email, purpose);
   const rawOtp = String(enteredOtp ?? "").trim();
@@ -147,6 +149,7 @@ export const verifyEmailOtp = async (
     }
 
     if (candidate.verified_at && !consume) {
+      if (allowAlreadyVerified) return { status: "SUCCESS", id: candidate.id };
       return { status: "REPLAY" };
     }
     if (consume) {
@@ -176,6 +179,35 @@ export const verifyEmailOtp = async (
 
 export const consumeEmailOtp = (email, otp, organizationId = null, purpose, onConsumed) =>
   verifyEmailOtp(email, otp, organizationId, purpose, { consume: true, onConsumed });
+
+/** Consume a single-use reset link token and perform the password update atomically. */
+export const consumePasswordResetToken = async (token, onConsumed) => {
+  const rawToken = String(token ?? "").trim();
+  if (!/^[A-Za-z0-9_-]{43}$/.test(rawToken)) return null;
+  const tokenHash = hashOtp(rawToken).toString("hex");
+
+  const result = await sql.begin(async (tx) => {
+    const [candidate] = await tx`
+      SELECT id, email, organization_id, expires_at
+      FROM "EmailOtp"
+      WHERE purpose = 'password_reset_link'
+        AND otp_hash = ${tokenHash}
+      FOR UPDATE
+    `;
+    if (!candidate) return { status: "NOT_FOUND" };
+    if (new Date(candidate.expires_at) <= new Date()) {
+      await tx`DELETE FROM "EmailOtp" WHERE id = ${candidate.id}`;
+      return { status: "EXPIRED" };
+    }
+
+    await tx`DELETE FROM "EmailOtp" WHERE id = ${candidate.id}`;
+    const value = onConsumed ? await onConsumed(tx, candidate) : undefined;
+    return { status: "SUCCESS", id: candidate.id, value };
+  });
+
+  if (result.status !== "SUCCESS") return null;
+  return { id: result.id, value: result.value };
+};
 
 /** Consume a previously verified, scoped OTP as a one-time action grant. */
 export const consumeVerifiedEmailOtp = async (email, organizationId = null, purpose, onConsumed) => {

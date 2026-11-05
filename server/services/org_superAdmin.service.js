@@ -966,13 +966,17 @@ const deleteDeparmentService = async (id, user) => {
   });
 };
 const deleteEmployeeService = async (id, user) => {
-  return await sql.begin(async (sql) => {
+  return await sql.begin(async (tx) => {
+    if (String(id).toLowerCase() === String(user.id).toLowerCase()) {
+      throw new ApiError(400, "You cannot delete your own organization account");
+    }
     // Verify the user belongs to the organization
-    const [existingUser] = await sql`
-      SELECT *
+    const [existingUser] = await tx`
+      SELECT id, first_name, last_name, email, phone, role, organization_id, is_active, created_at
       FROM "Users"
-        WHERE id = ${id}
-        AND organization_id = ${user.organization_id};
+      WHERE id = ${id}
+        AND organization_id = ${user.organization_id}
+      FOR UPDATE
     `;
 
     if (!existingUser) {
@@ -982,25 +986,49 @@ const deleteEmployeeService = async (id, user) => {
       throw new ApiError(409, "Organization admins must be deactivated through the organization admin workflow");
     }
 
-    // Remove the reference from appointments
-    await sql`
+    // Retain appointment records while removing references to the deleted team account.
+    await tx`
       UPDATE "Appointments"
-      SET schedule_by = NULL
-      WHERE schedule_by = ${id}
-        AND organization_id = ${user.organization_id};
+      SET schedule_by = CASE WHEN schedule_by = ${id} THEN NULL ELSE schedule_by END,
+          approved_by = CASE WHEN approved_by = ${id} THEN NULL ELSE approved_by END,
+          checkout_by = CASE WHEN checkout_by = ${id} THEN NULL ELSE checkout_by END,
+          employee_id = CASE
+            WHEN employee_id IN (SELECT e.id FROM "Employee" e WHERE e.user_id = ${id}) THEN NULL
+            ELSE employee_id
+          END
+      WHERE (schedule_by = ${id} OR approved_by = ${id} OR checkout_by = ${id}
+        OR employee_id IN (SELECT e.id FROM "Employee" e WHERE e.user_id = ${id}));
     `;
 
-    await sql`
-      UPDATE "Appointments"
-      SET employee_id = NULL
-      WHERE employee_id IN (
-        SELECT e.id FROM "Employee" e WHERE e.user_id = ${id}
+    // Notifications belong to the removed account and cannot be retained without its user FK.
+    await tx`
+      DELETE FROM "Notifications"
+      WHERE user_id = ${id}
+    `;
+
+    // Preserve visitor history but detach any legacy visitor profile linked to this account.
+    await tx`
+      UPDATE "Visitors"
+      SET user_id = NULL
+      WHERE user_id = ${id}
+    `;
+
+    await tx`
+      DELETE FROM "Receptionist" WHERE user_id = ${id}
+    `;
+
+    await tx`
+      UPDATE "Organizations" o
+      SET org_admin_id = (
+        SELECT u.id FROM "Users" u
+        WHERE u.organization_id = o.id AND u.role = 'admin' AND u.is_active = true
+        ORDER BY u.created_at, u.id LIMIT 1
       )
-        AND organization_id = ${user.organization_id};
+      WHERE o.id = ${user.organization_id} AND o.org_admin_id = ${id}
     `;
 
     // Delete employee if it exists
-    await sql`
+    await tx`
       DELETE FROM "Employee"
       WHERE user_id = ${id}
         AND EXISTS (
@@ -1011,7 +1039,7 @@ const deleteEmployeeService = async (id, user) => {
     `;
 
     // Delete the user
-    const [deletedUser] = await sql`
+    const [deletedUser] = await tx`
       DELETE FROM "Users"
       WHERE id = ${id}
         AND organization_id = ${user.organization_id}

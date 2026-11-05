@@ -495,19 +495,21 @@ const deleteEmployee = asyncHandler(async (req, res) => {
                 type: "branch_membership",
             })),
         ]).catch(() => {});
-        const audit_data = {
-            "ip": req.ip,
-            "action": 'delete_employee',
-            "audit_record": {
-                "updated_by": {
-                    ...login_user,
+        try {
+            await auditService({
+                ip: req.ip,
+                action: "delete_employee",
+                audit_record: {
+                    updated_by: { id: login_user.id, email: login_user.email },
+                    ...employee,
+                    message: "Team account deleted successfully",
                 },
-                ...employee,
-                "message": "Employee deleted successfully"
-            },
+            }, login_user.organization_id);
+        } catch (error) {
+            // Deletion already committed; audit failure should not leave the UI stale.
+            logSafeError("team_account_delete_audit_failed", error, { operation: "audit_team_account_delete" });
         }
-        await auditService(audit_data, login_user.organization_id)
-        sendResponse(res, 200, employee, "Employee deleted successfully");
+        sendResponse(res, 200, employee, "Team account deleted successfully");
     } else {
         const audit_data = {
             "ip": req.ip,

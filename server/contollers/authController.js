@@ -12,6 +12,7 @@ import ApiError from "../utils/ApiError.js";
 import jwt from "jsonwebtoken";
 // import redisClient from '../config/redis.js'
 import { auditService } from "../services/audit.service.js";
+import { logSafeError } from "../utils/safeLogger.js";
 
 import {
   userExistbyemailService,
@@ -27,15 +28,15 @@ import {
   resetPasswordService,
   setAuthenticationWaysService,
 } from "../services/auth.service.js";
-import { sendEmail, sendVerificationCodeEmail } from "../utils/mailer.js";
+import { sendEmail, sendPasswordResetLinkEmail, sendVerificationCodeEmail } from "../utils/mailer.js";
 import { error } from "console";
 import {
   issueEmailOtp,
   releaseUndeliveredEmailOtp,
   consumeEmailOtp,
-  verifyEmailOtp,
   verifyAuthenticatorOtp,
   generateEmailOtp,
+  generatePasswordResetToken,
 } from "../services/emailOtp.service.js";
 import {
   issueTotpLoginChallenge,
@@ -517,28 +518,31 @@ const sendOtp = asyncHandler(async (req, res) => {
     }
   }
 
-  if (user) {
+  if (user && isPasswordReset) {
+    const token = generatePasswordResetToken();
+    let tokenIssue;
+    try {
+      tokenIssue = await issueEmailOtp(
+        user.email,
+        token,
+        user.organization_id,
+        "password_reset_link",
+      );
+      const emailResult = await sendPasswordResetLinkEmail({ to: user.email, token });
+      if (!emailResult.success) await releaseUndeliveredEmailOtp(tokenIssue);
+    } catch (error) {
+      // Keep the response indistinguishable for unknown accounts and delivery throttles.
+      if (error?.statusCode !== 429) {
+        logSafeError("password_reset_link_request_failed", error, { operation: "send_password_reset_link" });
+      }
+    }
+  } else if (user) {
     const otp = generateEmailOtp();
-    const purpose = isPasswordReset ? "password_reset" : "email_login";
-    const otpIssue = await issueEmailOtp(
-      user.email,
-      otp,
-      user.organization_id,
-      purpose,
-    );
-    const emailResult = await sendVerificationCodeEmail({
-      to: user.email,
-      code: otp,
-      purpose,
-    });
+    const otpIssue = await issueEmailOtp(user.email, otp, user.organization_id, "email_login");
+    const emailResult = await sendVerificationCodeEmail({ to: user.email, code: otp, purpose: "email_login" });
     if (!emailResult.success) {
       await releaseUndeliveredEmailOtp(otpIssue);
-      if (!isPasswordReset) {
-        throw new ApiError(
-          503,
-          "Could not send a sign-in code. Please try again.",
-        );
-      }
+      throw new ApiError(503, "Could not send a sign-in code. Please try again.");
     }
   }
 
@@ -547,7 +551,7 @@ const sendOtp = asyncHandler(async (req, res) => {
     200,
     [],
     isPasswordReset
-      ? "If the account is eligible, a verification code will be sent."
+      ? "If an active account uses this email, a password reset link will be sent."
       : "Verification code sent",
   );
 });
@@ -831,45 +835,28 @@ const askAuthenticationWays = asyncHandler(async (_req, res) => {
 
 const resetPassword = asyncHandler(async (req, res) => {
   const reset = await resetPasswordService(req.body);
-  if (reset?.user?.id) disconnectUserSockets(reset.user.id);
-  await auditService({
-    ip: req.ip,
-    action: "password_reset",
-    audit_record: {
-      email: String(req.body.email ?? "")
-        .trim()
-        .toLowerCase(),
-      message: "Password reset completed; existing sessions revoked",
-    },
-  });
+  if (reset?.user?.id) {
+    try {
+      disconnectUserSockets(reset.user.id);
+    } catch (error) {
+      // session_version was incremented transactionally; socket cleanup is best-effort.
+      logSafeError("password_reset_socket_revoke_failed", error, { operation: "revoke_password_reset_sockets" });
+    }
+  }
+  try {
+    await auditService({
+      ip: req.ip,
+      action: "change_password",
+      audit_record: {
+        email: String(reset?.user?.email ?? "").trim().toLowerCase(),
+        message: "Password reset completed; existing sessions revoked",
+      },
+    });
+  } catch (error) {
+    // A failed audit insert must not make a completed password reset look failed.
+    logSafeError("password_reset_audit_failed", error, { operation: "audit_password_reset" });
+  }
   sendResponse(res, 200, reset, "Password reset successfully");
-});
-
-const verifyOTP = asyncHandler(async (req, res) => {
-  const { otp, email } = req.body;
-
-  // VERIFY OTP
-
-  const [user] = await userExistbyemailService(email);
-
-  if (!user) {
-    throw new ApiError(401, "Verification code is invalid or expired");
-  }
-  const result = await verifyEmailOtp(
-    email,
-    otp,
-    user.organization_id ?? null,
-    "password_reset",
-  );
-
-  if (!result) {
-    throw new ApiError(401, "OTP is invalid or expired");
-  }
-  // await sql`
-  //     DELETE FROM "EmailOtp"
-  //     WHERE email = ${email}
-  // `;
-  sendResponse(res, 200, { verified: true }, `OTP verified successfully`);
 });
 
 const setAuthenticationWays = asyncHandler(async (req, res) => {
@@ -922,6 +909,5 @@ export {
   disableMFA,
   askAuthenticationWays,
   resetPassword,
-  verifyOTP,
   setAuthenticationWays,
 };
