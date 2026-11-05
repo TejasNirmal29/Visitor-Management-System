@@ -114,6 +114,11 @@ export const updateOrganizationAdminValidators = [
     body("birth_date").optional({ nullable: true, checkFalsy: true }).isISO8601().withMessage("Enter a valid birth date"),
 ];
 
+export const setOrganizationAdminStatusValidators = [
+    param("id").isUUID().withMessage("Invalid admin identifier"),
+    body("is_active").isBoolean().withMessage("is_active must be true or false").toBoolean(),
+];
+
 export const addOrganizationValidator = [
   body("name")
     .trim()

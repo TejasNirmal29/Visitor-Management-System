@@ -6,6 +6,7 @@ import {
     DialogTitle,
     DialogTrigger,
 } from "@/components/ui/dialog";
+import { useState } from "react";
 
 import {
     Ban,
@@ -17,7 +18,7 @@ import { Button } from "@/components/ui/button";
 type DeleteModalProps = {
     m1active: string;
     who: string;
-    onConfirm: () => void | Promise<void>;
+    onConfirm: () => void | boolean | Promise<void | boolean>;
     isLoading: boolean;
     isCancel?: boolean;
 };
@@ -29,10 +30,16 @@ export default function DeleteModal({
     isLoading,
     isCancel = false,
 }: DeleteModalProps) {
+    const [open, setOpen] = useState(false);
+
+    const handleConfirm = async () => {
+        const succeeded = await onConfirm();
+        if (succeeded !== false) setOpen(false);
+    };
 
     return (
 
-        <Dialog>
+        <Dialog open={open} onOpenChange={setOpen}>
 
             <DialogTrigger
                 className="
@@ -74,9 +81,9 @@ export default function DeleteModal({
                     </DialogTitle>
 
                     <DialogDescription>
-                        This action cannot be undone.
-                        This will permanently remove
-                        your data from our servers.
+                        {isCancel
+                            ? "This admin will lose sign-in access. Your organization must keep at least one active admin."
+                            : "This permanently removes the team account and employee profile from this organization."}
                     </DialogDescription>
 
                     <div className="pt-2">
@@ -148,7 +155,7 @@ export default function DeleteModal({
                                     border-red-300
                                     hover:bg-red-100
                                 "
-                                onClick={onConfirm}
+                                onClick={() => void handleConfirm()}
                                 disabled={isLoading}
                             >
 
