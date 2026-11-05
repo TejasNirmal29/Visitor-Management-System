@@ -152,6 +152,8 @@ export default function EmployeeForm({
     },
   });
   const selectedAccountType = watch("role") || "employee";
+  const isPromotingToOrganizationAdmin =
+    isEdit && user?.role === "admin" && selectedAccountType === "admin" && employee?.role !== "admin";
 
   const [
     addEmployee,
@@ -229,7 +231,9 @@ export default function EmployeeForm({
         }
       }
 
-      toast.success(isEdit ? "Employee updated successfully" : "Employee added successfully");
+      toast.success(isPromotingToOrganizationAdmin
+        ? "Organization admin access assigned successfully"
+        : isEdit ? "Employee updated successfully" : "Employee added successfully");
       onClose(false);
     } catch (error) {
       console.error(error);
@@ -426,15 +430,20 @@ export default function EmployeeForm({
               options={[
                 { label: "Employee profile · no sign-in", value: "employee" },
                 { label: "User account · can sign in", value: "user" },
+                ...(isEdit && user?.role === "admin"
+                  ? [{ label: "Organization admin · full organization access", value: "admin" }]
+                  : []),
               ]}
             />
             <p className="-mt-3 text-xs text-muted-foreground">
-              {isEdit && employee?.role === "employee" && selectedAccountType === "user"
+              {isPromotingToOrganizationAdmin
+                ? "This person will become an organization-wide admin. The plan’s admin seat limit applies, and branch assignments will be removed."
+                : isEdit && employee?.role === "employee" && selectedAccountType === "user"
                 ? "This keeps their employee profile and enables a dashboard login. We’ll email sign-in instructions; their existing password works, or they can use Forgot password to set a new one."
                 : "Choose whether this person needs their own dashboard login."}
             </p>
 
-            {activeBranches.length > 0 && (isEdit || activeBranches.length > 1) && (
+            {selectedAccountType !== "admin" && activeBranches.length > 0 && (isEdit || activeBranches.length > 1) && (
               <label className="block space-y-1 text-sm font-medium">
                 Branch {!isEdit && <span className="text-red-600">*</span>}
                 <select
