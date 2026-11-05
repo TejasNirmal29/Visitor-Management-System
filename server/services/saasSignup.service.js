@@ -1164,7 +1164,7 @@ export const verifyOrganizationSubscriptionStart = async ({ organizationId, star
 export const cancelOrganizationSubscription = async (organizationId) => {
   const [record] = await sql`
     SELECT os.razorpay_subscription_id, os.status, os.cancel_at_cycle_end,
-           os.start_at, p.trial_days
+           os.start_at, p.trial_days, o.subscription_ends_on AS local_access_ends_on
     FROM "OrganizationSubscriptions" os
     JOIN "Plans" p ON p.id = os.plan_id
     JOIN "Organizations" o ON o.id = os.organization_id
@@ -1187,42 +1187,51 @@ export const cancelOrganizationSubscription = async (organizationId) => {
   }
 
   // Razorpay cannot schedule cycle-end cancellation until the first billing
-  // cycle has begun. During a free trial, cancel the mandate immediately so it
-  // cannot renew, while retaining VisitMI access through the trial end date.
+  // cycle has begun. Cancel future-start authorizations immediately so they
+  // cannot renew, while preserving VisitMI access through its already-paid
+  // period (or the free-trial end date).
   const trialStartAt = Number(
     current.start_at ?? (record.start_at ? Math.floor(new Date(record.start_at).getTime() / 1000) : 0),
   );
-  const isUnstartedTrial =
-    Number(record.trial_days ?? 0) > 0 &&
-    current.status === "authenticated" &&
+  const isUnstartedFutureSubscription =
+    ["authenticated", "active"].includes(String(current.status ?? "").toLowerCase()) &&
     !current.current_start &&
     !current.current_end &&
     trialStartAt > Math.floor(Date.now() / 1000);
 
-  if (isUnstartedTrial) {
-    const trialAccessEnd = new Date((trialStartAt - 24 * 60 * 60) * 1000);
+  if (isUnstartedFutureSubscription) {
+    const isTrial = Number(record.trial_days ?? 0) > 0;
+    const trialAccessEnd = isTrial ? new Date((trialStartAt - 24 * 60 * 60) * 1000) : null;
     const cancelled = await cancelRazorpaySubscription(record.razorpay_subscription_id, { atCycleEnd: false });
     await sql.begin(async (tx) => {
       await tx`
         UPDATE "OrganizationSubscriptions"
         SET status = ${cancelled.status ?? "cancelled"},
             cancel_at_cycle_end = true,
-            current_end = ${trialAccessEnd},
+            current_end = COALESCE(${trialAccessEnd}, current_end),
             updated_at = now()
         WHERE razorpay_subscription_id = ${record.razorpay_subscription_id}
       `;
-      await tx`
-        UPDATE "Organizations"
-        SET subscription_ends_on =
-          (to_timestamp(${trialStartAt}) AT TIME ZONE 'Asia/Kolkata')::date - 1
-        WHERE id = ${organizationId}
-      `;
+      if (isTrial) {
+        await tx`
+          UPDATE "Organizations"
+          SET subscription_ends_on =
+            (to_timestamp(${trialStartAt}) AT TIME ZONE 'Asia/Kolkata')::date - 1
+          WHERE id = ${organizationId}
+        `;
+      } else if (!record.local_access_ends_on) {
+        await tx`
+          UPDATE "Organizations"
+          SET subscription_ends_on = (to_timestamp(${trialStartAt}) AT TIME ZONE 'Asia/Kolkata')::date
+          WHERE id = ${organizationId}
+        `;
+      }
     });
     return {
       cancel_at_cycle_end: true,
       status: cancelled.status ?? "cancelled",
-      current_end: trialAccessEnd,
-      trial_cancelled: true,
+      current_end: trialAccessEnd ?? record.local_access_ends_on ?? null,
+      trial_cancelled: isTrial,
     };
   }
 
@@ -1251,6 +1260,8 @@ export const startOrganizationSubscriptionRenewal = async (organizationId) => {
            currency_mapping.amount AS currency_plan_price,
            currency_mapping.razorpay_plan_id AS currency_razorpay_plan_id,
            p.billing_interval, p.trial_days,
+           o.subscription_ends_on AS local_access_ends_on,
+           (o.subscription_ends_on >= CURRENT_DATE) AS has_local_access_remaining,
            o.name AS organization_name, o.country AS billing_country, u.first_name, u.last_name,
            u.email AS admin_email, u.phone AS admin_phone
     FROM "OrganizationSubscriptions" os
@@ -1291,12 +1302,13 @@ export const startOrganizationSubscriptionRenewal = async (organizationId) => {
     ? Math.floor(new Date(record.local_start_at).getTime() / 1000)
     : 0;
   const providerStartAt = Number(current.start_at ?? 0);
-  const isCancelledTrialWithTimeLeft =
+  const isCancelledSubscriptionWithAccessRemaining =
     ["cancelled", "authenticated"].includes(current.status) &&
-    Number(record.trial_days ?? 0) > 0 &&
     !current.current_start &&
-    Math.max(providerStartAt, savedStartAt) > now;
-  const nextBillingAt = isCancelledTrialWithTimeLeft
+    !current.current_end &&
+    Math.max(providerStartAt, savedStartAt) > now &&
+    (Number(record.trial_days ?? 0) > 0 || record.has_local_access_remaining);
+  const nextBillingAt = isCancelledSubscriptionWithAccessRemaining
     ? Math.max(providerStartAt, savedStartAt)
     : Number(current.current_end ?? (record.local_current_end
       ? Math.floor(new Date(record.local_current_end).getTime() / 1000)
@@ -1304,7 +1316,11 @@ export const startOrganizationSubscriptionRenewal = async (organizationId) => {
   if (!Number.isFinite(nextBillingAt) || nextBillingAt <= now) {
     throw new ApiError(409, "This subscription period has ended. Contact support to restart your plan.");
   }
-  const basePlanForRenewal = record.currency_razorpay_plan_id ? { amount: Number(record.currency_plan_price), razorpayPlanId: record.currency_razorpay_plan_id } : null;
+  const renewalBasePrice = Number(record.currency_plan_price ?? record.plan_price ?? 0);
+  const renewalBasePlanId = record.currency_razorpay_plan_id ?? record.catalog_razorpay_plan_id;
+  const basePlanForRenewal = renewalBasePlanId && renewalBasePrice > 0
+    ? { amount: renewalBasePrice, razorpayPlanId: renewalBasePlanId }
+    : null;
   if (!basePlanForRenewal) {
     throw new ApiError(409, "This plan cannot be renewed online. Contact platform support.");
   }
@@ -1325,7 +1341,7 @@ export const startOrganizationSubscriptionRenewal = async (organizationId) => {
   const [openRenewal] = await sql`
     SELECT id, source_subscription_id, plan_id, quantity, start_at,
            taxable_amount, tax_rate_bps, tax_amount, gross_amount, tax_jurisdiction,
-           razorpay_subscription_id, status, expires_at
+           razorpay_subscription_id, razorpay_payment_id, status, expires_at
     FROM "PendingOrganizationSubscriptionRenewals"
     WHERE organization_id = ${organizationId} AND status = 'pending'
     ORDER BY created_at DESC
@@ -1371,7 +1387,52 @@ export const startOrganizationSubscriptionRenewal = async (organizationId) => {
         };
       }
       if (["authenticated", "active"].includes(pendingSubscription?.status)) {
-        throw new ApiError(409, "Razorpay has already authorized this renewal. Refresh Billing while VisitMI confirms it; do not start another checkout.");
+        if (pendingSubscription.notes?.visitmi_renewal_id !== openRenewal.id ||
+            pendingSubscription.notes?.visitmi_upgrade_mode ||
+            pendingSubscription.plan_id !== taxedPlanForRenewal.razorpayPlanId ||
+            Number(pendingSubscription.quantity ?? 1) !== Number(openRenewal.quantity ?? 1)) {
+          throw new ApiError(409, "Razorpay has authorized a different subscription checkout. Contact support before retrying.");
+        }
+
+        await sql.begin(async (tx) => {
+          const [claimed] = await tx`
+            UPDATE "PendingOrganizationSubscriptionRenewals"
+            SET status = 'completed',
+                razorpay_payment_id = COALESCE(razorpay_payment_id, ${openRenewal.razorpay_payment_id}),
+                updated_at = now()
+            WHERE id = ${openRenewal.id}::uuid AND status = 'pending'
+            RETURNING id
+          `;
+          if (!claimed) return;
+          await tx`
+            INSERT INTO "OrganizationSubscriptions" (
+              organization_id, plan_id, razorpay_plan_id, razorpay_subscription_id,
+              razorpay_payment_id, quantity, status, start_at, current_start, current_end, currency,
+              price, taxable_amount, tax_rate_bps, tax_amount, gross_amount, tax_jurisdiction
+            ) VALUES (
+              ${organizationId}, ${record.plan_id}, ${taxedPlanForRenewal.razorpayPlanId},
+              ${pendingSubscription.id}, ${openRenewal.razorpay_payment_id}, ${openRenewal.quantity},
+              ${pendingSubscription.status},
+              ${new Date(Number(pendingSubscription.start_at ?? Math.floor(new Date(openRenewal.start_at).getTime() / 1000)) * 1000)},
+              ${pendingSubscription.current_start ? new Date(Number(pendingSubscription.current_start) * 1000) : null},
+              ${pendingSubscription.current_end ? new Date(Number(pendingSubscription.current_end) * 1000) : null},
+              ${record.currency ?? "INR"}, ${record.currency_plan_price ?? record.plan_price},
+              ${openRenewal.taxable_amount}, ${openRenewal.tax_rate_bps}, ${openRenewal.tax_amount},
+              ${openRenewal.gross_amount}, ${openRenewal.tax_jurisdiction ?? "UNKNOWN"}
+            ) ON CONFLICT (razorpay_subscription_id) DO NOTHING
+          `;
+          await tx`
+            UPDATE "Organizations"
+            SET plan_id = ${record.plan_id}, subscription_ends_on = NULL
+            WHERE id = ${organizationId}
+          `;
+        });
+        return {
+          completed: true,
+          already_authorized: true,
+          renewal_id: openRenewal.id,
+          plan_name: record.plan_name,
+        };
       }
       if (!pendingSubscription) {
         throw new ApiError(409, "The renewal checkout is still being prepared. Refresh Billing and try again shortly.");
@@ -1765,7 +1826,21 @@ export const startOrganizationPlanUpgrade = async (
         throw new ApiError(502, "Could not confirm the earlier Razorpay checkout. Refresh Billing and try again shortly.");
       }
       if (["authenticated", "active"].includes(pendingSubscription.status)) {
-        throw new ApiError(409, "The earlier Razorpay authorization has completed and is being confirmed. Refresh Billing before starting another plan change.");
+        const reconciled = await reconcileOrganizationPlanUpgrade({
+          organizationId,
+          renewalId: pendingChange.id,
+        });
+        return {
+          renewal_id: pendingChange.id,
+          subscription_id: pendingChange.razorpay_subscription_id,
+          plan_name: reconciled.plan_name ?? target.name,
+          mode,
+          proration_amount: reconciled.proration_amount ?? proratedAmount / subunitMultiplier,
+          start_at: reconciled.effective_at ?? effectiveAt,
+          reconciled: true,
+          scheduled: Boolean(reconciled.scheduled),
+          applied_now: Boolean(reconciled.applied_now),
+        };
       }
     }
     // Pending attempts left by the old two-checkout flow can be safely
@@ -2222,15 +2297,24 @@ const completeImmediatePlanUpgrade = async ({ pending, paymentId }) => {
     (pending.razorpay_payment_id?.startsWith("pay_") ? pending.razorpay_payment_id : null);
   const subscription = await fetchRazorpaySubscription(pending.razorpay_subscription_id);
   const [plan] = await sql`
-    SELECT COALESCE(tax_mapping.razorpay_plan_id, mapping.razorpay_plan_id) AS razorpay_plan_id, mapping.amount AS price
-    FROM "RazorpayPlanCurrencyMappings" mapping
+    SELECT COALESCE(tax_mapping.razorpay_plan_id, mapping.razorpay_plan_id,
+                    plan.razorpay_plan_id) AS razorpay_plan_id,
+           COALESCE(mapping.amount, tax_mapping.taxable_amount, plan.price) AS price
+    FROM "Plans" plan
+    LEFT JOIN "RazorpayPlanCurrencyMappings" mapping
+      ON mapping.plan_id = plan.id AND mapping.currency = ${pending.currency ?? "INR"}
     LEFT JOIN "RazorpaySubscriptionTaxPlanMappings" tax_mapping
-      ON tax_mapping.plan_id = mapping.plan_id AND tax_mapping.currency = mapping.currency
+      ON tax_mapping.plan_id = plan.id AND tax_mapping.currency = ${pending.currency ?? "INR"}
       AND tax_mapping.tax_jurisdiction = COALESCE(${pending.tax_jurisdiction}, 'UNKNOWN')
       AND tax_mapping.tax_rate_bps = COALESCE(${pending.tax_rate_bps}, 0)
-    WHERE mapping.plan_id = ${pending.plan_id}::uuid
-      AND mapping.currency = ${pending.currency ?? "INR"}
+    WHERE plan.id = ${pending.plan_id}::uuid
   `;
+  if (!plan?.razorpay_plan_id || !plan.price) {
+    throw new ApiError(409, "The selected upgrade plan is missing its Razorpay currency configuration. Contact support before retrying.");
+  }
+  if (subscription.plan_id !== plan.razorpay_plan_id) {
+    throw new ApiError(409, "The authorized subscription does not match the selected upgrade plan.");
+  }
   const effectiveAt = Math.floor(new Date(pending.start_at).getTime() / 1000);
   const sourceSubscription = await fetchRazorpaySubscription(pending.source_subscription_id);
   const [sourceTrial] = await sql`
@@ -2347,15 +2431,15 @@ export const verifyOrganizationPlanUpgradePayment = async ({
     throw new ApiError(409, "Razorpay has not captured the prorated upgrade payment.");
   }
   const [target] = await sql`
-    SELECT plan.id, plan.name, mapping.amount AS currency_price,
-           COALESCE(tax_mapping.razorpay_plan_id, mapping.razorpay_plan_id) AS currency_razorpay_plan_id,
+    SELECT plan.id, plan.name, COALESCE(mapping.amount, tax_mapping.taxable_amount, plan.price) AS currency_price,
+           COALESCE(tax_mapping.razorpay_plan_id, mapping.razorpay_plan_id, plan.razorpay_plan_id) AS currency_razorpay_plan_id,
            tax_mapping.razorpay_plan_id AS tax_razorpay_plan_id,
            plan.billing_interval
     FROM "Plans" plan
-    JOIN "RazorpayPlanCurrencyMappings" mapping
+    LEFT JOIN "RazorpayPlanCurrencyMappings" mapping
       ON mapping.plan_id = plan.id AND mapping.currency = ${pending.currency ?? "INR"}
     LEFT JOIN "RazorpaySubscriptionTaxPlanMappings" tax_mapping
-      ON tax_mapping.plan_id = plan.id AND tax_mapping.currency = mapping.currency
+      ON tax_mapping.plan_id = plan.id AND tax_mapping.currency = ${pending.currency ?? "INR"}
       AND tax_mapping.tax_jurisdiction = COALESCE(${pending.tax_jurisdiction}, 'UNKNOWN')
       AND tax_mapping.tax_rate_bps = COALESCE(${Number(pending.tax_rate_bps ?? 0)}, 0)
     WHERE plan.id = ${pending.plan_id}::uuid
@@ -2484,10 +2568,15 @@ export const verifyOrganizationSubscriptionRenewal = async ({
   if (pending.status === "completed") {
     const [currentPlan] = await sql`SELECT plan_id FROM "Organizations" WHERE id = ${organizationId}`;
     const [targetPlan] = await sql`
-      SELECT plan.name, mapping.amount AS currency_price, plan.billing_interval
+      SELECT plan.name, COALESCE(mapping.amount, tax_mapping.taxable_amount, plan.price) AS currency_price,
+             plan.billing_interval
       FROM "Plans" plan
-      JOIN "RazorpayPlanCurrencyMappings" mapping
+      LEFT JOIN "RazorpayPlanCurrencyMappings" mapping
         ON mapping.plan_id = plan.id AND mapping.currency = ${pending.currency ?? "INR"}
+      LEFT JOIN "RazorpaySubscriptionTaxPlanMappings" tax_mapping
+        ON tax_mapping.plan_id = plan.id AND tax_mapping.currency = ${pending.currency ?? "INR"}
+        AND tax_mapping.tax_jurisdiction = COALESCE(${pending.tax_jurisdiction}, 'UNKNOWN')
+        AND tax_mapping.tax_rate_bps = COALESCE(${pending.tax_rate_bps}, 0)
       WHERE plan.id = ${pending.plan_id}::uuid
     `;
     const scheduled = String(currentPlan?.plan_id) !== String(pending.plan_id);
@@ -2533,15 +2622,15 @@ export const verifyOrganizationSubscriptionRenewal = async ({
     throw new ApiError(409, "Razorpay has not authorized this renewal for the selected subscription.");
   }
   const [plan] = await sql`
-    SELECT plan.id, plan.name, mapping.amount AS currency_price,
-           COALESCE(tax_mapping.razorpay_plan_id, mapping.razorpay_plan_id) AS razorpay_plan_id,
+    SELECT plan.id, plan.name, COALESCE(mapping.amount, plan.price) AS currency_price,
+           COALESCE(tax_mapping.razorpay_plan_id, mapping.razorpay_plan_id, plan.razorpay_plan_id) AS razorpay_plan_id,
             plan.billing_interval, pending.taxable_amount, pending.tax_rate_bps, pending.tax_amount, pending.gross_amount, pending.tax_jurisdiction
     FROM "Plans" plan
-    JOIN "RazorpayPlanCurrencyMappings" mapping
+    LEFT JOIN "RazorpayPlanCurrencyMappings" mapping
       ON mapping.plan_id = plan.id AND mapping.currency = ${pending.currency ?? "INR"}
     JOIN "PendingOrganizationSubscriptionRenewals" pending ON pending.plan_id = plan.id AND pending.id = ${pending.id}::uuid
     LEFT JOIN "RazorpaySubscriptionTaxPlanMappings" tax_mapping
-      ON tax_mapping.plan_id = plan.id AND tax_mapping.currency = mapping.currency
+      ON tax_mapping.plan_id = plan.id AND tax_mapping.currency = ${pending.currency ?? "INR"}
       AND tax_mapping.tax_jurisdiction = COALESCE(pending.tax_jurisdiction, 'UNKNOWN')
       AND tax_mapping.tax_rate_bps = COALESCE(pending.tax_rate_bps, 0)
     WHERE plan.id = ${pending.plan_id}::uuid
@@ -2637,7 +2726,7 @@ export const verifyOrganizationSubscriptionRenewal = async ({
     `;
     await tx`
       UPDATE "Organizations"
-      SET plan_id = ${pending.plan_id}
+      SET plan_id = ${pending.plan_id}, subscription_ends_on = NULL
       WHERE id = ${organizationId}
     `;
   });
@@ -2656,27 +2745,30 @@ export const reconcileOrganizationPlanUpgrade = async ({ organizationId, renewal
   if (!pending) throw new ApiError(404, "This upgrade checkout was not found.");
   if (pending.status === "completed") {
     const [plan] = await sql`SELECT name FROM "Plans" WHERE id = ${pending.plan_id}::uuid`;
-    return { completed: true, applied_now: true, plan_name: plan?.name };
+    const [organization] = await sql`SELECT plan_id FROM "Organizations" WHERE id = ${organizationId}`;
+    const scheduled = String(organization?.plan_id) !== String(pending.plan_id);
+    return { completed: true, scheduled, applied_now: !scheduled, plan_name: plan?.name };
   }
   if (pending.status !== "pending" || !pending.razorpay_subscription_id) {
     throw new ApiError(409, "This upgrade cannot be reconciled. Check Billing before starting another checkout.");
   }
 
   const subscription = await fetchRazorpaySubscription(pending.razorpay_subscription_id);
+  const mode = subscription.notes?.visitmi_upgrade_mode;
   if (subscription.notes?.visitmi_renewal_id !== pending.id ||
-      subscription.notes?.visitmi_upgrade_mode !== "now" ||
+      !["now", "renewal"].includes(mode) ||
       !["authenticated", "active"].includes(subscription.status) ||
       Number(subscription.quantity ?? 1) !== Number(pending.quantity)) {
     throw new ApiError(409, "Razorpay has not confirmed this upgrade authorization yet.");
   }
   const [plan] = await sql`
-    SELECT plan.name, plan.billing_interval,
-           COALESCE(tax_mapping.razorpay_plan_id, mapping.razorpay_plan_id) AS razorpay_plan_id
+    SELECT plan.name, plan.billing_interval, COALESCE(mapping.amount, plan.price) AS plan_price,
+           COALESCE(tax_mapping.razorpay_plan_id, mapping.razorpay_plan_id, plan.razorpay_plan_id) AS razorpay_plan_id
     FROM "Plans" plan
-    JOIN "RazorpayPlanCurrencyMappings" mapping
+    LEFT JOIN "RazorpayPlanCurrencyMappings" mapping
       ON mapping.plan_id = plan.id AND mapping.currency = ${pending.currency ?? "INR"}
     LEFT JOIN "RazorpaySubscriptionTaxPlanMappings" tax_mapping
-      ON tax_mapping.plan_id = plan.id AND tax_mapping.currency = mapping.currency
+      ON tax_mapping.plan_id = plan.id AND tax_mapping.currency = ${pending.currency ?? "INR"}
       AND tax_mapping.tax_jurisdiction = COALESCE(${pending.tax_jurisdiction}, 'UNKNOWN')
       AND tax_mapping.tax_rate_bps = COALESCE(${Number(pending.tax_rate_bps ?? 0)}, 0)
     WHERE plan.id = ${pending.plan_id}::uuid
@@ -2684,9 +2776,30 @@ export const reconcileOrganizationPlanUpgrade = async ({ organizationId, renewal
   if (!plan?.razorpay_plan_id || subscription.plan_id !== plan.razorpay_plan_id) {
     throw new ApiError(409, "The authorized subscription does not match the selected upgrade plan.");
   }
+  if (mode === "renewal") {
+    const paymentId = pending.razorpay_payment_id?.startsWith("pay_")
+      ? pending.razorpay_payment_id
+      : null;
+    await completeScheduledPlanChange({ pending, paymentId });
+    return {
+      completed: true,
+      scheduled: true,
+      plan_name: plan.name,
+      plan_price: Number(plan.plan_price),
+      effective_at: Math.floor(new Date(pending.start_at).getTime() / 1000),
+    };
+  }
   const expectedAmount = Math.max(0, Math.round(Number(subscription.notes?.visitmi_proration_amount ?? 0)));
   if (expectedAmount < ((pending.currency ?? "INR") === "JPY" ? 1 : 100)) {
-    throw new ApiError(409, "This checkout does not contain a payable upgrade amount.");
+    await completeImmediatePlanUpgrade({ pending, paymentId: null });
+    return {
+      completed: true,
+      applied_now: true,
+      plan_name: plan.name,
+      plan_price: Number(plan.plan_price),
+      effective_at: Math.floor(new Date(pending.start_at).getTime() / 1000),
+      proration_amount: 0,
+    };
   }
   const capturedProration = await resolveCapturedProrationPayment({
     pending,
@@ -3077,7 +3190,8 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
            source_plan.name AS source_plan_name, source_plan.trial_days AS source_trial_days,
            source.start_at AS source_start_at, source.current_start AS source_current_start,
            source.current_end AS source_current_end,
-           target_mapping.razorpay_plan_id AS target_razorpay_plan_id
+           COALESCE(target_tax_mapping.razorpay_plan_id, target_mapping.razorpay_plan_id,
+                    target.razorpay_plan_id) AS target_razorpay_plan_id
     FROM "PendingOrganizationSubscriptionRenewals" change
     JOIN "Organizations" organization ON organization.id = change.organization_id
     JOIN "OrganizationSubscriptions" source
@@ -3085,9 +3199,13 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
      AND source.razorpay_subscription_id = change.source_subscription_id
     JOIN "Plans" source_plan ON source_plan.id = source.plan_id
     JOIN "Plans" target ON target.id = change.plan_id
-    JOIN "RazorpayPlanCurrencyMappings" target_mapping
-      ON target_mapping.plan_id = target.id
-     AND target_mapping.currency = change.currency
+    LEFT JOIN "RazorpayPlanCurrencyMappings" target_mapping
+      ON target_mapping.plan_id = target.id AND target_mapping.currency = change.currency
+    LEFT JOIN "RazorpaySubscriptionTaxPlanMappings" target_tax_mapping
+      ON target_tax_mapping.plan_id = target.id
+     AND target_tax_mapping.currency = change.currency
+     AND target_tax_mapping.tax_jurisdiction = COALESCE(change.tax_jurisdiction, 'UNKNOWN')
+     AND target_tax_mapping.tax_rate_bps = COALESCE(change.tax_rate_bps, 0)
     WHERE change.organization_id = ${organizationId}
       AND change.status = 'completed'
       AND change.start_at > now()
@@ -3460,16 +3578,22 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
   ) {
     const [scheduledChange] = await sql`
       SELECT change.id, change.organization_id, change.plan_id,
-             currency_plan.razorpay_plan_id
+             COALESCE(tax_plan.razorpay_plan_id, currency_plan.razorpay_plan_id,
+                      target.razorpay_plan_id) AS razorpay_plan_id
       FROM "PendingOrganizationSubscriptionRenewals" change
       JOIN "Plans" target ON target.id = change.plan_id
-      JOIN "RazorpayPlanCurrencyMappings" currency_plan
+      LEFT JOIN "RazorpayPlanCurrencyMappings" currency_plan
         ON currency_plan.plan_id = target.id AND currency_plan.currency = change.currency
+      LEFT JOIN "RazorpaySubscriptionTaxPlanMappings" tax_plan
+        ON tax_plan.plan_id = target.id AND tax_plan.currency = change.currency
+        AND tax_plan.tax_jurisdiction = COALESCE(change.tax_jurisdiction, 'UNKNOWN')
+        AND tax_plan.tax_rate_bps = COALESCE(change.tax_rate_bps, 0)
       JOIN "Organizations" organization ON organization.id = change.organization_id
       WHERE change.source_subscription_id = ${subscription.id}
         AND change.status = 'completed'
         AND change.start_at <= now()
-        AND currency_plan.razorpay_plan_id = ${subscription.plan_id}
+        AND COALESCE(tax_plan.razorpay_plan_id, currency_plan.razorpay_plan_id,
+                     target.razorpay_plan_id) = ${subscription.plan_id}
         AND organization.plan_id <> change.plan_id
       ORDER BY change.created_at DESC
       LIMIT 1
@@ -3588,22 +3712,22 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
             razorpay_payment_id, quantity, status, start_at, current_start, current_end, currency,
             price, taxable_amount, tax_rate_bps, tax_amount, gross_amount, tax_jurisdiction
           )
-           SELECT ${pendingChange.organization_id}, plan.id, COALESCE(tax_mapping.razorpay_plan_id, currency_plan.razorpay_plan_id),
+          SELECT ${pendingChange.organization_id}, plan.id, COALESCE(tax_mapping.razorpay_plan_id, currency_plan.razorpay_plan_id, plan.razorpay_plan_id),
                  ${subscription.id}, ${eventPaymentId}, ${pendingChange.quantity}, ${subscription.status},
                  ${new Date(Number(subscription.start_at ?? Math.floor(new Date(pendingChange.start_at).getTime() / 1000)) * 1000)},
                  ${subscription.current_start ? new Date(Number(subscription.current_start) * 1000) : null},
                  ${subscription.current_end ? new Date(Number(subscription.current_end) * 1000) : null},
-                  ${pendingChange.currency ?? "INR"}, currency_plan.amount,
-                  COALESCE(${pendingChange.taxable_amount}::numeric, currency_plan.amount),
+                  ${pendingChange.currency ?? "INR"}, COALESCE(currency_plan.amount, tax_mapping.taxable_amount, plan.price),
+                  COALESCE(${pendingChange.taxable_amount}::numeric, currency_plan.amount, tax_mapping.taxable_amount, plan.price),
                   COALESCE(${pendingChange.tax_rate_bps}::integer, 0),
                   COALESCE(${pendingChange.tax_amount}::numeric, 0),
                   COALESCE(${pendingChange.gross_amount}::numeric, currency_plan.amount),
                   COALESCE(${pendingChange.tax_jurisdiction}, 'UNKNOWN')
           FROM "Plans" plan
-          JOIN "RazorpayPlanCurrencyMappings" currency_plan
+          LEFT JOIN "RazorpayPlanCurrencyMappings" currency_plan
             ON currency_plan.plan_id = plan.id AND currency_plan.currency = ${pendingChange.currency ?? "INR"}
           LEFT JOIN "RazorpaySubscriptionTaxPlanMappings" tax_mapping
-            ON tax_mapping.plan_id = plan.id AND tax_mapping.currency = currency_plan.currency
+            ON tax_mapping.plan_id = plan.id AND tax_mapping.currency = ${pendingChange.currency ?? "INR"}
             AND tax_mapping.tax_jurisdiction = COALESCE(${pendingChange.tax_jurisdiction}, 'UNKNOWN')
             AND tax_mapping.tax_rate_bps = COALESCE(${pendingChange.tax_rate_bps}, 0)
           WHERE plan.id = ${pendingChange.plan_id}::uuid
