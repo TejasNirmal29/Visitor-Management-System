@@ -20,6 +20,7 @@ import {
     deleteDeparmentService,
     deleteEmployeeService,
     deleteOrganizationAdminService,
+    setOrganizationAdminStatusService,
     updateMyOrganizationService,
     getEmpbySearchService
 } from "../services/org_superAdmin.service.js";
@@ -778,6 +779,39 @@ const deleteOrganizationAdmin = asyncHandler(async (req, res) => {
     sendResponse(res, 200, admin, "Organization admin deactivated successfully");
 });
 
+const setOrganizationAdminStatus = asyncHandler(async (req, res) => {
+    const isActive = req.body.is_active;
+    const admin = await setOrganizationAdminStatusService(req.params.id, isActive, req.user);
+    if (!isActive) disconnectUserSockets(admin.id);
+    const statusLabel = isActive ? "activated" : "deactivated";
+    await auditService({
+        ip: req.ip,
+        // Reuse the existing audit enum value; status details live in the record.
+        action: "update_organization_admin",
+        audit_record: {
+            updated_by: { id: req.user.id, email: req.user.email },
+            ...admin,
+            message: `Organization admin ${statusLabel}`,
+        },
+    }, req.user.organization_id);
+    await Promise.all([
+        notifyPlatformSuperAdmins({
+            title: `Organization admin ${statusLabel}`,
+            message: `${admin.first_name} ${admin.last_name} was ${statusLabel} in ${req.user.company || "an organization"}.`,
+            type: "organization_admin_update",
+            link: `/admin/organizations/${req.user.organization_id}`,
+        }),
+        notifyOrganizationAdmins({
+            organizationId: req.user.organization_id,
+            title: `Organization admin ${statusLabel}`,
+            message: `${admin.first_name} ${admin.last_name}'s organization admin account was ${statusLabel}.`,
+            type: "organization_admin_update",
+            link: "/org/settings",
+        }),
+    ]).catch(() => {});
+    sendResponse(res, 200, admin, `Organization admin ${statusLabel} successfully`);
+});
+
 const updateUser = asyncHandler(async (req, res) => {
     const { id } = req.params;
     const user = await updateUserService(id, req.body, req.user);
@@ -849,6 +883,7 @@ export {
     addOrganizationAdmin,
     updateOrganizationAdmin,
     deleteOrganizationAdmin,
+    setOrganizationAdminStatus,
     updateUser,
     deleteDeparment,
     deleteEmployee,

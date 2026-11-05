@@ -115,7 +115,7 @@ const getALLEmployeesservice = async (
     )
 
     AND u.role IN ('employee', 'admin', 'user')
-    AND u.is_active = true
+    AND (u.is_active = true OR (${user.role === "admin"} AND u.role = 'admin'))
     AND (${user.role === "admin"} OR u.role <> 'admin')
     AND (
       ${user.role === "admin"}
@@ -177,7 +177,7 @@ const getALLEmployeesservice = async (
     )
 
     AND u.role IN ('employee', 'admin', 'user')
-    AND u.is_active = true
+    AND (u.is_active = true OR (${user.role === "admin"} AND u.role = 'admin'))
     AND (${user.role === "admin"} OR u.role <> 'admin')
     AND (
       ${user.role === "admin"}
@@ -798,12 +798,12 @@ const updateMyOrganizationService = async (data, user) => {
   return organization;
 };
 
-const deleteOrganizationAdminService = async (id, user) => sql.begin(async (tx) => {
-  if (String(id).toLowerCase() === String(user.id).toLowerCase()) {
+const setOrganizationAdminStatusService = async (id, isActive, user) => sql.begin(async (tx) => {
+  if (typeof isActive !== "boolean") throw new ApiError(400, "Admin status must be true or false");
+  if (!isActive && String(id).toLowerCase() === String(user.id).toLowerCase()) {
     throw new ApiError(400, "You cannot deactivate your own admin account");
   }
-  // Serialize all admin deactivations within this tenant before counting. The
-  // organization row is also locked by admin creation/role-promotion paths.
+  // Serialize admin status changes with admin creation and role-promotion paths.
   const [organization] = await tx`
     SELECT id FROM "Organizations"
     WHERE id = ${user.organization_id}
@@ -811,12 +811,26 @@ const deleteOrganizationAdminService = async (id, user) => sql.begin(async (tx) 
   `;
   if (!organization) throw new ApiError(404, "Organization not found");
   const [admin] = await tx`
-    SELECT id FROM "Users"
+    SELECT id, first_name, last_name, email, phone, role, organization_id, is_active FROM "Users"
     WHERE id = ${id} AND organization_id = ${user.organization_id}
-      AND role = 'admin' AND is_active = true
+      AND role = 'admin'
     FOR UPDATE
   `;
   if (!admin) throw new ApiError(404, "Organization admin not found");
+  if (admin.is_active === isActive) return admin;
+
+  if (isActive) {
+    // Only active administrators consume plan seats. Reactivation must reserve
+    // a seat just like adding or promoting another admin.
+    await assertAdminCapacity(tx, user.organization_id, id);
+    const [activated] = await tx`
+      UPDATE "Users" SET is_active = true, session_version = session_version + 1
+      WHERE id = ${id} AND organization_id = ${user.organization_id} AND role = 'admin'
+      RETURNING id, first_name, last_name, email, phone, role, organization_id, is_active
+    `;
+    return activated;
+  }
+
   const [activeAdmins] = await tx`
     SELECT COUNT(*)::int AS count
     FROM "Users"
@@ -850,6 +864,9 @@ const deleteOrganizationAdminService = async (id, user) => sql.begin(async (tx) 
   `;
   return deactivated;
 });
+
+const deleteOrganizationAdminService = async (id, user) =>
+  setOrganizationAdminStatusService(id, false, user);
 
 const updateUserService = async (
   id,
@@ -1132,6 +1149,7 @@ export {
   deleteDeparmentService,
   deleteEmployeeService,
   deleteOrganizationAdminService,
+  setOrganizationAdminStatusService,
   getEmpbySearchService,
   getAllAuditService,
 };

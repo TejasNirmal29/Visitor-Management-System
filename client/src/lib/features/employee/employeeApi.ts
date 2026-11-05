@@ -205,6 +205,15 @@ export const employeeApi = api.injectEndpoints({
       invalidatesTags: ["Employees"],
       extraOptions: { skipToast: true },
     }),
+    setOrganizationAdminStatus: builder.mutation<{ data: Employee }, { id: string; is_active: boolean }>({
+      query: ({ id, is_active }) => ({
+        url: `/api/v1/admin/organization-admins/${id}/status`,
+        method: "PATCH",
+        body: { is_active },
+      }),
+      invalidatesTags: ["Employees"],
+      extraOptions: { skipToast: true },
+    }),
 
     updateEmployee: builder.mutation<
       { data: unknown },
@@ -355,6 +364,7 @@ export const {
   useAddOrganizationAdminMutation,
   useUpdateOrganizationAdminMutation,
   useDeleteOrganizationAdminMutation,
+  useSetOrganizationAdminStatusMutation,
   useUpdateEmployeeMutation,
   useAddDepartmentMutation,
   useDeleteDepartmentMutation,
