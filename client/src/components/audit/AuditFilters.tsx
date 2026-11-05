@@ -18,6 +18,7 @@ import {
 // import Papa from "papaparse";
 import { format } from "date-fns";
 import React from "react";
+import AuditReportDownload from "@/components/audit/AuditReportDownload";
 
 interface AuditFilterProps {
   // searchInput: string;
@@ -168,7 +169,7 @@ export default function AuditFilters({
                 </div>
 
 
-          <div className="flex items-center gap-1 w-full sm:w-auto">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           <Popover>
             <PopoverTrigger asChild>
               <Button
@@ -230,6 +231,7 @@ export default function AuditFilters({
               <X className="w-4 h-4" />
             </Button>
           )}
+          <AuditReportDownload />
         </div>
 
         {/* <div className="flex flex-wrap gap-3">

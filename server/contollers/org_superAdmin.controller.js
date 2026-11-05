@@ -22,7 +22,9 @@ import {
     deleteOrganizationAdminService,
     setOrganizationAdminStatusService,
     updateMyOrganizationService,
-    getEmpbySearchService
+    getEmpbySearchService,
+    getAllAuditService,
+    getAuditExportService,
 } from "../services/org_superAdmin.service.js";
 import { request } from "http";
 import fs from "node:fs";
@@ -32,7 +34,6 @@ import { sendEmail } from "../utils/mailer.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
-import { getAllAuditService } from "../services/org_superAdmin.service.js";
 import { auditService } from "../services/audit.service.js";
 import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
 import { createUserNotification, notifyBranchAdministrators, notifyOrganizationAdmins, notifyPlatformSuperAdmins } from "../services/inAppNotification.service.js";
@@ -862,6 +863,18 @@ const getAllAudits = asyncHandler(async (req, res) => {
     sendResponse(res, 200, audits, "All Audits");
 });
 
+const exportAllAudits = asyncHandler(async (req, res) => {
+    const { fileName, mimeType, fileBuffer } = await getAuditExportService({
+        from_date: req.query.from_date,
+        to_date: req.query.to_date,
+        format: req.query.format,
+    }, req.user);
+    res.setHeader("Content-Type", mimeType);
+    res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+    res.setHeader("Content-Length", fileBuffer.length);
+    res.end(fileBuffer);
+});
+
 export {
     addEmployee,
     getALLEmployees,
@@ -891,5 +904,6 @@ export {
     deleteEmployee,
     addEmployees,
     getEmpbySearch,
-    getAllAudits
+    getAllAudits,
+    exportAllAudits,
 };

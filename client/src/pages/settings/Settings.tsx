@@ -10,6 +10,10 @@ import {
   ShieldCheck,
   Laptop,
   GitBranch,
+  CircleHelp,
+  Video,
+  Headset
+
 } from "lucide-react";
 import { useEffect, useMemo, useState, lazy, Suspense } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";
@@ -22,6 +26,9 @@ const BranchManagement = lazy(() => import("./BranchManagement"));
 const AuthenticatorSettings = lazy(() => import("./AuthenticatorSettings"));
 const DeviceSessionsSettings = lazy(() => import("./DeviceSessionsSettings"));
 const FeedbackReviewsPage = lazy(() => import("./FeedbackReviewsPage"));
+const YouTubeVideosPage = lazy(() => import("./YouTubeVideosPage"));
+const FaqPage = lazy(() => import("./FaqPage"));
+const TalkToExpertPage = lazy(() => import("./TalkToExpertPage"));
 const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
 
 import { useSelector } from "react-redux";
@@ -84,7 +91,7 @@ export default function Settings() {
           : [];
 
       if (organizationItems.length > 0) {
-        groups.push({ label: "Your organization", items: organizationItems });
+        groups.push({ label: "My organization", items: organizationItems });
       }
     }
 
@@ -113,9 +120,9 @@ export default function Settings() {
     if (!isSuperAdmin && !isBillingOnly) {
       const helpItems: NavItem[] = [
         { key: "feedback", label: "Feedback & Reviews", icon: MessageSquareText },
-        // { key: "videos", label: "YouTube Videos", icon: Video },
-        // { key: "faq", label: "FAQ", icon: CircleHelp },
-        // { key: "expert", label: "Talk to an Expert", icon: Headset },
+        { key: "videos", label: "YouTube Videos", icon: Video },
+        { key: "faq", label: "FAQ", icon: CircleHelp },
+        { key: "expert", label: "Talk to an Expert", icon: Headset },
       ];
       groups.push({ label: "Help & support", items: helpItems });
     }
@@ -156,9 +163,9 @@ export default function Settings() {
     usage: <SubscriptionPage embedded view="usage" onUpgradeClick={() => { setActive("upgrade"); setSearchParams({ section: "upgrade" }); }} />,
     upgrade: <SubscriptionPage embedded view="upgrade" />,
     feedback: <FeedbackReviewsPage />,
-    videos: null,
-    faq: null,
-    expert: null,
+    videos: <YouTubeVideosPage />,
+    faq: <FaqPage />,
+    expert: <TalkToExpertPage />,
   };
 
   return (
