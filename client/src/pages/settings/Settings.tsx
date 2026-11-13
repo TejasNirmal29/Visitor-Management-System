@@ -159,7 +159,7 @@ export default function Settings() {
     calendar: <GoogleCalendarSettings />,
     authentication: <AuthenticatorSettings />,
     devices: <DeviceSessionsSettings />,
-    billing: <SubscriptionPage embedded view="billing" />,
+    billing: <SubscriptionPage embedded view="billing" onUpgradeClick={() => { setActive("upgrade"); setSearchParams({ section: "upgrade" }); }} />,
     usage: <SubscriptionPage embedded view="usage" onUpgradeClick={() => { setActive("upgrade"); setSearchParams({ section: "upgrade" }); }} />,
     upgrade: <SubscriptionPage embedded view="upgrade" />,
     feedback: <FeedbackReviewsPage />,

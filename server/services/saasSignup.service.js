@@ -58,14 +58,32 @@ const resolveSubscriptionTaxPlan = async ({ plan, currency, country, basePrice, 
       price: tax.grossAmount, billing_interval: plan.billing_interval,
       description: `Recurring total includes ${tax.taxRateBps / 100}% GST`, currency,
     });
+    const [claimedByOther] = await tx`
+      SELECT plan_id FROM "RazorpaySubscriptionTaxPlanMappings"
+      WHERE razorpay_plan_id = ${providerPlan.id}
+    `;
+    let chosenPlanId = providerPlan.id;
+    if (claimedByOther && String(claimedByOther.plan_id) !== String(plan.id)) {
+      const freshPlan = await createRazorpayPlan({
+        name: `${plan.name} (GST included)`, type: plan.type,
+        price: tax.grossAmount, billing_interval: plan.billing_interval,
+        description: `Recurring total includes ${tax.taxRateBps / 100}% GST`, currency,
+      });
+      chosenPlanId = freshPlan.id;
+    }
     await tx`
       INSERT INTO "RazorpaySubscriptionTaxPlanMappings" (
         plan_id, currency, tax_jurisdiction, tax_rate_bps, taxable_amount,
         tax_amount, gross_amount, razorpay_plan_id
       ) VALUES (
         ${plan.id}::uuid, ${currency}, ${tax.taxJurisdiction}, ${tax.taxRateBps},
-        ${tax.taxableAmount}, ${tax.taxAmount}, ${tax.grossAmount}, ${providerPlan.id}
-      ) ON CONFLICT (plan_id, currency, tax_jurisdiction, tax_rate_bps) DO NOTHING
+        ${tax.taxableAmount}, ${tax.taxAmount}, ${tax.grossAmount}, ${chosenPlanId}
+      ) ON CONFLICT (plan_id, currency, tax_jurisdiction, tax_rate_bps) DO UPDATE
+      SET razorpay_plan_id = EXCLUDED.razorpay_plan_id,
+          taxable_amount = EXCLUDED.taxable_amount,
+          tax_amount = EXCLUDED.tax_amount,
+          gross_amount = EXCLUDED.gross_amount,
+          updated_at = now()
     `;
     const [mapping] = await tx`
       SELECT razorpay_plan_id FROM "RazorpaySubscriptionTaxPlanMappings"
@@ -311,10 +329,11 @@ const checkSignupAvailability = async ({ slug, admin_email, planId }) => {
 
 const ensureRazorpayPlanLinked = async (plan) => {
   if (plan.razorpay_plan_id) return plan.razorpay_plan_id;
+  const planPrice = Number(plan.price ?? plan.catalog_price ?? plan.currency_price);
   const providerPlan = await createOrReuseRazorpayPlan({
     name: plan.name,
     type: plan.type,
-    price: plan.price,
+    price: planPrice,
     billing_interval: plan.billing_interval,
     description: plan.description,
   });
@@ -968,8 +987,21 @@ const finalizeOrganizationSubscriptionStart = async ({ startId, subscription, pa
         ${plan.gross_amount ?? plan.amount}, ${plan.tax_jurisdiction ?? 'UNKNOWN'}
       )
     `;
+    const startAtEpoch = Number(subscription.start_at ?? 0);
+    const isFutureTrialStart =
+      startAtEpoch > Math.floor(Date.now() / 1000) && !subscription.current_end;
+    let startSubscriptionEndsOn = null;
+    if (isFutureTrialStart) {
+      const [calculatedEnd] = await tx`
+        SELECT to_char(
+          (to_timestamp(${startAtEpoch}) AT TIME ZONE 'Asia/Kolkata')::date - 1::int,
+          'YYYY-MM-DD'
+        ) AS access_end_date
+      `;
+      startSubscriptionEndsOn = calculatedEnd?.access_end_date ?? null;
+    }
     await tx`
-      UPDATE "Organizations" SET subscription_ends_on = NULL, plan_id = ${pending.plan_id}
+      UPDATE "Organizations" SET subscription_ends_on = ${startSubscriptionEndsOn}, plan_id = ${pending.plan_id}
       WHERE id = ${pending.organization_id}
     `;
   });
@@ -1566,7 +1598,7 @@ export const startOrganizationPlanUpgrade = async (
   }
 
   const [target] = await sql`
-    SELECT plan.id, plan.name, plan.type, plan.price AS catalog_price,
+    SELECT plan.id, plan.name, plan.type, plan.price, plan.price AS catalog_price,
            COALESCE(currency_mapping.amount, plan.price) AS currency_price,
            currency_mapping.amount AS mapped_currency_price,
            plan.billing_interval, plan.trial_days,
@@ -1600,13 +1632,23 @@ export const startOrganizationPlanUpgrade = async (
     `;
   }
   if (!target || (
-    !(target.is_public && ["basic", "business"].includes(String(target.type).toLowerCase())) &&
+    !(target.is_public && ["basic", "business", "enterprise"].includes(String(target.type).toLowerCase())) &&
     !(isEnterpriseUpgrade && enterpriseOffer)
   )) {
-    throw new ApiError(400, "Choose an available public Basic or Business plan, or an Enterprise package approved for this organization.");
+    throw new ApiError(400, "Choose an available public Basic, Business, or Enterprise plan, or an Enterprise package approved for this organization.");
   }
   if (String(target.id) === String(source.source_plan_id)) {
     throw new ApiError(400, "Choose a plan different from your current subscription.");
+  }
+  if (!target.currency_razorpay_plan_id && (source.currency ?? "INR") === "INR") {
+    const linkedPlanId = await ensureRazorpayPlanLinked(target);
+    target.currency_razorpay_plan_id = linkedPlanId;
+    await sql`
+      INSERT INTO "RazorpayPlanCurrencyMappings" (plan_id, currency, amount, razorpay_plan_id)
+      VALUES (${target.id}::uuid, 'INR', ${target.price ?? target.catalog_price}, ${linkedPlanId})
+      ON CONFLICT (plan_id, currency) DO UPDATE
+      SET razorpay_plan_id = EXCLUDED.razorpay_plan_id
+    `.catch(() => {});
   }
   if (!target.currency_razorpay_plan_id || !Number.isFinite(Number(target.currency_price))) {
     throw new ApiError(409, `The ${source.currency ?? "INR"} price for this upgrade is not configured. Contact platform support.`);
@@ -1631,8 +1673,16 @@ export const startOrganizationPlanUpgrade = async (
   target.tax_jurisdiction = targetTax.taxJurisdiction;
   target.currency_razorpay_plan_id = targetTax.razorpayPlanId;
   const planTier = { basic: 1, business: 2, enterprise: 3 };
-  if ((planTier[String(target.type).toLowerCase()] ?? 0) <= (planTier[String(source.source_plan_type).toLowerCase()] ?? 0)) {
+  const targetTier = planTier[String(target.type).toLowerCase()] ?? 0;
+  const sourceTier = planTier[String(source.source_plan_type).toLowerCase()] ?? 0;
+  if (targetTier < sourceTier) {
     throw new ApiError(400, "Choose a higher plan tier.");
+  }
+  if (targetTier === sourceTier && target.billing_interval === source.source_billing_interval) {
+    throw new ApiError(400, "Choose a different plan tier or billing interval.");
+  }
+  if (targetTier === sourceTier) {
+    mode = "renewal";
   }
 
   const now = Math.floor(Date.now() / 1000);
@@ -1713,25 +1763,29 @@ export const startOrganizationPlanUpgrade = async (
     // During a Basic trial, used days stay free. Prorate the target plan for
     // the remaining trial days, then begin recurring billing at trial end.
     if (authenticatedTrialStartAt > now) {
-      const trialStartedAt = Math.floor(new Date(source.activated_at).getTime() / 1000);
-      if (!Number.isFinite(trialStartedAt) || trialStartedAt <= 0 || trialStartedAt >= currentPeriodEndAt) {
-        throw new ApiError(409, "The trial dates could not be confirmed, so VisitMI cannot safely price an immediate upgrade. Choose At renewal or contact support.");
+      if (String(target.type).toLowerCase() === String(source.source_plan_type).toLowerCase()) {
+        proratedAmount = 0;
+      } else {
+        const trialStartedAt = Math.floor(new Date(source.activated_at).getTime() / 1000);
+        if (!Number.isFinite(trialStartedAt) || trialStartedAt <= 0 || trialStartedAt >= currentPeriodEndAt) {
+          throw new ApiError(409, "The trial dates could not be confirmed, so VisitMI cannot safely price an immediate upgrade. Choose At renewal or contact support.");
+        }
+        const secondsPerDay = 24 * 60 * 60;
+        const targetCycleDays = target.billing_interval === "year" ? 365 : 30;
+        const trialDays = Math.ceil((currentPeriodEndAt - trialStartedAt) / secondsPerDay);
+        const elapsedTrialDays = Math.max(0, Math.floor((now - trialStartedAt) / secondsPerDay));
+        const remainingTrialDays = Math.max(0, Math.min(targetCycleDays, trialDays - elapsedTrialDays));
+        proratedAmount = calculateUpgradeProration({
+          sourceGrossAmount: 0,
+          targetGrossAmount: Number(target.gross_price),
+          remainingFraction: remainingTrialDays / targetCycleDays,
+          currency: subscriptionCurrency,
+        });
+        if (!Number.isSafeInteger(proratedAmount)) {
+          throw new ApiError(409, "The immediate upgrade amount could not be calculated safely. Choose At renewal or contact support.");
+        }
+        if (proratedAmount < subunitMultiplier) proratedAmount = 0;
       }
-      const secondsPerDay = 24 * 60 * 60;
-      const targetCycleDays = target.billing_interval === "year" ? 365 : 30;
-      const trialDays = Math.ceil((currentPeriodEndAt - trialStartedAt) / secondsPerDay);
-      const elapsedTrialDays = Math.max(0, Math.floor((now - trialStartedAt) / secondsPerDay));
-      const remainingTrialDays = Math.max(0, Math.min(targetCycleDays, trialDays - elapsedTrialDays));
-      proratedAmount = calculateUpgradeProration({
-        sourceGrossAmount: 0,
-        targetGrossAmount: Number(target.gross_price),
-        remainingFraction: remainingTrialDays / targetCycleDays,
-        currency: subscriptionCurrency,
-      });
-      if (!Number.isSafeInteger(proratedAmount)) {
-        throw new ApiError(409, "The immediate upgrade amount could not be calculated safely. Choose At renewal or contact support.");
-      }
-      if (proratedAmount < subunitMultiplier) proratedAmount = 0;
     } else {
     const paidTrialSourceCycleSeconds = (sourceBillingInterval === "year" ? 365 : 30) * 24 * 60 * 60;
     let periodStart = Number(current.current_start ?? Math.floor(new Date(source.local_current_start ?? 0).getTime() / 1000));
@@ -1808,13 +1862,27 @@ export const startOrganizationPlanUpgrade = async (
     FROM "PendingOrganizationSubscriptionRenewals" change
     LEFT JOIN "Organizations" organization ON organization.id = change.organization_id
     WHERE change.organization_id = ${organizationId}
+      AND change.source_subscription_id = ${source.razorpay_subscription_id}
       AND (change.status = 'pending'
         OR (change.status = 'completed' AND change.start_at > now()
           AND organization.plan_id <> change.plan_id))
     ORDER BY change.created_at DESC LIMIT 1
   `;
   if (pendingChange?.status === "completed") {
-    throw new ApiError(409, "A plan change is already scheduled for renewal. Refresh Billing to see its status.");
+    let replacement = null;
+    if (pendingChange.razorpay_subscription_id) {
+      replacement = await fetchRazorpaySubscription(pendingChange.razorpay_subscription_id)
+        .catch(() => null);
+    }
+    if (replacement && ["cancelled", "completed", "expired"].includes(replacement.status)) {
+      await sql`
+        UPDATE "PendingOrganizationSubscriptionRenewals"
+        SET status = 'cancelled', updated_at = now()
+        WHERE id = ${pendingChange.id}::uuid
+      `;
+    } else {
+      throw new ApiError(409, "A plan change is already scheduled for renewal. Refresh Billing to see its status.");
+    }
   }
   if (pendingChange?.status === "pending") {
     let pendingSubscription = null;
@@ -2380,6 +2448,15 @@ const completeImmediatePlanUpgrade = async ({ pending, paymentId }) => {
       SET status = 'completed', razorpay_payment_id = ${paymentId}, updated_at = now()
       WHERE id = ${pending.id}::uuid AND status = 'pending'
     `;
+    await tx`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET status = 'cancelled', updated_at = now()
+      WHERE organization_id = ${pending.organization_id}
+        AND id <> ${pending.id}::uuid
+        AND (source_subscription_id = ${pending.source_subscription_id}
+             OR razorpay_subscription_id = ${pending.source_subscription_id})
+        AND status IN ('pending', 'completed')
+    `;
     if (pending.enterprise_offer_id) {
       await tx`
         UPDATE "EnterpriseOffers" SET status = 'converted', updated_at = now()
@@ -2503,7 +2580,8 @@ export const verifyOrganizationPlanUpgradePayment = async ({
 export const abortOrganizationPlanUpgrade = async ({ organizationId, renewalId }) => {
   const [pending] = await sql`
     SELECT change.id, change.razorpay_subscription_id, change.razorpay_payment_id, change.razorpay_order_id,
-           proration_payment_id, status, target.type AS target_type
+           change.enterprise_offer_id,
+           proration_payment_id, status, target.type AS target_type, target.is_public AS target_is_public
     FROM "PendingOrganizationSubscriptionRenewals" change
     JOIN "Plans" target ON target.id = change.plan_id
     WHERE change.id = ${renewalId}::uuid AND change.organization_id = ${organizationId}
@@ -2533,15 +2611,19 @@ export const abortOrganizationPlanUpgrade = async ({ organizationId, renewalId }
       await refundRazorpayPayment(paymentId);
     }
   }
+  const isPrivateEnterpriseQuote =
+    String(pending.target_type).toLowerCase() === "enterprise" &&
+    pending.target_is_public === false &&
+    pending.enterprise_offer_id != null;
   await sql`
     UPDATE "PendingOrganizationSubscriptionRenewals"
-    SET status = CASE WHEN lower(${pending.target_type}) = 'enterprise' THEN 'offered' ELSE 'failed' END,
-        expires_at = CASE WHEN lower(${pending.target_type}) = 'enterprise'
+    SET status = CASE WHEN ${isPrivateEnterpriseQuote} THEN 'offered' ELSE 'failed' END,
+        expires_at = CASE WHEN ${isPrivateEnterpriseQuote}
           THEN 'infinity'::timestamptz ELSE expires_at END,
-        razorpay_subscription_id = CASE WHEN lower(${pending.target_type}) = 'enterprise' THEN NULL ELSE razorpay_subscription_id END,
-        razorpay_payment_id = CASE WHEN lower(${pending.target_type}) = 'enterprise' THEN NULL ELSE razorpay_payment_id END,
-        razorpay_order_id = CASE WHEN lower(${pending.target_type}) = 'enterprise' THEN NULL ELSE razorpay_order_id END,
-        proration_payment_id = CASE WHEN lower(${pending.target_type}) = 'enterprise' THEN NULL ELSE proration_payment_id END,
+        razorpay_subscription_id = CASE WHEN ${isPrivateEnterpriseQuote} THEN NULL ELSE razorpay_subscription_id END,
+        razorpay_payment_id = CASE WHEN ${isPrivateEnterpriseQuote} THEN NULL ELSE razorpay_payment_id END,
+        razorpay_order_id = CASE WHEN ${isPrivateEnterpriseQuote} THEN NULL ELSE razorpay_order_id END,
+        proration_payment_id = CASE WHEN ${isPrivateEnterpriseQuote} THEN NULL ELSE proration_payment_id END,
         updated_at = now()
     WHERE id = ${renewalId}::uuid AND organization_id = ${organizationId} AND status = 'pending'
   `;
@@ -2723,9 +2805,22 @@ export const verifyOrganizationSubscriptionRenewal = async ({
         ${plan.gross_amount ?? plan.currency_price}, ${plan.tax_jurisdiction ?? 'UNKNOWN'}
       )
     `;
+    const startAtEpoch = Number(subscription.start_at ?? 0);
+    const isFutureTrialStart =
+      startAtEpoch > Math.floor(Date.now() / 1000) && !subscription.current_end;
+    let renewalSubscriptionEndsOn = null;
+    if (isFutureTrialStart) {
+      const [calculatedEnd] = await tx`
+        SELECT to_char(
+          (to_timestamp(${startAtEpoch}) AT TIME ZONE 'Asia/Kolkata')::date - 1::int,
+          'YYYY-MM-DD'
+        ) AS access_end_date
+      `;
+      renewalSubscriptionEndsOn = calculatedEnd?.access_end_date ?? null;
+    }
     await tx`
       UPDATE "Organizations"
-      SET plan_id = ${pending.plan_id}, subscription_ends_on = NULL
+      SET plan_id = ${pending.plan_id}, subscription_ends_on = ${renewalSubscriptionEndsOn}
       WHERE id = ${organizationId}
     `;
   });
@@ -2997,6 +3092,7 @@ export const getOrganizationBillingService = async (organizationId) => {
       AND change.status = 'completed'
       AND change.start_at > now()
       AND organization.plan_id <> change.plan_id
+      AND source.plan_id = organization.plan_id
       AND change.source_subscription_id = ${record.razorpay_subscription_id}
     ORDER BY change.created_at DESC LIMIT 1
   `;
@@ -3209,6 +3305,7 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
       AND change.status = 'completed'
       AND change.start_at > now()
       AND organization.plan_id <> change.plan_id
+      AND source.plan_id = organization.plan_id
     ORDER BY change.created_at DESC
     LIMIT 1
   `;

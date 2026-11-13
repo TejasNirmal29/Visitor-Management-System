@@ -55,6 +55,7 @@ const getMeService = async (id) => {
                       OR (os.current_end IS NULL
                         AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE)
                         AND (os.start_at IS NULL OR os.start_at <= os.created_at + interval '60 seconds'
+                          OR os.start_at >= now()
                           OR o.subscription_ends_on >= CURRENT_DATE))
                     ))
                     OR (os.status IN ('cancelled', 'completed', 'expired') AND (
@@ -153,6 +154,7 @@ const loginUserService = async (email, password, ip) => {
                       OR (os.current_end IS NULL
                         AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE)
                         AND (os.start_at IS NULL OR os.start_at <= os.created_at + interval '60 seconds'
+                          OR os.start_at >= now()
                           OR o.subscription_ends_on >= CURRENT_DATE))
                     ))
                     OR (os.status IN ('cancelled', 'completed', 'expired') AND (
@@ -292,6 +294,7 @@ const loginUserService = async (email, password, ip) => {
                   OR (os.current_end IS NULL
                     AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE)
                     AND (os.start_at IS NULL OR os.start_at <= os.created_at + interval '60 seconds'
+                      OR os.start_at >= now()
                       OR o.subscription_ends_on >= CURRENT_DATE))
                 ))
                 OR (os.status IN ('cancelled', 'completed', 'expired') AND (
