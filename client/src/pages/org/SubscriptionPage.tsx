@@ -893,7 +893,7 @@ export default function SubscriptionPage({
     !canRenewScheduledSubscription,
   );
   const selfServePlans = availablePlans.filter((plan) =>
-    !plan.requires_quote && ["basic", "business"].includes(plan.type.toLowerCase()),
+    !plan.requires_quote && ["basic", "business", "enterprise"].includes(plan.type.toLowerCase()),
   );
   const subscriptionPlanName = billing?.subscription?.plan_name?.trim().toLowerCase();
   const currentPlan = selfServePlans.find((plan) => plan.id === org.plan_id)
@@ -906,9 +906,9 @@ export default function SubscriptionPage({
     ?? selfServePlans.find((plan) =>
       subscriptionPlanName && plan.name.trim().toLowerCase() === subscriptionPlanName,
     );
-  const currentPlanTier = currentPlan?.type.toLowerCase() === "business" ? 2 : 1;
+  const currentPlanTier = currentPlan?.type.toLowerCase() === "enterprise" ? 3 : currentPlan?.type.toLowerCase() === "business" ? 2 : 1;
   const eligibleUpgradePlans = selfServePlans.filter((plan) =>
-    plan.id !== org.plan_id && (plan.type.toLowerCase() === "business" ? 2 : 1) > currentPlanTier,
+    plan.id !== org.plan_id && ((plan.type.toLowerCase() === "enterprise" ? 3 : plan.type.toLowerCase() === "business" ? 2 : 1) > currentPlanTier),
   );
   const upgradeIntervalPlans = [...new Map(
     eligibleUpgradePlans.map((plan) => [plan.billing_interval, plan]),
@@ -1333,7 +1333,7 @@ export default function SubscriptionPage({
                       <div className="grid items-stretch gap-3 lg:grid-cols-3">
                         {availablePlansForInterval.map((plan) => {
                           const isSelected = selectedPlanId === plan.id;
-                          const isQuotePlan = Boolean(plan.requires_quote) || plan.type.toLowerCase() === "enterprise";
+                          const isQuotePlan = Boolean(plan.requires_quote) || (plan.type.toLowerCase() === "enterprise" && plan.is_public === false);
                           const displayCurrency = billing?.subscription?.currency ?? "INR";
                           const displayPrice = isQuotePlan
                             ? plan.price
@@ -1345,25 +1345,25 @@ export default function SubscriptionPage({
                             {
                               label: "Users",
                               value: plan.no_of_users == null
-                                ? isQuotePlan ? "Customized" : "Unlimited"
+                                ? "Customised"
                                 : `Up to ${formatLimit(plan.no_of_users)}`,
                               Icon: Users,
                             },
                             {
                               label: "Super admins",
                               value: plan.no_of_admins == null
-                                ? isQuotePlan ? "Customized" : "Unlimited"
+                                ? "Customized"
                                 : formatLimit(plan.no_of_admins),
                               Icon: ShieldCheck,
                             },
                             {
-                              label: "Visitors / month",
+                              label: plan.billing_interval === "year" || plan.type.toLowerCase() === "enterprise" ? "Visitors / year" : "Visitors / month",
                               value: plan.no_of_visitors == null ? "Unlimited" : `Up to ${formatLimit(plan.no_of_visitors)}`,
                               Icon: ClipboardList,
                             },
                             {
                               label: "Storage",
-                              value: plan.storage_gb == null && isQuotePlan ? "Customized" : formatStorage(plan.storage_gb),
+                              value: plan.storage_gb == null ? "Customised secure storage" : formatStorage(plan.storage_gb),
                               Icon: HardDrive,
                             },
                           ];
@@ -1389,7 +1389,11 @@ export default function SubscriptionPage({
                                   </span>
                                 </span>
                                 <span className="mt-3 flex flex-wrap items-baseline gap-x-1 border-b pb-2">
-                                  <span className="text-lg font-bold tracking-tight text-maroon">{isQuotePlan ? `From ${formatBillingAmount(plan.price * 100)}+` : formatBillingAmount(displayPrice * (displayCurrency === "JPY" ? 1 : 100), displayCurrency)}</span>
+                                  <span className="text-lg font-bold tracking-tight text-maroon">
+                                    {plan.type.toLowerCase() === "enterprise"
+                                      ? (displayCurrency === "INR" ? `Rs. ${plan.price}+` : `From ${formatBillingAmount(displayPrice * (displayCurrency === "JPY" ? 1 : 100), displayCurrency)}+`)
+                                      : formatBillingAmount(displayPrice * (displayCurrency === "JPY" ? 1 : 100), displayCurrency)}
+                                  </span>
                                   <span className="text-[11px] text-muted-foreground">/ organization / {plan.billing_interval === "year" ? "year" : "month"}</span>
                                   {!isQuotePlan && <span className="w-full text-[10px] text-muted-foreground">Base price · excludes GST</span>}
                                   {displayCurrency === "INR" && plan.list_price != null && plan.list_price > plan.price && (
@@ -1588,10 +1592,10 @@ export default function SubscriptionPage({
                           )}
                           <dl className="mt-3 grid grid-cols-2 gap-2">
                             {[
-                              ["Users", selectedUpgradePlan.no_of_users == null ? "Unlimited" : `Up to ${formatLimit(selectedUpgradePlan.no_of_users)}`],
-                              ["Super admins", selectedUpgradePlan.no_of_admins == null ? "Unlimited" : formatLimit(selectedUpgradePlan.no_of_admins)],
-                              ["Visitors / month", selectedUpgradePlan.no_of_visitors == null ? "Unlimited" : `Up to ${formatLimit(selectedUpgradePlan.no_of_visitors)}`],
-                              ["Storage", selectedUpgradePlan.storage_gb == null ? "Customized" : formatStorage(selectedUpgradePlan.storage_gb)],
+                              ["Users", selectedUpgradePlan.no_of_users == null ? "Customised" : `Up to ${formatLimit(selectedUpgradePlan.no_of_users)}`],
+                              ["Super admins", selectedUpgradePlan.no_of_admins == null ? "Customized" : formatLimit(selectedUpgradePlan.no_of_admins)],
+                              [selectedUpgradePlan.billing_interval === "year" || selectedUpgradePlan.type.toLowerCase() === "enterprise" ? "Visitors / year" : "Visitors / month", selectedUpgradePlan.no_of_visitors == null ? "Unlimited" : `Up to ${formatLimit(selectedUpgradePlan.no_of_visitors)}`],
+                              ["Storage", selectedUpgradePlan.storage_gb == null ? "Customised secure storage" : formatStorage(selectedUpgradePlan.storage_gb)],
                             ].map(([label, value]) => (
                               <div key={label} className="rounded-md bg-slate-50 px-3 py-2">
                                 <dt className="text-xs leading-4 text-muted-foreground">{label}</dt>

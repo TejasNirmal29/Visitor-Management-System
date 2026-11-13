@@ -601,7 +601,7 @@ export default function CreateAccountPage() {
                         label: "Users",
                         value:
                           plan.no_of_users == null
-                            ? "Customized"
+                            ? "Customised"
                             : `Up to ${plan.no_of_users}`,
                         icon: Users,
                       },
@@ -614,7 +614,10 @@ export default function CreateAccountPage() {
                         icon: ShieldCheck,
                       },
                       {
-                        label: "Visitors per month",
+                        label:
+                          plan.billing_interval === "year" || plan.type.toLowerCase() === "enterprise"
+                            ? "Visitors per year"
+                            : "Visitors per month",
                         value:
                           plan.no_of_visitors == null
                             ? "Unlimited"
@@ -625,7 +628,7 @@ export default function CreateAccountPage() {
                         label: "Storage",
                         value:
                           plan.storage_gb == null
-                            ? "Customized secure storage"
+                            ? "Customised secure storage"
                             : `${plan.storage_gb} GB`,
                         icon: HardDrive,
                       },
@@ -658,7 +661,9 @@ export default function CreateAccountPage() {
                         </span>
                         <span className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 border-b border-border pb-2">
                           <span className="text-lg font-bold tracking-tight text-maroon">
-                            {plan.type.toLowerCase() === "enterprise" ? `From ${money(planPrice, planCurrency)}+` : money(planPrice, planCurrency)}
+                            {plan.type.toLowerCase() === "enterprise"
+                              ? (currency === "INR" ? `Rs. ${planPrice}+` : `From ${money(planPrice, planCurrency)}+`)
+                              : money(planPrice, planCurrency)}
                           </span>
                           <span className="text-[11px] text-muted-foreground">
                             / organization / {plan.billing_interval === "year" ? "year" : "month"}

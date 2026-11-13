@@ -168,7 +168,13 @@ export default function OrgPublicLinks({
     });
 
     
-    const displayOrganizationName = organizationName.trim() || "VisitMI";
+    const derivedSlug = slug.trim() || (visitorRow?.url ? visitorRow.url.split("/").filter(Boolean).pop() || "" : "");
+    const safeSlug = derivedSlug.replace(/[^a-z0-9-]+/gi, "-").replace(/^-|-$/g, "");
+    const displayOrganizationName =
+      (organizationName && organizationName !== "VisitMI" ? organizationName.trim() : "") ||
+      organizationName?.trim() ||
+      (derivedSlug ? derivedSlug.charAt(0).toUpperCase() + derivedSlug.slice(1) : "") ||
+      "VisitMI";
     const headerFontSize =
       displayOrganizationName.length > 34
         ? 5.0
@@ -282,7 +288,6 @@ export default function OrgPublicLinks({
     });
     const downloadUrl = URL.createObjectURL(svgBlob);
     const anchor = document.createElement("a");
-    const safeSlug = slug.replace(/[^a-z0-9-]+/gi, "-").replace(/^-|-$/g, "");
     anchor.href = downloadUrl;
     anchor.download = `visitmi-check-in${safeSlug ? `-${safeSlug}` : ""}-A4.svg`;
     document.body.appendChild(anchor);

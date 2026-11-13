@@ -283,6 +283,7 @@ export const PLAN_FEATURE_KEYS = [
   "role_based_access",
   "mfa_security",
   "smart_reports",
+  "vehicle_records",
 ];
 
 export const PLAN_SUPPORT_LEVELS = [

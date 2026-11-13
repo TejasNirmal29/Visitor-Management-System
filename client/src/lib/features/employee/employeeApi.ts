@@ -30,6 +30,18 @@ export interface VehicleListResponse<T> {
   };
 }
 export interface VehicleSearchParams { search?: string; page?: number; limit?: number }
+export interface ExportEmployeeVehiclesPayload {
+  format?: "xlsx" | "csv";
+  search?: string;
+  from_date?: string;
+  to_date?: string;
+}
+export interface ExportVisitorVehiclesPayload {
+  format?: "xlsx" | "csv";
+  search?: string;
+  from_date?: string;
+  to_date?: string;
+}
 export interface SearchEmployeePayload {
   search: string;
   slug: string | null;
@@ -323,6 +335,34 @@ export const employeeApi = api.injectEndpoints({
       query: (id) => ({ url: `/api/v1/admin/vehicles/employees/${id}`, method: "DELETE" }),
       invalidatesTags: ["Employees"],
     }),
+    exportEmployeeVehicles: builder.mutation<Blob, ExportEmployeeVehiclesPayload>({
+      query: ({ format = "xlsx", search = "", from_date, to_date }) => ({
+        url: "/api/v1/admin/vehicles/employees/export",
+        method: "GET",
+        params: {
+          format,
+          search,
+          ...(from_date ? { from_date } : {}),
+          ...(to_date ? { to_date } : {}),
+        },
+        responseHandler: async (response) => response.blob(),
+      }),
+      extraOptions: { skipToast: true },
+    }),
+    exportVisitorVehicles: builder.mutation<Blob, ExportVisitorVehiclesPayload>({
+      query: ({ format = "xlsx", search = "", from_date, to_date }) => ({
+        url: "/api/v1/admin/vehicles/visitors/export",
+        method: "GET",
+        params: {
+          format,
+          search,
+          ...(from_date ? { from_date } : {}),
+          ...(to_date ? { to_date } : {}),
+        },
+        responseHandler: async (response) => response.blob(),
+      }),
+      extraOptions: { skipToast: true },
+    }),
   }),
 });
 
@@ -377,5 +417,7 @@ export const {
   useGetEmployeeVehiclesForUserQuery,
   useGetVisitorVehiclesQuery,
   useAddEmployeeVehicleMutation,
-  useArchiveEmployeeVehicleMutation
+  useArchiveEmployeeVehicleMutation,
+  useExportEmployeeVehiclesMutation,
+  useExportVisitorVehiclesMutation
 } = employeeApi;

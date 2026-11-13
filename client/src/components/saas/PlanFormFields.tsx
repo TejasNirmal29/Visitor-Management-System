@@ -133,7 +133,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
         no_visitors: "",
         storage_gb: "",
         support: "8/5 Dedicated Support" as const,
-        features: ["walk_in_check_in", "pre_schedule_check_in", "email_notifications", "audit_logs", "role_based_access", "mfa_security", "smart_reports", "live_chat"] as PlanFeatureKey[],
+        features: ["walk_in_check_in", "pre_schedule_check_in", "email_notifications", "vehicle_records", "audit_logs", "role_based_access", "mfa_security", "smart_reports", "live_chat", "basic_visitor_reports"] as PlanFeatureKey[],
       },
     };
     const preset = presets[tier];

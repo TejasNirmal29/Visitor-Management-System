@@ -272,7 +272,13 @@ const editPlan = asyncHandler(async (req, res) => {
     const requestedRazorpayPlanId = typeof req.body.razorpay_plan_id === "string"
       ? req.body.razorpay_plan_id.trim()
       : "";
-    if (requestedRazorpayPlanId && requestedRazorpayPlanId !== currentPlan.razorpay_plan_id) {
+    const shouldConnectRazorpay = req.body.connect_to_razorpay === undefined
+      ? Boolean((requestedRazorpayPlanId || currentPlan.razorpay_plan_id) && Number(nextBillingDetails.price) > 0)
+      : Boolean(req.body.connect_to_razorpay && Number(nextBillingDetails.price) > 0);
+
+    if (!shouldConnectRazorpay) {
+      req.body.razorpay_plan_id = null;
+    } else if (requestedRazorpayPlanId && requestedRazorpayPlanId !== currentPlan.razorpay_plan_id) {
       const existingRazorpayPlan = await fetchRazorpayPlan(requestedRazorpayPlanId);
       const expectedAmount = Math.round(Number(nextBillingDetails.price) * 100);
       const expectedPeriod = nextBillingDetails.billing_interval === "year" ? "yearly" : "monthly";
