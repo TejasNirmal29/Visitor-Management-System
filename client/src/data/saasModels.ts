@@ -18,7 +18,8 @@ export type PlanFeatureKey =
   | "audit_logs"
   | "role_based_access"
   | "mfa_security"
-  | "smart_reports";
+  | "smart_reports"
+  | "vehicle_records";
 
 export const PLAN_FEATURE_OPTIONS: {
   key: PlanFeatureKey;
@@ -28,6 +29,7 @@ export const PLAN_FEATURE_OPTIONS: {
   { key: "walk_in_check_in", label: "Walk-in Check In", group: "Check-in" },
   { key: "pre_schedule_check_in", label: "Pre-Schedule Check In", group: "Check-in" },
   { key: "email_notifications", label: "Email Notifications", group: "Platform" },
+  { key: "vehicle_records", label: "Vehicle Records", group: "Platform" },
   { key: "basic_visitor_reports", label: "Basic Visitor Reports", group: "Analytics" },
   { key: "audit_logs", label: "Audit Logs", group: "Platform" },
   { key: "live_chat", label: "Live Chat", group: "Support" },

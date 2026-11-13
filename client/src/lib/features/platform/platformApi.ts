@@ -19,6 +19,7 @@ const FEATURE_KEYS = new Set<PlanFeatureKey>([
   "role_based_access",
   "mfa_security",
   "smart_reports",
+  "vehicle_records",
 ]);
 
 const SUPPORT_LEVELS = new Set<SupportLevel>([

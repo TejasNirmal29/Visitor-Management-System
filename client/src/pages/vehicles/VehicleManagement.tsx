@@ -10,6 +10,7 @@ import { useSelector } from "react-redux";
 import { notify as toast } from "@/lib/utils/toasts";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { homePathForRole } from "@/contants";
+import VehicleReportDownload from "./VehicleReportDownload";
 import {
   useAddEmployeeVehicleMutation,
   useArchiveEmployeeVehicleMutation,
@@ -121,7 +122,20 @@ export default function VehicleManagement() {
     <section className="rounded-2xl border bg-white p-4 shadow-sm sm:p-6">
       <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div><h2 className="text-xl font-semibold text-slate-900">Vehicles</h2><p className="mt-1 text-sm text-slate-500">Search by vehicle number or person name.</p></div>
-        {isAdmin && (tab === "employees" || globalSearch) && <Button onClick={openAddDialog} className="bg-maroon hover:bg-maroon-dark"><Plus className="mr-2 h-4 w-4" />Add employee vehicle</Button>}
+        <div className="flex flex-wrap items-center gap-2">
+          <VehicleReportDownload
+            currentTab={tab}
+            currentSearch={search}
+            totalEmployeeVehicles={employeeVehicleResponse?.data?.pagination.total || 0}
+            totalVisitorVehicles={visitorVehicleResponse?.data?.pagination.total || 0}
+          />
+          {isAdmin && (tab === "employees" || globalSearch) && (
+            <Button onClick={openAddDialog} className="bg-maroon hover:bg-maroon-dark">
+              <Plus className="mr-2 h-4 w-4" />
+              Add employee vehicle
+            </Button>
+          )}
+        </div>
       </div>
       <div className="relative mb-5 w-full sm:max-w-sm">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" size={16} />

@@ -138,6 +138,7 @@ export type CheckoutPlan = {
   features: Record<string, boolean> | string[];
   currency_prices: Partial<Record<"INR" | "EUR" | "USD" | "JPY" | "GBP", number>>;
   requires_quote?: boolean;
+  is_public?: boolean;
 };
 
 export type EnterpriseQuoteRequestPayload = {

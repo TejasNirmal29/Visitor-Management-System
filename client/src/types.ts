@@ -67,6 +67,7 @@ type FeaturesDto = {
     "live_chat"?: boolean,
     "pre_schedule_check_in": boolean,
     "smart_reports"?: boolean,
+    "vehicle_records"?: boolean,
 }
 
 //auth slice Users

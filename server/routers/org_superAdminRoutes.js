@@ -42,7 +42,7 @@ import { getALLEmployees,
  } from "../contollers/org_superAdmin.controller.js";
 
 import { addEmployeeValidator, updateEmployeeValidator, organizationAdminValidators, updateOrganizationAdminValidators, setOrganizationAdminStatusValidators, updateMyOrganizationValidators, updateMyOrganizationPaymentMethodValidators, startOrganizationSubscriptionValidators, verifyOrganizationRenewalValidators, verifyOrganizationSubscriptionStartValidators, startOrganizationPlanUpgradeValidators, verifyOrganizationPlanUpgradePaymentValidators, abortOrganizationPlanUpgradeValidators, reconcileOrganizationPlanUpgradeValidators } from "../validations/superAdminValidations.js";
-import { addEmployeeVehicle, archiveEmployeeVehicle, getEmployeeVehicles, getEmployeeVehiclesForUser, getVisitorVehicles } from "../contollers/vehicleController.js";
+import { addEmployeeVehicle, archiveEmployeeVehicle, exportEmployeeVehicles, exportVisitorVehicles, getEmployeeVehicles, getEmployeeVehiclesForUser, getVisitorVehicles } from "../contollers/vehicleController.js";
 import {
     addGate,
     addGateValidators,
@@ -119,6 +119,8 @@ router.delete('/delete-emp/:id', protect,authorize('admin'), deleteEmployee)
 router.get("/employee", protect, authorize("admin", "user", "receptionist"), getEmpbySearch)
 router.get("/audits/export", protect, authorize('admin'), requirePlanFeature("audit_logs"), auditExportValidators, validate, exportAllAudits)
 router.get("/audits",protect, authorize('admin'), requirePlanFeature("audit_logs"), getAllAudits) //
+router.get('/vehicles/employees/export', protect, authorize('admin', 'user'), exportEmployeeVehicles)
+router.get('/vehicles/visitors/export', protect, authorize('admin', 'user'), exportVisitorVehicles)
 router.get('/vehicles/employees', protect, authorize('admin', 'user'), getEmployeeVehicles)
 router.get('/vehicles/employees/:userId', protect, authorize('admin', 'user'), getEmployeeVehiclesForUser)
 router.get('/vehicles/visitors', protect, authorize('admin', 'user'), getVisitorVehicles)

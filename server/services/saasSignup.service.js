@@ -125,7 +125,7 @@ export const listCheckoutPlans = async () => {
   const uniquePlans = new Map();
   for (const plan of plans) {
     if (
-      ["basic", "business"].includes(String(plan.type).toLowerCase()) &&
+      ["basic", "business", "enterprise"].includes(String(plan.type).toLowerCase()) &&
       plan.inr_mapped_amount != null &&
       Number(plan.inr_mapped_amount) !== Number(plan.price)
     ) {
@@ -150,7 +150,7 @@ export const listCheckoutPlans = async () => {
   }
   return [...uniquePlans.values()].map((plan) => ({
     ...publicPlanFields(plan),
-    requires_quote: String(plan.type).toLowerCase() === "enterprise",
+    requires_quote: Boolean(plan.requires_quote) || (String(plan.type).toLowerCase() === "enterprise" && !plan.is_public),
   }));
 };
 
@@ -268,7 +268,7 @@ const checkSignupAvailability = async ({ slug, admin_email, planId }) => {
            features, razorpay_plan_id, is_public
     FROM "Plans"
     WHERE id = ${planId}::uuid AND is_active IS TRUE AND is_public IS TRUE
-      AND lower(type) IN ('basic', 'business')
+      AND lower(type) IN ('basic', 'business', 'enterprise')
   `;
   if (!plan)
     throw new ApiError(
@@ -355,7 +355,7 @@ const getCurrencyPlan = async ({ plan, tier, currency }) => {
   // matches the stale mapping.
   if (
     currency === "INR" &&
-    ["basic", "business"].includes(String(plan.type).toLowerCase()) &&
+    ["basic", "business", "enterprise"].includes(String(plan.type).toLowerCase()) &&
     Number(mapping.amount) !== Number(plan.price)
   ) {
     throw new ApiError(409, `The INR Razorpay price mapped to ${tier} does not match its listed base price. Contact platform support.`);
@@ -998,10 +998,9 @@ export const startOrganizationSubscription = async (organizationId, requestedPla
   `;
   if (!plan) throw new ApiError(404, "The selected package is no longer available.");
   const isAssignedPackage = plan.id === org.current_plan_id;
-  const isEnterprise = String(plan.type).toLowerCase() === "enterprise";
-  const canStartAssignedPackage = isAssignedPackage && !(isEnterprise && plan.is_public);
-  if (!canStartAssignedPackage && !(plan.is_public && ["basic", "business"].includes(String(plan.type).toLowerCase()))) {
-    throw new ApiError(400, "Choose an available Basic or Business plan. Enterprise packages require a custom quote.");
+  const canStartPackage = isAssignedPackage || (plan.is_public && ["basic", "business", "enterprise"].includes(String(plan.type).toLowerCase()));
+  if (!canStartPackage) {
+    throw new ApiError(400, "Choose an available Basic, Business, or Enterprise plan. Private enterprise packages require a custom quote.");
   }
   const subscriptionCurrency = String(requestedCurrency ?? org.current_currency ?? "INR").trim().toUpperCase();
   if (!["INR", "EUR", "USD", "JPY", "GBP"].includes(subscriptionCurrency)) {
@@ -1615,7 +1614,7 @@ export const startOrganizationPlanUpgrade = async (
   if (
     String(source.currency ?? "INR").toUpperCase() === "INR" &&
     target.is_public &&
-    ["basic", "business"].includes(String(target.type).toLowerCase()) &&
+    ["basic", "business", "enterprise"].includes(String(target.type).toLowerCase()) &&
     target.mapped_currency_price != null &&
     Number(target.mapped_currency_price) !== Number(target.catalog_price)
   ) {

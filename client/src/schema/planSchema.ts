@@ -11,6 +11,7 @@ const FEATURE_KEYS = [
   "role_based_access",
   "mfa_security",
   "smart_reports",
+  "vehicle_records",
 ] as const satisfies readonly PlanFeatureKey[];
 
 /** Empty string → null (unlimited / custom). */
