@@ -58,14 +58,32 @@ const resolveSubscriptionTaxPlan = async ({ plan, currency, country, basePrice, 
       price: tax.grossAmount, billing_interval: plan.billing_interval,
       description: `Recurring total includes ${tax.taxRateBps / 100}% GST`, currency,
     });
+    const [claimedByOther] = await tx`
+      SELECT plan_id FROM "RazorpaySubscriptionTaxPlanMappings"
+      WHERE razorpay_plan_id = ${providerPlan.id}
+    `;
+    let chosenPlanId = providerPlan.id;
+    if (claimedByOther && String(claimedByOther.plan_id) !== String(plan.id)) {
+      const freshPlan = await createRazorpayPlan({
+        name: `${plan.name} (GST included)`, type: plan.type,
+        price: tax.grossAmount, billing_interval: plan.billing_interval,
+        description: `Recurring total includes ${tax.taxRateBps / 100}% GST`, currency,
+      });
+      chosenPlanId = freshPlan.id;
+    }
     await tx`
       INSERT INTO "RazorpaySubscriptionTaxPlanMappings" (
         plan_id, currency, tax_jurisdiction, tax_rate_bps, taxable_amount,
         tax_amount, gross_amount, razorpay_plan_id
       ) VALUES (
         ${plan.id}::uuid, ${currency}, ${tax.taxJurisdiction}, ${tax.taxRateBps},
-        ${tax.taxableAmount}, ${tax.taxAmount}, ${tax.grossAmount}, ${providerPlan.id}
-      ) ON CONFLICT (plan_id, currency, tax_jurisdiction, tax_rate_bps) DO NOTHING
+        ${tax.taxableAmount}, ${tax.taxAmount}, ${tax.grossAmount}, ${chosenPlanId}
+      ) ON CONFLICT (plan_id, currency, tax_jurisdiction, tax_rate_bps) DO UPDATE
+      SET razorpay_plan_id = EXCLUDED.razorpay_plan_id,
+          taxable_amount = EXCLUDED.taxable_amount,
+          tax_amount = EXCLUDED.tax_amount,
+          gross_amount = EXCLUDED.gross_amount,
+          updated_at = now()
     `;
     const [mapping] = await tx`
       SELECT razorpay_plan_id FROM "RazorpaySubscriptionTaxPlanMappings"

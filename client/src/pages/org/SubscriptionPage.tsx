@@ -1741,7 +1741,6 @@ export default function SubscriptionPage({
                                   type="button"
                                   onClick={() => {
                                     setSelectedPlanId(plan.id);
-                                    if (plan.billing_interval !== billing?.subscription?.billing_interval) setUpgradeMode("renewal");
                                   }}
                                   disabled={isChangingPlan}
                                   aria-pressed={plan.id === selectedUpgradePlan.id}
