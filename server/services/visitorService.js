@@ -106,8 +106,21 @@ export const sendCheckInApprovalNotification = async ({
 };
 
 export const sendPreScheduleApprovalNotification = async ({ appointment, visitor, host, orgPlan }) => {
+  let resolvedVisitor = visitor;
+  if (!resolvedVisitor?.email && (appointment?.visitor_id || visitor?.id)) {
+    try {
+      const [dbVisitor] = await sql`
+        SELECT * FROM "Visitors"
+        WHERE id = ${appointment?.visitor_id || visitor?.id} AND organization_id = ${orgPlan.organization_id}
+        LIMIT 1
+      `;
+      if (dbVisitor) resolvedVisitor = dbVisitor;
+    } catch {
+      // Fall through to validation check below
+    }
+  }
   const hostEmail = String(host?.email ?? appointment?.employee_email ?? "").trim().toLowerCase();
-  if (!appointment?.id || !visitor?.email || !hostEmail) return { success: false };
+  if (!appointment?.id || !resolvedVisitor?.email || !hostEmail) return { success: false };
   try {
     const [approveToken, rejectToken] = await sql.begin(async (tx) => {
       const approve = await issueAppointmentApprovalToken(appointment.id, orgPlan.organization_id, true, tx);
@@ -134,10 +147,10 @@ export const sendPreScheduleApprovalNotification = async ({ appointment, visitor
       timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short",
     });
     const hostName = [host?.first_name, host?.last_name].filter(Boolean).join(" ") || "Host";
-    const visitorName = [visitor.first_name, visitor.last_name].filter(Boolean).join(" ");
+    const visitorName = [resolvedVisitor.first_name, resolvedVisitor.last_name].filter(Boolean).join(" ") || "Visitor";
     const details = [
-      ["Visitor", visitorName], ["Company", visitor.company], ["Email", visitor.email],
-      ["Phone", visitor.phone], ["Date and time", visitDate],
+      ["Visitor", visitorName], ["Company", resolvedVisitor.company], ["Email", resolvedVisitor.email],
+      ["Phone", resolvedVisitor.phone], ["Date and time", visitDate],
       ["Branch", location?.branch_name], ["Gate", location?.gate_name || (location?.branch_name ? "No gate assigned" : null)],
     ].filter(([, value]) => value);
     const text = `Hi ${hostName}, ${visitorName} requested a scheduled visit with you.\n\n${details.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\nApprove: ${approveUrl}\nDecline: ${rejectUrl}`;

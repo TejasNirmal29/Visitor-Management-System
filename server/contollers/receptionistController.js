@@ -123,11 +123,13 @@ const checkIsApprove = asyncHandler(async (req, res) => {
     };
 
     await auditService(audit_data, req.user.organization_id);
+    let calendarInviteSent = false;
     if (is_approve && appoinment.amp?.is_preschedule) {
-      await sendPrescheduledCalendarInvitation({
+      calendarInviteSent = await sendPrescheduledCalendarInvitation({
         appointment: appoinment.amp,
         visitor: appoinment.visitor,
         organizationId: req.user.organization_id,
+        fallbackUserId: req.user.id,
       });
     }
     await sendAppointmentDecisionEmails({
@@ -135,6 +137,7 @@ const checkIsApprove = asyncHandler(async (req, res) => {
       visitor: appoinment.visitor,
       organizationId: req.user.organization_id,
       approved: Boolean(is_approve),
+      calendarInviteSent,
     });
     await notifyAppointmentStakeholders({
       appointmentId: appointment_id,
