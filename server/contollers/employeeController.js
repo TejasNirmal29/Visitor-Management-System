@@ -87,10 +87,17 @@ const submitApproval = asyncHandler(async (req, res) => {
   emitToOrganization(org.id, "appointment_updated", {
     type: is_approve ? "approved" : "denied",
   });
+  let calendarInviteSent = false;
   if (is_approve && amp.is_preschedule) {
-    await sendPrescheduledCalendarInvitation({ appointment: amp, visitor, organizationId: org.id });
+    calendarInviteSent = await sendPrescheduledCalendarInvitation({ appointment: amp, visitor, organizationId: org.id });
   }
-  await sendAppointmentDecisionEmails({ appointment: amp, visitor, organizationId: org.id, approved: is_approve });
+  await sendAppointmentDecisionEmails({
+    appointment: amp,
+    visitor,
+    organizationId: org.id,
+    approved: is_approve,
+    calendarInviteSent,
+  });
   await notifyAppointmentStakeholders({
     appointmentId: amp.id,
     organizationId: org.id,

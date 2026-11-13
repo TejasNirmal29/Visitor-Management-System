@@ -6,8 +6,93 @@ import { scheduleEvent } from "../config/googleCalender.js";
 import { auditService } from "./audit.service.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { buildBrandedEmail, emailDetailsTable } from "../utils/emailTemplate.js";
+import { buildCalendarInviteAttachment } from "../utils/icsInvite.js";
 import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
 import { logSafeError } from "../utils/safeLogger.js";
+
+/**
+ * Returns deduplicated organizer user IDs in fallback priority order.
+ */
+export const collectCandidateCalendarOrganizerIds = ({
+  preferredUserIds = [],
+  orgAdminIds = [],
+} = {}) => {
+  const seen = new Set();
+  const ordered = [];
+  for (const candidate of [...preferredUserIds, ...orgAdminIds]) {
+    if (!candidate) continue;
+    const key = String(candidate);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    ordered.push(candidate);
+  }
+  return ordered;
+};
+
+/**
+ * Resolves active users in the organization who have Google Calendar connected,
+ * prioritizing `preferredUserIds` (host / creator) before organization admins.
+ */
+export const findConnectedCalendarOrganizerIds = async ({
+  organizationId,
+  preferredUserIds = [],
+  query = sql,
+} = {}) => {
+  if (!organizationId) return [];
+  const validPreferredIds = [...new Set(preferredUserIds.filter(Boolean).map(String))];
+  const [connectedPreferredRows, connectedAdminRows] = await Promise.all([
+    validPreferredIds.length > 0
+      ? query`
+          SELECT id FROM "Users"
+          WHERE organization_id = ${organizationId}
+            AND id = ANY(${validPreferredIds}::uuid[])
+            AND is_active IS TRUE
+            AND google_calendar_connected IS TRUE
+        `
+      : Promise.resolve([]),
+    query`
+      SELECT id FROM "Users"
+      WHERE organization_id = ${organizationId}
+        AND role = 'admin'
+        AND is_active IS TRUE
+        AND google_calendar_connected IS TRUE
+      ORDER BY id ASC
+    `,
+  ]);
+
+  const connectedPreferredSet = new Set(connectedPreferredRows.map((row) => String(row.id)));
+  const orderedConnectedPreferred = validPreferredIds.filter((id) => connectedPreferredSet.has(id));
+  const orgAdminIds = connectedAdminRows.map((row) => row.id);
+
+  return collectCandidateCalendarOrganizerIds({
+    preferredUserIds: orderedConnectedPreferred,
+    orgAdminIds,
+  });
+};
+
+/**
+ * Attempts to schedule a Google Calendar event using the first working connected
+ * organizer account in `preferredUserIds`, falling back to connected org admins.
+ */
+export const scheduleEventWithFallback = async ({
+  event,
+  organizationId,
+  preferredUserIds = [],
+  findOrganizers = findConnectedCalendarOrganizerIds,
+  createCalendarEvent = scheduleEvent,
+} = {}) => {
+  const candidateUserIds = await findOrganizers({ organizationId, preferredUserIds });
+  let lastError = null;
+  for (const organizerUserId of candidateUserIds) {
+    try {
+      await createCalendarEvent(event, organizerUserId);
+      return { scheduled: true, organizerUserId, lastError: null };
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  return { scheduled: false, organizerUserId: null, lastError };
+};
 
 const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, org_slug) => {
   const [org] = await sql`
@@ -241,7 +326,7 @@ const preScheduleService = async (
       const normalizedEmail = String(visitorInput.email).trim().toLowerCase();
       await tx`SELECT pg_advisory_xact_lock(hashtext(${plan.organization_id}::text), hashtext(${normalizedEmail}))`;
       const [existingVisitor] = await tx`
-        SELECT id FROM "Visitors"
+        SELECT * FROM "Visitors"
         WHERE organization_id = ${plan.organization_id}
           AND LOWER(email) = ${normalizedEmail}
         ORDER BY created_at, id
@@ -278,15 +363,14 @@ const preScheduleService = async (
         )
         RETURNING *
         `;
-      }
-
-      if (existingVisitor) {
-        await tx`
+      } else {
+        [visitor] = await tx`
           UPDATE "Visitors"
           SET first_name = ${visitorInput.first_name}, last_name = ${visitorInput.last_name},
               phone = ${String(visitorInput.phone ?? "")}, "position" = ${visitorInput.position},
               company = ${visitorInput.company}
           WHERE id = ${visitor.id} AND organization_id = ${plan.organization_id}
+          RETURNING *
         `;
       }
 
@@ -352,24 +436,43 @@ const preScheduleService = async (
       ...visitors.map((visitor) => visitor.email),
     ],
   };
-  // The meeting belongs on the selected employee's calendar. `login_user` is
-  // the admin who created it and may not have a connected calendar.
+  // Try the selected employee's Google Calendar first, then the logged-in
+  // portal user, then an active org admin; fall back to email + .ics invite.
   const invitationRecipients = [...new Set([...(hostEmail ? [hostEmail] : []), ...visitors.map((visitor) => visitor.email)])];
   let invitation_delivery;
   if (!login_user) {
     invitation_delivery = { channel: "approval", total: 0, sent: 0, failed: 0 };
   } else {
-    try {
-      if (other_host) throw new Error("Other hosts do not have a connected calendar account");
-      await scheduleEvent(event, employee.user_id);
+    const calendarResult = await scheduleEventWithFallback({
+      event,
+      organizationId: plan.organization_id,
+      preferredUserIds: [...(other_host ? [] : [employee?.user_id]), login_user?.id],
+    });
+    if (calendarResult.scheduled) {
       invitation_delivery = {
         channel: "google_calendar",
         total: invitationRecipients.length,
         sent: invitationRecipients.length,
         failed: 0,
       };
-    } catch (calendarError) {
-      logSafeError("calendar_invitation_unavailable", calendarError, { operation: "schedule_preschedule" });
+    } else {
+      logSafeError(
+        "calendar_invitation_unavailable",
+        calendarResult.lastError ?? new Error("No connected Google Calendar organizer available"),
+        { operation: "schedule_preschedule" },
+      );
+      const calendarAttachment = buildCalendarInviteAttachment({
+        uid: amp?.id ? `appointment-${amp.id}@visitmi.local` : undefined,
+        summary: event.summary,
+        description: descriptions.trim(),
+        location: `${plan.organization_name} - ${branch.name}${appointmentGateName ? ` (${appointmentGateName})` : ""}`,
+        startDateTime: event.startDateTime,
+        endDateTime: event.endDateTime,
+        organizerEmail: hostEmail || login_user?.email,
+        organizerName: plan.organization_name,
+        attendees: invitationRecipients,
+      });
+      const attachments = calendarAttachment ? [calendarAttachment] : undefined;
       const emailResults = await Promise.all(
         invitationRecipients.map((to) =>
           sendEmail({
@@ -382,6 +485,7 @@ const preScheduleService = async (
               content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">${escapeHtml(plan.organization_name)} has scheduled a visitor meeting. Keep these details handy for arrival.</p>${emailDetailsTable([["Meeting with", hostName], ["Host email", hostEmail], ["Date and time", formattedMeetingTime], ["Branch", branch.name], ["Gate", appointmentGateName || "No gate assigned"], ...(other_host?.phone ? [["Host phone", other_host.phone]] : [])])}<h2 style="margin:24px 0 10px;font-size:15px;line-height:1.4;color:#24151a;">Visitor${visitors.length === 1 ? "" : "s"}</h2><ul style="margin:0;padding:0 0 0 20px;">${visitorListHtml}</ul>`,
               footer: `This visitor meeting was scheduled through ${plan.organization_name}.`,
             }),
+            attachments,
           }),
         ),
       );
@@ -452,14 +556,20 @@ const employeeEsistService = async (email, organizationId, loginUser = null, req
   return emp;
 };
 
-export const sendPrescheduledCalendarInvitation = async ({ appointment, visitor, organizationId }) => {
+export const sendPrescheduledCalendarInvitation = async ({
+  appointment,
+  visitor,
+  organizationId,
+  fallbackUserId = null,
+}) => {
   if (!appointment?.is_preschedule || !appointment?.date_time || !visitor?.email) return false;
   const hostEmail = String(appointment.employee_email || appointment.other_person_email || "").trim().toLowerCase();
-  if (!hostEmail) return false;
   try {
-    const [[host], [organization], [location]] = await Promise.all([
-      sql`SELECT id, google_calendar_connected FROM "Users"
-          WHERE organization_id = ${organizationId} AND LOWER(email) = ${hostEmail} AND is_active IS TRUE LIMIT 1`,
+    const [hostRows, [organization], [location]] = await Promise.all([
+      hostEmail
+        ? sql`SELECT id FROM "Users"
+              WHERE organization_id = ${organizationId} AND LOWER(email) = ${hostEmail} AND is_active IS TRUE LIMIT 1`
+        : Promise.resolve([]),
       sql`SELECT name FROM "Organizations" WHERE id = ${organizationId}`,
       sql`SELECT b.name AS branch_name, g.name AS gate_name
           FROM "Branches" b
@@ -468,6 +578,7 @@ export const sendPrescheduledCalendarInvitation = async ({ appointment, visitor,
           WHERE b.id = ${appointment.branch_id ?? null}::uuid AND b.organization_id = ${organizationId}
           LIMIT 1`,
     ]);
+    const host = hostRows[0];
     const organizationName = organization?.name || "Visitor management";
     const branchName = location?.branch_name || "Not provided";
     const gateName = location?.gate_name || "No gate assigned";
@@ -478,9 +589,17 @@ export const sendPrescheduledCalendarInvitation = async ({ appointment, visitor,
       endDateTime: new Date(new Date(appointment.date_time).getTime() + 30 * 60 * 1000).toISOString(),
       attendees: [...new Set([hostEmail, visitor.email].filter(Boolean))],
     };
-    if (!host?.google_calendar_connected) return false;
-    await scheduleEvent(event, host.id);
-    return true;
+    const calendarResult = await scheduleEventWithFallback({
+      event,
+      organizationId,
+      preferredUserIds: [host?.id, fallbackUserId],
+    });
+    if (!calendarResult.scheduled && calendarResult.lastError) {
+      logSafeError("approved_preschedule_calendar_invitation_failed", calendarResult.lastError, {
+        operation: "approve_preschedule",
+      });
+    }
+    return calendarResult.scheduled;
   } catch (error) {
     logSafeError("approved_preschedule_calendar_invitation_failed", error, { operation: "approve_preschedule" });
     return false;

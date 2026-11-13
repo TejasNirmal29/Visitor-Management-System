@@ -110,7 +110,7 @@ export default function OrgPublicLinks({
     poster.setAttribute("viewBox", "0 0 210 297");
 
     const addShape = (
-      tag: "rect" | "line",
+      tag: "rect" | "line" | "path",
       attributes: Record<string, string>,
     ) => {
       const shape = document.createElementNS(namespace, tag);
@@ -127,52 +127,73 @@ export default function OrgPublicLinks({
       size: number,
       color: string,
       weight = "400",
+      fontFamily = '"Times New Roman", Times, serif',
+      anchor = "middle",
+      letterSpacing?: string,
     ) => {
       const text = document.createElementNS(namespace, "text");
       text.setAttribute("x", String(x));
       text.setAttribute("y", String(y));
-      text.setAttribute("text-anchor", "middle");
-      text.setAttribute("font-family", '"Times New Roman", Times, serif');
+      text.setAttribute("text-anchor", anchor);
+      text.setAttribute("font-family", fontFamily);
       text.setAttribute("font-size", `${size}px`);
       text.setAttribute("font-weight", weight);
       text.setAttribute("fill", color);
+      if (letterSpacing) {
+        text.setAttribute("letter-spacing", letterSpacing);
+      }
       text.textContent = value;
       poster.appendChild(text);
       return text;
     };
 
+    const style = document.createElementNS(namespace, "style");
+    style.textContent = `
+      text, tspan {
+        font-family: "Times New Roman", Times, serif;
+      }
+      .url-text {
+        font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", "Courier New", monospace !important;
+      }
+    `;
+    poster.appendChild(style);
+
     addShape("rect", { x: "0", y: "0", width: "210", height: "297", fill: "#f7f3f4" });
     addShape("rect", {
-      x: "10", y: "10", width: "190", height: "277", rx: "6",
+      x: "10", y: "10", width: "190", height: "277", rx: "8",
       fill: "#ffffff", stroke: "#e6d7dc", "stroke-width": "0.6",
     });
-    addShape("rect", { x: "10", y: "10", width: "190", height: "54", rx: "6", fill: "#6f142b" });
-    addShape("rect", { x: "10", y: "56", width: "190", height: "8", fill: "#6f142b" });
-    addText("VISITOR CHECK-IN", 105, 34, 9, "#ffffff", "700");
+    // Top maroon banner (rounded only at top corners, perfectly flat at bottom)
+    addShape("path", {
+      d: "M 10 18 A 8 8 0 0 1 18 10 L 192 10 A 8 8 0 0 1 200 18 L 200 44 L 10 44 Z",
+      fill: "#6f142b",
+    });
+
+    addText("VISITOR CHECK-IN", 105, 24, 7.5, "#ffffff", "800", undefined, "middle", "1.5px");
     const displayOrganizationName = organizationName.trim() || "VisitMI";
     const organizationTitle = addText(
       displayOrganizationName,
       105,
-      49,
-      displayOrganizationName.length > 32 ? 3.8 : 5,
-      "#f7e9ed",
+      35,
+      displayOrganizationName.length > 32 ? 3.6 : 4.6,
+      "#fbebed",
       "600",
     );
     if (displayOrganizationName.length > 32) {
       organizationTitle.setAttribute("textLength", "170");
       organizationTitle.setAttribute("lengthAdjust", "spacingAndGlyphs");
     }
-    addText("Scan this code to start your visit", 105, 68, 4, "#3f0b1a", "500");
+    addText("Scan this QR code to start your visit", 105, 51, 3.6, "#4a1222", "500");
 
     addShape("rect", {
-      x: "19", y: "73", width: "172", height: "172", rx: "4",
+      x: "28", y: "57", width: "154", height: "152", rx: "8",
       fill: "#ffffff", stroke: "#eadde1", "stroke-width": "0.8",
     });
     const qrImage = document.createElementNS(namespace, "svg");
-    qrImage.setAttribute("x", "25");
-    qrImage.setAttribute("y", "79");
-    qrImage.setAttribute("width", "160");
-    qrImage.setAttribute("height", "160");
+    qrImage.setAttribute("x", "35");
+    qrImage.setAttribute("y", "63");
+    qrImage.setAttribute("width", "140");
+    qrImage.setAttribute("height", "140");
     qrImage.setAttribute("viewBox", svg.getAttribute("viewBox") ?? "0 0 49 49");
     qrImage.setAttribute("preserveAspectRatio", "xMidYMid meet");
     qrImage.setAttribute("shape-rendering", "crispEdges");
@@ -181,16 +202,59 @@ export default function OrgPublicLinks({
     );
     poster.appendChild(qrImage);
 
-    addText("SCAN TO CHECK IN", 105, 250, 5.5, "#6f142b", "700");
-    addText("1. Open your phone camera", 105, 257, 3.6, "#3f0b1a", "500");
-    addText("2. Point it at the QR code", 105, 263, 3.6, "#3f0b1a", "500");
-    addText("3. Complete the visitor form", 105, 269, 3.6, "#3f0b1a", "500");
-    addShape("line", { x1: "27", y1: "272", x2: "183", y2: "272", stroke: "#eadde1", "stroke-width": "0.6" });
-    addText("Check-in link", 105, 277, 2.8, "#7a6870", "600");
-    const urlLines = visitorRow.url.match(/.{1,56}/g) ?? [visitorRow.url];
-    urlLines.slice(0, 2).forEach((line, index) =>
-      addText(line, 105, 281 + index * 3, 2.4, "#3f0b1a"),
+    // Instructions & link card (compact height)
+    addShape("rect", {
+      x: "20", y: "217", width: "170", height: "38", rx: "8",
+      fill: "#faf6f7", stroke: "#eadde1", "stroke-width": "0.6",
+    });
+    addText("SCAN TO CHECK IN", 105, 225, 4.2, "#6f142b", "700", undefined, "middle", "1px");
+
+    // Action-oriented steps separated by arrows (no dots, no numbers, perfectly aligned)
+    const stepsText = addText("", 105, 232, 3.0, "#2b1b20", "600");
+    const appendStepTspan = (label: string, isArrow = false) => {
+      const tspan = document.createElementNS(namespace, "tspan");
+      tspan.textContent = label;
+      if (isArrow) {
+        tspan.setAttribute("fill", "#6f142b");
+        tspan.setAttribute("font-weight", "700");
+      } else {
+        tspan.setAttribute("fill", "#3f0b1a");
+        tspan.setAttribute("font-weight", "600");
+      }
+      stepsText.appendChild(tspan);
+    };
+
+    appendStepTspan("Open Camera");
+    appendStepTspan("   →   ", true);
+    appendStepTspan("Scan QR Code");
+    appendStepTspan("   →   ", true);
+    appendStepTspan("Complete Visitor Form");
+
+    addShape("line", { x1: "35", y1: "237", x2: "175", y2: "237", stroke: "#e8d8dd", "stroke-width": "0.5" });
+    addText("Check-in link", 105, 242.5, 2.4, "#7a6870", "600", undefined, "middle", "0.5px");
+
+    // Clean single-line URL with natural monospace font, no stretching
+    const urlCharCount = visitorRow.url.length;
+    const urlFontSize =
+      urlCharCount > 80
+        ? Math.max(1.8, 140 / (urlCharCount * 0.65)).toFixed(2)
+        : "2.6";
+    const urlText = addText(
+      visitorRow.url,
+      105,
+      248.5,
+      Number(urlFontSize),
+      "#6f142b",
+      "600",
+      'ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", "Courier New", monospace',
     );
+    urlText.setAttribute("class", "url-text");
+    if (urlCharCount > 85) {
+      urlText.setAttribute("textLength", "150");
+      urlText.setAttribute("lengthAdjust", "spacingAndGlyphs");
+    }
+
+    addText("Powered by Iravya", 105, 262, 2.2, "#9e8a91", "500");
 
     const svgBlob = new Blob([new XMLSerializer().serializeToString(poster)], {
       type: "image/svg+xml;charset=utf-8",

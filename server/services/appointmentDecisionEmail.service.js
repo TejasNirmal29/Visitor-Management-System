@@ -4,6 +4,7 @@ import { logSafeError } from "../utils/safeLogger.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import QRCode from "qrcode";
 import { buildBrandedEmail, emailDetailsTable } from "../utils/emailTemplate.js";
+import { buildCalendarInviteAttachment } from "../utils/icsInvite.js";
 
 const formatDate = (value) => {
   if (!value) return "To be confirmed";
@@ -53,7 +54,13 @@ export const buildAppointmentDecisionCard = ({ title, subtitle, status, accent, 
   });
 };
 
-export const sendAppointmentDecisionEmails = async ({ appointment, visitor, organizationId, approved }) => {
+export const sendAppointmentDecisionEmails = async ({
+  appointment,
+  visitor,
+  organizationId,
+  approved,
+  calendarInviteSent = false,
+}) => {
   let organization;
   let location;
   try {
@@ -122,7 +129,33 @@ export const sendAppointmentDecisionEmails = async ({ appointment, visitor, orga
     }
   }
   const qrCid = passQrAttachment?.cid;
-  const attachments = passQrAttachment ? [passQrAttachment] : undefined;
+  const branchName = appointment.branch_name || location?.branch_name;
+  const gateName = appointment.gate_name || location?.gate_name;
+  const calendarAttachment =
+    approved && appointment?.is_preschedule && !calendarInviteSent && appointment?.date_time
+      ? buildCalendarInviteAttachment({
+          uid: appointment?.id ? `appointment-${appointment.id}@visitmi.local` : undefined,
+          summary: `${organizationName} Visitor Meeting`,
+          description: [
+            `Visitor: ${visitorName}`,
+            `Meeting with: ${hostName}`,
+            visitor.email ? `Email: ${visitor.email}` : null,
+            visitor.phone ? `Phone: ${visitor.phone}` : null,
+            branchName ? `Branch: ${branchName}` : null,
+            gateName ? `Gate: ${gateName}` : null,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          location: [organizationName, branchName, gateName].filter(Boolean).join(" - "),
+          startDateTime: appointment.date_time,
+          endDateTime: new Date(new Date(appointment.date_time).getTime() + 30 * 60 * 1000).toISOString(),
+          organizerEmail: hostEmail || process.env.SMTP_FROM || process.env.EMAIL_USER,
+          organizerName: organizationName,
+          attendees: [hostEmail, visitorEmail],
+        })
+      : null;
+  const attachmentList = [passQrAttachment, calendarAttachment].filter(Boolean);
+  const attachments = attachmentList.length > 0 ? attachmentList : undefined;
 
   if (visitorEmail) {
     tasks.push(sendEmail({
