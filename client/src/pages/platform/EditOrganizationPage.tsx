@@ -66,7 +66,7 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
   todayUtc.setUTCHours(0, 0, 0, 0);
   const savedPeriodIsActive = Boolean(savedAccessEnd && savedAccessEnd >= todayUtc);
   const providerPeriodIsActive = Boolean(
-    ["authenticated", "active"].includes(org.subscription_status ?? "") &&
+    ["authenticated", "active", "trial"].includes(org.subscription_status ?? "") &&
       (currentPeriodEnd != null
         ? currentPeriodEnd >= Date.now()
         : !savedAccessEnd || savedPeriodIsActive),

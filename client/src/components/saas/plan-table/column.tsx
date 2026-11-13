@@ -127,7 +127,7 @@ export const planColumns = [
           <p className="max-w-32 truncate font-mono text-[10px] text-gray-500" title={razorpayPlanId}>{razorpayPlanId}</p>
         </div>
       ) : (
-        <Badge className="border-0 bg-amber-100 text-xs font-medium text-amber-800">Not linked</Badge>
+        <Badge className="border-0 bg-slate-100 text-xs font-medium text-slate-700">Offline / Custom</Badge>
       );
     },
   },

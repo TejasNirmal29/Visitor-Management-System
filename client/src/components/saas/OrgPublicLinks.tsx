@@ -129,7 +129,6 @@ export default function OrgPublicLinks({
       weight = "400",
       fontFamily = '"Times New Roman", Times, serif',
       anchor = "middle",
-      letterSpacing?: string,
     ) => {
       const text = document.createElementNS(namespace, "text");
       text.setAttribute("x", String(x));
@@ -139,9 +138,6 @@ export default function OrgPublicLinks({
       text.setAttribute("font-size", `${size}px`);
       text.setAttribute("font-weight", weight);
       text.setAttribute("fill", color);
-      if (letterSpacing) {
-        text.setAttribute("letter-spacing", letterSpacing);
-      }
       text.textContent = value;
       poster.appendChild(text);
       return text;
@@ -151,9 +147,11 @@ export default function OrgPublicLinks({
     style.textContent = `
       text, tspan {
         font-family: "Times New Roman", Times, serif;
+        letter-spacing: normal;
       }
       .url-text {
         font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", "Courier New", monospace !important;
+        letter-spacing: normal;
       }
     `;
     poster.appendChild(style);
@@ -169,21 +167,42 @@ export default function OrgPublicLinks({
       fill: "#6f142b",
     });
 
-    addText("VISITOR CHECK-IN", 105, 24, 7.5, "#ffffff", "800", undefined, "middle", "1.5px");
+    
     const displayOrganizationName = organizationName.trim() || "VisitMI";
+    const headerFontSize =
+      displayOrganizationName.length > 34
+        ? 5.0
+        : displayOrganizationName.length > 26
+        ? 5.8
+        : 6.5;
+
     const organizationTitle = addText(
       displayOrganizationName,
       105,
-      35,
-      displayOrganizationName.length > 32 ? 3.6 : 4.6,
-      "#fbebed",
-      "600",
+      22.5,
+      headerFontSize,
+      "#ffffff",
+      "700",
+      undefined,
+      "middle",
     );
-    if (displayOrganizationName.length > 32) {
+
+    addText(
+      "VISITOR CHECK-IN",
+      105,
+      35,
+      headerFontSize,
+      "#ffffff",
+      "700",
+      undefined,
+      "middle",
+    );
+
+    if (displayOrganizationName.length > 34) {
       organizationTitle.setAttribute("textLength", "170");
       organizationTitle.setAttribute("lengthAdjust", "spacingAndGlyphs");
     }
-    addText("Scan this QR code to start your visit", 105, 51, 3.6, "#4a1222", "500");
+    // addText("Scan this QR code to start your visit", 105, 51, 3.6, "#4a1222", "500");
 
     addShape("rect", {
       x: "28", y: "57", width: "154", height: "152", rx: "8",
@@ -202,15 +221,15 @@ export default function OrgPublicLinks({
     );
     poster.appendChild(qrImage);
 
-    // Instructions & link card (compact height)
+    // Instructions & link card
     addShape("rect", {
-      x: "20", y: "217", width: "170", height: "38", rx: "8",
+      x: "20", y: "216", width: "170", height: "40", rx: "8",
       fill: "#faf6f7", stroke: "#eadde1", "stroke-width": "0.6",
     });
-    addText("SCAN TO CHECK IN", 105, 225, 4.2, "#6f142b", "700", undefined, "middle", "1px");
+    addText("SCAN TO CHECK IN", 105, 224.5, 5.0, "#6f142b", "700", undefined, "middle");
 
     // Action-oriented steps separated by arrows (no dots, no numbers, perfectly aligned)
-    const stepsText = addText("", 105, 232, 3.0, "#2b1b20", "600");
+    const stepsText = addText("", 105, 232.5, 3.6, "#2b1b20", "600");
     const appendStepTspan = (label: string, isArrow = false) => {
       const tspan = document.createElementNS(namespace, "tspan");
       tspan.textContent = label;
@@ -230,19 +249,21 @@ export default function OrgPublicLinks({
     appendStepTspan("   →   ", true);
     appendStepTspan("Complete Visitor Form");
 
-    addShape("line", { x1: "35", y1: "237", x2: "175", y2: "237", stroke: "#e8d8dd", "stroke-width": "0.5" });
-    addText("Check-in link", 105, 242.5, 2.4, "#7a6870", "600", undefined, "middle", "0.5px");
+    addShape("line", { x1: "35", y1: "237.5", x2: "175", y2: "237.5", stroke: "#e8d8dd", "stroke-width": "0.5" });
+    addText("Check-in link", 105, 243, 2.8, "#7a6870", "600", undefined, "middle");
 
     // Clean single-line URL with natural monospace font, no stretching
     const urlCharCount = visitorRow.url.length;
     const urlFontSize =
       urlCharCount > 80
-        ? Math.max(1.8, 140 / (urlCharCount * 0.65)).toFixed(2)
-        : "2.6";
+        ? Math.max(2.0, 150 / (urlCharCount * 0.65)).toFixed(2)
+        : urlCharCount > 60
+        ? "2.8"
+        : "3.2";
     const urlText = addText(
       visitorRow.url,
       105,
-      248.5,
+      249.5,
       Number(urlFontSize),
       "#6f142b",
       "600",

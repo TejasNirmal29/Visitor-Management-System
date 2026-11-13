@@ -52,6 +52,7 @@ export type ApiPlan = {
   features?: PlanFeatureKey[] | Record<string, boolean> | null;
   is_active?: boolean | null;
   is_public?: boolean | null;
+  connect_to_razorpay?: boolean | null;
   created_at?: string;
 };
 
@@ -108,6 +109,7 @@ export type CreatePlanBody = {
   description?: string;
   support?: string;
   is_public?: boolean;
+  connect_to_razorpay?: boolean;
 };
 
 export type UpdatePlanBody = Partial<{
@@ -129,6 +131,7 @@ export type UpdatePlanBody = Partial<{
   razorpay_plan_id: string;
   is_active: boolean;
   is_public?: boolean;
+  connect_to_razorpay?: boolean;
   subscription_ends_on?: string | null;
 }>;
 
@@ -219,6 +222,8 @@ export type ApiOrganization = {
   is_active: boolean;
   subscription_ends_on?: string | null;
   subscription_status?: string | null;
+  trial_days?: number | null;
+  plan_razorpay_plan_id?: string | null;
   subscription_current_end?: string | null;
   subscription_cancel_at_cycle_end?: boolean;
   subscription_quantity?: number | null;
@@ -577,6 +582,7 @@ export function formToCreatePlanBody(parsed: PlanFormParsed): CreatePlanBody {
     description: parsed.description ?? "",
     support: parsed.support,
     is_public: parsed.is_public,
+    connect_to_razorpay: parsed.connect_to_razorpay,
   };
 }
 
@@ -598,6 +604,7 @@ export function formToUpdatePlanBody(parsed: PlanFormParsed): UpdatePlanBody {
     description: parsed.description ?? "",
     support: parsed.support,
     is_public: parsed.is_public,
+    connect_to_razorpay: parsed.connect_to_razorpay,
     ...(parsed.razorpay_plan_id ? { razorpay_plan_id: parsed.razorpay_plan_id } : {}),
   };
 }
@@ -629,6 +636,7 @@ export function mapApiPlanToFrontend(plan: ApiPlan): Plan {
     features: normalizeFeatures(plan.features),
     is_active: plan.is_active ?? true,
     is_public: plan.is_public ?? true,
+    connect_to_razorpay: Boolean(plan.razorpay_plan_id),
   };
 }
 

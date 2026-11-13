@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2 } from "lucide-react";
 import AdminSubHeader from "@/components/AdminSubHeader";
@@ -36,8 +36,13 @@ export default function CreatePlanPage() {
       support: "48/hrs Support",
       features: ["walk_in_check_in", "pre_schedule_check_in", "email_notifications", "basic_visitor_reports", "role_based_access", "mfa_security"],
       is_public: true,
+      connect_to_razorpay: true,
     },
   });
+
+  const connectToRazorpay = useWatch({ control, name: "connect_to_razorpay" });
+  const rawPrice = useWatch({ control, name: "price" });
+  const willConnectRazorpay = connectToRazorpay && Number(rawPrice) > 0;
 
   const onSubmit = async (data: PlanFormValues) => {
     const parsed = planFormSchema.parse(data);
@@ -89,7 +94,7 @@ export default function CreatePlanPage() {
             className="bg-maroon hover:bg-maroon-dark text-white"
           >
             {isCreating && <Loader2 className="animate-spin" />}
-            {isCreating ? "Creating Razorpay plan…" : "Create plan"}
+            {isCreating ? (willConnectRazorpay ? "Creating Razorpay plan…" : "Creating plan…") : "Create plan"}
           </Button>
         </div>
       </form>

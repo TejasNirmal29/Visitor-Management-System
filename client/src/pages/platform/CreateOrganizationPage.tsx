@@ -37,6 +37,7 @@ export default function CreateOrganizationPage() {
         name: "",
         slug: "",
         planId: "",
+        subscriptionEndsOn: "",
         email: "",
         phone: "",
         gstin: "",
@@ -74,7 +75,11 @@ export default function CreateOrganizationPage() {
 
   const onSubmit = async (data: CreateOrganizationFormValues) => {
     try {
-      const response = await createOrganization(data).unwrap();
+      const payload = {
+        ...data,
+        subscriptionEndsOn: data.subscriptionEndsOn || undefined,
+      };
+      const response = await createOrganization(payload).unwrap();
       const orgId = response.data?.organization?.id;
       // toast.success(
       //   response.message ||
@@ -150,6 +155,18 @@ export default function CreateOrganizationPage() {
                 value: p.id,
               }))}
             />
+            <div>
+              <CustomInputField
+                name="subscriptionEndsOn"
+                label="Subscription ends on (optional)"
+                type="date"
+                control={control}
+                required={false}
+              />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Set a valid-through date (e.g. 6/8/12 months ahead). If left blank, uses the plan&apos;s default trial days.
+              </p>
+            </div>
             <CustomInputField
               name="email"
               label="Organization email"

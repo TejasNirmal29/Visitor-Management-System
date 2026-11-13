@@ -334,8 +334,23 @@ export const addPlanValidator = [
     .withMessage("Storage must be a positive integer (GB)"),
 
   body("price")
-    .isFloat({ min: 1, max: 42949672.95 })
-    .withMessage("Price must be at least ₹1 and within Razorpay’s supported amount range"),
+    .isFloat({ min: 0, max: 42949672.95 })
+    .withMessage("Price cannot be negative and must be within supported range")
+    .custom((price, { req }) => {
+      const connectToRazorpay = req.body.connect_to_razorpay !== false && req.body.connect_to_razorpay !== "false";
+      if (connectToRazorpay && Number(price) > 0 && Number(price) < 1) {
+        throw new Error("Plans connected to Razorpay must cost at least ₹1");
+      }
+      if (connectToRazorpay && Number(price) === 0) {
+        throw new Error("Free (₹0) plans cannot be connected to Razorpay recurring billing. Uncheck 'Connect to Razorpay' to create an offline/complimentary plan.");
+      }
+      return true;
+    }),
+
+  body("connect_to_razorpay")
+    .optional()
+    .isBoolean()
+    .withMessage("Connect to Razorpay must be true or false"),
 
   validateCurrencyPrices(),
 
@@ -588,8 +603,24 @@ export const editPlanValidator = [
 
   body("price")
     .optional()
-    .isFloat({ min: 1, max: 42949672.95 })
-    .withMessage("Price must be at least ₹1 and within Razorpay’s supported amount range"),
+    .isFloat({ min: 0, max: 42949672.95 })
+    .withMessage("Price cannot be negative and must be within supported range")
+    .custom((price, { req }) => {
+      if (price === undefined) return true;
+      const connectToRazorpay = req.body.connect_to_razorpay !== false && req.body.connect_to_razorpay !== "false";
+      if (connectToRazorpay && Number(price) > 0 && Number(price) < 1) {
+        throw new Error("Plans connected to Razorpay must cost at least ₹1");
+      }
+      if (connectToRazorpay && Number(price) === 0) {
+        throw new Error("Free (₹0) plans cannot be connected to Razorpay recurring billing. Uncheck 'Connect to Razorpay' to create an offline/complimentary plan.");
+      }
+      return true;
+    }),
+
+  body("connect_to_razorpay")
+    .optional()
+    .isBoolean()
+    .withMessage("Connect to Razorpay must be true or false"),
 
   validateCurrencyPrices(),
 
