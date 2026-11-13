@@ -162,7 +162,11 @@ export default function OrganizationDetailPage() {
           </div>
         </div>
 
-        <OrgPublicLinks links={org.links ?? []} />
+        <OrgPublicLinks
+          links={org.links ?? []}
+          slug={org.slug}
+          organizationName={org.name}
+        />
 
         <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-3">
           <h3 className="font-semibold text-gray-800">Usage</h3>
