@@ -59,6 +59,7 @@ export type Plan = {
   features: PlanFeatureKey[];
   is_active: boolean;
   is_public: boolean;
+  connect_to_razorpay?: boolean;
 };
 
 export type PlanCode = string;

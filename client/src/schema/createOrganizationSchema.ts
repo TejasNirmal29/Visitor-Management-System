@@ -16,6 +16,11 @@ export const createOrganizationSchema = z.object({
     .string()
     .min(1, "Plan is required")
     .uuid("Select a valid plan"),
+  subscriptionEndsOn: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
+    .optional()
+    .or(z.literal("")),
   email: z.string().email("Enter a valid organization email"),
   phone: z.string().regex(/^(?:[6-9][0-9]{9}|\+91[6-9][0-9]{9})$/, "Enter a valid 10-digit Indian mobile number"),
   gstin: z.string().trim().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/, "Enter a valid GSTIN").or(z.literal("")),

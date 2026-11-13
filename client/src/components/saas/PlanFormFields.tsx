@@ -1,4 +1,5 @@
-import { Controller, type Control, type UseFormSetValue } from "react-hook-form";
+import { useEffect } from "react";
+import { Controller, useWatch, type Control, type UseFormSetValue } from "react-hook-form";
 import { CustomInputField, SelectField, FormLabel } from "@/components/form/FormFields";
 import {
   PLAN_FEATURE_OPTIONS,
@@ -78,6 +79,15 @@ function FeatureCheckboxes({ control }: Pick<Props, "control">) {
 }
 
 export default function PlanFormFields({ control, setValue, showRazorpayLinkField = false, hideSignupVisibility = false, showTierPresets = true, currencyPlanIds = {} }: Props) {
+  const connectToRazorpay = useWatch({ control, name: "connect_to_razorpay" }) ?? true;
+  const rawPrice = useWatch({ control, name: "price" });
+  const isFreePlan = rawPrice !== "" && rawPrice !== undefined && Number(rawPrice) === 0;
+
+  useEffect(() => {
+    if (isFreePlan && connectToRazorpay) {
+      setValue("connect_to_razorpay", false, { shouldValidate: true });
+    }
+  }, [isFreePlan, connectToRazorpay, setValue]);
   const applyTierPreset = (tier: "basic" | "business" | "enterprise") => {
     const presets = {
       basic: {
@@ -235,60 +245,55 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
           <p className="sm:col-span-2 text-[11px] text-muted-foreground">
             This is one recurring organization charge per selected billing interval. User and admin counts are plan limits, not billing quantity.
           </p>
-          {showRazorpayLinkField && <div className="sm:col-span-2">
+          {showRazorpayLinkField && connectToRazorpay && !isFreePlan && <div className="sm:col-span-2">
             <CustomInputField name="razorpay_plan_id" label="Razorpay plan ID (optional)" control={control} placeholder="Leave blank to create a matching plan" required={false} />
             <p className="mt-1 text-xs text-muted-foreground">Paste a Razorpay plan ID to link it. VisitMI checks its amount, INR currency, and billing interval. If left blank, saving an active plan creates a matching Razorpay plan. Existing subscriptions keep their current Razorpay price.</p>
           </div>}
-          {/* <CustomInputField
-            name="display_order"
-            label="Display order"
-            type="number"
-            control={control}
-            placeholder="1"
-          /> */}
         </div>
       </div>
 
-      <div className="bg-white border rounded-2xl p-4 lg:p-6 space-y-3">
-        <div>
-          <h2 className="text-base font-semibold text-gray-800">Currency base pricing (before GST)</h2>
-          <p className="text-xs text-muted-foreground">
-            INR uses the organization price above. Add a price for each currency you want to offer; saving creates or links its Razorpay plan for this billing interval. Leave a price blank to disable that currency for this tier.
-          </p>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {FOREIGN_CURRENCIES.map((currency) => (
-            <Controller
-              key={currency.code}
-              name={`currency_prices.${currency.code}` as const}
-              control={control}
-              render={({ field, fieldState }) => (
-                <div className="space-y-2">
-                  <FormLabel htmlFor={`currency_prices.${currency.code}`} label={`${currency.label} (${currency.code})`} />
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">{currency.symbol}</span>
-                    <input
-                      {...field}
-                      id={`currency_prices.${currency.code}`}
-                      type="number"
-                      min="0"
-                      step={currency.step}
-                      value={field.value ?? ""}
-                      onChange={(event) => field.onChange(event.target.value)}
-                      placeholder="Leave blank to disable"
-                      className={`w-full rounded-md border bg-[#fafafa] py-2 pl-8 pr-3 text-sm text-[#1a1a2e] placeholder:text-xs ${fieldState.error ? "border-red-500" : "border-[#e8e8f0]"}`}
-                    />
+      {connectToRazorpay && !isFreePlan && (
+        <div className="bg-white border rounded-2xl p-4 lg:p-6 space-y-3">
+          <div>
+            <h2 className="text-base font-semibold text-gray-800">Currency base pricing (before GST)</h2>
+            <p className="text-xs text-muted-foreground">
+              INR uses the organization price above. Add a price for each currency you want to offer; saving creates or links its Razorpay plan for this billing interval. Leave a price blank to disable that currency for this tier.
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {FOREIGN_CURRENCIES.map((currency) => (
+              <Controller
+                key={currency.code}
+                name={`currency_prices.${currency.code}` as const}
+                control={control}
+                render={({ field, fieldState }) => (
+                  <div className="space-y-2">
+                    <FormLabel htmlFor={`currency_prices.${currency.code}`} label={`${currency.label} (${currency.code})`} />
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">{currency.symbol}</span>
+                      <input
+                        {...field}
+                        id={`currency_prices.${currency.code}`}
+                        type="number"
+                        min="0"
+                        step={currency.step}
+                        value={field.value ?? ""}
+                        onChange={(event) => field.onChange(event.target.value)}
+                        placeholder="Leave blank to disable"
+                        className={`w-full rounded-md border bg-[#fafafa] py-2 pl-8 pr-3 text-sm text-[#1a1a2e] placeholder:text-xs ${fieldState.error ? "border-red-500" : "border-[#e8e8f0]"}`}
+                      />
+                    </div>
+                    {currencyPlanIds[currency.code] && (
+                      <p className="text-[11px] text-muted-foreground">Linked Razorpay plan: <span className="font-mono">{currencyPlanIds[currency.code]}</span></p>
+                    )}
+                    {fieldState.error && <p className="text-xs text-red-500">{fieldState.error.message}</p>}
                   </div>
-                  {currencyPlanIds[currency.code] && (
-                    <p className="text-[11px] text-muted-foreground">Linked Razorpay plan: <span className="font-mono">{currencyPlanIds[currency.code]}</span></p>
-                  )}
-                  {fieldState.error && <p className="text-xs text-red-500">{fieldState.error.message}</p>}
-                </div>
-              )}
-            />
-          ))}
+                )}
+              />
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="bg-white border rounded-2xl p-4 lg:p-6 space-y-3">
         <div>
@@ -362,32 +367,60 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
         <FeatureCheckboxes control={control} />
       </div>
 
-      {!hideSignupVisibility && <div className="bg-white border rounded-2xl p-4 lg:p-6">
-        <div className="mb-3">
-          <h2 className="text-base font-semibold text-gray-800">Signup visibility</h2>
+      <div className="bg-white border rounded-2xl p-4 lg:p-6 space-y-4">
+        <div>
+          <h2 className="text-base font-semibold text-gray-800">Visibility & Provider linking</h2>
           <p className="text-xs text-muted-foreground">
-            Keep standard tiers public. Turn this off for a negotiated Enterprise package assigned to a specific organization.
+            Configure public signup availability and Razorpay subscription provider linking.
           </p>
         </div>
-        <Controller
-          name="is_public"
-          control={control}
-          render={({ field }) => (
-            <label className="flex items-start gap-2 text-sm cursor-pointer">
-              <input
-                type="checkbox"
-                className="accent-[var(--color-maroon)] size-4"
-                checked={field.value}
-                onChange={(e) => field.onChange(e.target.checked)}
-              />
-              <span>
-                <span className="block font-medium text-gray-800">Show on public signup</span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">Private plans remain available to platform admins when assigning an organization plan.</span>
-              </span>
-            </label>
+        <div className="space-y-4">
+          <Controller
+            name="connect_to_razorpay"
+            control={control}
+            render={({ field }) => (
+              <label className={`flex items-start gap-2 text-sm ${isFreePlan ? "opacity-75 cursor-not-allowed" : "cursor-pointer"}`}>
+                <input
+                  type="checkbox"
+                  className="accent-[var(--color-maroon)] size-4 mt-0.5"
+                  checked={!isFreePlan && (field.value ?? true)}
+                  disabled={isFreePlan}
+                  onChange={(e) => field.onChange(e.target.checked)}
+                />
+                <span>
+                  <span className="block font-medium text-gray-800">Connect to Razorpay recurring billing</span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    {isFreePlan
+                      ? "Free (₹0) plans do not connect to Razorpay recurring billing. Validity dates can be set directly when assigning organizations."
+                      : "Uncheck to create a custom, trial, free, or internal package without Razorpay mandate linking. You can assign the validity end date directly to each organization."}
+                  </span>
+                </span>
+              </label>
+            )}
+          />
+
+          {!hideSignupVisibility && (
+            <Controller
+              name="is_public"
+              control={control}
+              render={({ field }) => (
+                <label className="flex items-start gap-2 text-sm cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="accent-[var(--color-maroon)] size-4 mt-0.5"
+                    checked={field.value}
+                    onChange={(e) => field.onChange(e.target.checked)}
+                  />
+                  <span>
+                    <span className="block font-medium text-gray-800">Show on public signup</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">Private plans remain available to platform admins when assigning an organization plan.</span>
+                  </span>
+                </label>
+              )}
+            />
           )}
-        />
-      </div>}
+        </div>
+      </div>
     </div>
   );
 }

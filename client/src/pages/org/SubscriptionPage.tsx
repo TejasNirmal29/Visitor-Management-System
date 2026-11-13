@@ -859,6 +859,15 @@ export default function SubscriptionPage({
   const hasFutureSubscriptionAccess = Boolean(
     subscriptionEndDate && subscriptionEndDate >= todayUtc,
   );
+  const isDirectTrialActive = Boolean(
+    hasFutureSubscriptionAccess &&
+    !billing?.subscription
+  );
+  const isTrialActive = Boolean(
+    trialAccessThrough ||
+    isDirectTrialActive ||
+    org.subscription_status === "trial"
+  );
   const cancellationPeriodHasEnded = Boolean(
     org.subscription_cancel_at_cycle_end &&
     subscriptionEndDate &&
@@ -911,6 +920,7 @@ export default function SubscriptionPage({
     ?? sameIntervalUpgradePlan
     ?? eligibleUpgradePlans[0];
   const subscriptionCurrency = billing?.subscription?.currency ?? "INR";
+  const isAssignedPrivatePlan = Boolean(org.plan_is_public === false);
   const isAssignedPrivateEnterprise = Boolean(
     org.plan_type?.toLowerCase() === "enterprise" && org.plan_is_public === false,
   );
@@ -993,17 +1003,20 @@ export default function SubscriptionPage({
   const planPrice = planPriceValue == null || planPriceValue === ""
     ? Number.NaN
     : Number(planPriceValue);
+  const isFreePlan = Number(planPrice) === 0 || !Number.isFinite(planPrice);
   const formattedPlanPrice = Number.isFinite(planPrice)
-    ? new Intl.NumberFormat("en-IN", {
-        style: "currency",
-        currency: billing?.subscription?.currency ?? "INR",
-        maximumFractionDigits: billing?.subscription?.currency === "JPY" ? 0 : 2,
-      }).format(planPrice)
+    ? (isFreePlan
+        ? "Free / Complimentary access"
+        : new Intl.NumberFormat("en-IN", {
+            style: "currency",
+            currency: billing?.subscription?.currency ?? "INR",
+            maximumFractionDigits: billing?.subscription?.currency === "JPY" ? 0 : 2,
+          }).format(planPrice))
     : null;
   const assignedPlanBasePrice = org.plan_price == null || org.plan_price === ""
     ? Number.NaN
     : Number(org.plan_price);
-  const assignedPlanPriceBreakdown = isAssignedPrivateEnterprise && Number.isFinite(assignedPlanBasePrice)
+  const assignedPlanPriceBreakdown = isAssignedPrivatePlan && Number.isFinite(assignedPlanBasePrice)
     ? subscriptionTaxBreakdown(assignedPlanBasePrice, subscriptionCurrency, org.country)
     : null;
   const currentSubscription = billing?.subscription ?? null;
@@ -1028,7 +1041,9 @@ export default function SubscriptionPage({
       ? "Authorization required"
     : subscriptionAccessHasEnded
       ? "Ended"
-      : org.subscription_status
+    : isDirectTrialActive || org.subscription_status === "trial"
+      ? (isFreePlan ? "Free Plan" : "Trial")
+    : org.subscription_status
       ? org.subscription_status.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase())
       : "No linked subscription";
   const statusTone = scheduledPlanChange
@@ -1039,7 +1054,7 @@ export default function SubscriptionPage({
       ? "border-amber-200 bg-amber-50 text-amber-800"
     : subscriptionAccessHasEnded
       ? "border-slate-200 bg-slate-50 text-slate-700"
-    : org.subscription_status && !["cancelled", "completed", "expired"].includes(org.subscription_status)
+    : isDirectTrialActive || org.subscription_status === "trial" || (org.subscription_status && !["cancelled", "completed", "expired"].includes(org.subscription_status))
       ? "border-emerald-200 bg-emerald-50 text-emerald-800"
       : "border-slate-200 bg-slate-50 text-slate-700";
   const hasInvoiceForLatestPayment = Boolean(
@@ -1124,7 +1139,9 @@ export default function SubscriptionPage({
                   <h2 className="text-lg font-semibold text-gray-800">{org.plan_name ?? "Subscription"}</h2>
                   <p className="mt-1 text-sm text-muted-foreground">{org.name}</p>
                   <p className="mt-2 text-sm text-muted-foreground">
-                    {formattedPlanPrice
+                    {isFreePlan
+                      ? "Free / Complimentary access"
+                      : formattedPlanPrice
                       ? `${formattedPlanPrice} per organization / ${billingInterval}`
                       : "Plan pricing details are not available."}
                   </p>
@@ -1139,12 +1156,14 @@ export default function SubscriptionPage({
                   ) : formattedTaxablePrice && Number(currentSubscription?.tax_rate_bps ?? 0) > 0 && (
                     <p className="mt-1 text-xs text-muted-foreground">Base {formattedTaxablePrice} · GST {Number(currentSubscription?.tax_rate_bps) / 100}% {formatBillingAmount(Math.round(Number(currentSubscription?.tax_amount) * (currentSubscription?.currency === "JPY" ? 1 : 100)), currentSubscription?.currency)} · total recurring {formattedPlanPrice}</p>
                   )}
-                  {billing?.subscription && (
+                  {(billing?.subscription || hasFutureSubscriptionAccess) && (
                     <dl className="mt-4 grid gap-3 border-t pt-3 text-sm sm:grid-cols-2">
                       <div>
-                        <dt className="text-xs text-muted-foreground">Subscription activated</dt>
+                        <dt className="text-xs text-muted-foreground">
+                          {isTrialActive ? (isFreePlan ? "Plan started" : "Trial started") : "Subscription activated"}
+                        </dt>
                         <dd className="mt-1 font-medium text-gray-900">
-                          {subscriptionActivatedDate ?? "Activation date unavailable"}
+                          {subscriptionActivatedDate ?? (org.created_at ? formatInvoiceDate(new Date(org.created_at).getTime() / 1000) : "Activation date unavailable")}
                         </dd>
                       </div>
                       <div>
@@ -1155,6 +1174,8 @@ export default function SubscriptionPage({
                               ? "Access through"
                             : cancellationScheduledForFuture
                               ? "Access through"
+                              : isTrialActive
+                                ? (isFreePlan ? "Access through" : "Trial ends")
                               : subscriptionAccessHasEnded || cancellationPeriodHasEnded ? "Plan ended" : "Next renewal"}
                         </dt>
                         <dd className="mt-1 font-medium text-gray-900">
@@ -1164,6 +1185,8 @@ export default function SubscriptionPage({
                               ? compactSubscriptionEndDate ?? "End of trial"
                             : cancellationScheduledForFuture
                             ? compactSubscriptionEndDate ?? nextRenewalDate ?? "End of current period"
+                            : isTrialActive
+                            ? compactSubscriptionEndDate ?? "End of trial"
                             : subscriptionAccessHasEnded || cancellationPeriodHasEnded
                               ? compactSubscriptionEndDate ?? "Expired"
                               : nextRenewalDate ?? "Razorpay has not provided a renewal date yet"}
@@ -1188,6 +1211,8 @@ export default function SubscriptionPage({
                       ? isAssignedPrivateEnterprise
                         ? "Your assigned Enterprise package is ready. Authorize its subscription below to restore access."
                         : `Your plan ended${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the billing period"}. Choose a plan to restore access.`
+                    : isDirectTrialActive
+                      ? `Your ${org.plan_name ?? "current"} ${isFreePlan ? "plan" : "trial"} is active through ${compactSubscriptionEndDate ?? "the end of the period"}.`
                     : trialAccessThrough
                       ? `Your plan remains available through ${trialAccessThrough}.`
                     : org.subscription_status
@@ -1213,6 +1238,8 @@ export default function SubscriptionPage({
                       ? isAssignedPrivateEnterprise
                         ? "Your workspace stays limited to billing until Razorpay confirms the Enterprise subscription. Review the base price, GST, and recurring total above before continuing."
                         : "Your organization is limited to billing. Previous invoices and payment records remain available."
+                    : isDirectTrialActive
+                      ? "You have full access to all features included in your package. You can upgrade to a paid recurring plan anytime."
                     : upcomingBillingStartDate
                       ? `Your next billing cycle is scheduled to start on ${upcomingBillingStartDate}.`
                     : org.subscription_status
@@ -1262,13 +1289,15 @@ export default function SubscriptionPage({
                     type="button"
                     className="mt-4 bg-maroon text-white hover:bg-maroon-dark"
                     disabled={isStartingSubscription}
-                    onClick={() => isAssignedPrivateEnterprise
+                    onClick={() => isAssignedPrivatePlan && org.plan_razorpay_plan_id
                       ? void handleStartSubscription(org.plan_id)
                       : navigate("/org/upgrade")}
                   >
                     {isStartingSubscription
                       ? <><Loader2 className="mr-2 size-4 animate-spin" />Opening checkout…</>
-                      : isAssignedPrivateEnterprise ? "Authorize Enterprise subscription" : "Choose a plan"}
+                      : isDirectTrialActive
+                        ? (isAssignedPrivatePlan && org.plan_razorpay_plan_id ? "Authorize recurring billing" : "Upgrade plan")
+                        : isAssignedPrivateEnterprise ? "Authorize Enterprise subscription" : "Choose a plan"}
                   </Button>
                 )}
                 {isUpgradeView && user?.role === "admin" && canStartAssignedSubscription && !scheduledPlanChange && (
@@ -1433,9 +1462,9 @@ export default function SubscriptionPage({
                     ) : null}
                   </div>
                 )}
-                {!isUpgradeView && user?.role === "admin" && org.subscription_status &&
+                {!isUpgradeView && user?.role === "admin" && billing?.subscription && org.subscription_status &&
                   !org.subscription_cancel_at_cycle_end &&
-                  !["cancelled", "completed", "expired"].includes(org.subscription_status) && (
+                  !["cancelled", "completed", "expired", "trial"].includes(org.subscription_status) && (
                     <Button className="mt-3" variant="outline" size="sm" onClick={() => setCancelDialogOpen(true)}>
                       Cancel auto-renewal
                     </Button>
@@ -1780,7 +1809,7 @@ export default function SubscriptionPage({
                     )}
                   </>
                 )}
-                {!isUpgradeView && user?.role === "admin" && !canUpgradeActiveSubscription && (
+                {!isUpgradeView && user?.role === "admin" && !canUpgradeActiveSubscription && !isDirectTrialActive && (
                   <Button className="mt-3 bg-maroon text-white hover:bg-maroon-dark" size="sm" onClick={() => setEnterpriseQuoteOpen(true)}>
                     Request Enterprise quote
                   </Button>

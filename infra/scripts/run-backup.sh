@@ -94,6 +94,8 @@ PGPASSWORD="$DB_PASSWORD" pg_dump \
   --username="$DB_USER" --dbname="$DB_NAME" \
   --format=plain --no-owner --no-privileges --no-password > "$DB_PLAIN"
 [ -s "$DB_PLAIN" ] || { echo "[backup] ERROR: database dump is empty" >&2; exit 1; }
+# Strip PostgreSQL 17+ parameters that break restore on PostgreSQL <= 16
+sed -e '/^SET transaction_timeout/d' "$DB_PLAIN" > "${DB_PLAIN}.clean" && mv "${DB_PLAIN}.clean" "$DB_PLAIN"
 gzip -9 -c "$DB_PLAIN" > "$DB_GZIP"
 encrypt_and_authenticate "$DB_GZIP" "$DB_FILE"
 

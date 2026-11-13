@@ -58,11 +58,12 @@ export const planFormSchema = z.object({
     ),
   description: z.string().optional(),
   razorpay_plan_id: z.string().trim().optional(),
+  connect_to_razorpay: z.boolean().default(true),
   currency_prices: currencyPricesSchema,
   price: z.coerce
     .number()
-    .min(1, "Razorpay plans must cost at least ₹1")
-    .max(42949672.95, "Price is above Razorpay’s supported amount range")
+    .min(0, "Price cannot be negative")
+    .max(42949672.95, "Price is above supported amount range")
     .refine(
       (price) => Math.abs(price * 100 - Math.round(price * 100)) < 0.000001,
       "Price can have at most two decimal places",
@@ -88,6 +89,9 @@ export const planFormSchema = z.object({
 }).refine(
   (plan) => plan.list_price == null || plan.list_price >= plan.price,
   { path: ["list_price"], message: "List price should be equal to or higher than the plan price" },
+).refine(
+  (plan) => !plan.connect_to_razorpay || plan.price >= 1,
+  { path: ["price"], message: "Plans connected to Razorpay must cost at least ₹1" },
 );
 
 export type PlanFormValues = z.input<typeof planFormSchema>;

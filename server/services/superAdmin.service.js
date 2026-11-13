@@ -514,6 +514,7 @@ const addPlanService = async (data) => {
     features,
     is_public,
     currency_prices,
+    connect_to_razorpay,
   } = data;
 
   if (typeof type !== "string" || !/^[a-z][a-z0-9_-]{1,49}$/.test(type.trim().toLowerCase())) {
@@ -534,28 +535,34 @@ const addPlanService = async (data) => {
     if (duplicateTier) throw new ApiError(409, `An active public ${tier} plan already exists. Edit it to change its public pricing; private custom packages can be created separately.`);
   }
 
-  const razorpayPlanDetails = {
-    name,
-    type: normalizedType,
-    price,
-    billing_interval: interval,
-    description,
-  };
-  // Private organization offers need their own local catalog row and their
-  // own provider plan ID. Reusing by amount/interval can select another
-  // Enterprise offer's Razorpay plan, violating Plans.razorpay_plan_id's
-  // unique index and rolling back the local offer transaction.
-  const razorpayPlan = isPublicPlan
-    ? await createOrReuseRazorpayPlan(razorpayPlanDetails)
-    : await createRazorpayPlan(razorpayPlanDetails);
+  const shouldConnectRazorpay = connect_to_razorpay !== false && (Number(price) > 0);
+  let razorpayPlan = null;
+  let currencyPlanMappings = [];
 
-  const currencyPlanMappings = await createCurrencyPlans({
-    currencyPrices: currency_prices,
-    type: normalizedType,
-    name,
-    billing_interval: interval,
-    description,
-  });
+  if (shouldConnectRazorpay) {
+    const razorpayPlanDetails = {
+      name,
+      type: normalizedType,
+      price,
+      billing_interval: interval,
+      description,
+    };
+    // Private organization offers need their own local catalog row and their
+    // own provider plan ID. Reusing by amount/interval can select another
+    // Enterprise offer's Razorpay plan, violating Plans.razorpay_plan_id's
+    // unique index and rolling back the local offer transaction.
+    razorpayPlan = isPublicPlan
+      ? await createOrReuseRazorpayPlan(razorpayPlanDetails)
+      : await createRazorpayPlan(razorpayPlanDetails);
+
+    currencyPlanMappings = await createCurrencyPlans({
+      currencyPrices: currency_prices,
+      type: normalizedType,
+      name,
+      billing_interval: interval,
+      description,
+    });
+  }
 
   let plan;
   try {
@@ -569,21 +576,23 @@ const addPlanService = async (data) => {
         VALUES (
           ${name}, ${normalizedType}, ${no_users}, ${no_of_branches ?? null},
           ${no_visitors}, ${storage}, ${tx.json(features ?? {})}, ${price ?? null},
-          ${list_price ?? null}, ${interval}, ${trial_days ?? 0}, ${razorpayPlan.id},
+          ${list_price ?? null}, ${interval}, ${trial_days ?? 0}, ${razorpayPlan ? razorpayPlan.id : null},
           ${is_public ?? true}, ${no_of_admins ?? null}, ${description ?? null}, ${support ?? null}
         )
         RETURNING *
       `;
-      await replaceInrCurrencyPlanMapping(tx, createdPlan.id, price, razorpayPlan.id);
-      await replaceForeignCurrencyPlanMappings(tx, createdPlan.id, currencyPlanMappings);
+      if (razorpayPlan) {
+        await replaceInrCurrencyPlanMapping(tx, createdPlan.id, price, razorpayPlan.id);
+        await replaceForeignCurrencyPlanMappings(tx, createdPlan.id, currencyPlanMappings);
+      }
       return [createdPlan];
     });
   } catch (error) {
     logSafeError("local_plan_save_after_razorpay_create_failed", error, {
       operation: "save_plan_after_razorpay_create",
-      razorpayPlanId: razorpayPlan.id,
+      razorpayPlanId: razorpayPlan ? razorpayPlan.id : null,
     });
-    throw new ApiError(500, "VisitMI could not save the local plan after preparing its Razorpay billing plan. Contact support before retrying.");
+    throw new ApiError(500, "VisitMI could not save the local plan. Contact support before retrying.");
   }
 
   return plan;
@@ -686,6 +695,7 @@ const editPlanService = async (data, id) => {
     support,
     razorpay_plan_id,
     currency_prices,
+    connect_to_razorpay,
   } = data;
 
   const [existingPlan] = await sql`
@@ -743,10 +753,16 @@ const editPlanService = async (data, id) => {
     Number(nextPrice) !== Number(existingPlan.price) ||
     nextInterval !== (existingPlan.billing_interval ?? "month");
 
+  const shouldConnectRazorpay = connect_to_razorpay === undefined
+    ? Boolean((requestedRazorpayPlanId || existingPlan.razorpay_plan_id) && Number(nextPrice) > 0)
+    : Boolean(connect_to_razorpay && Number(nextPrice) > 0);
+
   const explicitlySelectedDifferentProviderPlan =
     requestedRazorpayPlanId && requestedRazorpayPlanId !== existingPlan.razorpay_plan_id;
 
-  if (explicitlySelectedDifferentProviderPlan) {
+  if (!shouldConnectRazorpay) {
+    updateData.razorpay_plan_id = null;
+  } else if (explicitlySelectedDifferentProviderPlan) {
     const linkedPlan = await fetchRazorpayPlan(requestedRazorpayPlanId);
     const linkedAmount = Number(linkedPlan?.item?.amount);
     const expectedAmount = Math.round(Number(nextPrice) * 100);
@@ -769,7 +785,7 @@ const editPlanService = async (data, id) => {
     updateData.razorpay_plan_id = razorpayPlan.id;
   }
 
-  const currencyPlanMappings = currency_prices === undefined
+  const currencyPlanMappings = (!shouldConnectRazorpay || currency_prices === undefined)
     ? null
     : await createCurrencyPlans({
         currencyPrices: currency_prices,
@@ -788,14 +804,22 @@ const editPlanService = async (data, id) => {
       WHERE id = ${id}
       RETURNING *
     `;
-    await replaceInrCurrencyPlanMapping(
-      tx,
-      id,
-      nextPrice,
-      updateData.razorpay_plan_id ?? existingPlan.razorpay_plan_id,
-    );
-    if (currencyPlanMappings !== null) {
-      await replaceForeignCurrencyPlanMappings(tx, id, currencyPlanMappings);
+    const finalRazorpayPlanId = updateData.razorpay_plan_id !== undefined ? updateData.razorpay_plan_id : existingPlan.razorpay_plan_id;
+    if (shouldConnectRazorpay && finalRazorpayPlanId) {
+      await replaceInrCurrencyPlanMapping(
+        tx,
+        id,
+        nextPrice,
+        finalRazorpayPlanId,
+      );
+      if (currencyPlanMappings !== null) {
+        await replaceForeignCurrencyPlanMappings(tx, id, currencyPlanMappings);
+      }
+    } else {
+      await tx`
+        DELETE FROM "RazorpayPlanCurrencyMappings"
+        WHERE plan_id = ${id}
+      `;
     }
     return [updatedPlan];
   });
@@ -1626,8 +1650,16 @@ const getOrganizationsService = async (id) => {
   const [organization] = await sql`
     SELECT
       o.*,
-      (SELECT os.status FROM "OrganizationSubscriptions" os
-       WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1) AS subscription_status,
+      COALESCE(
+        (SELECT os.status FROM "OrganizationSubscriptions" os
+         WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1),
+        CASE
+          WHEN o.subscription_ends_on >= CURRENT_DATE AND (COALESCE(p.trial_days, 0) > 0 OR COALESCE(p.price, 0) = 0 OR p.razorpay_plan_id IS NULL) THEN 'trial'
+          WHEN o.subscription_ends_on >= CURRENT_DATE THEN 'active'
+          WHEN o.subscription_ends_on < CURRENT_DATE THEN 'expired'
+          ELSE NULL
+        END
+      ) AS subscription_status,
       (SELECT os.current_end FROM "OrganizationSubscriptions" os
        WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1) AS subscription_current_end,
       (SELECT os.cancel_at_cycle_end FROM "OrganizationSubscriptions" os
@@ -1640,6 +1672,8 @@ const getOrganizationsService = async (id) => {
       p.is_public AS plan_is_public,
       p.price AS plan_price,
       p.billing_interval,
+      p.trial_days,
+      p.razorpay_plan_id AS plan_razorpay_plan_id,
       p.no_of_users,
       p.no_of_branches,
       p.no_of_admins,

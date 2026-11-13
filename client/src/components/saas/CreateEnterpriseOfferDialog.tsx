@@ -40,6 +40,7 @@ const DEFAULT_VALUES: PlanFormValues = {
   support: "8/5 Dedicated Support",
   features: ["walk_in_check_in", "pre_schedule_check_in", "email_notifications", "audit_logs", "role_based_access", "mfa_security", "smart_reports", "live_chat"],
   is_public: false,
+  connect_to_razorpay: false,
 };
 
 export default function CreateEnterpriseOfferDialog() {
