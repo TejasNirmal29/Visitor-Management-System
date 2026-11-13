@@ -1862,13 +1862,27 @@ export const startOrganizationPlanUpgrade = async (
     FROM "PendingOrganizationSubscriptionRenewals" change
     LEFT JOIN "Organizations" organization ON organization.id = change.organization_id
     WHERE change.organization_id = ${organizationId}
+      AND change.source_subscription_id = ${source.razorpay_subscription_id}
       AND (change.status = 'pending'
         OR (change.status = 'completed' AND change.start_at > now()
           AND organization.plan_id <> change.plan_id))
     ORDER BY change.created_at DESC LIMIT 1
   `;
   if (pendingChange?.status === "completed") {
-    throw new ApiError(409, "A plan change is already scheduled for renewal. Refresh Billing to see its status.");
+    let replacement = null;
+    if (pendingChange.razorpay_subscription_id) {
+      replacement = await fetchRazorpaySubscription(pendingChange.razorpay_subscription_id)
+        .catch(() => null);
+    }
+    if (replacement && ["cancelled", "completed", "expired"].includes(replacement.status)) {
+      await sql`
+        UPDATE "PendingOrganizationSubscriptionRenewals"
+        SET status = 'cancelled', updated_at = now()
+        WHERE id = ${pendingChange.id}::uuid
+      `;
+    } else {
+      throw new ApiError(409, "A plan change is already scheduled for renewal. Refresh Billing to see its status.");
+    }
   }
   if (pendingChange?.status === "pending") {
     let pendingSubscription = null;
@@ -2433,6 +2447,15 @@ const completeImmediatePlanUpgrade = async ({ pending, paymentId }) => {
       UPDATE "PendingOrganizationSubscriptionRenewals"
       SET status = 'completed', razorpay_payment_id = ${paymentId}, updated_at = now()
       WHERE id = ${pending.id}::uuid AND status = 'pending'
+    `;
+    await tx`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET status = 'cancelled', updated_at = now()
+      WHERE organization_id = ${pending.organization_id}
+        AND id <> ${pending.id}::uuid
+        AND (source_subscription_id = ${pending.source_subscription_id}
+             OR razorpay_subscription_id = ${pending.source_subscription_id})
+        AND status IN ('pending', 'completed')
     `;
     if (pending.enterprise_offer_id) {
       await tx`
@@ -3069,6 +3092,7 @@ export const getOrganizationBillingService = async (organizationId) => {
       AND change.status = 'completed'
       AND change.start_at > now()
       AND organization.plan_id <> change.plan_id
+      AND source.plan_id = organization.plan_id
       AND change.source_subscription_id = ${record.razorpay_subscription_id}
     ORDER BY change.created_at DESC LIMIT 1
   `;
@@ -3281,6 +3305,7 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
       AND change.status = 'completed'
       AND change.start_at > now()
       AND organization.plan_id <> change.plan_id
+      AND source.plan_id = organization.plan_id
     ORDER BY change.created_at DESC
     LIMIT 1
   `;
