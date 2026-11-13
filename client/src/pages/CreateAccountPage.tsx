@@ -661,9 +661,7 @@ export default function CreateAccountPage() {
                         </span>
                         <span className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 border-b border-border pb-2">
                           <span className="text-lg font-bold tracking-tight text-maroon">
-                            {plan.type.toLowerCase() === "enterprise"
-                              ? (currency === "INR" ? `Rs. ${planPrice}+` : `From ${money(planPrice, planCurrency)}+`)
-                              : money(planPrice, planCurrency)}
+                            {currency === "INR" ? `Rs. ${planPrice}+` : `${money(planPrice, planCurrency)}+`}
                           </span>
                           <span className="text-[11px] text-muted-foreground">
                             / organization / {plan.billing_interval === "year" ? "year" : "month"}
@@ -766,7 +764,7 @@ export default function CreateAccountPage() {
                   <div>
                     <p className="text-xs font-medium text-muted-foreground">Selected plan</p>
                     <p className="mt-0.5 text-sm font-semibold text-[#1a1a2e]">
-                      {selectedPlan.name} · {selectedPlan.type.toLowerCase() === "enterprise" ? `From ${money(selectedPrice, selectedPriceCurrency)}+` : money(selectedPrice, selectedPriceCurrency)} / {selectedPlan.billing_interval === "year" ? "year" : "month"}
+                      {selectedPlan.name} · {money(selectedPrice, selectedPriceCurrency)}+ / {selectedPlan.billing_interval === "year" ? "year" : "month"}
                     </p>
                   </div>
                   {!quoteSubmitted && (
@@ -1061,11 +1059,9 @@ export default function CreateAccountPage() {
                     </p>
                   </div>
                   <p className="text-xl font-bold text-maroon">
-                    {selectedPlan.type.toLowerCase() === "enterprise"
-                      ? `From ${money(selectedPrice, selectedPriceCurrency)}+`
-                      : selectedPlan.trial_days > 0
-                        ? money(0, selectedPriceCurrency)
-                        : money(subscriptionTax(selectedPrice, selectedPriceCurrency, billingCountry).grossAmount, selectedPriceCurrency)}
+                    {selectedPlan.trial_days > 0
+                      ? money(0, selectedPriceCurrency)
+                      : money(subscriptionTax(selectedPrice, selectedPriceCurrency, billingCountry).grossAmount, selectedPriceCurrency)}
                     <span className="text-xs font-normal text-muted-foreground">
                       {" "}/ {selectedPlan.trial_days > 0 ? "today if trial eligible" : selectedPlan.billing_interval === "year" ? "year" : "month"}
                     </span>
