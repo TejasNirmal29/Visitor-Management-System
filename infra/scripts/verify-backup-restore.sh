@@ -57,6 +57,8 @@ verify_and_decrypt() {
 verify_and_decrypt "$DB_FILE" "$WORK_DIR/database.sql.gz"
 gzip -t "$WORK_DIR/database.sql.gz"
 gunzip -c "$WORK_DIR/database.sql.gz" > "$WORK_DIR/database.sql"
+# Strip PostgreSQL 17+ parameters that break restore on PostgreSQL <= 16
+sed -e '/^SET transaction_timeout/d' "$WORK_DIR/database.sql" > "$WORK_DIR/database.sql.clean" && mv "$WORK_DIR/database.sql.clean" "$WORK_DIR/database.sql"
 verify_and_decrypt "$UPLOADS_FILE" "$WORK_DIR/uploads.tar.gz"
 tar -tzf "$WORK_DIR/uploads.tar.gz" > "$WORK_DIR/uploads.list"
 while IFS= read -r member; do
