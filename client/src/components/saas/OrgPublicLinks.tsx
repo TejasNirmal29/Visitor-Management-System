@@ -254,7 +254,7 @@ export default function OrgPublicLinks({
       urlText.setAttribute("lengthAdjust", "spacingAndGlyphs");
     }
 
-    addText("Powered by Iravya", 105, 262, 2.2, "#9e8a91", "500");
+    addText("Powered by Iravya", 105, 264, 3.0, "#8a777e", "500");
 
     const svgBlob = new Blob([new XMLSerializer().serializeToString(poster)], {
       type: "image/svg+xml;charset=utf-8",
