@@ -247,7 +247,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
           </p>
           {showRazorpayLinkField && connectToRazorpay && !isFreePlan && <div className="sm:col-span-2">
             <CustomInputField name="razorpay_plan_id" label="Razorpay plan ID (optional)" control={control} placeholder="Leave blank to create a matching plan" required={false} />
-            <p className="mt-1 text-xs text-muted-foreground">Paste a Razorpay plan ID to link it. VisitMI checks its amount, INR currency, and billing interval. If left blank, saving an active plan creates a matching Razorpay plan. Existing subscriptions keep their current Razorpay price.</p>
+            <p className="mt-1 text-xs text-muted-foreground">Paste a Razorpay plan ID to link it. Visit MI checks its amount, INR currency, and billing interval. If left blank, saving an active plan creates a matching Razorpay plan. Existing subscriptions keep their current Razorpay price.</p>
           </div>}
         </div>
       </div>

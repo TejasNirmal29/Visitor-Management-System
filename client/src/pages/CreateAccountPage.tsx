@@ -275,7 +275,7 @@ export default function CreateAccountPage() {
       }
       notify.warning(
         "Authorization is still being confirmed",
-        "VisitMI will finish setting up your account when Razorpay confirms the authorization. You can close this page; no second payment is needed.",
+        "Visit MI will finish setting up your account when Razorpay confirms the authorization. You can close this page; no second payment is needed.",
         { duration: 10000 },
       );
     } catch (error) {
@@ -293,7 +293,7 @@ export default function CreateAccountPage() {
       }
       notify.warning(
         "Authorization is still being confirmed",
-        "We could not confirm the provider update yet. VisitMI will continue setup when Razorpay confirms it. Please do not start another checkout.",
+        "We could not confirm the provider update yet. Visit MI will continue setup when Razorpay confirms it. Please do not start another checkout.",
         { duration: 10000 },
       );
     } finally {
@@ -320,7 +320,7 @@ export default function CreateAccountPage() {
       if (checkout.trial_previously_used) {
         notify.warning(
           "Free trial already used",
-          `This admin email has already used a VisitMI trial. No trial is available, so ${money(checkout.gross_amount, checkout.currency)} is due today and will recur ${checkout.billing_interval === "year" ? "yearly" : "monthly"}.`,
+          `This admin email has already used a Visit MI trial. No trial is available, so ${money(checkout.gross_amount, checkout.currency)} is due today and will recur ${checkout.billing_interval === "year" ? "yearly" : "monthly"}.`,
           { duration: 8000 },
         );
       }
@@ -486,7 +486,7 @@ export default function CreateAccountPage() {
                   <strong className="block">
                     {isFinishingSignup ? "Finishing your subscription" : "Authorization is still being confirmed"}
                   </strong>
-                  Your details are preserved. Please don’t start another checkout while VisitMI verifies this authorization.
+                  Your details are preserved. Please don’t start another checkout while Visit MI verifies this authorization.
                 </span>
                 {!isFinishingSignup && (
                   <Button

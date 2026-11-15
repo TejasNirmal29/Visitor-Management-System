@@ -599,7 +599,7 @@ export default function SubscriptionPage({
                 }
               } catch (reconcileError) {
                 const reconcileResult = reconcileError as { data?: { message?: string }; message?: string };
-                toast.error(reconcileResult.data?.message || result.data?.message || result.message || "Payment was authorized, but VisitMI could not confirm the plan change yet. Check Billing before retrying.");
+                toast.error(reconcileResult.data?.message || result.data?.message || result.message || "Payment was authorized, but Visit MI could not confirm the plan change yet. Check Billing before retrying.");
               }
             } finally {
               setIsChangingPlan(false);
@@ -725,7 +725,7 @@ export default function SubscriptionPage({
         requirements: `Upgrade quote for existing organization ${organizationId}. Current package: ${org.plan_name ?? "Unknown"}.`,
       }).unwrap();
       setEnterpriseQuoteOpen(false);
-      toast.success("Enterprise upgrade quote request sent to the VisitMI platform team.");
+      toast.success("Enterprise upgrade quote request sent to the Visit MI platform team.");
     } catch (error) {
       const response = error as { data?: { message?: string } };
       toast.error(response.data?.message || "Could not submit the Enterprise upgrade request.");
@@ -1323,7 +1323,7 @@ export default function SubscriptionPage({
                       ? `Your next billing cycle is scheduled to start on ${upcomingBillingStartDate}.`
                     : org.subscription_status
                       ? "Your plan renews through Razorpay according to its billing interval unless auto-renewal is cancelled."
-                      : "You will review the billing amount and authorize the payment method with Razorpay. No charge is made by VisitMI before you confirm there."}
+                      : "You will review the billing amount and authorize the payment method with Razorpay. No charge is made by Visit MI before you confirm there."}
                 </p>
                 {scheduledPlanChange && (
                   <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
@@ -1792,14 +1792,14 @@ export default function SubscriptionPage({
                                 <input type="radio" name="upgrade-mode" value="now" checked={upgradeMode === "now"} onChange={() => setUpgradeMode("now")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />
                                 <span>
                                   <span className="block text-sm font-semibold text-gray-900">Upgrade now</span>
-                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">{authenticatedTrialStartAt ? "Your Basic trial stays free. Business limits start after authorization; today’s prorated charge covers the remaining trial days, and regular Business billing starts when the trial ends." : "When Razorpay allows your existing card subscription to be updated, VisitMI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and VisitMI will explain whether a replacement subscription is required."}</span>
+                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">{authenticatedTrialStartAt ? "Your Basic trial stays free. Business limits start after authorization; today’s prorated charge covers the remaining trial days, and regular Business billing starts when the trial ends." : "When Razorpay allows your existing card subscription to be updated, Visit MI applies the prorated adjustment without a new authorization checkout. If the payment method or card type is not eligible, your current plan stays active and Visit MI will explain whether a replacement subscription is required."}</span>
                                 </span>
                               </label>
                               <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 hover:border-slate-300 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
                                 <input type="radio" name="upgrade-mode" value="renewal" checked={upgradeMode === "renewal"} onChange={() => setUpgradeMode("renewal")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />
                                 <span>
                                   <span className="block text-sm font-semibold text-gray-900">At renewal</span>
-                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">Keep today’s limits and features through {authenticatedTrialStartAt ? formatInvoiceDate(authenticatedTrialStartAt - 24 * 60 * 60) : compactSubscriptionEndDate ?? "the current period end"}. When Razorpay supports an in-place scheduled change for your payment method, VisitMI schedules it on the existing subscription. Otherwise, a replacement subscription may require a new authorization.</span>
+                                  <span className="mt-1 block text-xs leading-4 text-muted-foreground">Keep today’s limits and features through {authenticatedTrialStartAt ? formatInvoiceDate(authenticatedTrialStartAt - 24 * 60 * 60) : compactSubscriptionEndDate ?? "the current period end"}. When Razorpay supports an in-place scheduled change for your payment method, Visit MI schedules it on the existing subscription. Otherwise, a replacement subscription may require a new authorization.</span>
                                 </span>
                               </label>
                             </fieldset>
@@ -1927,7 +1927,7 @@ export default function SubscriptionPage({
                               <legend className="sr-only">When should the Enterprise upgrade start?</legend>
                               <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
                                 <input type="radio" name="enterprise-upgrade-mode" value="now" checked={enterpriseUpgradeMode === "now"} onChange={() => setEnterpriseUpgradeMode("now")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />
-                                <span><span className="block text-sm font-semibold text-gray-900">Upgrade now</span><span className="mt-1 block text-xs leading-4 text-muted-foreground">VisitMI calculates the prorated Enterprise total from the remaining time in your current period and shows the amount with applicable tax before checkout. Enterprise access starts after payment and authorization; recurring Enterprise billing starts {formatInvoiceDate(enterpriseUpgradeOffer.effective_at)}.</span></span>
+                                <span><span className="block text-sm font-semibold text-gray-900">Upgrade now</span><span className="mt-1 block text-xs leading-4 text-muted-foreground">Visit MI calculates the prorated Enterprise total from the remaining time in your current period and shows the amount with applicable tax before checkout. Enterprise access starts after payment and authorization; recurring Enterprise billing starts {formatInvoiceDate(enterpriseUpgradeOffer.effective_at)}.</span></span>
                               </label>
                               <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-white p-3 has-[:checked]:border-maroon has-[:checked]:bg-rose-50">
                                 <input type="radio" name="enterprise-upgrade-mode" value="renewal" checked={enterpriseUpgradeMode === "renewal"} onChange={() => setEnterpriseUpgradeMode("renewal")} disabled={isChangingPlan} className="mt-1 accent-[#800d3d]" />

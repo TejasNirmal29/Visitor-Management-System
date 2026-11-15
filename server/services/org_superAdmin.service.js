@@ -717,16 +717,16 @@ const updateEmployeeService = async (
     try {
       await sendEmail({
         to: updated.user.email,
-        subject: isOrganizationAdmin ? "Your VisitMI organization admin access is enabled" : "Your VisitMI dashboard access is enabled",
+        subject: isOrganizationAdmin ? "Your Visit MI organization admin access is enabled" : "Your Visit MI dashboard access is enabled",
         text: isOrganizationAdmin
-          ? `Hello ${fullName}. You have been assigned organization admin access in VisitMI. Sign in with ${updated.user.email}. Use Forgot password on the sign-in page to set your password: ${publicAppUrl}`
-          : `Hello ${fullName}. You can now sign in to VisitMI with ${updated.user.email}. Your account is the same account you already use. If you have not set a password or have forgotten it, choose Forgot password on the sign-in page: ${publicAppUrl}`,
+          ? `Hello ${fullName}. You have been assigned organization admin access in Visit MI. Sign in with ${updated.user.email}. Use Forgot password on the sign-in page to set your password: ${publicAppUrl}`
+          : `Hello ${fullName}. You can now sign in to Visit MI with ${updated.user.email}. Your account is the same account you already use. If you have not set a password or have forgotten it, choose Forgot password on the sign-in page: ${publicAppUrl}`,
         html: buildBrandedEmail({
           title: isOrganizationAdmin ? "Your organization admin access is enabled" : "Your dashboard access is enabled",
-          preheader: isOrganizationAdmin ? "Your VisitMI organization admin account is ready." : "Your VisitMI account can now sign in to the dashboard.",
+          preheader: isOrganizationAdmin ? "Your Visit MI organization admin account is ready." : "Your Visit MI account can now sign in to the dashboard.",
           content: isOrganizationAdmin
-            ? `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hello ${escapeHtml(fullName)}, you have been assigned organization-wide admin access in VisitMI.</p>${emailDetailsTable([["Name", fullName], ["Sign-in email", updated.user.email]])}<p style="margin:20px 0;font-size:14px;line-height:1.6;color:#51464a;">Use <strong>Forgot password</strong> on the sign-in page to set a password for your account.</p><div style="margin-top:24px;">${emailButton(publicAppUrl, "Sign in to VisitMI")}</div>`
-            : `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hello ${escapeHtml(fullName)}, dashboard access has been enabled for your VisitMI account. Your employee profile and account stay together, so your existing profile remains available for visitor check-in and prescheduled visits.</p>${emailDetailsTable([["Name", fullName], ["Sign-in email", updated.user.email]])}<p style="margin:20px 0;font-size:14px;line-height:1.6;color:#51464a;">Your existing password continues to work. If you have not set a password or have forgotten it, choose <strong>Forgot password</strong> on the sign-in page.</p><div style="margin-top:24px;">${emailButton(publicAppUrl, "Sign in to VisitMI")}</div>`,
+            ? `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hello ${escapeHtml(fullName)}, you have been assigned organization-wide admin access in Visit MI.</p>${emailDetailsTable([["Name", fullName], ["Sign-in email", updated.user.email]])}<p style="margin:20px 0;font-size:14px;line-height:1.6;color:#51464a;">Use <strong>Forgot password</strong> on the sign-in page to set a password for your account.</p><div style="margin-top:24px;">${emailButton(publicAppUrl, "Sign in to Visit MI")}</div>`
+            : `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hello ${escapeHtml(fullName)}, dashboard access has been enabled for your Visit MI account. Your employee profile and account stay together, so your existing profile remains available for visitor check-in and prescheduled visits.</p>${emailDetailsTable([["Name", fullName], ["Sign-in email", updated.user.email]])}<p style="margin:20px 0;font-size:14px;line-height:1.6;color:#51464a;">Your existing password continues to work. If you have not set a password or have forgotten it, choose <strong>Forgot password</strong> on the sign-in page.</p><div style="margin-top:24px;">${emailButton(publicAppUrl, "Sign in to Visit MI")}</div>`,
         }),
       });
     } catch (error) {

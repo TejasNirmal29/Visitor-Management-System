@@ -6,15 +6,15 @@ import { sendEmail } from "../utils/mailer.js";
 
 const copyForEmail = (email) => {
   const metadata = email.metadata ?? {};
-  const plan = metadata.planName || "your VisitMI plan";
+  const plan = metadata.planName || "your Visit MI plan";
   switch (email.email_type) {
     case "trial_ending": {
       const days = Number(metadata.daysRemaining);
       const when = days <= 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
       return {
-        subject: `Your VisitMI trial ends ${when}`,
+        subject: `Your Visit MI trial ends ${when}`,
         title: "Your free trial is ending soon",
-        intro: `Your ${plan} free trial ends ${when}${metadata.trialEndDate ? `, on ${metadata.trialEndDate}` : ""}. Review your subscription to keep using VisitMI without interruption.`,
+        intro: `Your ${plan} free trial ends ${when}${metadata.trialEndDate ? `, on ${metadata.trialEndDate}` : ""}. Review your subscription to keep using Visit MI without interruption.`,
         action: "Review subscription",
       };
     }
@@ -22,7 +22,7 @@ const copyForEmail = (email) => {
       const days = Number(metadata.daysRemaining);
       const when = days <= 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`;
       return {
-        subject: `Your VisitMI subscription ends ${when}`,
+        subject: `Your Visit MI subscription ends ${when}`,
         title: "Your subscription is ending soon",
         intro: `${plan} is scheduled to end ${when}${metadata.trialEndDate ? `, on ${metadata.trialEndDate}` : ""}. Review your subscription if you want to continue service.`,
         action: "Review subscription",
@@ -30,51 +30,51 @@ const copyForEmail = (email) => {
     }
     case "payment_success":
       return {
-        subject: "VisitMI subscription payment received",
+        subject: "Visit MI subscription payment received",
         title: "Subscription payment received",
         intro: `The latest payment for ${plan} was received successfully. Your subscription remains active.`,
         action: "View subscription",
       };
     case "subscription_activated":
       return {
-        subject: "Your VisitMI subscription is active",
+        subject: "Your Visit MI subscription is active",
         title: "Subscription active",
         intro: `${plan} is now active for your organization. You can review the plan and billing details at any time.`,
         action: "View subscription",
       };
     case "payment_action_required":
       return {
-        subject: "Action needed for your VisitMI subscription payment",
+        subject: "Action needed for your Visit MI subscription payment",
         title: "Subscription payment needs attention",
-        intro: `A payment for ${plan} could not be completed. Please review your payment method to avoid an interruption to your VisitMI service.`,
+        intro: `A payment for ${plan} could not be completed. Please review your payment method to avoid an interruption to your Visit MI service.`,
         action: "Review payment",
       };
     case "subscription_halted":
       return {
-        subject: "Your VisitMI subscription is on hold",
+        subject: "Your Visit MI subscription is on hold",
         title: "Subscription on hold",
         intro: `Razorpay has halted ${plan}, usually after repeated payment failures. Update your payment method or contact support to restore service.`,
         action: "Review subscription",
       };
     case "subscription_cancelled":
       return {
-        subject: "Your VisitMI subscription was cancelled",
+        subject: "Your Visit MI subscription was cancelled",
         title: "Subscription cancelled",
         intro: metadata.endsOn
           ? `${plan} is scheduled to end on ${metadata.endsOn}. You can review your subscription before then.`
-          : `${plan} was cancelled. VisitMI access may end immediately. You can review your subscription if this was unexpected.`,
+          : `${plan} was cancelled. Visit MI access may end immediately. You can review your subscription if this was unexpected.`,
         action: "View subscription",
       };
     case "subscription_ended":
       return {
-        subject: "Your VisitMI subscription has ended",
+        subject: "Your Visit MI subscription has ended",
         title: "Subscription ended",
         intro: `${plan} has ended. Choose a plan to restore subscription access.`,
         action: "Choose a plan",
       };
     case "subscription_resumed":
       return {
-        subject: "Your VisitMI subscription is active again",
+        subject: "Your Visit MI subscription is active again",
         title: "Subscription resumed",
         intro: `${plan} has resumed and your subscription is active again.`,
         action: "View subscription",

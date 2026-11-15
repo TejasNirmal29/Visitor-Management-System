@@ -130,7 +130,7 @@ export default function OrganizationSettings() {
     <div className="bg-muted/30 rounded-xl max-w-5xl space-y-6">
       <div>
         <p className="text-lg text-muted-foreground mt-1">
-          Update your organization details used across VisitMi
+          Update your organization details used across Visit MI
         </p>
       </div>
 

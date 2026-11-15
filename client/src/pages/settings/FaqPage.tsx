@@ -5,12 +5,12 @@ import { Input } from "@/components/ui/input";
 const faqItems = [
   {
     category: "Getting started",
-    question: "How do I sign in to VisitMI?",
-    answer: "Open your organization’s VisitMI sign-in page and enter the email address and password associated with your account. If you’ve forgotten your password, use the Forgot password link to request a reset link.",
+    question: "How do I sign in to Visit MI?",
+    answer: "Open your organization’s Visit MI sign-in page and enter the email address and password associated with your account. If you’ve forgotten your password, use the Forgot password link to request a reset link.",
   },
   {
     category: "Getting started",
-    question: "Why can’t I see a page or action in VisitMI?",
+    question: "Why can’t I see a page or action in Visit MI?",
     answer: "The pages and actions available depend on your account role, branch access, and your organization’s plan. If you think you should have access, ask your organization admin to review your role and branch assignment.",
   },
   {
@@ -72,7 +72,7 @@ export default function FaqPage() {
           Help &amp; support
         </div>
         <h1 className="font-heading text-2xl font-semibold text-slate-900 sm:text-3xl">Frequently Asked Questions</h1>
-        <p className="max-w-2xl text-sm leading-6 text-slate-600">Browse answers to common questions about using VisitMI.</p>
+        <p className="max-w-2xl text-sm leading-6 text-slate-600">Browse answers to common questions about using Visit MI.</p>
       </header>
 
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="faq-title">
@@ -83,7 +83,7 @@ export default function FaqPage() {
                 <MessageCircleQuestion className="size-5" aria-hidden="true" />
               </div>
               <div>
-                <h2 id="faq-title" className="text-base font-semibold text-slate-900">VisitMI FAQs</h2>
+                <h2 id="faq-title" className="text-base font-semibold text-slate-900">Visit MI FAQs</h2>
                 <p className="mt-1 text-sm text-slate-600">Answers for common tasks and account questions.</p>
               </div>
             </div>

@@ -69,7 +69,7 @@ export default function Header() {
         <div className="flex items-center gap-3">
           <img
             src={getPublicAssetUrl("/app.png")}
-            alt="VisitMi logo"
+            alt="Visit MI logo"
             width={40}
             height={40}
             loading="eager"

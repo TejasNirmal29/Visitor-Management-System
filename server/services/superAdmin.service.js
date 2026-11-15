@@ -398,9 +398,9 @@ const addOrganizationService = async (data, paidSubscription = null) => {
         ? `Your ${plan.name} plan and organization admin account are ready. Your ${trialDays}-day trial is active; recurring billing is scheduled to begin on ${billingDate || trialEndDate}. Your payment method was authorized securely by Razorpay.`
         : `Your ${plan.name} subscription and organization admin account are ready. Your payment method was authorized securely by Razorpay.`
       : `Your organization admin account for ${result.organization.name} has been created. ${welcomeMessage}`;
-    const emailTitle = isSubscriptionSignup ? "Your VisitMI subscription is ready" : `Welcome, ${admin_first_name}`;
+    const emailTitle = isSubscriptionSignup ? "Your Visit MI subscription is ready" : `Welcome, ${admin_first_name}`;
     const emailSubject = isSubscriptionSignup
-      ? `Your VisitMI ${plan.name} plan is ready`
+      ? `Your Visit MI ${plan.name} plan is ready`
       : "Welcome to Iravya | Account created";
     await sendEmail({
       to: normalizedAdminEmail,
@@ -411,7 +411,7 @@ const addOrganizationService = async (data, paidSubscription = null) => {
         preheader: isSubscriptionSignup
           ? `${plan.name} plan setup is complete for ${result.organization.name}.`
           : `Your ${result.organization.name} organization admin account is ready.`,
-        content: `<p style="margin:0 0 22px;font-size:15px;line-height:1.65;color:#51464a;">${subscriptionIntro}</p><div style="margin:0 0 22px;padding:18px 20px;border:1px solid #eadde1;border-radius:12px;background:#fbf7f8;"><div style="margin:0 0 10px;color:#6f142b;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;">${isSubscriptionSignup ? "Subscription summary" : "Account details"}</div>${emailDetailsTable(subscriptionRows)}</div><p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#51464a;">${escapeHtml(welcomeMessage)}</p><div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Sign in to VisitMI")}</div>`,
+        content: `<p style="margin:0 0 22px;font-size:15px;line-height:1.65;color:#51464a;">${subscriptionIntro}</p><div style="margin:0 0 22px;padding:18px 20px;border:1px solid #eadde1;border-radius:12px;background:#fbf7f8;"><div style="margin:0 0 10px;color:#6f142b;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;">${isSubscriptionSignup ? "Subscription summary" : "Account details"}</div>${emailDetailsTable(subscriptionRows)}</div><p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#51464a;">${escapeHtml(welcomeMessage)}</p><div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Sign in to Visit MI")}</div>`,
       }),
     }).then((delivery) => {
       if (!delivery?.success) {
@@ -592,7 +592,7 @@ const addPlanService = async (data) => {
       operation: "save_plan_after_razorpay_create",
       razorpayPlanId: razorpayPlan ? razorpayPlan.id : null,
     });
-    throw new ApiError(500, "VisitMI could not save the local plan. Contact support before retrying.");
+    throw new ApiError(500, "Visit MI could not save the local plan. Contact support before retrying.");
   }
 
   return plan;

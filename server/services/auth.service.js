@@ -240,7 +240,7 @@ const loginUserService = async (email, password, ip) => {
     throw new ApiError(403, "This account is inactive. Contact your organization administrator.");
   }
   if (user.organization_id && !user.organization_is_active) {
-    throw new ApiError(403, "Organization access is unavailable. Contact VisitMI support.");
+    throw new ApiError(403, "Organization access is unavailable. Contact Visit MI support.");
   }
   if (user.organization_id && user.billing_only && user.role !== "admin") {
     throw new ApiError(403, "Your organization needs an active subscription. Contact your organization administrator.");

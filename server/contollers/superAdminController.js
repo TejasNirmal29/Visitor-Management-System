@@ -288,7 +288,7 @@ const editPlan = asyncHandler(async (req, res) => {
         existingRazorpayPlan.period !== expectedPeriod ||
         Number(existingRazorpayPlan.interval) !== 1
       ) {
-        throw new ApiError(400, "That Razorpay plan must match this VisitMI plan’s price, INR currency, and billing interval.");
+        throw new ApiError(400, "That Razorpay plan must match this Visit MI plan’s price, INR currency, and billing interval.");
       }
       req.body.razorpay_plan_id = requestedRazorpayPlanId;
     } else if (razorpayBillingDetailsChanged || activatingUnlinkedPlan || (!currentPlan.razorpay_plan_id && req.body.is_active !== false)) {

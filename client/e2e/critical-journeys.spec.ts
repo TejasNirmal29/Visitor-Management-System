@@ -910,7 +910,7 @@ test("role dashboards remain responsive and sidebar stays absent on internal pag
   await expect(page.getByRole("complementary", { name: "Workspace navigation" })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open navigation menu" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "VisitMI" })).toHaveAttribute("href", "/org");
+  await expect(page.getByRole("link", { name: "Visit MI" })).toHaveAttribute("href", "/org");
 });
 
 test("receptionist dashboard keeps its workspace links without an internal sidebar", async ({ page }) => {
@@ -923,7 +923,7 @@ test("receptionist dashboard keeps its workspace links without an internal sideb
   await expect(page.getByRole("complementary", { name: "Workspace navigation" })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open navigation menu" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "VisitMI" })).toHaveAttribute("href", "/user");
+  await expect(page.getByRole("link", { name: "Visit MI" })).toHaveAttribute("href", "/user");
 });
 
 test("platform administrator dashboard keeps platform links without an internal sidebar", async ({ page }) => {
@@ -936,7 +936,7 @@ test("platform administrator dashboard keeps platform links without an internal 
   await expect(page.getByRole("complementary", { name: "Workspace navigation" })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open navigation menu" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "VisitMI" })).toHaveAttribute("href", "/admin");
+  await expect(page.getByRole("link", { name: "Visit MI" })).toHaveAttribute("href", "/admin");
 });
 
 test("organization admin creation uses organization-scoped API authorization", async ({ page }) => {

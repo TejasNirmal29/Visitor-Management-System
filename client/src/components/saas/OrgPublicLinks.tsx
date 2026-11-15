@@ -63,7 +63,7 @@ export default function OrgPublicLinks({
   slug = "",
   className = "",
   showEmployeePreschedule = true,
-  organizationName = "VisitMI",
+  organizationName = "Visit MI",
 }: OrgPublicLinksProps) {
   const visitorQrRef = useRef<HTMLDivElement>(null);
   const rows =
@@ -171,10 +171,10 @@ export default function OrgPublicLinks({
     const derivedSlug = slug.trim() || (visitorRow?.url ? visitorRow.url.split("/").filter(Boolean).pop() || "" : "");
     const safeSlug = derivedSlug.replace(/[^a-z0-9-]+/gi, "-").replace(/^-|-$/g, "");
     const displayOrganizationName =
-      (organizationName && organizationName !== "VisitMI" ? organizationName.trim() : "") ||
+      (organizationName && organizationName !== "Visit MI" ? organizationName.trim() : "") ||
       organizationName?.trim() ||
       (derivedSlug ? derivedSlug.charAt(0).toUpperCase() + derivedSlug.slice(1) : "") ||
-      "VisitMI";
+      "Visit MI";
     const headerFontSize =
       displayOrganizationName.length > 34
         ? 5.0

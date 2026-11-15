@@ -27,7 +27,7 @@ export default function GoogleCalendarSettings() {
       )}
       {connectionStatus === "failed" && (
         <div role="alert" className="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          Google Calendar could not be connected. Select the Google account that uses your VisitMI email, then try again.
+          Google Calendar could not be connected. Select the Google account that uses your Visit MI email, then try again.
         </div>
       )}
       {connectionStatus === "denied" && (

@@ -410,7 +410,7 @@ const getTaxCurrencyPlan = async ({ plan, tier, currency, country, basePlan }) =
     return { ...tax, razorpayPlanId: mapping.razorpay_plan_id };
   }
   const providerPlan = await createRazorpayPlan({
-    name: `VisitMI ${plan.name} ${currency} incl. GST`, type: plan.type,
+    name: `Visit MI ${plan.name} ${currency} incl. GST`, type: plan.type,
     price: tax.grossAmount, billing_interval: plan.billing_interval,
     description: `Base ${tax.taxableAmount} ${currency}; GST ${tax.taxRateBps / 100}% ${tax.taxAmount} ${currency}`,
     currency,
@@ -530,7 +530,7 @@ export const startOrganizationCheckout = async (data) => {
       throw new ApiError(409, "A previous signup checkout is still being confirmed. Please wait before starting another subscription.");
     }
     if (["authenticated", "active"].includes(existingSubscription.status)) {
-      throw new ApiError(409, "Your previous Razorpay authorization is being confirmed. VisitMI will finish signup automatically; do not start another payment.");
+      throw new ApiError(409, "Your previous Razorpay authorization is being confirmed. Visit MI will finish signup automatically; do not start another payment.");
     }
     if (["created", "pending"].includes(existingSubscription.status)) {
       if (openSignup.razorpay_payment_id) {
@@ -762,7 +762,7 @@ const finalizePendingSignup = async ({
   ) {
     throw new ApiError(
       400,
-      "The subscription plan does not match the selected VisitMI plan.",
+      "The subscription plan does not match the selected Visit MI plan.",
     );
   }
 
@@ -866,7 +866,7 @@ export const verifySignupCheckout = async ({
     try {
       payment = await fetchRazorpayPayment(paymentId);
     } catch {
-      throw new ApiError(503, "Razorpay closed this subscription, but VisitMI could not confirm the payment outcome. Retry verification later; do not start another checkout yet.");
+      throw new ApiError(503, "Razorpay closed this subscription, but Visit MI could not confirm the payment outcome. Retry verification later; do not start another checkout yet.");
     }
     if (payment?.subscription_id && payment.subscription_id !== subscriptionId) {
       throw new ApiError(400, "The Razorpay payment does not match this subscription.");
@@ -893,7 +893,7 @@ export const verifySignupCheckout = async ({
         SET razorpay_payment_id = COALESCE(razorpay_payment_id, ${paymentId}), updated_at = now()
         WHERE id = ${pending.id}::uuid AND status = 'pending'
       `;
-      throw new ApiError(503, "Razorpay closed this subscription, but the payment outcome is not final yet. VisitMI will retry verification; do not start another checkout yet.");
+      throw new ApiError(503, "Razorpay closed this subscription, but the payment outcome is not final yet. Visit MI will retry verification; do not start another checkout yet.");
     }
     if (["refunded", "failed"].includes(payment.status)) {
       await sql`
@@ -901,7 +901,7 @@ export const verifySignupCheckout = async ({
         SET status = 'failed', updated_at = now()
         WHERE id = ${pending.id}::uuid AND status IN ('pending', 'expired')
       `;
-      return { completed: false, failed: true, reason: "Razorpay closed this subscription. No VisitMI account was created. You can start a new checkout." };
+      return { completed: false, failed: true, reason: "Razorpay closed this subscription. No Visit MI account was created. You can start a new checkout." };
     }
     throw new ApiError(409, "Razorpay cancelled this subscription before activation. Your organization was not created. Check the payment status in Razorpay before starting another checkout.");
   }
@@ -1469,7 +1469,7 @@ export const startOrganizationSubscriptionRenewal = async (organizationId) => {
         throw new ApiError(409, "The renewal checkout is still being prepared. Refresh Billing and try again shortly.");
       }
     } else if (["authenticated", "active"].includes(pendingSubscription?.status)) {
-      throw new ApiError(409, "Razorpay authorized the earlier renewal and VisitMI is reconciling it. Refresh Billing or contact support before retrying.");
+      throw new ApiError(409, "Razorpay authorized the earlier renewal and Visit MI is reconciling it. Refresh Billing or contact support before retrying.");
     } else if (pendingSubscription && !["cancelled", "completed", "expired"].includes(pendingSubscription.status)) {
       await cancelRazorpaySubscription(openRenewal.razorpay_subscription_id, { atCycleEnd: false });
     }
@@ -1768,7 +1768,7 @@ export const startOrganizationPlanUpgrade = async (
       } else {
         const trialStartedAt = Math.floor(new Date(source.activated_at).getTime() / 1000);
         if (!Number.isFinite(trialStartedAt) || trialStartedAt <= 0 || trialStartedAt >= currentPeriodEndAt) {
-          throw new ApiError(409, "The trial dates could not be confirmed, so VisitMI cannot safely price an immediate upgrade. Choose At renewal or contact support.");
+          throw new ApiError(409, "The trial dates could not be confirmed, so Visit MI cannot safely price an immediate upgrade. Choose At renewal or contact support.");
         }
         const secondsPerDay = 24 * 60 * 60;
         const targetCycleDays = target.billing_interval === "year" ? 365 : 30;
@@ -2028,7 +2028,7 @@ export const startOrganizationPlanUpgrade = async (
         const latest = await fetchRazorpaySubscription(source.razorpay_subscription_id)
           .catch(() => null);
         if (!latest) {
-          throw new ApiError(502, "Could not confirm the Razorpay plan update. Check Billing before retrying; VisitMI did not create a replacement subscription.");
+          throw new ApiError(502, "Could not confirm the Razorpay plan update. Check Billing before retrying; Visit MI did not create a replacement subscription.");
         }
         let updateConfirmed = false;
         if (!scheduledChange && latest.plan_id === razorpayPlanId) {
@@ -2763,7 +2763,7 @@ export const verifyOrganizationSubscriptionRenewal = async ({
       candidatePaymentId: paymentId,
     });
     if (!capturedProration) {
-      throw new ApiError(409, "VisitMI could not confirm the prorated payment for this upgrade. Your current plan is unchanged. If your bank shows a debit, do not retry the upgrade yet; contact support so the payment can be checked.");
+      throw new ApiError(409, "Visit MI could not confirm the prorated payment for this upgrade. Your current plan is unchanged. If your bank shows a debit, do not retry the upgrade yet; contact support so the payment can be checked.");
     }
     await completeImmediatePlanUpgrade({
       pending: { ...pending, razorpay_payment_id: capturedProration.paymentId },

@@ -341,7 +341,7 @@ export default function PreSchedule() {
           <div className="flex items-center gap-3">
             <img
               src={getPublicAssetUrl("/app.png")}
-              alt="VisitMi logo"
+              alt="Visit MI logo"
               width={40}
               height={40}
               loading="eager"
@@ -353,8 +353,8 @@ export default function PreSchedule() {
                         </div> */}
 
             <Link to={employeeBasePath} className="flex flex-col leading-tight">
-              <span className="font-bold text-white text-lg">VisitMi</span>
-              <span className="text-[10px] text-white/70">{org.name}</span>
+              <span className="font-bold text-white text-xl sm:text-lg">Visit MI</span>
+              <span className="text-[11px] text-white/80 sm:text-[10px]">{org.name}</span>
             </Link>
           </div>
         </nav>
