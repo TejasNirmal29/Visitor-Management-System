@@ -1834,9 +1834,13 @@ export const startOrganizationPlanUpgrade = async (
     if (!Number.isFinite(periodStart) || periodStart <= 0 || periodStart >= effectiveAt) {
       throw new ApiError(409, "Razorpay has not provided the current billing period start, so the prorated amount cannot be calculated safely.");
     }
+    const secondsPerDay = 24 * 60 * 60;
     const currentPeriodSeconds = effectiveAt - periodStart;
-    const remainingSeconds = Math.max(0, effectiveAt - now);
-    const remainingFraction = Math.max(0, Math.min(1, remainingSeconds / currentPeriodSeconds));
+    const totalCycleDays = Math.max(1, Math.round(currentPeriodSeconds / secondsPerDay));
+    const elapsedDays = Math.max(0, Math.floor((now - periodStart) / secondsPerDay));
+    const remainingDays = Math.max(0, Math.min(totalCycleDays, totalCycleDays - elapsedDays));
+    const remainingFraction = Math.max(0, Math.min(1, remainingDays / totalCycleDays));
+    const remainingSeconds = remainingDays * secondsPerDay;
     if (billingIntervalMatches && Number(target.gross_price) <= sourcePrice) {
       throw new ApiError(400, "Upgrade now requires a higher recurring price. Choose at renewal to change billing intervals or contact support for a quote.");
     }
