@@ -134,6 +134,14 @@ test("a paid replacement authorization is not mistaken for a free-trial subscrip
     hasPaidProrationForCurrentPeriod: false,
   }), true);
   assert.equal(isAuthenticatedTrialAuthorization({
+    status: "authenticated",
+    currentStart: null,
+    currentEnd: null,
+    hasPaidProrationForCurrentPeriod: false,
+    trialDays: 0,
+    planType: "business",
+  }), false);
+  assert.equal(isAuthenticatedTrialAuthorization({
     status: "active",
     currentStart: null,
     currentEnd: null,

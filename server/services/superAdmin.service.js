@@ -1211,7 +1211,11 @@ const updateOrganizationService = async (data, id) => {
             os.current_end >= now()
             OR (os.current_end IS NULL AND (o.subscription_ends_on IS NULL OR o.subscription_ends_on >= CURRENT_DATE))
           )
-        ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC
+        ORDER BY
+          (os.plan_id = o.plan_id) DESC,
+          (os.status = 'active' AND (os.current_end IS NULL OR os.current_end > now())) DESC,
+          (COALESCE(os.start_at, os.created_at) <= now()) DESC,
+          os.created_at DESC
         LIMIT 1
       ) active_subscription ON TRUE
       WHERE o.id = ${id}
@@ -1652,7 +1656,13 @@ const getOrganizationsService = async (id) => {
       o.*,
       COALESCE(
         (SELECT os.status FROM "OrganizationSubscriptions" os
-         WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1),
+         WHERE os.organization_id = o.id
+         ORDER BY
+           (os.plan_id = o.plan_id) DESC,
+           (os.status = 'active' AND (os.current_end IS NULL OR os.current_end > now())) DESC,
+           (COALESCE(os.start_at, os.created_at) <= now()) DESC,
+           os.created_at DESC
+         LIMIT 1),
         CASE
           WHEN o.subscription_ends_on >= CURRENT_DATE AND (COALESCE(p.trial_days, 0) > 0 OR COALESCE(p.price, 0) = 0 OR p.razorpay_plan_id IS NULL) THEN 'trial'
           WHEN o.subscription_ends_on >= CURRENT_DATE THEN 'active'
@@ -1661,11 +1671,29 @@ const getOrganizationsService = async (id) => {
         END
       ) AS subscription_status,
       (SELECT os.current_end FROM "OrganizationSubscriptions" os
-       WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1) AS subscription_current_end,
+       WHERE os.organization_id = o.id
+       ORDER BY
+         (os.plan_id = o.plan_id) DESC,
+         (os.status = 'active' AND (os.current_end IS NULL OR os.current_end > now())) DESC,
+         (COALESCE(os.start_at, os.created_at) <= now()) DESC,
+         os.created_at DESC
+       LIMIT 1) AS subscription_current_end,
       (SELECT os.cancel_at_cycle_end FROM "OrganizationSubscriptions" os
-       WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1) AS subscription_cancel_at_cycle_end,
+       WHERE os.organization_id = o.id
+       ORDER BY
+         (os.plan_id = o.plan_id) DESC,
+         (os.status = 'active' AND (os.current_end IS NULL OR os.current_end > now())) DESC,
+         (COALESCE(os.start_at, os.created_at) <= now()) DESC,
+         os.created_at DESC
+       LIMIT 1) AS subscription_cancel_at_cycle_end,
       (SELECT os.quantity FROM "OrganizationSubscriptions" os
-       WHERE os.organization_id = o.id ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1) AS subscription_quantity,
+       WHERE os.organization_id = o.id
+       ORDER BY
+         (os.plan_id = o.plan_id) DESC,
+         (os.status = 'active' AND (os.current_end IS NULL OR os.current_end > now())) DESC,
+         (COALESCE(os.start_at, os.created_at) <= now()) DESC,
+         os.created_at DESC
+       LIMIT 1) AS subscription_quantity,
 
       p.name AS plan_name,
       p.type AS plan_type,

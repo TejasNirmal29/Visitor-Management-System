@@ -826,7 +826,27 @@ export default function SubscriptionPage({
     );
   }
 
-  const authenticatedTrialStartAt = billing?.subscription?.status === "authenticated" &&
+  const selfServePlans = availablePlans.filter((plan) =>
+    !plan.requires_quote && ["basic", "business", "enterprise"].includes(plan.type.toLowerCase()),
+  );
+  const subscriptionPlanName = billing?.subscription?.plan_name?.trim().toLowerCase();
+  const currentPlan = selfServePlans.find((plan) => plan.id === org.plan_id)
+    // The public catalog collapses identical plan rows. Existing organizations
+    // can still reference a duplicate row that is no longer in that response.
+    ?? selfServePlans.find((plan) =>
+      subscriptionPlanName && plan.name.trim().toLowerCase() === subscriptionPlanName &&
+      plan.billing_interval === billing?.subscription?.billing_interval,
+    )
+    ?? selfServePlans.find((plan) =>
+      subscriptionPlanName && plan.name.trim().toLowerCase() === subscriptionPlanName,
+    );
+  const isCurrentPlanTrialEligible = Boolean(
+    org.plan_type?.toLowerCase() === "basic" ||
+    (org.trial_days != null && Number(org.trial_days) > 0) ||
+    (currentPlan && (Number(currentPlan.trial_days ?? 0) > 0 || currentPlan.type?.toLowerCase() === "basic"))
+  );
+  const authenticatedTrialStartAt = isCurrentPlanTrialEligible &&
+    billing?.subscription?.status === "authenticated" &&
     !billing.subscription.current_start &&
     !billing.subscription.current_end &&
     billing.subscription.start_at && billing.subscription.start_at * 1000 > Date.now()
@@ -882,9 +902,10 @@ export default function SubscriptionPage({
     !billing?.subscription
   );
   const isTrialActive = Boolean(
-    trialAccessThrough ||
-    isDirectTrialActive ||
-    org.subscription_status === "trial"
+    isCurrentPlanTrialEligible &&
+    (trialAccessThrough ||
+      isDirectTrialActive ||
+      org.subscription_status === "trial")
   );
   const cancellationPeriodHasEnded = Boolean(
     org.subscription_cancel_at_cycle_end &&
@@ -910,20 +931,6 @@ export default function SubscriptionPage({
     ) || (user?.billing_only && (!subscriptionEndDate || subscriptionEndDate < todayUtc))) &&
     !canRenewScheduledSubscription,
   );
-  const selfServePlans = availablePlans.filter((plan) =>
-    !plan.requires_quote && ["basic", "business", "enterprise"].includes(plan.type.toLowerCase()),
-  );
-  const subscriptionPlanName = billing?.subscription?.plan_name?.trim().toLowerCase();
-  const currentPlan = selfServePlans.find((plan) => plan.id === org.plan_id)
-    // The public catalog collapses identical plan rows. Existing organizations
-    // can still reference a duplicate row that is no longer in that response.
-    ?? selfServePlans.find((plan) =>
-      subscriptionPlanName && plan.name.trim().toLowerCase() === subscriptionPlanName &&
-      plan.billing_interval === billing?.subscription?.billing_interval,
-    )
-    ?? selfServePlans.find((plan) =>
-      subscriptionPlanName && plan.name.trim().toLowerCase() === subscriptionPlanName,
-    );
   const currentPlanTier = currentPlan?.type.toLowerCase() === "enterprise" ? 3 : currentPlan?.type.toLowerCase() === "business" ? 2 : 1;
   const subscriptionCurrency = billing?.subscription?.currency ?? "INR";
   const currentTier = currentPlan?.type.toLowerCase() ?? org.plan_type?.toLowerCase() ?? "basic";

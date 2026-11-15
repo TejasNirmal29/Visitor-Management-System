@@ -1062,7 +1062,12 @@ export const startOrganizationSubscription = async (organizationId, requestedPla
           )
         )
       )
-    ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC LIMIT 1
+    ORDER BY
+      (os.plan_id = o.plan_id) DESC,
+      (os.status = 'active' AND (os.current_end IS NULL OR os.current_end > now())) DESC,
+      (COALESCE(os.start_at, os.created_at) <= now()) DESC,
+      os.created_at DESC
+    LIMIT 1
   `;
   if (activeSubscription) throw new ApiError(409, "Your current subscription is still active. Plan changes are available after its billing period ends.");
 
@@ -1200,7 +1205,11 @@ export const cancelOrganizationSubscription = async (organizationId) => {
     JOIN "Plans" p ON p.id = os.plan_id
     JOIN "Organizations" o ON o.id = os.organization_id
     WHERE os.organization_id = ${organizationId}
-    ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC
+    ORDER BY
+      (os.plan_id = o.plan_id) DESC,
+      (os.status = 'active' AND (os.current_end IS NULL OR os.current_end > now())) DESC,
+      (COALESCE(os.start_at, os.created_at) <= now()) DESC,
+      os.created_at DESC
     LIMIT 1
   `;
   if (!record) throw new ApiError(404, "No online subscription is linked to this organization.");
@@ -1302,7 +1311,11 @@ export const startOrganizationSubscriptionRenewal = async (organizationId) => {
     JOIN "Organizations" o ON o.id = os.organization_id
     LEFT JOIN "Users" u ON u.id = o.org_admin_id
     WHERE os.organization_id = ${organizationId}
-    ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC
+    ORDER BY
+      (os.plan_id = o.plan_id) DESC,
+      (os.status = 'active' AND (os.current_end IS NULL OR os.current_end > now())) DESC,
+      (COALESCE(os.start_at, os.created_at) <= now()) DESC,
+      os.created_at DESC
     LIMIT 1
   `;
   if (!record) throw new ApiError(404, "No online subscription is linked to this organization.");
@@ -1585,7 +1598,11 @@ export const startOrganizationPlanUpgrade = async (
       LIMIT 1
     ) paid_replacement ON true
     WHERE os.organization_id = ${organizationId}
-    ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC
+    ORDER BY
+      (os.plan_id = o.plan_id) DESC,
+      (os.status = 'active' AND (os.current_end IS NULL OR os.current_end > now())) DESC,
+      (COALESCE(os.start_at, os.created_at) <= now()) DESC,
+      os.created_at DESC
     LIMIT 1
   `;
   if (!source) throw new ApiError(404, "No active subscription is available to upgrade.");
@@ -1593,8 +1610,16 @@ export const startOrganizationPlanUpgrade = async (
   if (!(["active", "authenticated"].includes(current.status))) {
     throw new ApiError(409, "Only an active or authenticated subscription can be upgraded mid-cycle.");
   }
-  if (current.cancel_at_cycle_end || source.cancel_at_cycle_end) {
+  if (current.cancel_at_cycle_end) {
     throw new ApiError(409, "This subscription is already scheduled to end. Restart it before requesting an upgrade.");
+  }
+  if (source.cancel_at_cycle_end && !current.cancel_at_cycle_end) {
+    await sql`
+      UPDATE "OrganizationSubscriptions"
+      SET cancel_at_cycle_end = false, updated_at = now()
+      WHERE razorpay_subscription_id = ${source.razorpay_subscription_id}
+    `;
+    source.cancel_at_cycle_end = false;
   }
 
   const [target] = await sql`
@@ -1704,11 +1729,17 @@ export const startOrganizationPlanUpgrade = async (
     !source.paid_replacement_prior_current_start &&
     !source.paid_replacement_prior_current_end,
   );
-  const authenticatedTrialStartAt = isAuthenticatedTrialAuthorization({
+  const sourcePlanIsTrialEligible = Boolean(
+    Number(source.trial_days ?? 0) > 0 ||
+    String(source.source_plan_type).toLowerCase() === "basic"
+  );
+  const authenticatedTrialStartAt = sourcePlanIsTrialEligible && isAuthenticatedTrialAuthorization({
     status: current.status,
     currentStart: current.current_start,
     currentEnd: current.current_end,
     hasPaidProrationForCurrentPeriod: hasPaidReplacementForCurrentPeriod,
+    trialDays: source.trial_days,
+    planType: source.source_plan_type,
   })
       ? Number(current.start_at ?? Math.floor(new Date(source.local_start_at ?? 0).getTime() / 1000))
       : 0;
@@ -1762,7 +1793,7 @@ export const startOrganizationPlanUpgrade = async (
     const billingIntervalMatches = target.billing_interval === sourceBillingInterval;
     // During a Basic trial, used days stay free. Prorate the target plan for
     // the remaining trial days, then begin recurring billing at trial end.
-    if (authenticatedTrialStartAt > now) {
+    if (sourcePlanIsTrialEligible && authenticatedTrialStartAt > now) {
       if (String(target.type).toLowerCase() === String(source.source_plan_type).toLowerCase()) {
         proratedAmount = 0;
       } else {
@@ -2953,7 +2984,11 @@ export const getOrganizationBillingService = async (organizationId) => {
     JOIN "Organizations" o ON o.id = os.organization_id
     LEFT JOIN "Users" u ON u.id = o.org_admin_id
     WHERE os.organization_id = ${organizationId}
-    ORDER BY (os.plan_id = o.plan_id) DESC, os.created_at DESC
+    ORDER BY
+      (os.plan_id = o.plan_id) DESC,
+      (os.status = 'active' AND (os.current_end IS NULL OR os.current_end > now())) DESC,
+      (COALESCE(os.start_at, os.created_at) <= now()) DESC,
+      os.created_at DESC
     LIMIT 12
   `;
   const record = records[0];
@@ -3878,10 +3913,7 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
       SET status = ${status},
           current_start = COALESCE(${currentStart}, current_start),
           current_end = COALESCE(${currentEnd}, current_end),
-          cancel_at_cycle_end = CASE
-            WHEN cancel_at_cycle_end IS TRUE THEN TRUE
-            ELSE COALESCE(${cancelAtCycleEnd}, cancel_at_cycle_end)
-          END,
+          cancel_at_cycle_end = COALESCE(${cancelAtCycleEnd}, cancel_at_cycle_end),
           last_event_at = ${eventAt},
           razorpay_payment_id = COALESCE(${event?.payload?.payment?.entity?.id ?? null}, razorpay_payment_id),
           updated_at = now()
