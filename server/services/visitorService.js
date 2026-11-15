@@ -1,4 +1,5 @@
 // import bcrypt from "bcryptjs";
+import fs from "node:fs/promises";
 import path from "path";
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
@@ -12,6 +13,59 @@ import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidat
 import { logSafeError } from "../utils/safeLogger.js";
 import { completeCheckInIdempotency, reserveCheckInIdempotency } from "./receptionistCheckIn.service.js";
 import { notifyApprovalRecipient } from "./inAppNotification.service.js";
+
+const PHOTO_MIME_TYPES = Object.freeze({
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+});
+
+export const loadVisitorPhotoAttachment = async (photoRef) => {
+  if (!photoRef || typeof photoRef !== "string") return null;
+  const trimmed = photoRef.trim();
+  const filename = path.basename(trimmed);
+  if (!/^[a-zA-Z0-9_.-]+\.(jpg|jpeg|png|webp)$/i.test(filename)) {
+    return null;
+  }
+  const ext = path.extname(filename).toLowerCase();
+  const contentType = PHOTO_MIME_TYPES[ext] || "image/jpeg";
+
+  const searchDirs = [
+    path.resolve(process.env.UPLOAD_BASE_DIR || path.join(process.cwd(), "uploads"), "visitor_photos"),
+    path.resolve(process.cwd(), "server", "uploads", "visitor_photos"),
+    path.resolve(process.cwd(), "uploads", "visitor_photos"),
+  ];
+
+  const candidates = [];
+  if (path.isAbsolute(trimmed)) {
+    candidates.push(trimmed);
+  }
+  for (const dir of searchDirs) {
+    const fullPath = path.resolve(dir, filename);
+    if (!candidates.includes(fullPath)) {
+      candidates.push(fullPath);
+    }
+  }
+
+  for (const filePath of candidates) {
+    try {
+      const content = await fs.readFile(filePath);
+      if (content && content.length > 0) {
+        return {
+          filename,
+          content,
+          contentType,
+          cid: "visitor-photo",
+        };
+      }
+    } catch {
+      // Continue to next candidate
+    }
+  }
+
+  return null;
+};
 
 export const sendCheckInApprovalNotification = async ({
   created,
@@ -73,6 +127,20 @@ export const sendCheckInApprovalNotification = async ({
     rejectUrl.searchParams.set("is_approve", "false");
     rejectUrl.searchParams.set("token", tokens.rejectToken);
 
+    const appointmentRow = Array.isArray(created?.appointment) ? created.appointment[0] : created?.appointment;
+    const visitorRow = Array.isArray(created?.visitor) ? created.visitor[0] : created?.visitor;
+    const photoRef = appointmentRow?.visitor_img
+      || visitorRow?.photo
+      || input?.photo_url
+      || input?.photo
+      || input?.file?.path
+      || (typeof input?.file === "string" ? input.file : null);
+    const photoAttachment = await loadVisitorPhotoAttachment(photoRef);
+    const visitorFullName = `${input.first_name || ""} ${input.last_name || ""}`.trim() || "Visitor";
+    const photoHtml = photoAttachment
+      ? `<div style="margin:0 0 20px;text-align:center;"><img src="cid:visitor-photo" alt="${escapeHtml(visitorFullName)}" width="120" height="120" style="display:inline-block;width:120px;height:120px;border-radius:12px;object-fit:cover;border:2px solid #eadde1;box-shadow:0 4px 12px rgba(0,0,0,0.08);" /></div>`
+      : "";
+
     const approvalRows = [
       ["Visitor", `${input.first_name} ${input.last_name}`],
       ["Company", input.company],
@@ -86,7 +154,7 @@ export const sendCheckInApprovalNotification = async ({
     const html = buildBrandedEmail({
       title: "Visitor approval required",
       preheader: `${input.first_name} ${input.last_name} has requested a visit.`,
-      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hi ${escapeHtml(approvalFirstName)}, <strong>${escapeHtml(input.first_name)} ${escapeHtml(input.last_name)}</strong> has requested a visit${isOtherPerson ? " to meet someone outside the employee directory" : " with you"}.</p>${emailDetailsTable(approvalRows)}<div style="margin-top:24px;"> <a href="${escapeHtml(approveUrl.toString())}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 20px;border-radius:8px;background:#147d55;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Approve visit</a><a href="${escapeHtml(rejectUrl.toString())}" style="display:inline-block;margin:0 0 8px;padding:12px 20px;border-radius:8px;background:#a62a35;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Decline</a></div><p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#7b7174;">For your security, opening either link will ask you to confirm the decision.</p>`,
+      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hi ${escapeHtml(approvalFirstName)}, <strong>${escapeHtml(input.first_name)} ${escapeHtml(input.last_name)}</strong> has requested a visit${isOtherPerson ? " to meet someone outside the employee directory" : " with you"}.</p>${photoHtml}${emailDetailsTable(approvalRows)}<div style="margin-top:24px;"> <a href="${escapeHtml(approveUrl.toString())}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 20px;border-radius:8px;background:#147d55;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Approve visit</a><a href="${escapeHtml(rejectUrl.toString())}" style="display:inline-block;margin:0 0 8px;padding:12px 20px;border-radius:8px;background:#a62a35;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Decline</a></div><p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#7b7174;">For your security, opening either link will ask you to confirm the decision.</p>`,
       footer: "Iravya sent this message because a visitor requested an appointment.",
     });
     await notifyApprovalRecipient({
@@ -96,7 +164,13 @@ export const sendCheckInApprovalNotification = async ({
       visitorName: `${input.first_name} ${input.last_name}`.trim(),
       appointmentId,
     }).catch(() => {});
-    const result = await sendApprovalNotification({ to: approvalRecipient, subject: "Iravya | Visitor approval required", text, html });
+    const result = await sendApprovalNotification({
+      to: approvalRecipient,
+      subject: "Iravya | Visitor approval required",
+      text,
+      html,
+      attachments: photoAttachment ? [photoAttachment] : undefined,
+    });
     if (!result.success) logSafeError("checkin_approval_notification_failed", null, { operation: "send_checkin_approval" });
     return { success: result.success };
   } catch (error) {
@@ -148,6 +222,11 @@ export const sendPreScheduleApprovalNotification = async ({ appointment, visitor
     });
     const hostName = [host?.first_name, host?.last_name].filter(Boolean).join(" ") || "Host";
     const visitorName = [resolvedVisitor.first_name, resolvedVisitor.last_name].filter(Boolean).join(" ") || "Visitor";
+    const photoRef = resolvedVisitor?.photo || appointment?.visitor_img;
+    const photoAttachment = await loadVisitorPhotoAttachment(photoRef);
+    const photoHtml = photoAttachment
+      ? `<div style="margin:0 0 20px;text-align:center;"><img src="cid:visitor-photo" alt="${escapeHtml(visitorName)}" width="120" height="120" style="display:inline-block;width:120px;height:120px;border-radius:12px;object-fit:cover;border:2px solid #eadde1;box-shadow:0 4px 12px rgba(0,0,0,0.08);" /></div>`
+      : "";
     const details = [
       ["Visitor", visitorName], ["Company", resolvedVisitor.company], ["Email", resolvedVisitor.email],
       ["Phone", resolvedVisitor.phone], ["Date and time", visitDate],
@@ -157,7 +236,7 @@ export const sendPreScheduleApprovalNotification = async ({ appointment, visitor
     const html = buildBrandedEmail({
       title: "Visitor appointment approval required",
       preheader: `${visitorName} requested a scheduled visit with you.`,
-      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hi ${escapeHtml(hostName)}, <strong>${escapeHtml(visitorName)}</strong> requested a visit with you. Review the details and approve or decline the request.</p>${emailDetailsTable(details)}<div style="margin-top:24px;"><a href="${escapeHtml(approveUrl)}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 20px;border-radius:8px;background:#147d55;color:#fff;text-decoration:none;font-size:14px;font-weight:700;">Approve appointment</a><a href="${escapeHtml(rejectUrl)}" style="display:inline-block;margin:0 0 8px;padding:12px 20px;border-radius:8px;background:#a62a35;color:#fff;text-decoration:none;font-size:14px;font-weight:700;">Decline</a></div><p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#7b7174;">For security, opening a button asks you to confirm your decision.</p>`,
+      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hi ${escapeHtml(hostName)}, <strong>${escapeHtml(visitorName)}</strong> requested a visit with you. Review the details and approve or decline the request.</p>${photoHtml}${emailDetailsTable(details)}<div style="margin-top:24px;"><a href="${escapeHtml(approveUrl)}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 20px;border-radius:8px;background:#147d55;color:#fff;text-decoration:none;font-size:14px;font-weight:700;">Approve appointment</a><a href="${escapeHtml(rejectUrl)}" style="display:inline-block;margin:0 0 8px;padding:12px 20px;border-radius:8px;background:#a62a35;color:#fff;text-decoration:none;font-size:14px;font-weight:700;">Decline</a></div><p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#7b7174;">For security, opening a button asks you to confirm your decision.</p>`,
       footer: `This request was submitted through ${escapeHtml(orgPlan.organization_name || "your organization")}’s public appointment form.`,
     });
     await notifyApprovalRecipient({
@@ -172,6 +251,7 @@ export const sendPreScheduleApprovalNotification = async ({ appointment, visitor
       subject: `${orgPlan.organization_name || "Iravya"} | Visitor appointment approval required`,
       text,
       html,
+      attachments: photoAttachment ? [photoAttachment] : undefined,
     });
     return { success: Boolean(result.success) };
   } catch (error) {

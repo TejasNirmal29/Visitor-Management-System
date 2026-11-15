@@ -92,6 +92,9 @@ const getTransporter = () => {
     port: Number(process.env.SMTP_PORT || process.env.EMAIL_PORT || 587),
     secure: (process.env.SMTP_SECURE || process.env.EMAIL_SECURE) === "true",
     auth: user && pass ? { user, pass } : undefined,
+    tls: {
+      rejectUnauthorized: process.env.NODE_ENV === "production" && process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== "false",
+    },
   });
 
   return transporter;
@@ -144,10 +147,13 @@ export const sendEmail = async ({ to, subject, text, html, attachments }) => {
     };
   } catch (error) {
     logSafeError("email_delivery_failed", error, { operation: "send_email" });
+    if (process.env.NODE_ENV !== "production") {
+      console.error("[Email Delivery Error]:", error);
+    }
 
     return {
       success: false,
-      error: "Email delivery failed",
+      error: error?.message || "Email delivery failed",
     };
   }
 };
