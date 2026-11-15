@@ -2,12 +2,12 @@ import { ArrowUpRight, Play, Video } from "lucide-react";
 
 const visitMiPlaylistUrl = "https://www.youtube.com/playlist?list=PLEEab4qvsjMk";
 const channelVideos = [
-  { id: "--OEpM5onVQ", title: "VisitMI - Software Overview | User Guide", publishedAt: "2026-11-04T11:28:12Z" },
-  { id: "eTjwfZxiJho", title: "Visit MI – Visitor Module | User Guide | Racca Infotech", publishedAt: "2026-11-04T10:57:44Z" },
-  { id: "ZUpBRApj3Bw", title: "Visit MI – Team Module | User Guide | Racca Infotech", publishedAt: "2026-11-04T10:55:29Z" },
-  { id: "p4keXZSh2qo", title: "Visit MI – Check-In Module | User Guide | Racca Infotech", publishedAt: "2026-11-04T10:51:13Z" },
-  { id: "eL_SYEnTQmY", title: "Visit MI – Vehicle Module | User Guide | Racca Infotech", publishedAt: "2026-11-04T10:46:15Z" },
-  { id: "uJHeTNwY8gE", title: "Visit MI – Audit Module | User Guide | Racca Infotech", publishedAt: "2026-11-04T10:40:07Z" },
+  { id: "VE9eH5QZPwo", title: "Visit MI - Overview | User Guide", publishedAt: "2026-11-12T10:52:05Z" },
+  { id: "tp8CkzR0h9w", title: "Visit MI - Visitors Module | User Guide", publishedAt: "2026-11-12T11:08:24Z" },
+  { id: "r77NDz__oAU", title: "VisitMI - Check-In Module | User Guide", publishedAt: "2026-11-12T11:11:51Z" },
+  { id: "Q5nq0SFd51U", title: "VisitMI - Team Module | User Guide", publishedAt: "2026-11-12T11:15:35Z" },
+  { id: "H0O9X2isdbU", title: "VisitMI - Vehicle Module | User Guide", publishedAt: "2026-11-12T11:21:35Z" },
+  { id: "sTbokDGPeZU", title: "VisitMI - Analytics Module | User Guide", publishedAt: "2026-11-12T11:24:03Z" },
 ];
 
 const formatPublishedDate = (value: string) =>
@@ -66,7 +66,7 @@ export default function YouTubeVideosPage() {
                 <div className="relative aspect-video overflow-hidden bg-slate-100">
                   <img
                     src={`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
-                    alt=""
+                    alt={video.title}
                     loading="lazy"
                     className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
