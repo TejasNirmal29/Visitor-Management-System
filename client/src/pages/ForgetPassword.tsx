@@ -98,12 +98,12 @@ export default function ForgetPassword() {
   return (
     <main className="min-h-screen w-full flex items-center justify-center px-4 py-8 bg-[radial-gradient(circle_at_50%_0%,var(--color-maroon),var(--color-maroon-dark))]">
       <section className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-5" aria-live="polite">
-        <img src={getPublicAssetUrl("/iravya-logo.png")} alt="VisitMI" width={140} height={100} className="mx-auto" />
+        <img src={getPublicAssetUrl("/iravya-logo.png")} alt="Visit MI" width={140} height={100} className="mx-auto" />
 
         {step === "email" && <>
           <div>
             <h1 className="text-center text-xl font-semibold">Forgot your password?</h1>
-            <p className="mt-1 text-center text-sm text-muted-foreground">Enter the email address associated with your VisitMI account. If it is eligible, we’ll email you a secure reset link.</p>
+            <p className="mt-1 text-center text-sm text-muted-foreground">Enter the email address associated with your Visit MI account. If it is eligible, we’ll email you a secure reset link.</p>
           </div>
           <form className="space-y-4" onSubmit={submitEmail(({ email: address }) => sendResetLink(address))} noValidate>
             <CustomInputField<EmailValues> name="email" label="Email" type="email" autoComplete="email" placeholder="name@example.com" control={emailControl} icon={Mail} />

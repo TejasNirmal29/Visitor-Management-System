@@ -186,7 +186,7 @@ export default function EditPlanPage() {
           </p>
         )}
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          Editing keeps this as the same VisitMI plan entry. Limit and feature changes affect organizations currently assigned to it. A new Razorpay plan ID does not add another option to the organization plan selector or duplicate its Basic, Business, or Enterprise filter. Use <span className="font-semibold">Create plan</span> when you intend to add a separate selectable plan.
+          Editing keeps this as the same Visit MI plan entry. Limit and feature changes affect organizations currently assigned to it. A new Razorpay plan ID does not add another option to the organization plan selector or duplicate its Basic, Business, or Enterprise filter. Use <span className="font-semibold">Create plan</span> when you intend to add a separate selectable plan.
         </p>
       </div>
       <EditPlanForm key={plan.id} plan={plan} />

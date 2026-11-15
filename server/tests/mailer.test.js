@@ -7,7 +7,7 @@ const purposes = ["email_login", "password_reset", "visitor_check_in", "employee
 test("verification email messages include plain text and HTML with the same code", () => {
   for (const purpose of purposes) {
     const message = buildVerificationCodeMessage("012345", purpose);
-    assert.ok(message.subject.includes("VisitMI"));
+    assert.ok(message.subject.includes("Visit MI"));
     assert.match(message.text, /012345/);
     assert.match(message.html, /012345/);
     assert.match(message.text, /5 minutes/);

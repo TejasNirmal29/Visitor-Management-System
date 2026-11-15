@@ -157,7 +157,7 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
           />
           {currentPlanPeriodIsActive && (
             <p className="-mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 sm:col-span-2">
-              This organization’s current plan is still active{activePeriodEndLabel ? ` through ${activePeriodEndLabel}` : " for its current billing period"}. Create organization-specific Enterprise offers from Plans. The assigned plan and limits remain in place until the customer accepts the quoted offer.
+              This organization’s current plan is still active{activePeriodEndLabel ? ` through ${activePeriodEndLabel}` : " for its current billing period"}. The assigned plan and limits remain in place until updated.
             </p>
           )}
           <div>

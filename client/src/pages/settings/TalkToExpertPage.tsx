@@ -1,9 +1,9 @@
 import { ArrowUpRight, Headset, Mail, Phone } from "lucide-react";
 
-// const supportPhone = "+91 93702 30081";
-// const supportEmail = "helpdesk@raccainfotech.com";
-const supportPhone = "+91 9675463221";
-const supportEmail = "louisejohn322@gmail.com";
+const supportPhone = "+91 93702 30081";
+const supportEmail = "helpdesk@raccainfotech.com";
+// const supportPhone = "+91 - 9373900080/81";
+// const supportEmail = "louisejohn322@gmail.com";
 
 export default function TalkToExpertPage() {
   return (
@@ -15,7 +15,7 @@ export default function TalkToExpertPage() {
         </div>
         <h1 className="font-heading text-2xl font-semibold text-slate-900 sm:text-3xl">Talk to an Expert</h1>
         <p className="max-w-2xl text-sm leading-6 text-slate-600">
-          Contact the Racca Infotech support team for help with VisitMI.
+          Contact the Racca Infotech support team for help with Visit MI.
         </p>
       </header>
 
@@ -38,12 +38,12 @@ export default function TalkToExpertPage() {
               <Phone className="size-5" aria-hidden="true" />
             </div>
             <h3 className="mt-4 text-sm font-semibold text-slate-900">Phone support</h3>
-            <a href="tel:+919675463221" className="mt-1 text-lg font-semibold text-slate-800 hover:text-maroon focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/30">
+            <a href="tel:+919370230081" className="mt-1 text-lg font-semibold text-slate-800 hover:text-maroon focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/30">
               {supportPhone}
             </a>
-            <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">Call the support team to discuss your VisitMI question.</p>
+            <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">Call the support team to discuss your Visit MI question.</p>
             <a
-              href="tel:+919675463221"
+              href="tel:+9193702 30081"
               className="mt-5 inline-flex min-h-10 w-fit items-center justify-center gap-2 rounded-lg bg-maroon px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-maroon/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/40 focus-visible:ring-offset-2"
             >
               <Phone className="size-4" aria-hidden="true" />
@@ -56,12 +56,12 @@ export default function TalkToExpertPage() {
               <Mail className="size-5" aria-hidden="true" />
             </div>
             <h3 className="mt-4 text-sm font-semibold text-slate-900">Email support</h3>
-            <a href={`mailto:${supportEmail}?subject=VisitMI%20Support`} className="mt-1 break-all text-lg font-semibold text-slate-800 hover:text-maroon focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/30">
+            <a href={`mailto:${supportEmail}?subject=Visit%20MI%20Support`} className="mt-1 break-all text-lg font-semibold text-slate-800 hover:text-maroon focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/30">
               {supportEmail}
             </a>
             <p className="mt-2 flex-1 text-sm leading-6 text-slate-600">Send a message with details about what you need help with.</p>
             <a
-              href={`mailto:${supportEmail}?subject=VisitMI%20Support`}
+              href={`mailto:${supportEmail}?subject=Visit%20MI%20Support`}
               className="mt-5 inline-flex min-h-10 w-fit items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/30"
             >
               <Mail className="size-4" aria-hidden="true" />

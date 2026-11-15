@@ -89,7 +89,7 @@ export const sendAppointmentDecisionEmails = async ({
       logSafeError("appointment_email_context_failed", error, { operation: "load_branch_and_gate" });
     }
   }
-  const organizationName = organization?.name || "VisitMI";
+  const organizationName = organization?.name || "Visit MI";
   const hostName = appointment.other_person_name || [appointment.employee_first_name, appointment.employee_last_name].filter(Boolean).join(" ") || "Your host";
   const hostEmail = String(appointment.other_person_email || appointment.employee_email || "").trim().toLowerCase();
   const visitorEmail = String(visitor.email || "").trim().toLowerCase();

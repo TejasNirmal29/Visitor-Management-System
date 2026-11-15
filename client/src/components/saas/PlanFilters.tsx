@@ -7,14 +7,12 @@ interface PlanFiltersProps {
   searchInput: string;
   setSearchInput: React.Dispatch<React.SetStateAction<string>>;
   handleClear: () => void;
-  enterpriseOfferAction?: React.ReactNode;
 }
 
 export default function PlanFilters({
   searchInput,
   setSearchInput,
   handleClear,
-  enterpriseOfferAction,
 }: PlanFiltersProps) {
   return (
     <section className="mt-6 px-4 lg:px-10">
@@ -42,7 +40,6 @@ export default function PlanFilters({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {enterpriseOfferAction}
           <Button asChild className="bg-maroon hover:bg-maroon-dark">
             <Link to="/admin/plans/new">
               <Plus className="w-4 h-4" />

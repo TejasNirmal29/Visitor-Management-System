@@ -345,6 +345,9 @@ app.get("/api/v1/auth/google/callback", async (req, res) => {
     status = "success";
   } catch (err) {
     logSafeError("oauth_callback_failed", err, { operation: "oauth_callback" });
+    if (!IS_PRODUCTION) {
+      console.error("[Google OAuth Callback Error]:", err?.message || err);
+    }
     status = "failed";
   } finally {
     if (!FRONTEND_URL) return res.status(500).send("Application URL is not configured");
@@ -367,3 +370,4 @@ if (!IS_PRODUCTION) {
 app.use(globalErrorHandler);
 
 export default app;
+

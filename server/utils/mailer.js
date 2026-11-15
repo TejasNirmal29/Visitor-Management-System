@@ -11,18 +11,18 @@ export const buildPasswordResetLinkMessage = (token) => {
   const resetUrl = new URL("/forget-password", getPublicAppUrl());
   resetUrl.searchParams.set("token", value);
   const link = resetUrl.toString();
-  const text = `Use this secure link to reset your VisitMI password: ${link}\n\nThe link expires in 5 minutes and can only be used once. If you did not request a password reset, you can ignore this email.`;
+  const text = `Use this secure link to reset your Visit MI password: ${link}\n\nThe link expires in 5 minutes and can only be used once. If you did not request a password reset, you can ignore this email.`;
   const html = buildBrandedEmail({
-    title: "Reset your VisitMI password",
+    title: "Reset your Visit MI password",
     preheader: "Your secure password reset link expires in 5 minutes.",
     content: `
-      <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#51464a;">We received a request to reset the password for your VisitMI account.</p>
+      <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#51464a;">We received a request to reset the password for your Visit MI account.</p>
       <p style="margin:0 0 22px;">${emailButton(link, "Reset password")}</p>
       <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#51464a;"><strong>This link expires in 5 minutes and can only be used once.</strong></p>
       <p style="margin:0;font-size:13px;line-height:1.6;color:#7b7174;">If you did not request this, you can ignore this email. Your password will not change.</p>
     `,
   });
-  return { subject: "Reset your VisitMI password", text, html };
+  return { subject: "Reset your Visit MI password", text, html };
 };
 
 export const sendPasswordResetLinkEmail = ({ to, token }) =>
@@ -30,23 +30,23 @@ export const sendPasswordResetLinkEmail = ({ to, token }) =>
 
 const OTP_COPY = Object.freeze({
   email_login: {
-    subject: "Your VisitMI sign-in code",
-    action: "sign in to VisitMI",
+    subject: "Your Visit MI sign-in code",
+    action: "sign in to Visit MI",
   },
   password_reset: {
-    subject: "Your VisitMI password reset code",
-    action: "reset your VisitMI password",
+    subject: "Your Visit MI password reset code",
+    action: "reset your Visit MI password",
   },
   visitor_check_in: {
-    subject: "Your VisitMI check-in verification code",
+    subject: "Your Visit MI check-in verification code",
     action: "verify your email and continue your visitor check-in",
   },
   visitor_preschedule: {
-    subject: "Your VisitMI appointment request verification code",
+    subject: "Your Visit MI appointment request verification code",
     action: "verify your email and submit a visitor appointment request",
   },
   employee_preschedule: {
-    subject: "Your VisitMI pre-schedule verification code",
+    subject: "Your Visit MI pre-schedule verification code",
     action: "verify your email for a visitor pre-schedule",
   },
 });
@@ -92,6 +92,9 @@ const getTransporter = () => {
     port: Number(process.env.SMTP_PORT || process.env.EMAIL_PORT || 587),
     secure: (process.env.SMTP_SECURE || process.env.EMAIL_SECURE) === "true",
     auth: user && pass ? { user, pass } : undefined,
+    tls: {
+      rejectUnauthorized: process.env.NODE_ENV === "production" && process.env.SMTP_TLS_REJECT_UNAUTHORIZED !== "false",
+    },
   });
 
   return transporter;
@@ -144,10 +147,13 @@ export const sendEmail = async ({ to, subject, text, html, attachments }) => {
     };
   } catch (error) {
     logSafeError("email_delivery_failed", error, { operation: "send_email" });
+    if (process.env.NODE_ENV !== "production") {
+      console.error("[Email Delivery Error]:", error);
+    }
 
     return {
       success: false,
-      error: "Email delivery failed",
+      error: error?.message || "Email delivery failed",
     };
   }
 };

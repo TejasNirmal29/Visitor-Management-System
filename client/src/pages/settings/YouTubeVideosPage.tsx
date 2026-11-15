@@ -2,12 +2,12 @@ import { ArrowUpRight, Play, Video } from "lucide-react";
 
 const visitMiPlaylistUrl = "https://www.youtube.com/playlist?list=PLEEab4qvsjMk";
 const channelVideos = [
-  { id: "--OEpM5onVQ", title: "VisitMI - Software Overview | User Guide", publishedAt: "2026-11-04T11:28:12Z" },
-  { id: "eTjwfZxiJho", title: "Visit MI – Visitor Module | User Guide | Racca Infotech", publishedAt: "2026-11-04T10:57:44Z" },
-  { id: "ZUpBRApj3Bw", title: "Visit MI – Team Module | User Guide | Racca Infotech", publishedAt: "2026-11-04T10:55:29Z" },
-  { id: "p4keXZSh2qo", title: "Visit MI – Check-In Module | User Guide | Racca Infotech", publishedAt: "2026-11-04T10:51:13Z" },
-  { id: "eL_SYEnTQmY", title: "Visit MI – Vehicle Module | User Guide | Racca Infotech", publishedAt: "2026-11-04T10:46:15Z" },
-  { id: "uJHeTNwY8gE", title: "Visit MI – Audit Module | User Guide | Racca Infotech", publishedAt: "2026-11-04T10:40:07Z" },
+  { id: "VE9eH5QZPwo", title: "Visit MI - Overview | User Guide", publishedAt: "2026-11-12T10:52:05Z" },
+  { id: "tp8CkzR0h9w", title: "Visit MI - Visitors Module | User Guide", publishedAt: "2026-11-12T11:08:24Z" },
+  { id: "r77NDz__oAU", title: "Visit MI - Check-In Module | User Guide", publishedAt: "2026-11-12T11:11:51Z" },
+  { id: "Q5nq0SFd51U", title: "Visit MI - Team Module | User Guide", publishedAt: "2026-11-12T11:15:35Z" },
+  { id: "H0O9X2isdbU", title: "Visit MI - Vehicle Module | User Guide", publishedAt: "2026-11-12T11:21:35Z" },
+  { id: "sTbokDGPeZU", title: "Visit MI - Analytics Module | User Guide", publishedAt: "2026-11-12T11:24:03Z" },
 ];
 
 const formatPublishedDate = (value: string) =>
@@ -23,7 +23,7 @@ export default function YouTubeVideosPage() {
         </div>
         <h1 className="font-heading text-2xl font-semibold text-slate-900 sm:text-3xl">YouTube Videos</h1>
         <p className="max-w-2xl text-sm leading-6 text-slate-600">
-          Watch VisitMI walkthroughs and product guides from Racca Infotech.
+          Watch Visit MI walkthroughs and product guides from Racca Infotech.
         </p>
       </header>
 
@@ -35,8 +35,8 @@ export default function YouTubeVideosPage() {
                 <Play className="size-5" aria-hidden="true" />
               </div>
               <div>
-                <h2 id="video-library-title" className="text-base font-semibold text-slate-900">VisitMI video guides</h2>
-                <p className="mt-1 text-sm text-slate-600">Selected videos about VisitMI, from the Racca Infotech channel.</p>
+                <h2 id="video-library-title" className="text-base font-semibold text-slate-900">Visit MI video guides</h2>
+                <p className="mt-1 text-sm text-slate-600">Selected videos about Visit MI, from the Racca Infotech channel.</p>
               </div>
             </div>
             <a
@@ -46,7 +46,7 @@ export default function YouTubeVideosPage() {
               className="inline-flex min-h-10 shrink-0 items-center justify-center gap-2 self-start rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/30 sm:self-auto"
             >
               <Play className="size-4 fill-current text-red-600" aria-hidden="true" />
-              View VisitMI playlist
+              View Visit MI playlist
               <ArrowUpRight className="size-4" aria-hidden="true" />
             </a>
           </div>
@@ -66,7 +66,7 @@ export default function YouTubeVideosPage() {
                 <div className="relative aspect-video overflow-hidden bg-slate-100">
                   <img
                     src={`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
-                    alt=""
+                    alt={video.title}
                     loading="lazy"
                     className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                   />
@@ -83,7 +83,7 @@ export default function YouTubeVideosPage() {
               </a>
             ))}
           </div>
-          <p className="mt-4 text-xs leading-5 text-slate-500">Showing VisitMI videos from your dedicated playlist. Select a video to watch it on YouTube, or open the playlist to browse all videos.</p>
+          <p className="mt-4 text-xs leading-5 text-slate-500">Showing Visit MI videos from your dedicated playlist. Select a video to watch it on YouTube, or open the playlist to browse all videos.</p>
         </div>
       </section>
     </div>

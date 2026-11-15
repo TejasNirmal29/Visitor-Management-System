@@ -256,7 +256,7 @@ export default function HelpGuidelinesPage() {
         showBack
         to={basePath}
         heading="Help & Guidelines"
-        subh="Practical, step-by-step help for using VisitMI at your organization."
+        subh="Practical, step-by-step help for using Visit MI at your organization."
       />
 
       <main className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:px-8 lg:px-10">
