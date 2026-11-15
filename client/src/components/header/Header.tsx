@@ -81,19 +81,11 @@ export default function Header() {
             to={homePathForRole(user?.role)}
             className="flex flex-col leading-tight"
           >
-            <span className="font-bold text-white text-lg">VisitMI</span>
-            <p
-          className="
-                        text-[10px]
-                        text-center
-                        text-white
-                        font-semibold
-                        text-muted-foreground
-                    "
-        >
-          Powered by
-          <span className="text-gold"> Iravya</span>
-        </p>
+            <span className="font-bold text-white text-xl sm:text-lg">Visit MI</span>
+            <p className="text-start text-[11px] font-semibold text-white/85 sm:text-[10px]">
+              Powered by
+              <span className="text-gold"> Iravya</span>
+            </p>
           </Link>
         </div>
 
@@ -183,21 +175,21 @@ export default function Header() {
               </Button>
             </DropdownMenuTrigger>
 
-            <DropdownMenuContent align="end" className="mt-2 w-48">
-              <DropdownMenuLabel className="sm:hidden">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="truncate font-semibold text-foreground">
+            <DropdownMenuContent align="end" className="mt-2 w-56 sm:w-48">
+              <DropdownMenuLabel className="px-3.5 py-2.5 sm:hidden">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="truncate text-base font-bold text-foreground">
                     {user ? `${user.first_name} ${user.last_name}` : "Admin Manager"}
                   </span>
                   {organizationName && (
-                    <span className="truncate text-[11px] text-muted-foreground">
+                    <span className="truncate text-xs font-medium text-muted-foreground">
                       {user?.branch_name ? `${organizationName} · ${user.branch_name}` : organizationName}
                     </span>
                   )}
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator className="sm:hidden" />
-              <DropdownMenuItem asChild>
+              <DropdownMenuItem asChild className="py-2.5 text-sm sm:py-2">
                 <Link to={`${homePathForRole(user?.role)}/settings`}>
                   <SettingsIcon className="mr-2 h-4 w-4" />
                   <span>Settings</span>
@@ -205,7 +197,7 @@ export default function Header() {
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={handleLogout}
-                className="text-red-500 focus:text-red-600"
+                className="py-2.5 text-sm text-red-500 focus:text-red-600 sm:py-2"
               >
                 <LogOut className="mr-2 h-4 w-4" />
                 <span>Logout</span>
