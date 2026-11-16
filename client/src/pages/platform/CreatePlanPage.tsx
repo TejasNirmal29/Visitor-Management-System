@@ -37,6 +37,7 @@ export default function CreatePlanPage() {
       features: ["walk_in_check_in", "pre_schedule_check_in", "email_notifications", "basic_visitor_reports", "role_based_access", "mfa_security"],
       is_public: true,
       connect_to_razorpay: true,
+      razorpay_plan_id: "",
     },
   });
 
@@ -77,7 +78,7 @@ export default function CreatePlanPage() {
         onSubmit={handleSubmit(onSubmit)}
         className="px-4 lg:px-10 py-6 max-w-3xl mx-auto space-y-4"
       >
-        <PlanFormFields control={control} setValue={setValue} />
+        <PlanFormFields control={control} setValue={setValue} showRazorpayLinkField />
 
         <div className="flex justify-end gap-2">
           <Button

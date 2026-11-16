@@ -130,7 +130,7 @@ export default function EnterpriseOfferFormPage() {
         </p>
       </div>
       <form onSubmit={handleSubmit(onSubmit)} className="px-4 py-6 lg:px-10 mx-auto max-w-3xl space-y-4">
-        <PlanFormFields control={control} setValue={setValue} hideSignupVisibility />
+        <PlanFormFields control={control} setValue={setValue} showRazorpayLinkField hideSignupVisibility />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={() => navigate(backLink)} disabled={isSavingForm}>Cancel</Button>
           <Button type="submit" disabled={isSavingForm} className="bg-maroon text-white hover:bg-maroon-dark">

@@ -7,6 +7,7 @@ import { getAllowedOrigins } from "./runtimeUrls.js";
 import { registerUserSocket } from "../sockets/sessionRegistry.js";
 import { createSocketAuthMiddleware } from "../sockets/socketAuth.js";
 import { processPendingSubscriptionEmails } from "../services/subscriptionEmail.service.js";
+import { sendMonthlyVisitorReports } from "../services/monthlyVisitorReport.service.js";
 
 let io;
 const organizationRoom = (organizationId) => `organization:${organizationId}`;
@@ -75,6 +76,13 @@ if (process.env.NODE_ENV !== "test") {
   cron.schedule("0 9 * * *", async () => {
     await notifyOrganizationPlanAlerts().catch((error) => {
       logSafeError("organization_plan_alerts_failed", error, { operation: "daily_plan_alerts" });
+    });
+  }, { timezone: "Asia/Kolkata" });
+
+  // Monthly visitor report to organization admins at 8:00 PM on the last day of each month
+  cron.schedule("0 20 28-31 * *", async () => {
+    await sendMonthlyVisitorReports().catch((error) => {
+      logSafeError("monthly_visitor_report_cron_failed", error, { operation: "monthly_visitor_reports" });
     });
   }, { timezone: "Asia/Kolkata" });
 }

@@ -40,7 +40,7 @@ function planToFormValues(plan: Plan): PlanFormValues {
     support: plan.support,
     features: plan.features,
     is_public: plan.is_public,
-    connect_to_razorpay: Boolean(plan.razorpay_plan_id),
+    connect_to_razorpay: Boolean(plan.razorpay_plan_id) || Number(plan.price) > 0,
   };
 }
 
