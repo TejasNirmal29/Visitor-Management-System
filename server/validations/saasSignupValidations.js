@@ -1,6 +1,6 @@
 import { body } from "express-validator";
 import { PASSWORD_POLICY_MESSAGE, getPasswordPolicyError } from "../utils/passwordPolicy.js";
-import { normalizeIndianPhone } from "../utils/staffValidation.js";
+import { EMAIL_NORMALIZE_OPTIONS, normalizeIndianPhone } from "../utils/staffValidation.js";
 
 const personName = (field, label) => body(field).trim().isLength({ min: 2, max: 100 }).withMessage(`${label} must be between 2 and 100 characters`);
 const phone = (field) => body(field).trim().custom((value, { req }) => {
@@ -15,7 +15,7 @@ export const startSignupCheckoutValidation = [
   body("tier").trim().toLowerCase().matches(/^[a-z][a-z0-9]*_(monthly|yearly)$/).withMessage("Select a valid subscription tier"),
   body("name").trim().isLength({ min: 2, max: 255 }).withMessage("Organization name must be between 2 and 255 characters"),
   body("slug").trim().toLowerCase().matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).isLength({ min: 2, max: 200 }).withMessage("Use lowercase letters, numbers, and hyphens for the organization URL"),
-  body("email").trim().isEmail().normalizeEmail().withMessage("Enter a valid organization email"),
+  body("email").trim().isEmail().normalizeEmail(EMAIL_NORMALIZE_OPTIONS).withMessage("Enter a valid organization email"),
   phone("phone"),
   body("gstin").optional({ nullable: true, checkFalsy: true }).customSanitizer((value) => String(value).trim().toUpperCase()).matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/).withMessage("Enter a valid GSTIN"),
   body("address").optional({ nullable: true }).isString().isLength({ max: 1000 }),
@@ -27,9 +27,7 @@ export const startSignupCheckoutValidation = [
   personName("admin_first_name", "First name"),
   personName("admin_last_name", "Last name"),
   // Preserve provider-specific characters (for example Gmail dots and +tags).
-  // normalizeEmail() rewrites Gmail usernames, which can make a typed address
-  // unexpectedly collide with a different account during signup.
-  body("admin_email").trim().isEmail().withMessage("Enter a valid admin email"),
+  body("admin_email").trim().isEmail().normalizeEmail(EMAIL_NORMALIZE_OPTIONS).withMessage("Enter a valid admin email"),
   phone("admin_phone"),
   body("admin_password").custom((value) => {
     const message = getPasswordPolicyError(value);
