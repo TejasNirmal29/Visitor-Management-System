@@ -73,21 +73,22 @@ export default function AuditTable({
 
   return (
     <section className="mt-6 px-4 lg:px-10">
-      <div className="border rounded-lg">
-        <AuditDataTable
-          columns={auditColumns}
-          data={data}
-          meta={meta}
-          setPage={setPage}
-          columnFilters={columnFilters}
-          setColumnFilters={setColumnFilters}
-          totalPages={totalPages}
-          page={page}
-          onPrevious={onPrevious}
-          onNext={onNext}
-          isFetching={isFetching}
-        />
+      <div className="flex items-center justify-between pb-2 text-xs text-muted-foreground sm:hidden">
+        <span>Swipe horizontally to view full table &rarr;</span>
       </div>
+      <AuditDataTable
+        columns={auditColumns}
+        data={data}
+        meta={meta}
+        setPage={setPage}
+        columnFilters={columnFilters}
+        setColumnFilters={setColumnFilters}
+        totalPages={totalPages}
+        page={page}
+        onPrevious={onPrevious}
+        onNext={onNext}
+        isFetching={isFetching}
+      />
     </section>
   );
 }

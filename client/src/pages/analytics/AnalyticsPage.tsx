@@ -49,8 +49,8 @@ function ChartCard({ title, children, className = "" }: {
   className?: string;
 }) {
   return (
-    <div className={`bg-white border border-border rounded-2xl p-5 ${className}`}>
-      <p className="text-sm font-semibold text-foreground mb-4">{title}</p>
+    <div className={`bg-white border border-border rounded-2xl p-4 sm:p-5 min-w-0 w-full overflow-hidden ${className}`}>
+      <p className="text-xs sm:text-sm font-semibold text-foreground mb-3 sm:mb-4">{title}</p>
       {children}
     </div>
   );
@@ -144,6 +144,10 @@ const maxApproval = Math.max(
 const todaySummary = analyticsHeaderResponse?.data;
 console.log(todaySummary);
 
+const totalAppts = todaySummary?.total_appointments ?? 0;
+const calcPct = (count: number) =>
+  totalAppts > 0 ? `${Math.round((count / totalAppts) * 100)}%` : "0%";
+
 const isPageLoading =
   graphLoading ||
   graphFetching ||
@@ -189,294 +193,280 @@ const chartTitle = last15Days
 }
 
   return (
-    <section className="mb-12 overflow-x-hidden">
+    <section className="mb-12 w-full max-w-full overflow-x-hidden">
       <AdminSubHeader
-      showBack={true}
+        showBack={true}
         to={homePathForRole(user?.role)}
         heading="Analytics"
         subh="Visitor activity overview — today and historical trends"
       />
 
-      <div className="px-4 lg:px-10 mt-6 space-y-8">
+      <div className="px-4 lg:px-10 mt-6 space-y-6 sm:space-y-8">
 
         {/* ── TODAY AT A GLANCE ─────────────────────────────────────────── */}
         <div>
-          {/* <SectionLabel>Today at a glance</SectionLabel> */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
             <MetricCard
               label="Total visits"
               value={todaySummary?.total_appointments ?? 0}
-              // sub={`↑ ${todaySummary.totalVisitsDelta}% vs yesterday`}
-              // delta={todaySummary.totalVisitsDelta}
             />
             <MetricCard
               label="Walk-ins"
               value={todaySummary?.total_walk_ins ?? 0}
-              sub={`${Math.round(((todaySummary?.total_walk_ins ?? 0 )/ (todaySummary?.total_appointments ?? 0)) * 100)}% of total`}
+              sub={`${calcPct(todaySummary?.total_walk_ins ?? 0)} of total`}
             />
             <MetricCard
               label="Pre-scheduled"
               value={todaySummary?.total_preschedule ?? 0}
-              sub={`${Math.round(((todaySummary?.total_preschedule ?? 0) / (todaySummary?.total_appointments ?? 0)) * 100)}% of total`}
+              sub={`${calcPct(todaySummary?.total_preschedule ?? 0)} of total`}
             />
             <MetricCard
               label="Checked out"
               value={todaySummary?.total_checkout ?? 0}
-              sub={`${Math.round(((todaySummary?.total_checkout ?? 0) / (todaySummary?.total_appointments ?? 0)) * 100)}% cleared`}
-              // delta={todaySummary.checkedOutDelta}
+              sub={`${calcPct(todaySummary?.total_checkout ?? 0)} cleared`}
             />
-            <MetricCard
-              label="Pending"
-              value={todaySummary?.total_pendings ?? 0}
-              // sub={`↑ ${todaySummary.pendingDelta} since 1 hr ago`}
-              // delta={-todaySummary.pendingDelta}
-            />
-            {/* <MetricCard
-              label="Avg. duration"
-              value={`${todaySummary.avgDurationMin}m`}
-              sub={`${todaySummary.avgDurationDelta}m vs last week`}
-              delta={todaySummary.avgDurationDelta}
-              deltaInvert
-            /> */}
+            <div className="col-span-2 sm:col-span-1">
+              <MetricCard
+                label="Pending"
+                value={todaySummary?.total_pendings ?? 0}
+                sub={`${calcPct(todaySummary?.total_pendings ?? 0)} pending`}
+              />
+            </div>
           </div>
         </div>
 
         
-<div className="flex flex-wrap items-center gap-3">
+        {/* ── FILTER CONTROLS ───────────────────────────────────────────── */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3 w-full">
+          {/* Last 15 Days */}
+          <button
+            onClick={() => {
+              setLast15Days(true);
+              setSelectedYear(undefined);
+              setSelectedMonth(undefined);
+            }}
+            className={`h-10 px-4 rounded-xl border text-xs sm:text-sm font-medium transition-all shrink-0 text-center ${
+              last15Days
+                ? "bg-maroon text-white border-maroon"
+                : "bg-white text-foreground border-border hover:bg-muted/50"
+            }`}
+          >
+            Last 15 Days
+          </button>
 
-  {/* Last 15 Days */}
-  <button
-    onClick={() => {
-      setLast15Days(true);
-      setSelectedYear(undefined);
-      setSelectedMonth(undefined);
-    }}
-    className={`px-4 py-2 rounded-xl border text-sm font-medium transition-all ${
-      last15Days
-        ? "bg-maroon text-white border-maroon"
-        : "bg-white text-foreground border-border"
-    }`}
-  >
-    Last 15 Days
-  </button>
+          {/* Year & Month Selects */}
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:gap-3">
+            <select
+              value={selectedYear ?? ""}
+              onChange={(e) => {
+                const year = Number(e.target.value);
+                setLast15Days(false);
+                setSelectedYear(year);
+                setSelectedMonth(undefined);
+              }}
+              className="h-10 rounded-xl border border-border bg-white px-3 text-xs sm:text-sm outline-none w-full sm:w-36"
+            >
+              <option value="">Select Year</option>
+              {Array.from({ length: 5 }).map((_, i) => {
+                const year = currentYear - i;
+                return (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                );
+              })}
+            </select>
 
-  {/* Year Select */}
-  <select
-    value={selectedYear ?? ""}
-    onChange={(e) => {
-      const year = Number(e.target.value);
+            <select
+              value={selectedMonth ?? ""}
+              disabled={!selectedYear}
+              onChange={(e) => {
+                setLast15Days(false);
+                setSelectedMonth(Number(e.target.value));
+              }}
+              className="h-10 rounded-xl border border-border bg-white px-3 text-xs sm:text-sm outline-none disabled:opacity-50 w-full sm:w-36"
+            >
+              <option value="">Select Month</option>
+              {[
+                "January",
+                "February",
+                "March",
+                "April",
+                "May",
+                "June",
+                "July",
+                "August",
+                "September",
+                "October",
+                "November",
+                "December",
+              ].map((month, index) => (
+                <option key={month} value={index + 1}>
+                  {month}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
 
-      setLast15Days(false);
-      setSelectedYear(year);
-      setSelectedMonth(undefined);
-    }}
-    className="h-10 rounded-xl border border-border bg-white px-3 text-sm outline-none"
-  >
-    <option value="">Select Year</option>
-
-    {Array.from({ length: 5 }).map((_, i) => {
-      const year = currentYear - i;
-
-      return (
-        <option key={year} value={year}>
-          {year}
-        </option>
-      );
-    })}
-  </select>
-
-  {/* Month Select */}
-  <select
-    value={selectedMonth ?? ""}
-    disabled={!selectedYear}
-    onChange={(e) => {
-      setLast15Days(false);
-      setSelectedMonth(Number(e.target.value));
-    }}
-    className="h-10 rounded-xl border border-border bg-white px-3 text-sm outline-none disabled:opacity-50"
-  >
-    <option value="">Select Month</option>
-
-    {[
-      "January",
-      "February",
-      "March",
-      "April",
-      "May",
-      "June",
-      "July",
-      "August",
-      "September",
-      "October",
-      "November",
-      "December",
-    ].map((month, index) => (
-      <option key={month} value={index + 1}>
-        {month}
-      </option>
-    ))}
-  </select>
-</div>
-
-        {/* ── TREND + DONUT ─────────────────────────────────────────────── */}
+        {/* ── TREND CHART ──────────────────────────────────────────────── */}
         <div className="grid grid-cols-1 gap-4">
-
-          {/* 14-day area trend */}
           <ChartCard title={chartTitle}>
             <div className="flex gap-4 mb-3">
               <LegendDot color={MAROON} label="Walk-in" />
               <LegendDot color={BLUE} label="Pre-scheduled" dashed />
             </div>
             {gLoading ? (
-  <div className="h-50 flex items-center justify-center text-sm text-muted-foreground">
-    Loading chart...
-  </div>
-) : !hasLineChartData ? (
-  <div className="h-50 flex items-center justify-center text-sm text-muted-foreground">
-    No chart data available
-  </div>
-) : (
-            <ResponsiveContainer width="100%" height={200}>
-              <AreaChart data={graphData?.line_chart} margin={{ top: 4, right: 4, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="gradWalkin" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor={MAROON} stopOpacity={0.15} />
-                    <stop offset="95%" stopColor={MAROON} stopOpacity={0}    />
-                  </linearGradient>
-                  <linearGradient id="gradPre" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%"  stopColor={BLUE} stopOpacity={0.1} />
-                    <stop offset="95%" stopColor={BLUE} stopOpacity={0}   />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
-                <XAxis
-  dataKey={last15Days || selectedMonth ? "date" : "month"}
-                  tick={{ fontSize: 10, fill: "#9ca3af" }}
-                  tickLine={false}
-                  axisLine={false}
-                  interval={1}
-                />
-                <YAxis
-                  tick={{ fontSize: 10, fill: "#9ca3af" }}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <Tooltip content={<ChartTooltip />} />
-                <Area
-                  type="monotone"
-                  dataKey="walkIn"
-                  name="Walk-in"
-                  stroke={MAROON}
-                  strokeWidth={2}
-                  fill="url(#gradWalkin)"
-                  dot={{ r: 3, fill: MAROON, strokeWidth: 0 }}
-                  activeDot={{ r: 5 }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="preScheduled"
-                  name="Pre-scheduled"
-                  stroke={BLUE}
-                  strokeWidth={2}
-                  strokeDasharray="5 3"
-                  fill="url(#gradPre)"
-                  dot={{ r: 3, fill: BLUE, strokeWidth: 0 }}
-                  activeDot={{ r: 5 }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-)}
+              <div className="h-50 flex items-center justify-center text-sm text-muted-foreground">
+                Loading chart...
+              </div>
+            ) : !hasLineChartData ? (
+              <div className="h-50 flex items-center justify-center text-sm text-muted-foreground">
+                No chart data available
+              </div>
+            ) : (
+              <div className="w-full h-[220px] sm:h-[260px] min-w-0">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={graphData?.line_chart} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="gradWalkin" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={MAROON} stopOpacity={0.15} />
+                        <stop offset="95%" stopColor={MAROON} stopOpacity={0} />
+                      </linearGradient>
+                      <linearGradient id="gradPre" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={BLUE} stopOpacity={0.1} />
+                        <stop offset="95%" stopColor={BLUE} stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
+                    <XAxis
+                      dataKey={last15Days || selectedMonth ? "date" : "month"}
+                      tick={{ fontSize: 10, fill: "#9ca3af" }}
+                      tickLine={false}
+                      axisLine={false}
+                      interval="preserveStartEnd"
+                    />
+                    <YAxis
+                      tick={{ fontSize: 10, fill: "#9ca3af" }}
+                      tickLine={false}
+                      axisLine={false}
+                    />
+                    <Tooltip content={<ChartTooltip />} />
+                    <Area
+                      type="monotone"
+                      dataKey="walkIn"
+                      name="Walk-in"
+                      stroke={MAROON}
+                      strokeWidth={2}
+                      fill="url(#gradWalkin)"
+                      dot={{ r: 3, fill: MAROON, strokeWidth: 0 }}
+                      activeDot={{ r: 5 }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="preScheduled"
+                      name="Pre-scheduled"
+                      stroke={BLUE}
+                      strokeWidth={2}
+                      strokeDasharray="5 3"
+                      fill="url(#gradPre)"
+                      dot={{ r: 3, fill: BLUE, strokeWidth: 0 }}
+                      activeDot={{ r: 5 }}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </ChartCard>
-
         </div>
 
-        {/* ── DEPARTMENT + APPROVAL + PEAK HOURS ──────────────────────── */}
-        <div className="grid grid-cols-2 gap-4">
+        {/* ── DEPARTMENT + APPROVAL STATUS ────────────────────────────── */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
           {/* Department traffic */}
           <ChartCard title="Department traffic">
-          {gLoading ? (
-  <div className="h-45 flex items-center justify-center text-sm text-muted-foreground">
-    Loading departments...
-  </div>
-) : !hasDepartmentData ? (
-  <div className="h-45 flex items-center justify-center text-sm text-muted-foreground">
-    No department data available
-  </div>
-) : (
-  <div className="space-y-3">
-    {graphData?.department_traffic?.map((d, i) => {
-      const pct = Math.round((d.count / maxDept) * 100);
-      const opacity = 1 - i * 0.13;
+            {gLoading ? (
+              <div className="h-45 flex items-center justify-center text-sm text-muted-foreground">
+                Loading departments...
+              </div>
+            ) : !hasDepartmentData ? (
+              <div className="h-45 flex items-center justify-center text-sm text-muted-foreground">
+                No department data available
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {graphData?.department_traffic?.map((d, i) => {
+                  const pct = Math.round((d.count / maxDept) * 100);
+                  const opacity = 1 - i * 0.13;
 
-      return (
-        <div key={d.department} className="flex items-center gap-3">
-          <span className="text-[11px] text-muted-foreground w-21 shrink-0 truncate">
-            {d.department}
-          </span>
+                  return (
+                    <div key={d.department} className="flex items-center gap-2 sm:gap-3">
+                      <span className="text-[11px] text-muted-foreground w-20 sm:w-28 shrink-0 truncate" title={d.department}>
+                        {d.department}
+                      </span>
 
-          <div className="flex-1 bg-muted rounded-full h-2">
-            <div
-              className="h-2 rounded-full transition-all duration-500"
-              style={{
-                width: `${pct}%`,
-                background: MAROON,
-                opacity,
-              }}
-            />
-          </div>
+                      <div className="flex-1 bg-muted rounded-full h-2 min-w-0">
+                        <div
+                          className="h-2 rounded-full transition-all duration-500"
+                          style={{
+                            width: `${pct}%`,
+                            background: MAROON,
+                            opacity,
+                          }}
+                        />
+                      </div>
 
-          <span className="text-[11px] font-medium text-foreground w-6 text-right shrink-0">
-            {d.count}
-          </span>
-        </div>
-      );
-    })}
-  </div>
-)}
+                      <span className="text-[11px] font-medium text-foreground w-6 text-right shrink-0">
+                        {d.count}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </ChartCard>
 
           {/* Approval status */}
           <ChartCard title="Approval status">
-           {gLoading ? (
-  <div className="h-45 flex items-center justify-center text-sm text-muted-foreground">
-    Loading approvals...
-  </div>
-) : !hasApprovalData ? (
-  <div className="h-45 flex items-center justify-center text-sm text-muted-foreground">
-    No approval data available
-  </div>
-) : (
-  <div className="space-y-3 mb-4">
-    {graphData?.approval_status?.map((s) => {
-      const pct = Math.round((s.count / maxApproval) * 100);
+            {gLoading ? (
+              <div className="h-45 flex items-center justify-center text-sm text-muted-foreground">
+                Loading approvals...
+              </div>
+            ) : !hasApprovalData ? (
+              <div className="h-45 flex items-center justify-center text-sm text-muted-foreground">
+                No approval data available
+              </div>
+            ) : (
+              <div className="space-y-3 mb-4">
+                {graphData?.approval_status?.map((s) => {
+                  const pct = Math.round((s.count / maxApproval) * 100);
 
-      return (
-        <div key={s.status} className="flex items-center gap-3">
-          <span
-            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full w-21 shrink-0 text-center ${statusStyle[s.status]}`}
-          >
-            {s.status}
-          </span>
+                  return (
+                    <div key={s.status} className="flex items-center gap-2 sm:gap-3">
+                      <span
+                        className={`text-[10px] font-semibold px-2 py-0.5 rounded-full w-20 sm:w-24 shrink-0 text-center truncate ${statusStyle[s.status] || "bg-gray-100 text-gray-700"}`}
+                      >
+                        {s.status}
+                      </span>
 
-          <div className="flex-1 bg-muted rounded-full h-1.5">
-            <div
-              className="h-1.5 rounded-full transition-all duration-500"
-              style={{
-                width: `${pct}%`,
-                background: s.color,
-              }}
-            />
-          </div>
+                      <div className="flex-1 bg-muted rounded-full h-1.5 min-w-0">
+                        <div
+                          className="h-1.5 rounded-full transition-all duration-500"
+                          style={{
+                            width: `${pct}%`,
+                            background: s.color,
+                          }}
+                        />
+                      </div>
 
-          <span className="text-[11px] font-medium text-foreground w-6 text-right shrink-0">
-            {s.count}
-          </span>
-        </div>
-      );
-    })}
-  </div>
-)}
+                      <span className="text-[11px] font-medium text-foreground w-6 text-right shrink-0">
+                        {s.count}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </ChartCard>
 
         </div>
@@ -484,34 +474,26 @@ const chartTitle = last15Days
         {/* ── SECURITY & ACCESS ─────────────────────────────────────────── */}
         <div>
           <SectionLabel>Security & access</SectionLabel>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
             <MetricCard
               label="Laptops registered"
               value={todaySummary?.total_laptop_registered ?? 0}
-              sub={`${Math.round(((todaySummary?.total_laptop_registered ?? 0) / (todaySummary?.total_appointments ?? 0)) * 100)}% of visitors`}
+              sub={`${calcPct(todaySummary?.total_laptop_registered ?? 0)} of visitors`}
               icon={<Laptop size={14} />}
             />
             <MetricCard
               label="Vehicles registered"
               value={todaySummary?.vehicles_registered ?? 0}
-              sub={`${Math.round(((todaySummary?.vehicles_registered ?? 0) / (todaySummary?.total_appointments ?? 0)) * 100)}% of visitors`}
+              sub={`${calcPct(todaySummary?.vehicles_registered ?? 0)} of visitors`}
               icon={<Car size={14} />}
             />
             <MetricCard
               label="Passes issued"
               value={todaySummary?.total_passes_issued ?? 0}
-              sub={`${Math.round(((todaySummary?.total_passes_issued ?? 0)/ (todaySummary?.total_appointments ?? 0)) * 100)}% coverage`}
+              sub={`${calcPct(todaySummary?.total_passes_issued ?? 0)} coverage`}
               delta={5}
               icon={<BadgeCheck size={14} />}
             />
-            {/* <MetricCard
-              label="Avg. wait time"
-              value={`${todaySummary.avgWaitMin}m`}
-              sub={`${todaySummary.avgWaitDelta}m vs last week`}
-              delta={todaySummary.avgWaitDelta}
-              deltaInvert
-              icon={<Clock size={14} />}
-            /> */}
           </div>
         </div>
 

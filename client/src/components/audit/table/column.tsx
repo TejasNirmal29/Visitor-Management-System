@@ -180,12 +180,13 @@ function AuditDetailsDialog({ audit }: { audit: AuditRecord }) {
         size="sm"
         onClick={() => setOpen(true)}
         className="h-8 w-8 p-0"
+        aria-label="View audit log details"
       >
         <Eye className="h-4 w-4" />
         <span className="sr-only">View details</span>
       </Button>
 
-      <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+      <DialogContent className="w-[calc(100vw-32px)] sm:max-w-2xl max-h-[85vh] overflow-y-auto p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>Audit Log Details</DialogTitle>
           <DialogDescription>
@@ -195,41 +196,41 @@ function AuditDetailsDialog({ audit }: { audit: AuditRecord }) {
 
         <div className="space-y-4">
           {/* Basic Info */}
-          <div className="grid grid-cols-2 gap-4 border-b pb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-b pb-4">
             <div>
-              <p className="text-sm font-medium text-gray-500">ID</p>
-              <p className="text-sm text-gray-900 break-all">
+              <p className="text-xs sm:text-sm font-medium text-gray-500">ID</p>
+              <p className="text-xs sm:text-sm text-gray-900 break-all font-mono">
                 {audit.id}
               </p>
             </div>
             <div>
-              <p className="text-sm font-medium text-gray-500">Action</p>
+              <p className="text-xs sm:text-sm font-medium text-gray-500 mb-1">Action</p>
               <ActionBadge action={audit.action} />
             </div>
             <div>
-              <p className="text-sm font-medium text-gray-500">Timestamp</p>
-              <p className="text-sm text-gray-900">
+              <p className="text-xs sm:text-sm font-medium text-gray-500">Timestamp</p>
+              <p className="text-xs sm:text-sm text-gray-900">
                 {format(new Date(audit.created_at), "PPpp")}
               </p>
             </div>
             <div>
-              <p className="text-sm font-medium text-gray-500">IP Address</p>
-              <p className="text-sm text-gray-900">
+              <p className="text-xs sm:text-sm font-medium text-gray-500">IP Address</p>
+              <p className="text-xs sm:text-sm text-gray-900 font-mono">
                 {audit.ip_address}
               </p>
             </div>
           </div>
 
           {/* Audit Record Data */}
-          <div className="max-w-sm">
-            <p className="text-sm font-medium text-gray-500 mb-2">Audit Data</p>
-            <div className="bg-gray-50 rounded-lg p-4">
+          <div className="w-full">
+            <p className="text-xs sm:text-sm font-medium text-gray-500 mb-2">Audit Data</p>
+            <div className="bg-gray-50 rounded-lg p-3 sm:p-4 border">
               <pre
                 className="
         text-xs
         whitespace-pre-wrap
-        wrap-break-words
-        overflow-x-hidden
+        break-all
+        overflow-x-auto
       "
               >
                 {JSON.stringify(auditData, null, 2)}
@@ -272,18 +273,17 @@ export const auditColumns = [
     accessorKey: "created_at",
     header: "Date & Time",
     cell: ({ row }: any) => {
-      const date = new Date(row.getValue("created_at"));
+      const rawDate = row.getValue("created_at");
+      if (!rawDate) return <span className="text-gray-400">-</span>;
+      const date = new Date(rawDate);
       return (
-        <div className="flex flex-col gap-1">
-          <p className="text-sm text-gray-900">
-            {format(new Date(date), "PPpp")}
-          </p>
-          {/* <span className="font-medium">
-                        {format(date, "MMM dd, yyyy")}
-                    </span>
-                    <span className="text-xs text-gray-500">
-                        {format(date, "HH:mm:ss")}
-                    </span> */}
+        <div className="flex flex-col gap-0.5 text-xs sm:text-sm whitespace-nowrap">
+          <span className="font-medium text-gray-900">
+            {format(date, "dd MMM yyyy")}
+          </span>
+          <span className="text-[11px] text-gray-500">
+            {format(date, "hh:mm:ss a")}
+          </span>
         </div>
       );
     },
@@ -362,13 +362,13 @@ export const auditColumns = [
       }
 
       return (
-        <div className="flex flex-col gap-1 min-w-55">
-          <p className="font-medium text-sm text-gray-900">{user.name}</p>
+        <div className="flex flex-col gap-0.5 min-w-[150px] max-w-[220px]">
+          <p className="font-medium text-sm text-gray-900 truncate" title={user.name}>{user.name}</p>
 
-          <p className="text-xs text-gray-500 break-all">{user.email}</p>
+          <p className="text-xs text-gray-500 truncate" title={user.email}>{user.email}</p>
 
           {user.phone && (
-            <p className="text-xs text-gray-400">+91 {user.phone}</p>
+            <p className="text-xs text-gray-400 truncate">+91 {user.phone}</p>
           )}
         </div>
       );
@@ -384,10 +384,11 @@ export const auditColumns = [
     header: "Message",
     cell: ({ row }: any) => {
       const auditRecord = row.original.audit_record;
+      const message = auditRecord?.message;
 
       return (
-        <p className="text-sm text-gray-600 max-w-70 truncate">
-          {auditRecord?.message || "-"}
+        <p className="text-sm text-gray-600 min-w-[140px] max-w-[260px] truncate" title={message || ""}>
+          {message || "-"}
         </p>
       );
     },
@@ -396,7 +397,7 @@ export const auditColumns = [
     accessorKey: "ip_address",
     header: "IP Address",
     cell: ({ row }: any) => (
-      <span className="text-sm text-gray-600">
+      <span className="text-sm text-gray-600 font-mono whitespace-nowrap">
         {row.getValue("ip_address")}
       </span>
     ),
