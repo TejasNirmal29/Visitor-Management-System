@@ -47,13 +47,13 @@ export function AuditDataTable({
   });
 
   return (
-    <div className="border rounded-lg">
-      <Table>
-        <TableHeader>
+    <div className="rounded-xl border bg-white shadow-sm overflow-hidden">
+      <Table className="min-w-[680px]">
+        <TableHeader className="bg-slate-50/80">
           {table.getHeaderGroups().map((hg) => (
             <TableRow key={hg.id}>
               {hg.headers.map((h) => (
-                <TableHead key={h.id} className="font-bold">
+                <TableHead key={h.id} className="font-semibold text-xs uppercase tracking-wider text-slate-700">
                   {flexRender(h.column.columnDef.header, h.getContext())}
                 </TableHead>
               ))}
@@ -64,15 +64,15 @@ export function AuditDataTable({
         <TableBody>
           {isFetching ? (
             <TableRow>
-              <TableCell colSpan={columns.length} className="text-center py-8 text-gray-400">
+              <TableCell colSpan={columns.length} className="text-center py-10 text-gray-400">
                 Loading audit logs...
               </TableCell>
             </TableRow>
           ) : table.getRowModel().rows.length ? (
             table.getRowModel().rows.map((row) => (
-              <TableRow key={row.id} className="hover:bg-muted cursor-pointer">
+              <TableRow key={row.id} className="hover:bg-muted/50 cursor-pointer">
                 {row.getVisibleCells().map((cell) => (
-                  <TableCell key={cell.id}>
+                  <TableCell key={cell.id} className="py-3">
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </TableCell>
                 ))}
@@ -80,7 +80,7 @@ export function AuditDataTable({
             ))
           ) : (
             <TableRow>
-              <TableCell colSpan={columns.length} className="text-center py-8 text-gray-400">
+              <TableCell colSpan={columns.length} className="text-center py-10 text-gray-400">
                 No audit logs found
               </TableCell>
             </TableRow>
@@ -89,22 +89,24 @@ export function AuditDataTable({
       </Table>
 
       {/* Pagination */}
-      <div className="flex items-center justify-between px-4 py-3">
-        <p className="text-sm font-semibold text-black">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-slate-50/50 px-4 py-3">
+        <p className="text-xs sm:text-sm font-medium text-slate-600">
           Page {page} of {totalPages}
         </p>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           <Button
+            size="sm"
             onClick={onPrevious}
             disabled={page <= 1 || isFetching}
-            className="bg-maroon text-xs hover:bg-maroon-dark cursor-pointer disabled:bg-gray-200 disabled:text-black"
+            className="bg-maroon text-xs hover:bg-maroon-dark cursor-pointer disabled:bg-gray-200 disabled:text-gray-400"
           >
             Previous
           </Button>
           <Button
+            size="sm"
             onClick={onNext}
             disabled={page >= totalPages || isFetching}
-            className="bg-maroon text-xs hover:bg-maroon-dark cursor-pointer disabled:bg-gray-200 disabled:text-black"
+            className="bg-maroon text-xs hover:bg-maroon-dark cursor-pointer disabled:bg-gray-200 disabled:text-gray-400"
           >
             Next
           </Button>

@@ -27,4 +27,6 @@ client_secret.json
 uploads/*
 
 server/uploads
+employee_import*
+
 

@@ -57,7 +57,7 @@ export default function Audit() {
     setPage((prev) => (prev < totalPages ? prev + 1 : prev));
 
   return (
-    <section className="mb-12">
+    <section className="mb-12 w-full max-w-full overflow-x-hidden">
       <AdminSubHeader
         showBack={true}
         to={homePathForRole(user?.role)}
