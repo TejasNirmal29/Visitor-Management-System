@@ -127,7 +127,7 @@ export default function CreateEnterpriseOfferDialog() {
               minContentWidth={360}
             />
           </div>
-          <PlanFormFields control={control} setValue={setValue} hideSignupVisibility showTierPresets={false} />
+          <PlanFormFields control={control} setValue={setValue} showRazorpayLinkField hideSignupVisibility showTierPresets={false} />
           <div className="flex justify-end gap-2 border-t pt-4">
             <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={isLoading}>Cancel</Button>
             <Button type="submit" className="bg-maroon text-white hover:bg-maroon-dark" disabled={isLoading || !organizationId}>

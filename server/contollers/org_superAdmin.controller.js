@@ -28,6 +28,7 @@ import {
 } from "../services/org_superAdmin.service.js";
 import { request } from "http";
 import fs from "node:fs";
+import { sendMonthlyVisitorReports } from "../services/monthlyVisitorReport.service.js";
 import csv from "csv-parser";
 import { Readable } from "stream";
 import { sendEmail } from "../utils/mailer.js";
@@ -875,6 +876,14 @@ const exportAllAudits = asyncHandler(async (req, res) => {
     res.end(fileBuffer);
 });
 
+const sendMyOrganizationMonthlyVisitorReport = asyncHandler(async (req, res) => {
+    const result = await sendMonthlyVisitorReports({
+        organizationId: req.user.organization_id,
+        force: true,
+    });
+    sendResponse(res, 200, result, "Monthly visitor report sent to organization admin email(s)");
+});
+
 export {
     addEmployee,
     getALLEmployees,
@@ -906,4 +915,5 @@ export {
     getEmpbySearch,
     getAllAudits,
     exportAllAudits,
+    sendMyOrganizationMonthlyVisitorReport,
 };

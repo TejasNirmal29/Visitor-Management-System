@@ -515,6 +515,7 @@ const addPlanService = async (data) => {
     is_public,
     currency_prices,
     connect_to_razorpay,
+    razorpay_plan_id,
   } = data;
 
   if (typeof type !== "string" || !/^[a-z][a-z0-9_-]{1,49}$/.test(type.trim().toLowerCase())) {
@@ -540,20 +541,32 @@ const addPlanService = async (data) => {
   let currencyPlanMappings = [];
 
   if (shouldConnectRazorpay) {
-    const razorpayPlanDetails = {
-      name,
-      type: normalizedType,
-      price,
-      billing_interval: interval,
-      description,
-    };
-    // Private organization offers need their own local catalog row and their
-    // own provider plan ID. Reusing by amount/interval can select another
-    // Enterprise offer's Razorpay plan, violating Plans.razorpay_plan_id's
-    // unique index and rolling back the local offer transaction.
-    razorpayPlan = isPublicPlan
-      ? await createOrReuseRazorpayPlan(razorpayPlanDetails)
-      : await createRazorpayPlan(razorpayPlanDetails);
+    const requestedRazorpayPlanId = typeof razorpay_plan_id === "string" ? razorpay_plan_id.trim() : null;
+    if (requestedRazorpayPlanId) {
+      const linkedPlan = await fetchRazorpayPlan(requestedRazorpayPlanId);
+      const linkedAmount = Number(linkedPlan?.item?.amount);
+      const expectedAmount = Math.round(Number(price) * 100);
+      const expectedPeriod = interval === "year" ? "yearly" : "monthly";
+      if (linkedAmount !== expectedAmount || linkedPlan?.period !== expectedPeriod || Number(linkedPlan?.interval ?? 1) !== 1) {
+        throw new ApiError(400, "The linked Razorpay plan must match this plan’s price and billing interval.");
+      }
+      razorpayPlan = linkedPlan;
+    } else {
+      const razorpayPlanDetails = {
+        name,
+        type: normalizedType,
+        price,
+        billing_interval: interval,
+        description,
+      };
+      // Private organization offers need their own local catalog row and their
+      // own provider plan ID. Reusing by amount/interval can select another
+      // Enterprise offer's Razorpay plan, violating Plans.razorpay_plan_id's
+      // unique index and rolling back the local offer transaction.
+      razorpayPlan = isPublicPlan
+        ? await createOrReuseRazorpayPlan(razorpayPlanDetails)
+        : await createRazorpayPlan(razorpayPlanDetails);
+    }
 
     currencyPlanMappings = await createCurrencyPlans({
       currencyPrices: currency_prices,

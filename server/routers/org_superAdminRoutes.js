@@ -38,7 +38,8 @@ import { getALLEmployees,
     addEmployees,
     getEmpbySearch,
     getAllAudits,
-    exportAllAudits
+    exportAllAudits,
+    sendMyOrganizationMonthlyVisitorReport
  } from "../contollers/org_superAdmin.controller.js";
 
 import { addEmployeeValidator, updateEmployeeValidator, organizationAdminValidators, updateOrganizationAdminValidators, setOrganizationAdminStatusValidators, updateMyOrganizationValidators, updateMyOrganizationPaymentMethodValidators, startOrganizationSubscriptionValidators, verifyOrganizationRenewalValidators, verifyOrganizationSubscriptionStartValidators, startOrganizationPlanUpgradeValidators, verifyOrganizationPlanUpgradePaymentValidators, abortOrganizationPlanUpgradeValidators, reconcileOrganizationPlanUpgradeValidators } from "../validations/superAdminValidations.js";
@@ -126,5 +127,6 @@ router.get('/vehicles/employees/:userId', protect, authorize('admin', 'user'), g
 router.get('/vehicles/visitors', protect, authorize('admin', 'user'), getVisitorVehicles)
 router.post('/vehicles/employees/:userId', protect, authorize('admin'), addEmployeeVehicle)
 router.delete('/vehicles/employees/:vehicleId', protect, authorize('admin'), archiveEmployeeVehicle)
+router.post('/reports/monthly-visitors/send-now', protect, organizationAdminOnly, sendMyOrganizationMonthlyVisitorReport)
 
 export default router;
