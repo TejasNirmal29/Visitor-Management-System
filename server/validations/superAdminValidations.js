@@ -1,5 +1,5 @@
 import { body, param } from "express-validator";
-import { normalizeIndianPhone, personNamePattern } from "../utils/staffValidation.js";
+import { EMAIL_NORMALIZE_OPTIONS, normalizeIndianPhone, personNamePattern } from "../utils/staffValidation.js";
 import { PASSWORD_POLICY_MESSAGE, getPasswordPolicyError } from "../utils/passwordPolicy.js";
 import { SUPPORTED_RAZORPAY_CURRENCIES, toRazorpaySubunits } from "../services/razorpayCurrency.js";
 
@@ -135,7 +135,7 @@ export const addOrganizationValidator = [
     .withMessage("Email is required")
     .isEmail()
     .withMessage("Invalid email address")
-    .normalizeEmail(),
+    .normalizeEmail(EMAIL_NORMALIZE_OPTIONS),
 
   body("slug")
     .trim()
@@ -205,7 +205,7 @@ export const addOrganizationValidator = [
     .withMessage("Email is required")
     .isEmail()
     .withMessage("Invalid email address")
-    .normalizeEmail(),
+    .normalizeEmail(EMAIL_NORMALIZE_OPTIONS),
 
   body("admin_phone")
     .trim()
@@ -253,7 +253,7 @@ export const addOrgAdminValidator = [
     .withMessage("Email is required")
     .isEmail()
     .withMessage("Invalid email address")
-    .normalizeEmail(),
+    .normalizeEmail(EMAIL_NORMALIZE_OPTIONS),
 
   validIndianPhone(),
 
@@ -426,7 +426,7 @@ export const updateOrganizationValidator = [
     .optional()
     .isEmail()
     .withMessage("Invalid email address")
-    .normalizeEmail(),
+    .normalizeEmail(EMAIL_NORMALIZE_OPTIONS),
 
   body("gstin")
     .optional({ nullable: true, checkFalsy: true })
@@ -471,7 +471,7 @@ export const updateOrganizationValidator = [
 
 export const updateMyOrganizationValidators = [
   body("name").trim().isLength({ min: 2, max: 255 }).withMessage("Organization name must be between 2 and 255 characters"),
-  body("email").trim().isEmail().withMessage("Enter a valid organization email").normalizeEmail(),
+  body("email").trim().isEmail().withMessage("Enter a valid organization email").normalizeEmail(EMAIL_NORMALIZE_OPTIONS),
   validIndianPhone(),
   body("address").optional({ checkFalsy: true }).trim().isLength({ max: 1000 }).withMessage("Address is too long"),
   body("city").trim().notEmpty().withMessage("City is required"),
@@ -692,7 +692,7 @@ export const updateOrgAdminValidator = [
     .optional()
     .isEmail()
     .withMessage("Invalid email address")
-    .normalizeEmail(),
+    .normalizeEmail(EMAIL_NORMALIZE_OPTIONS),
 
   body("phone").optional().custom((value, { req }) => {
     try { req.body.phone = normalizeIndianPhone(value); return true; } catch { return false; }

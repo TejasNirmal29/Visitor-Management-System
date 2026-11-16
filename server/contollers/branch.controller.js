@@ -5,7 +5,7 @@ import sendResponse from "../utils/sendResponse.js";
 import sql from "../db/database.js";
 import { auditService } from "../services/audit.service.js";
 import { addEmployeeService } from "../services/org_superAdmin.service.js";
-import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
+import { EMAIL_NORMALIZE_OPTIONS, normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
 import { createUserNotification, notifyBranchAdministrators, notifyOrganizationAdmins } from "../services/inAppNotification.service.js";
 import {
   addGateService,
@@ -69,7 +69,7 @@ export const createBranchManagerValidators = [
   body("last_name").isString().withMessage("Last name is required.").bail().custom((value) => {
     try { normalizePersonName(value, "Last name"); return true; } catch { return false; }
   }).withMessage("Enter a valid last name (2–100 letters; spaces, apostrophes, periods and hyphens are allowed).").customSanitizer((value) => normalizePersonName(value, "Last name")),
-  body("email").isString().withMessage("Email is required.").bail().trim().isLength({ max: 254 }).isEmail().withMessage("Enter a valid email address.").normalizeEmail(),
+  body("email").isString().withMessage("Email is required.").bail().trim().isLength({ max: 254 }).isEmail().withMessage("Enter a valid email address.").normalizeEmail(EMAIL_NORMALIZE_OPTIONS),
   body("phone").isString().withMessage("Phone is required.").bail().custom((value) => {
     try { normalizeIndianPhone(value); return true; } catch { return false; }
   }).withMessage("Enter a valid 10-digit Indian mobile number.").customSanitizer(normalizeIndianPhone),
