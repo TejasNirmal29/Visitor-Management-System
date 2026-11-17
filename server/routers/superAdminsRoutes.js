@@ -23,7 +23,9 @@ import { addOrganization,
     getAllSuperAdmins,
     getSuperAdminById,
     getPlatformOverview,
-    deleteOrgAdmin
+    deleteOrgAdmin,
+    getAllFeedbackSubmissions,
+    updateFeedbackStatus
  } from "../contollers/superAdminController.js";
 import { addOrganizationValidator,
     addOrgAdminValidator,
@@ -35,7 +37,7 @@ import { addOrganizationValidator,
     updateEnterpriseQuoteRequestValidator,
     createEnterpriseOfferValidator,
     updateEnterpriseOfferStatusValidator,
-    
+    updateFeedbackStatusValidator
  } from "../validations/superAdminValidations.js";
 const router = express.Router()
 
@@ -63,5 +65,8 @@ router.put("/enterprise-offers/:id", protect, authorize("super_admin"), editPlan
 router.patch("/enterprise-offers/:id/status", protect, authorize("super_admin"), updateEnterpriseOfferStatusValidator, validate, setEnterpriseOfferStatus)
 
 router.get("/all-super-admins", protect, authorize('super_admin'),getAllSuperAdmins)
+
+router.get("/all-feedback", protect, authorize("super_admin"), getAllFeedbackSubmissions);
+router.patch("/feedback/:id/status", protect, authorize("super_admin"), updateFeedbackStatusValidator, validate, updateFeedbackStatus);
 
 export default router;

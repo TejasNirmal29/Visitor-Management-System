@@ -17,7 +17,7 @@ export const api = createApi({
         'PlatformAdmins',
         'OrgAdmins',
         'Notifications',
-
+        'Feedback',
     ],
     endpoints: () => ({})
 })

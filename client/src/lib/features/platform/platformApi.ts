@@ -3,6 +3,7 @@ import type {
   Plan,
   PlanFeatureKey,
   PlatformAdmin,
+  PlatformFeedback,
   SupportLevel,
 } from "@/data/saasModels";
 import type { CreateOrganizationFormValues, EditOrganizationFormValues, OrgSelfSettingsFormValues } from "@/schema/createOrganizationSchema";
@@ -906,6 +907,31 @@ function parseSuperAdminsPaginatedResponse(
   };
 }
 
+export type GetFeedbackPaginatedQueryParams = {
+  page?: number;
+  limit?: number;
+  search?: string;
+  feedback_type?: string | null;
+  status?: string | null;
+  rating?: number | null;
+  organization_id?: string | null;
+};
+
+export type GetFeedbackPaginatedResponse = {
+  statusCode: number;
+  success: boolean;
+  message: string;
+  data: {
+    feedback: PlatformFeedback[];
+    pagination: OrganizationsPagination;
+  };
+};
+
+export type GetFeedbackPaginatedResult = {
+  feedback: PlatformFeedback[];
+  pagination: OrganizationsPagination;
+};
+
 export const platformApi = api.injectEndpoints({
   endpoints: (builder) => ({
     getPlatformOverview: builder.query<PlatformOverview, void>({
@@ -1328,6 +1354,57 @@ export const platformApi = api.injectEndpoints({
       }),
       invalidatesTags: ["PlatformAdmins", "Organizations"],
     }),
+
+    getFeedbackPaginated: builder.query<
+      GetFeedbackPaginatedResult,
+      GetFeedbackPaginatedQueryParams
+    >({
+      query: (args) => {
+        const params: Record<string, string | number> = {
+          page: Math.max(1, args.page ?? 1),
+          limit: args.limit ?? 10,
+        };
+        if (args.search?.trim()) params.search = args.search.trim();
+        if (args.feedback_type && args.feedback_type !== "all") params.feedback_type = args.feedback_type;
+        if (args.status && args.status !== "all") params.status = args.status;
+        if (args.rating != null && !isNaN(args.rating)) params.rating = args.rating;
+        if (args.organization_id && args.organization_id !== "all") params.organization_id = args.organization_id;
+        return {
+          url: "/api/v1/super-admin/all-feedback",
+          method: "GET",
+          params,
+        };
+      },
+      transformResponse: (response: GetFeedbackPaginatedResponse): GetFeedbackPaginatedResult => {
+        const payload = response?.data;
+        const rows = Array.isArray(payload?.feedback) ? payload.feedback : [];
+        return {
+          feedback: rows,
+          pagination: {
+            page: payload?.pagination?.page ?? 1,
+            limit: payload?.pagination?.limit ?? 10,
+            total: payload?.pagination?.total ?? rows.length,
+            total_pages: Math.max(1, payload?.pagination?.total_pages ?? 1),
+          },
+        };
+      },
+      providesTags: ["Feedback"],
+      extraOptions: {
+        skipToast: true,
+      },
+    }),
+
+    updateFeedbackStatus: builder.mutation<
+      { id: string; status: string },
+      { id: string; status: "new" | "in_review" | "resolved" }
+    >({
+      query: ({ id, status }) => ({
+        url: `/api/v1/super-admin/feedback/${id}/status`,
+        method: "PATCH",
+        body: { status },
+      }),
+      invalidatesTags: ["Feedback"],
+    }),
   }),
 });
 
@@ -1367,5 +1444,7 @@ export const {
   useGetSuperAdminByIdQuery,
   useUpdateAdminMutation,
   useAddOrgAdminMutation,
-  useDeleteOrgAdminMutation
+  useDeleteOrgAdminMutation,
+  useGetFeedbackPaginatedQuery,
+  useUpdateFeedbackStatusMutation,
 } = platformApi;

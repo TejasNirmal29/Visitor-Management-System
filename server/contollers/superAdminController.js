@@ -25,7 +25,9 @@ import { addOrganizationService,
     listEnterpriseOffersService,
     getEnterpriseOfferByIdService,
     setEnterpriseOfferStatusService,
-    editEnterpriseOfferPlanService
+    editEnterpriseOfferPlanService,
+    getAllFeedbackSubmissionsService,
+    updateFeedbackStatusService
  } from "../services/superAdmin.service.js";
 import { log } from "console";
 import { disconnectUserSockets } from "../sockets/sessionRegistry.js";
@@ -494,6 +496,38 @@ const getSuperAdminById = asyncHandler(async (req, res) => {
   sendResponse(res, 200, admin, "Super admin loaded");
 });
 
+const getAllFeedbackSubmissions = asyncHandler(async (req, res) => {
+  const {
+    page = 1,
+    limit = 10,
+    search = "",
+    feedback_type,
+    rating,
+    status,
+    organization_id,
+  } = req.query;
+
+  const data = await getAllFeedbackSubmissionsService({
+    page: Number(page) || 1,
+    limit: Number(limit) || 10,
+    search: search ? String(search).trim() : "",
+    feedback_type: feedback_type || null,
+    rating: rating || null,
+    status: status || null,
+    organization_id: organization_id || null,
+  });
+
+  sendResponse(res, 200, data, "All feedback submissions");
+});
+
+const updateFeedbackStatus = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+
+  const updated = await updateFeedbackStatusService(id, status);
+  sendResponse(res, 200, updated, "Feedback status updated");
+});
+
 export{
     addOrganization,
     addOrgAdmin,
@@ -516,5 +550,7 @@ export{
     getAllSuperAdmins,
     getSuperAdminById,
     getPlatformOverview,
-    deleteOrgAdmin
+    deleteOrgAdmin,
+    getAllFeedbackSubmissions,
+    updateFeedbackStatus
 }

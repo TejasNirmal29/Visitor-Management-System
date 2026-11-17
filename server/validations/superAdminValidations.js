@@ -713,3 +713,10 @@ export const updateOrgAdminValidator = [
     .isBoolean()
     .withMessage("is_active must be a boolean"),
 ];
+
+export const updateFeedbackStatusValidator = [
+  param("id").isUUID().withMessage("Invalid feedback id"),
+  body("status")
+    .isIn(["new", "in_review", "resolved"])
+    .withMessage("Status must be one of: new, in_review, resolved"),
+];

@@ -49,6 +49,7 @@ const OverviewPage = lazy(() => import("@/pages/platform/OverviewPage"));
 const AdminsPage = lazy(() => import("@/pages/platform/AdminsPage"));
 const CreateAdminPage = lazy(() => import("@/pages/platform/CreateAdminPage"));
 const EditAdminPage = lazy(() => import("@/pages/platform/EditAdminPage"));
+const FeedbackPage = lazy(() => import("@/pages/platform/FeedbackPage"));
 const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
 const NotFoundPage = lazy(() => import("@/pages/NotFoundPage"));
 const RouteErrorPage = lazy(() => import("@/pages/RouteErrorPage"));
@@ -114,6 +115,7 @@ const router = createBrowserRouter([
           { path: "admins", element: <AdminsPage /> },
           { path: "admins/new", element: <CreateAdminPage /> },
           { path: "admins/:id/edit", element: <EditAdminPage /> },
+          { path: "feedback", element: <FeedbackPage /> },
           { path: "overview", element: <OverviewPage /> },
           { path: "settings", element: <Settings /> },
           { path: "change-password", element: <ChangePassword /> },
