@@ -1,4 +1,7 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
+import { useSelector } from "react-redux";
+import { selectUser } from "@/lib/features/auth/authSlice";
 import {
   Bug,
   Check,
@@ -26,6 +29,8 @@ const feedbackTypes = [
 ] as const;
 
 export default function FeedbackReviewsPage() {
+  const user = useSelector(selectUser);
+  const helpPath = user?.role === "user" ? "/user/help" : "/org/help";
   const [feedbackType, setFeedbackType] = useState<FeedbackType>("idea");
   const [rating, setRating] = useState(0);
   const [subject, setSubject] = useState("");
@@ -193,16 +198,38 @@ export default function FeedbackReviewsPage() {
 
           <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex items-start gap-3">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-maroon/10 text-maroon">
                 <CircleHelp className="size-4" aria-hidden="true" />
               </div>
-              <div>
+              <div className="flex-1">
                 <h2 className="text-sm font-semibold text-slate-900">Need help right now?</h2>
-                <p className="mt-1 text-sm leading-5 text-slate-600">For account or access questions, visit Help &amp; support.</p>
-                <button type="button" className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-maroon hover:underline">
-                  Explore help options
-                  <ChevronRight className="size-4" aria-hidden="true" />
-                </button>
+                <p className="mt-1 text-sm leading-5 text-slate-600">
+                  For account, access, or visitor management questions, explore our help guides or speak with an expert.
+                </p>
+                <div className="mt-3.5 flex flex-col gap-2">
+                  <Link
+                    to={helpPath}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-maroon hover:underline"
+                  >
+                    <span>Explore Help &amp; Guidelines</span>
+                    <ChevronRight className="size-4" aria-hidden="true" />
+                  </Link>
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
+                    <Link
+                      to="?section=faq"
+                      className="text-slate-600 hover:text-maroon hover:underline font-medium"
+                    >
+                      FAQs
+                    </Link>
+                    <span className="text-slate-300">•</span>
+                    <Link
+                      to="?section=expert"
+                      className="text-slate-600 hover:text-maroon hover:underline font-medium"
+                    >
+                      Talk to an Expert
+                    </Link>
+                  </div>
+                </div>
               </div>
             </div>
           </section>

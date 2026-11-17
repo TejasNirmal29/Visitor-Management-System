@@ -120,6 +120,27 @@ export type PlatformAdmin = {
   role: "super_admin" | "admin";
 };
 
+export type FeedbackType = "idea" | "issue" | "general";
+export type FeedbackStatus = "new" | "in_review" | "resolved";
+
+export type PlatformFeedback = {
+  id: string;
+  feedback_type: FeedbackType;
+  rating: number | null;
+  subject: string;
+  details: string;
+  status: FeedbackStatus;
+  created_at: string;
+  user_id: string | null;
+  user_first_name: string | null;
+  user_last_name: string | null;
+  user_email: string | null;
+  user_phone: string | null;
+  organization_id: string | null;
+  organization_name: string | null;
+  organization_slug: string | null;
+};
+
 export function getEffectiveLimits(org: Organization, plan?: Plan) {
   if (org.limits) return org.limits;
   if (plan) {

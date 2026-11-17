@@ -4,6 +4,7 @@ import {
   CarFront,
   ChartNoAxesCombined,
   Layers,
+  MessageSquareText,
   Search,
   UserRound,
   UsersRound,
@@ -31,6 +32,13 @@ export const PLATFORM_SUPER_ADMIN_TASKS = [
     icon: UsersRound,
     bg: "bg-rose-700 shadow-lg shadow-rose-700/40",
     path: "/admin/admins",
+  },
+  {
+    key: "feedback",
+    label: "Feedback & Reviews",
+    icon: MessageSquareText,
+    bg: "bg-emerald-700 shadow-lg shadow-emerald-700/40",
+    path: "/admin/feedback",
   },
   // {
   //   key: "overview",

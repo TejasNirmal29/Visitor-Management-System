@@ -1974,6 +1974,121 @@ export const getPlatformOverviewService = async () => {
   return { ...summary, near_limit_organizations: nearLimitOrganizations };
 };
 
+const getAllFeedbackSubmissionsService = async ({
+  page = 1,
+  limit = 10,
+  search = "",
+  feedback_type,
+  rating,
+  status,
+  organization_id,
+}) => {
+  const safePage = Math.max(1, Number(page) || 1);
+  const safeLimit = Math.max(1, Math.min(100, Number(limit) || 10));
+  const offset = (safePage - 1) * safeLimit;
+  const trimmedSearch = String(search ?? "").trim();
+  const validTypes = ["idea", "issue", "general"];
+  const filterType = validTypes.includes(feedback_type) ? feedback_type : null;
+  const parsedRating =
+    Number.isInteger(Number(rating)) && Number(rating) >= 1 && Number(rating) <= 5
+      ? Number(rating)
+      : null;
+  const validStatuses = ["new", "in_review", "resolved"];
+  const filterStatus = validStatuses.includes(status) ? status : null;
+  const filterOrgId = organization_id ? String(organization_id).trim() : null;
+
+  const feedback = await sql`
+    SELECT
+      f.id,
+      f.feedback_type,
+      f.rating,
+      f.subject,
+      f.details,
+      f.status,
+      f.created_at,
+      f.user_id,
+      u.first_name AS user_first_name,
+      u.last_name AS user_last_name,
+      u.email AS user_email,
+      u.phone AS user_phone,
+      f.organization_id,
+      o.name AS organization_name,
+      o.slug AS organization_slug
+    FROM "FeedbackSubmissions" f
+    LEFT JOIN "Users" u ON u.id = f.user_id
+    LEFT JOIN "Organizations" o ON o.id = f.organization_id
+    WHERE
+      (
+        ${trimmedSearch} = ''
+        OR f.subject ILIKE ${`%${trimmedSearch}%`}
+        OR f.details ILIKE ${`%${trimmedSearch}%`}
+        OR u.first_name ILIKE ${`%${trimmedSearch}%`}
+        OR u.last_name ILIKE ${`%${trimmedSearch}%`}
+        OR u.email ILIKE ${`%${trimmedSearch}%`}
+        OR u.phone::text ILIKE ${`%${trimmedSearch}%`}
+        OR o.name ILIKE ${`%${trimmedSearch}%`}
+      )
+      AND (${filterType}::TEXT IS NULL OR f.feedback_type = ${filterType})
+      AND (${parsedRating}::SMALLINT IS NULL OR f.rating = ${parsedRating})
+      AND (${filterStatus}::TEXT IS NULL OR f.status = ${filterStatus})
+      AND (${filterOrgId}::UUID IS NULL OR f.organization_id = ${filterOrgId}::UUID)
+    ORDER BY f.created_at DESC
+    LIMIT ${safeLimit}
+    OFFSET ${offset};
+  `;
+
+  const [{ total }] = await sql`
+    SELECT COUNT(*)::INT AS total
+    FROM "FeedbackSubmissions" f
+    LEFT JOIN "Users" u ON u.id = f.user_id
+    LEFT JOIN "Organizations" o ON o.id = f.organization_id
+    WHERE
+      (
+        ${trimmedSearch} = ''
+        OR f.subject ILIKE ${`%${trimmedSearch}%`}
+        OR f.details ILIKE ${`%${trimmedSearch}%`}
+        OR u.first_name ILIKE ${`%${trimmedSearch}%`}
+        OR u.last_name ILIKE ${`%${trimmedSearch}%`}
+        OR u.email ILIKE ${`%${trimmedSearch}%`}
+        OR u.phone::text ILIKE ${`%${trimmedSearch}%`}
+        OR o.name ILIKE ${`%${trimmedSearch}%`}
+      )
+      AND (${filterType}::TEXT IS NULL OR f.feedback_type = ${filterType})
+      AND (${parsedRating}::SMALLINT IS NULL OR f.rating = ${parsedRating})
+      AND (${filterStatus}::TEXT IS NULL OR f.status = ${filterStatus})
+      AND (${filterOrgId}::UUID IS NULL OR f.organization_id = ${filterOrgId}::UUID);
+  `;
+
+  return {
+    feedback,
+    pagination: {
+      page: safePage,
+      limit: safeLimit,
+      total,
+      total_pages: Math.max(1, Math.ceil(total / safeLimit)),
+    },
+  };
+};
+
+const updateFeedbackStatusService = async (id, status) => {
+  const validStatuses = ["new", "in_review", "resolved"];
+  if (!validStatuses.includes(status)) {
+    throw new ApiError(400, "Invalid status. Allowed: new, in_review, resolved");
+  }
+
+  const [updated] = await sql`
+    UPDATE "FeedbackSubmissions"
+    SET status = ${status}
+    WHERE id = ${id}::UUID
+    RETURNING id, status, feedback_type, subject, created_at;
+  `;
+
+  if (!updated) {
+    throw new ApiError(404, "Feedback submission not found");
+  }
+
+  return updated;
+};
 
 export{
   addOrganizationService,
@@ -1993,6 +2108,8 @@ export{
   getAllOrgAdminService,
   getAllOrganizationsService,
   getOrganizationsService,
-  deleteOrgAdminService
+  deleteOrgAdminService,
+  getAllFeedbackSubmissionsService,
+  updateFeedbackStatusService
 
 }
