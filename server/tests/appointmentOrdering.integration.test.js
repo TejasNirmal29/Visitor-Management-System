@@ -94,5 +94,5 @@ test("past appointments sort newest first consistently across server pages", asy
   assert.deepEqual(page1.data.map((row) => row.appointment_id), appointmentIds.slice(0, 2).reverse());
   assert.deepEqual(page2.data.map((row) => row.appointment_id), appointmentIds.slice(2));
   assert.equal(page1.pagination.total, 4);
-  assert.ok(page1.data.every((row) => row.is_laptop === false && row.is_vehicle === false && row.laptop_make === null && row.vehicle_no === null));
+  assert.ok(page1.data.every((row) => row.is_laptop === true && row.is_vehicle === true && row.laptop_make === "Prior visit laptop" && row.vehicle_no === "PRIOR-PLATE"));
 });
