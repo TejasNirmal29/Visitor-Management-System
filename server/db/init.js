@@ -81,6 +81,8 @@ const feedbackSubmissionsMigrationFilePath = path.resolve("db/migrations/038_fee
 const basicAnnualNoTrialMigrationFilePath = path.resolve("db/migrations/039_basic_annual_no_trial.sql");
 const restoreBasicTrialAccessAfterCancelledUpgradeMigrationFilePath = path.resolve("db/migrations/040_restore_basic_trial_access_after_cancelled_upgrade.sql");
 const enterpriseOffersMigrationFilePath = path.resolve("db/migrations/041_enterprise_offers.sql");
+const checkinFormConfigMigrationFilePath = path.resolve("db/migrations/042_checkin_form_config_and_documents.sql");
+const employeeAssetsMigrationFilePath = path.resolve("db/migrations/043_employee_assets.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -123,6 +125,8 @@ const feedbackSubmissionsMigrationSql = fs.readFileSync(feedbackSubmissionsMigra
 const basicAnnualNoTrialMigrationSql = fs.readFileSync(basicAnnualNoTrialMigrationFilePath, "utf8");
 const restoreBasicTrialAccessAfterCancelledUpgradeMigrationSql = fs.readFileSync(restoreBasicTrialAccessAfterCancelledUpgradeMigrationFilePath, "utf8");
 const enterpriseOffersMigrationSql = fs.readFileSync(enterpriseOffersMigrationFilePath, "utf8");
+const checkinFormConfigMigrationSql = fs.readFileSync(checkinFormConfigMigrationFilePath, "utf8");
+const employeeAssetsMigrationSql = fs.readFileSync(employeeAssetsMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -212,6 +216,8 @@ const run = async () => {
     await client.query(basicAnnualNoTrialMigrationSql);
     await client.query(restoreBasicTrialAccessAfterCancelledUpgradeMigrationSql);
     await client.query(enterpriseOffersMigrationSql);
+    await client.query(checkinFormConfigMigrationSql);
+    await client.query(employeeAssetsMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

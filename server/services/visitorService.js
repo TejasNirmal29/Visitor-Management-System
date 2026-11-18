@@ -283,6 +283,16 @@ const updateStorageUsedSize = async (file_size, organizationId, db = sql) => {
   if (!organization) throw new ApiError(400, "Storage limit exceeded");
 }
 
+const formatDocTypeName = (type) => {
+  switch (String(type || "").toLowerCase()) {
+    case "aadhaar": return "Aadhaar Card";
+    case "pan": return "PAN Card";
+    case "passport": return "Passport";
+    case "driving_license": return "Driving License";
+    default: return "Government ID";
+  }
+};
+
 const checkInService = async (
   {
     first_name,
@@ -310,6 +320,9 @@ const checkInService = async (
     branch_id = null,
     gate_id = null,
     purpose = null,
+    id_document_type = null,
+    id_document_number = null,
+    id_document_url = null,
     loggedin_user,
   },
   file,
@@ -320,8 +333,8 @@ const checkInService = async (
   }
   const loggedInUserId = loggedin_user?.id ?? null;
   const checkin_by = loggedin_user ?? { first_name, last_name, email, phone };
-  is_laptop = is_laptop === "true";
-  is_vehicle = is_vehicle === "true";
+  is_laptop = is_laptop === true || is_laptop === "true" || Boolean(serial_no && String(serial_no).trim());
+  is_vehicle = is_vehicle === true || is_vehicle === "true" || Boolean(vehicle_no && String(vehicle_no).trim());
   first_name = normalizePersonName(first_name, "First name");
   last_name = normalizePersonName(last_name, "Last name");
   const normalizedVisitorPhone = String(phone ?? "").trim().replace(/[\s().-]/g, "");
@@ -336,6 +349,25 @@ const checkInService = async (
 
   if (file) {
     photo_url = `/uploads/visitor_photos/${path.basename(file.path)}`;
+  }
+
+  const validDocTypes = ["passport", "aadhaar", "pan", "driving_license"];
+  const normalizedDocType = id_document_type ? String(id_document_type).trim().toLowerCase() : null;
+  const normalizedDocNumber = id_document_number ? String(id_document_number).trim() : null;
+
+  if (normalizedDocType && !validDocTypes.includes(normalizedDocType)) {
+    throw new ApiError(400, "Invalid ID document type selected. Choose Passport, Aadhaar, PAN, or Driving License.");
+  }
+
+  const checkinConfig = org_plan.checkin_form_config || {};
+  if (checkinConfig.require_id_document) {
+    if (!normalizedDocType || !normalizedDocNumber) {
+      throw new ApiError(400, "Government ID document type and number are required by organization policy");
+    }
+  }
+
+  if (normalizedDocType && !normalizedDocNumber) {
+    throw new ApiError(400, "Enter the document number for the selected ID proof");
   }
 
 
@@ -473,6 +505,18 @@ const checkInService = async (
       throw new ApiError(409, "Verify the visitor’s current email before updating this profile.");
     }
 
+    const effectiveDocUrl = id_document_url || (visitorexist?.id_document_url && normalizedDocType === visitorexist.id_document_type ? visitorexist.id_document_url : null);
+
+    if (visitorexist?.id_document_type && normalizedDocType && visitorexist.id_document_type === normalizedDocType) {
+      if (visitorexist.id_document_number && normalizedDocNumber && visitorexist.id_document_number !== normalizedDocNumber) {
+        throw new ApiError(400, `A different ${formatDocTypeName(normalizedDocType)} number is already registered for this visitor profile. If carrying an alternate ID today, select a different document type.`);
+      }
+    }
+
+    if (checkinConfig.require_id_document && !effectiveDocUrl) {
+      throw new ApiError(400, "Government ID document photo or file upload is required by organization policy");
+    }
+
     if (!visitorexist) {
       await tx`
         SELECT id FROM "Organizations"
@@ -499,11 +543,13 @@ const checkInService = async (
       INSERT INTO "Visitors" (
         first_name, last_name, email, phone, organization_id,
         "is_laptop", "laptop_make", "laptop_model", "laptop_serial_no",
-        "is_vehicle", "vehicle_no", "position", "company", "photo"
+        "is_vehicle", "vehicle_no", "position", "company", "photo",
+        "id_document_type", "id_document_number", "id_document_url"
       ) VALUES (
         ${first_name}, ${last_name}, ${normalizedEmail}, ${normalizedVisitorPhone}, ${org_plan.organization_id},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
-        ${is_vehicle}, ${vehicle_no}, ${position}, ${company}, ${photo_url}
+        ${is_vehicle}, ${vehicle_no}, ${position}, ${company}, ${photo_url},
+        ${normalizedDocType}, ${normalizedDocNumber}, ${effectiveDocUrl || null}
       )
       RETURNING *
       `;
@@ -514,7 +560,10 @@ const checkInService = async (
       const [updatedProfile] = await tx`
         UPDATE "Visitors"
         SET first_name = ${first_name}, last_name = ${last_name}, phone = ${normalizedVisitorPhone},
-            "position" = ${position}, "company" = ${company}
+            "position" = ${position}, "company" = ${company},
+            id_document_type = COALESCE(${normalizedDocType}, id_document_type),
+            id_document_number = COALESCE(${normalizedDocNumber}, id_document_number),
+            id_document_url = COALESCE(${effectiveDocUrl || null}, id_document_url)
         WHERE id = ${visitor.id}
           AND organization_id = ${org_plan.organization_id}
           AND LOWER(email) = ${normalizedEmail}
@@ -554,7 +603,8 @@ const checkInService = async (
         "is_vehicle", "vehicle_no", "visitor_company", "visitor_position",
         "visitor_img", "purpose", "schedule_by", "organization_id",
         "other_person_name", "other_department", "other_person_phone", "other_person_email",
-        "branch_id", "gate_id"
+        "branch_id", "gate_id",
+        "id_document_type", "id_document_number", "id_document_url"
       ) VALUES (
         ${employee.employee_id}, ${visitor.id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
@@ -562,7 +612,8 @@ const checkInService = async (
         ${photo_url}, ${purpose}, ${loggedInUserId}, ${org_plan.organization_id},
         ${isOtherPerson ? normalizedOtherPersonName : isUserOnlyHost ? `${employee.first_name} ${employee.last_name}`.trim() : null}, ${null},
         ${isOtherPerson ? normalizedOtherPersonPhone : isUserOnlyHost ? String(employee.phone ?? "") : null}, ${isOtherPerson ? (other_person_email?.trim() || null) : isUserOnlyHost ? employee.email : null},
-        ${branch.id}, ${gate_id || null}
+        ${branch.id}, ${gate_id || null},
+        ${normalizedDocType}, ${normalizedDocNumber}, ${effectiveDocUrl || null}
       )
       RETURNING *
     `;
@@ -634,7 +685,7 @@ const canAccessVisitorPhotoService = async (photoUrl, organizationOrUser) => {
   const [result] = await sql`
     SELECT EXISTS (
       SELECT 1 FROM "Appointments" a
-      WHERE a.organization_id = ${organizationId} AND a.visitor_img = ${photoUrl}
+      WHERE a.organization_id = ${organizationId} AND (a.visitor_img = ${photoUrl} OR a.id_document_url = ${photoUrl})
         AND (
           ${!loginUser || loginUser.role === "admin" || !loginUser.id}
           OR EXISTS (
@@ -646,7 +697,7 @@ const canAccessVisitorPhotoService = async (photoUrl, organizationOrUser) => {
         )
     ) OR EXISTS (
       SELECT 1 FROM "Visitors" v
-      WHERE v.organization_id = ${organizationId} AND v.photo = ${photoUrl}
+      WHERE v.organization_id = ${organizationId} AND (v.photo = ${photoUrl} OR v.id_document_url = ${photoUrl})
         AND (
           ${!loginUser || loginUser.role === "admin" || !loginUser.id}
           OR EXISTS (

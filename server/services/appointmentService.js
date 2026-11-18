@@ -277,6 +277,9 @@ export const getAppointmentsService = async ({
       a.is_rejected,
       a.pass_id,
       COALESCE(a.visitor_img, v.photo) AS visitor_img,
+      COALESCE(a.id_document_type, v.id_document_type) AS id_document_type,
+      COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
+      COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
       o.name AS organization_name,
       b.name AS branch_name,
       g.name AS gate_name,
@@ -300,12 +303,15 @@ export const getAppointmentsService = async ({
       v.id AS visitor_id,
       COALESCE(a.visitor_position, v.position) AS visitor_position,
       COALESCE(a.visitor_company, v.company) AS company,
-      a.is_laptop,
-      a.make AS laptop_make,
-      a.model AS laptop_model,
-      a.serial_no AS laptop_serial_no,
-      a.is_vehicle,
-      a.vehicle_no,
+      (COALESCE(a.is_laptop, false) OR COALESCE(v.is_laptop, false) OR NULLIF(BTRIM(COALESCE(a.serial_no, v.laptop_serial_no)), '') IS NOT NULL) AS is_laptop,
+      COALESCE(NULLIF(BTRIM(a.make), ''), NULLIF(BTRIM(v.laptop_make), '')) AS laptop_make,
+      COALESCE(NULLIF(BTRIM(a.model), ''), NULLIF(BTRIM(v.laptop_model), '')) AS laptop_model,
+      COALESCE(NULLIF(BTRIM(a.serial_no), ''), NULLIF(BTRIM(v.laptop_serial_no), '')) AS laptop_serial_no,
+      (COALESCE(a.is_vehicle, false) OR COALESCE(v.is_vehicle, false) OR NULLIF(BTRIM(COALESCE(a.vehicle_no, v.vehicle_no)), '') IS NOT NULL) AS is_vehicle,
+      COALESCE(NULLIF(BTRIM(a.vehicle_no), ''), NULLIF(BTRIM(v.vehicle_no), '')) AS vehicle_no,
+      COALESCE(a.id_document_type, v.id_document_type) AS id_document_type,
+      COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
+      COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
 
       -- Visitor User
       COALESCE(v.first_name, vu.first_name) AS visitor_first_name,
@@ -370,6 +376,9 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
       a.is_rejected,
       a.pass_id,
       COALESCE(a.visitor_img, v.photo) AS visitor_img,
+      COALESCE(a.id_document_type, v.id_document_type) AS id_document_type,
+      COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
+      COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
       o.name AS organization_name,
       b.name AS branch_name,
       g.name AS gate_name,
@@ -387,12 +396,15 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
       v.id AS visitor_id,
       COALESCE(a.visitor_position, v.position) AS visitor_position,
       COALESCE(a.visitor_company, v.company) AS company,
-      a.is_laptop,
-      a.make AS laptop_make,
-      a.model AS laptop_model,
-      a.serial_no AS laptop_serial_no,
-      a.is_vehicle,
-      a.vehicle_no,
+      (COALESCE(a.is_laptop, false) OR COALESCE(v.is_laptop, false) OR NULLIF(BTRIM(COALESCE(a.serial_no, v.laptop_serial_no)), '') IS NOT NULL) AS is_laptop,
+      COALESCE(NULLIF(BTRIM(a.make), ''), NULLIF(BTRIM(v.laptop_make), '')) AS laptop_make,
+      COALESCE(NULLIF(BTRIM(a.model), ''), NULLIF(BTRIM(v.laptop_model), '')) AS laptop_model,
+      COALESCE(NULLIF(BTRIM(a.serial_no), ''), NULLIF(BTRIM(v.laptop_serial_no), '')) AS laptop_serial_no,
+      (COALESCE(a.is_vehicle, false) OR COALESCE(v.is_vehicle, false) OR NULLIF(BTRIM(COALESCE(a.vehicle_no, v.vehicle_no)), '') IS NOT NULL) AS is_vehicle,
+      COALESCE(NULLIF(BTRIM(a.vehicle_no), ''), NULLIF(BTRIM(v.vehicle_no), '')) AS vehicle_no,
+      COALESCE(a.id_document_type, v.id_document_type) AS id_document_type,
+      COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
+      COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
       COALESCE(v.first_name, vu.first_name) AS visitor_first_name,
       COALESCE(v.last_name, vu.last_name) AS visitor_last_name,
       COALESCE(v.email, vu.email) AS visitor_email,
@@ -418,7 +430,7 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
           (${loginUser.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${loginUser.branch_id ?? null}::uuid)
           AND EXISTS (
           SELECT 1 FROM "BranchMemberships" bm
-          WHERE bm.user_id = ${loginUser.id}
+          WHERE bm.user_id = ${loginUser.id ?? null}::uuid
             AND bm.organization_id = a.organization_id
             AND bm.branch_id = a.branch_id
           )
@@ -441,7 +453,8 @@ const checkSlugService = async (slug) => {
       id,
       name,
       slug,
-      is_active
+      is_active,
+      checkin_form_config
     FROM "Organizations"
     WHERE LOWER(slug) = ${trimmed}
       AND is_active = true

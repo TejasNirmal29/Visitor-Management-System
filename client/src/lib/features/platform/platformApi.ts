@@ -202,11 +202,22 @@ export type ApiOrganizationUsageBucket = {
   percentage: number;
 };
 
+export type CheckInFormConfig = {
+  require_id_document: boolean;
+  require_visitor_photo: boolean;
+  require_company: boolean;
+  require_laptop: boolean;
+  require_vehicle: boolean;
+  require_email: boolean;
+  require_phone: boolean;
+};
+
 /** Full org detail from GET /get-org/:id */
 export type ApiOrganization = {
   id: string;
   name: string;
   slug: string;
+  checkin_form_config?: CheckInFormConfig | null;
   phone: string;
   email: string;
   gstin?: string | null;
@@ -1110,6 +1121,15 @@ export const platformApi = api.injectEndpoints({
       extraOptions: { skipToast: true },
     }),
 
+    updateMyOrganizationCheckInConfig: builder.mutation<UpdateOrganizationResponse, Partial<CheckInFormConfig>>({
+      query: (body) => ({ url: "/api/v1/admin/my-organization/checkin-config", method: "PATCH", body }),
+      invalidatesTags: (result) => [
+        "Organizations",
+        ...(result?.data?.id ? [{ type: "Organizations" as const, id: result.data.id }] : []),
+      ],
+      extraOptions: { skipToast: true },
+    }),
+
     cancelMyOrganizationSubscription: builder.mutation<
       { status: string; cancel_at_cycle_end: boolean; current_end?: number | null; already_scheduled?: boolean },
       void
@@ -1428,6 +1448,7 @@ export const {
   useGetMyOrganizationBillingQuery,
   useUpdateOrganizationMutation,
   useUpdateMyOrganizationMutation,
+  useUpdateMyOrganizationCheckInConfigMutation,
   useCancelMyOrganizationSubscriptionMutation,
   useCancelMyOrganizationScheduledPlanChangeMutation,
   useStartMyOrganizationSubscriptionMutation,

@@ -12,8 +12,8 @@ import {
   GitBranch,
   CircleHelp,
   Video,
-  Headset
-
+  Headset,
+  ShieldAlert,
 } from "lucide-react";
 import { useEffect, useMemo, useState, lazy, Suspense } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";
@@ -22,6 +22,7 @@ const Profile = lazy(() => import("./Profile"));
 const ChangePassword = lazy(() => import("./ChangePassword"));
 const GoogleCalendarSettings = lazy(() => import("./GoogleCalendarSettings"));
 const OrganizationSettings = lazy(() => import("./OrganizationSettings"));
+const CheckInRulesPage = lazy(() => import("./CheckInRulesPage"));
 const BranchManagement = lazy(() => import("./BranchManagement"));
 const AuthenticatorSettings = lazy(() => import("./AuthenticatorSettings"));
 const DeviceSessionsSettings = lazy(() => import("./DeviceSessionsSettings"));
@@ -38,6 +39,7 @@ import { selectUser } from "@/lib/features/auth/authSlice";
 type SectionKey =
   | "profile"
   | "organization"
+  | "checkin"
   | "branches"
   | "password"
   | "calendar"
@@ -82,6 +84,7 @@ export default function Settings() {
             ]
           : [
               { key: "organization" as const, label: "Organization", icon: Building2 },
+              { key: "checkin" as const, label: "Check-in rules", icon: ShieldAlert },
               { key: "branches" as const, label: "Branches & gates", icon: GitBranch },
               { key: "billing" as const, label: "Billing", icon: CreditCard },
               { key: "usage" as const, label: "Usage", icon: ReceiptText },
@@ -153,6 +156,7 @@ export default function Settings() {
 
   const SECTION_MAP: Record<SectionKey, React.ReactNode> = {
     organization: <OrganizationSettings />,
+    checkin: <CheckInRulesPage />,
     branches: <BranchManagement />,
     profile: <Profile />,
     password: <ChangePassword />,

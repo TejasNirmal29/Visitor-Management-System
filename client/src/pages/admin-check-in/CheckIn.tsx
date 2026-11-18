@@ -795,7 +795,12 @@ import AdminSubHeader from "@/components/AdminSubHeader";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 const FaceCapture = lazy(() => import("@/components/visitor/FaceCapture"))
 import CheckInForm from "@/components/appointment/CheckInForm";
-import { useVisitorCheckInMutation, useVisitorSendOtpMutation, useVisitorVerifyOtpMutation } from "@/lib/features/visitor-check-in/visitorApi";
+import {
+    useVisitorCheckInMutation,
+    useVisitorSendOtpMutation,
+    useVisitorVerifyOtpMutation,
+    type ExistingVisitorProfile,
+} from "@/lib/features/visitor-check-in/visitorApi";
 // import z from "zod";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -811,6 +816,7 @@ import type { WalkinFormValues } from "@/schema/visitorSchema";
 import { homePathForRole } from "@/contants";
 import { notify as toast } from "@/lib/utils/toasts";
 import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
+import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
 
 // type AppointmentFormValues = z.infer<
 //     typeof visitorSchema
@@ -824,6 +830,10 @@ import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi
 
 export default function CheckIn() {
     const user = useSelector(selectUser);
+    const { data: myOrg } = useGetMyOrganizationQuery(undefined, {
+        skip: !user?.organization_id,
+    });
+    const checkinConfig = myOrg?.checkin_form_config;
     
     const canPreschedule = useMemo(() => {
         if (!user || !["admin", "user", "receptionist"].includes(user.role)) {
@@ -840,6 +850,10 @@ export default function CheckIn() {
     // Walk-in states ONLY
     const [capturedImage, setCapturedImage] = useState<string | null>(null);
     const [capturedFile, setCapturedFile] = useState<File | null>(null);
+    const [docFile, setDocFile] = useState<File | null>(null);
+    const [docPreview, setDocPreview] = useState<string | null>(null);
+    const [savedProfile, setSavedProfile] = useState<ExistingVisitorProfile | null>(null);
+    const docInputRef = useRef<HTMLInputElement>(null);
     const [walkinStep, setWalkinStep] = useState<"camera" | "form">(
         import.meta.env.MODE === "e2e" ? "form" : "camera",
     );
@@ -918,6 +932,8 @@ export default function CheckIn() {
             serial_no: "",
             is_vehicle: false,
             vehicle_no: "",
+            id_document_type: "none",
+            id_document_number: "",
             employee_id: "",
             other_person_name: "",
             other_person_phone: "",
@@ -928,6 +944,39 @@ export default function CheckIn() {
 
     const hasLaptop = useWatch({ control, name: "is_laptop" }) ?? false;
     const hasVehicle = useWatch({ control, name: "is_vehicle" }) ?? false;
+
+    useEffect(() => {
+        if (checkinConfig?.require_id_document) {
+            setValue("id_document_type", "aadhaar");
+        }
+        if (checkinConfig?.require_laptop) {
+            setValue("is_laptop", true);
+        }
+        if (checkinConfig?.require_vehicle) {
+            setValue("is_vehicle", true);
+        }
+    }, [checkinConfig, setValue]);
+
+    const handleDocFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (file.size > 5 * 1024 * 1024) {
+            toast.error("Document file size must be less than 5 MB");
+            return;
+        }
+        setDocFile(file);
+        if (file.type.startsWith("image/")) {
+            setDocPreview(URL.createObjectURL(file));
+        } else {
+            setDocPreview(null);
+        }
+    };
+
+    const handleRemoveDocFile = () => {
+        setDocFile(null);
+        setDocPreview(null);
+        if (docInputRef.current) docInputRef.current.value = "";
+    };
 
     const resetForm = () => {
         reset({
@@ -944,6 +993,8 @@ export default function CheckIn() {
             serial_no: "",
             is_vehicle: false,
             vehicle_no: "",
+            id_document_type: "none",
+            id_document_number: "",
             employee_id: "",
             other_person_name: "",
             other_person_phone: "",
@@ -952,6 +1003,10 @@ export default function CheckIn() {
 
         setCapturedImage(null);
         setCapturedFile(null);
+        setDocFile(null);
+        setDocPreview(null);
+        setSavedProfile(null);
+        if (docInputRef.current) docInputRef.current.value = "";
         setWalkinStep("camera");
         setSelectedEmployee(null);
         setVisitorOtp(["", "", "", "", "", ""]);
@@ -963,13 +1018,61 @@ export default function CheckIn() {
     // Walk-in form submission
     const onSubmit = async (data: WalkinFormValues) => {
         if (checkInSubmissionLock.current || isLoading) return;
-        if (!visitorEmailVerified) {
+        const isEmailRequired = checkinConfig?.require_email !== false;
+        if (isEmailRequired && !visitorEmailVerified) {
             toast.error("Verify the visitor’s email before completing check-in.");
             return;
         }
-        if (!capturedFile) {
+        const isPhotoRequired = checkinConfig?.require_visitor_photo !== false;
+        if (isPhotoRequired && !capturedFile) {
             toast.error("A visitor photo is required. Capture or choose a photo to continue.");
             setWalkinStep("camera");
+            return;
+        }
+        const isCompanyRequired = checkinConfig?.require_company !== false;
+        if (isCompanyRequired && !data.company?.trim()) {
+            toast.error("Company name is required by organization policy.");
+            return;
+        }
+        const hasSavedDocOnFile = Boolean(
+            savedProfile?.id_document_url &&
+            data.id_document_type &&
+            data.id_document_type === savedProfile.id_document_type
+        );
+
+        if (checkinConfig?.require_id_document) {
+            if (!data.id_document_type || data.id_document_type === "none" || !data.id_document_number?.trim()) {
+                toast.error("An ID document (type and number) is required by organization policy.");
+                return;
+            }
+            if (!docFile && !hasSavedDocOnFile) {
+                toast.error("Please upload or take a photo of the ID document.");
+                return;
+            }
+        }
+
+        if (savedProfile?.id_document_type && data.id_document_type === savedProfile.id_document_type) {
+            if (savedProfile.id_document_number && data.id_document_number?.trim() !== savedProfile.id_document_number.trim()) {
+                const docName =
+                    savedProfile.id_document_type === "aadhaar"
+                        ? "Aadhaar Card"
+                        : savedProfile.id_document_type === "pan"
+                            ? "PAN Card"
+                            : savedProfile.id_document_type === "driving_license"
+                                ? "Driving License"
+                                : savedProfile.id_document_type === "passport"
+                                    ? "Passport"
+                                    : "Government ID";
+                toast.error(`A different ${docName} number is already registered for this profile. If carrying an alternate ID today, select a different document type.`);
+                return;
+            }
+        }
+        if (checkinConfig?.require_laptop && (!data.is_laptop || !data.serial_no?.trim())) {
+            toast.error("Laptop registration and serial number are required by organization policy.");
+            return;
+        }
+        if (checkinConfig?.require_vehicle && (!data.is_vehicle || !data.vehicle_no?.trim())) {
+            toast.error("Vehicle registration number is required by organization policy.");
             return;
         }
         if (!branchId) {
@@ -978,16 +1081,8 @@ export default function CheckIn() {
         }
         checkInSubmissionLock.current = true;
         try {
-            // if (!orgSlug) {
-            //     console.error("Organization slug is required for check-in");
-            //     return;
-            // }
-
             const hasValidLaptopDetails =
-                data.is_laptop &&
-                (data.make ?? "").trim() &&
-                (data.model ?? "").trim() &&
-                (data.serial_no ?? "").trim();
+                Boolean(data.is_laptop || (data.make ?? "").trim() || (data.model ?? "").trim() || (data.serial_no ?? "").trim());
 
             const hasValidVehicleDetails =
                 data.is_vehicle &&
@@ -1012,7 +1107,20 @@ export default function CheckIn() {
             formData.append("is_laptop", String(!!hasValidLaptopDetails));
             formData.append("is_vehicle", String(!!hasValidVehicleDetails));
 
-            formData.append("visitor_photo", capturedFile);
+            if (capturedFile) {
+                formData.append("visitor_photo", capturedFile);
+            }
+            if (data.id_document_type && data.id_document_type !== "none") {
+                formData.append("id_document_type", data.id_document_type);
+            }
+            if (data.id_document_number?.trim()) {
+                formData.append("id_document_number", data.id_document_number.trim());
+            }
+            if (docFile) {
+                formData.append("id_document_photo", docFile);
+                formData.append("id_document_file", docFile);
+            }
+
             formData.append("branch_id", branchId);
             if (gateId) formData.append("gate_id", gateId);
 
@@ -1068,6 +1176,7 @@ export default function CheckIn() {
         try {
             const result = await verifyVisitorOtp({ email: getValues("email"), otp: visitorOtp.join(""), slug: user?.slug ?? "" }).unwrap();
             const saved = result.data?.existingVisitor;
+            setSavedProfile(saved || null);
             if (saved) {
                 setValue("first_name", saved.first_name, { shouldValidate: true });
                 setValue("last_name", saved.last_name, { shouldValidate: true });
@@ -1080,6 +1189,12 @@ export default function CheckIn() {
                 setValue("serial_no", saved.laptop_serial_no || "", { shouldValidate: true });
                 setValue("is_vehicle", saved.is_vehicle, { shouldValidate: true });
                 setValue("vehicle_no", saved.vehicle_no || "", { shouldValidate: true });
+                if (saved.id_document_type) {
+                    setValue("id_document_type", saved.id_document_type as "none" | "passport" | "aadhaar" | "pan" | "driving_license", { shouldValidate: true });
+                }
+                if (saved.id_document_number) {
+                    setValue("id_document_number", saved.id_document_number, { shouldValidate: true });
+                }
             }
             setReturningVisitorFound(Boolean(saved));
             setVisitorEmailVerified(true);
@@ -1201,6 +1316,11 @@ export default function CheckIn() {
                                     >
                                         <FaceCapture
                                             isSuperAdmin={isSuperAdmin}
+                                            onSkip={
+                                                checkinConfig?.require_visitor_photo === false
+                                                    ? () => setWalkinStep("form")
+                                                    : undefined
+                                            }
                                             onComplete={(file, image) => {
                                                 setCapturedImage(image);
                                                 setCapturedFile(file);
@@ -1239,6 +1359,13 @@ export default function CheckIn() {
                                         <CheckInForm
                                             org_slug={user?.slug ?? null}
                                             isWalkIn={true}
+                                            checkinConfig={checkinConfig}
+                                            savedProfile={savedProfile}
+                                            docFile={docFile}
+                                            docPreview={docPreview}
+                                            onDocFileChange={handleDocFileChange}
+                                            onRemoveDocFile={handleRemoveDocFile}
+                                            docInputRef={docInputRef}
                                             control={control}
                                             register={register}
                                             setValue={setValue}
@@ -1267,6 +1394,7 @@ export default function CheckIn() {
                                                 setVisitorOtp(["", "", "", "", "", ""]);
                                                 setVisitorOtpError("");
                                                 setReturningVisitorFound(false);
+                                                setSavedProfile(null);
                                             }}
                                             watch={watch}
                                             errors={errors}
@@ -1292,7 +1420,11 @@ export default function CheckIn() {
                                         <Button
                                             type="submit"
                                             className="bg-maroon hover:bg-maroon-dark"
-                                            disabled={isLoading || !visitorEmailVerified || !capturedFile}
+                                            disabled={
+                                                isLoading ||
+                                                (checkinConfig?.require_email !== false && !visitorEmailVerified) ||
+                                                (checkinConfig?.require_visitor_photo !== false && !capturedFile)
+                                            }
                                         >
                                             {isLoading ? "Creating..." : "Create Appointment"}
                                             <Plus />

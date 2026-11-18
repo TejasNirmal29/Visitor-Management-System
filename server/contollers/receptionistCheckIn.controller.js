@@ -180,11 +180,11 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
     const photoUrl = `/uploads/visitor_photos/${req.file.filename}`;
     const fileSizeMb = req.file.size / (1024 * 1024);
     const equipment = {
-      is_laptop: req.body.is_laptop === "true",
+      is_laptop: req.body.is_laptop === true || req.body.is_laptop === "true" || Boolean(req.body.serial_no && String(req.body.serial_no).trim()),
       make: String(req.body.make ?? "").trim(),
       model: String(req.body.model ?? "").trim(),
       serial_no: String(req.body.serial_no ?? "").trim(),
-      is_vehicle: req.body.is_vehicle === "true",
+      is_vehicle: req.body.is_vehicle === true || req.body.is_vehicle === "true" || Boolean(req.body.vehicle_no && String(req.body.vehicle_no).trim()),
       vehicle_no: String(req.body.vehicle_no ?? "").trim(),
     };
     const consumed = await consumeEmailOtp(

@@ -24,9 +24,9 @@ export const visitorFieldsSchema = z.object({
   last_name: personNameSchema("Last name"),
   phone: z.string().trim().min(1, "Phone number is required").transform(normalizePhoneInput)
     .refine((value) => /^\+?\d{10,15}$/.test(value), "Enter a valid phone number with 10–15 digits"),
-  email: z.string().trim().min(1, "Email is required").email("Enter a valid email address"),
-  position: z.string().trim().max(255, "Position must be 255 characters or fewer"),
-  company: z.string().trim().min(1, "Company is required").max(255, "Company must be 255 characters or fewer"),
+  email: z.string().trim().max(255).refine((val) => !val || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val), "Enter a valid email address"),
+  position: z.string().trim().max(255, "Position must be 255 characters or fewer").optional(),
+  company: z.string().trim().max(255, "Company must be 255 characters or fewer"),
   is_laptop: z.boolean(),
   purpose: z.string().trim().max(255, "Purpose must be 255 characters or fewer").optional(),
   make: z.string().trim().max(255, "Laptop make must be 255 characters or fewer").optional(),
@@ -34,6 +34,8 @@ export const visitorFieldsSchema = z.object({
   serial_no: z.string().trim().max(255, "Laptop serial number must be 255 characters or fewer").optional(),
   is_vehicle: z.boolean().optional(),
   vehicle_no: z.string().trim().max(32, "Vehicle number must be 32 characters or fewer").optional(),
+  id_document_type: z.enum(["none", "passport", "aadhaar", "pan", "driving_license"]).optional(),
+  id_document_number: z.string().trim().max(100, "Document number must be 100 characters or fewer").optional(),
   employee_id: z.string().min(1, "Employee is required"),
   other_person_name: z.string().optional(),
   other_person_phone: z.string().optional(),
@@ -53,6 +55,9 @@ export const visitorSchema = visitorFieldsSchema
     validateOtherHost(values, context);
     if (values.is_vehicle && !values.vehicle_no?.trim()) {
       context.addIssue({ code: "custom", path: ["vehicle_no"], message: "Enter a vehicle number" });
+    }
+    if (values.id_document_type && values.id_document_type !== "none" && !values.id_document_number?.trim()) {
+      context.addIssue({ code: "custom", path: ["id_document_number"], message: "Enter the document number for the selected ID" });
     }
   })
   .transform(normalizeOtherHost);

@@ -12,9 +12,9 @@ import {
   ArrowLeft,
   Check,
   MapPin,
-  // Clock,
-  // Clock3,
-  // CalendarIcon,
+  FileText,
+  Upload,
+  X,
   QrCode,
   Loader2,
 } from "lucide-react";
@@ -56,6 +56,15 @@ interface VisitorFormProps {
   >;
   capturedImage: string | null;
   capturedFile: File | null;
+  checkinConfig?: {
+    require_id_document?: boolean;
+    require_visitor_photo?: boolean;
+    require_company?: boolean;
+    require_laptop?: boolean;
+    require_vehicle?: boolean;
+    require_email?: boolean;
+    require_phone?: boolean;
+  } | null;
 }
 
 // ─── Section header ────────────────────────────────────────────────────────────
@@ -84,7 +93,7 @@ const steps = [
   { title: "Location & host", subtitle: "Choose branch, gate, and host" },
   { title: "Personal", subtitle: "Your contact information" },
   { title: "Company", subtitle: "Organization details" },
-  { title: "Additional", subtitle: "Laptop & vehicle info" },
+  { title: "Additional", subtitle: "ID proof, laptop & vehicle info" },
 ];
 
 // ─── Main form ─────────────────────────────────────────────────────────────────
@@ -93,6 +102,7 @@ export default function VisitorForm({
   setPhase,
   // capturedImage,
   capturedFile,
+  checkinConfig,
 }: VisitorFormProps) {
   const user = useSelector(selectUser);
   const [step, setStep] = useState(-1);
@@ -116,6 +126,11 @@ export default function VisitorForm({
   const submitLock = useRef(false);
   const isReturningLookup = visitorType === "returning";
   const isReturningProfileFlow = visitorType === "returning" && returningVisitorFound;
+
+  // ID Document state
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [docPreview, setDocPreview] = useState<string | null>(null);
+  const docInputRef = useRef<HTMLInputElement>(null);
 
   const {
     register,
@@ -142,6 +157,8 @@ export default function VisitorForm({
       serial_no: "",
       is_vehicle: false,
       vehicle_no: "",
+      id_document_type: "none",
+      id_document_number: "",
       employee_id: "",
       other_person_name: "",
       other_person_phone: "",
@@ -153,7 +170,25 @@ export default function VisitorForm({
 
   const hasLaptop = useWatch({ control, name: "is_laptop" });
   const hasVehicle = useWatch({ control, name: "is_vehicle" });
+  const idDocType = useWatch({ control, name: "id_document_type" });
   const visitorEmail = useWatch({ control, name: "email" });
+
+  const handleDocFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Document file must be 5 MB or smaller");
+      return;
+    }
+    setDocFile(file);
+    if (file.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onload = () => setDocPreview(reader.result as string);
+      reader.readAsDataURL(file);
+    } else {
+      setDocPreview("pdf");
+    }
+  };
   // const watchedDepartment = watch("department_id");
 
   const { data: branchResponse, isLoading: branchesLoading, isError: branchesError } =
@@ -187,6 +222,20 @@ export default function VisitorForm({
     }
   }, [gateId, gates]);
 
+  useEffect(() => {
+    if (checkinConfig?.require_id_document) {
+      if (!getValues("id_document_type") || getValues("id_document_type") === "none") {
+        setValue("id_document_type", "aadhaar");
+      }
+    }
+    if (checkinConfig?.require_laptop) {
+      setValue("is_laptop", true);
+    }
+    if (checkinConfig?.require_vehicle) {
+      setValue("is_vehicle", true);
+    }
+  }, [checkinConfig, setValue, getValues]);
+
   const [checkInVisitor, { isLoading: isCheckingIn }] = useVisitorCheckInMutation();
   const [sendVisitorOtp, { isLoading: sendVisitorOtpLoading }] =
     useVisitorSendOtpMutation();
@@ -215,14 +264,29 @@ export default function VisitorForm({
       }
     }
 
+    const isCompanyRequired = checkinConfig?.require_company !== false;
+    const isEmailRequired = checkinConfig?.require_email !== false;
+
     const fieldMap: Record<number, (keyof VisitorFormValues)[]> = {
       0: isOtherHost
         ? ["employee_id", "purpose", "other_person_name", "other_person_phone", "other_person_email"]
         : ["employee_id", "purpose"],
-      1: isReturningLookup ? ["email"] : ["first_name", "last_name", "phone", "email"],
+      1: isReturningLookup
+        ? ["email"]
+        : [
+            "first_name",
+            "last_name",
+            "phone",
+            ...(isEmailRequired ? ["email" as const] : []),
+          ],
       2: isReturningProfileFlow
-        ? ["first_name", "last_name", "phone", "company"]
-        : ["company"],
+        ? [
+            "first_name",
+            "last_name",
+            "phone",
+            ...(isCompanyRequired ? ["company" as const] : []),
+          ]
+        : [...(isCompanyRequired ? ["company" as const] : [])],
     };
 
     const fields = fieldMap[step];
@@ -231,8 +295,22 @@ export default function VisitorForm({
       if (!valid) return;
     }
 
-    if (step === 1 && !visitorEmailVerified) {
-      return;
+    if (step === 1 && isEmailRequired) {
+      if (!getValues("email")?.trim()) {
+        toast.error("Email address is required.");
+        return;
+      }
+      if (!visitorEmailVerified) {
+        toast.error("Verify your email before continuing.");
+        return;
+      }
+    }
+
+    if (step === 2 && isCompanyRequired) {
+      if (!getValues("company")?.trim()) {
+        toast.error("Company name is required.");
+        return;
+      }
     }
 
     if (step === 1 && isReturningProfileFlow && !returningProfileConfirmed) {
@@ -246,8 +324,23 @@ export default function VisitorForm({
       setValue("phone", existingVisitor.phone, { shouldValidate: true });
       setValue("position", existingVisitor.position || "", { shouldValidate: true });
       setValue("company", existingVisitor.company || "", { shouldValidate: true });
+      if (existingVisitor.id_document_type) {
+        setValue("id_document_type", existingVisitor.id_document_type as "none" | "passport" | "aadhaar" | "pan" | "driving_license", { shouldValidate: true });
+      }
+      if (existingVisitor.id_document_number) {
+        setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
+      }
       setStep(2);
       return;
+    }
+
+    if (step === 1 && !isReturningProfileFlow && existingVisitor) {
+      if (existingVisitor.id_document_type && (!getValues("id_document_type") || getValues("id_document_type") === "none")) {
+        setValue("id_document_type", existingVisitor.id_document_type as "none" | "passport" | "aadhaar" | "pan" | "driving_license", { shouldValidate: true });
+      }
+      if (existingVisitor.id_document_number && !getValues("id_document_number")) {
+        setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
+      }
     }
 
     setStep((p) => p + 1);
@@ -258,13 +351,49 @@ export default function VisitorForm({
   // ── Submit — invoked ONLY by the final button's onClick ───────────────────
   const onSubmit = async (data: VisitorFormValues) => {
     if (submitLock.current || isCheckingIn) return;
-    if (!visitorEmailVerified) {
+    const isEmailRequired = checkinConfig?.require_email !== false;
+    if (isEmailRequired && !visitorEmailVerified) {
       toast.error("Verify the visitor’s email before completing check-in.");
       return;
     }
-    if (!capturedFile) {
+    const isPhotoRequired = checkinConfig?.require_visitor_photo !== false;
+    if (isPhotoRequired && !capturedFile) {
       toast.error("A visitor photo is required. Capture or choose a photo to continue.");
       setPhase("camera");
+      return;
+    }
+    const isCompanyRequired = checkinConfig?.require_company !== false;
+    if (isCompanyRequired && !data.company?.trim()) {
+      toast.error("Company name is required by organization policy.");
+      return;
+    }
+    const hasSavedDocOnFile = Boolean(
+      existingVisitor?.id_document_url &&
+      data.id_document_type &&
+      data.id_document_type === existingVisitor.id_document_type
+    );
+    if (checkinConfig?.require_id_document) {
+      if (!data.id_document_type || data.id_document_type === "none" || !data.id_document_number?.trim()) {
+        toast.error("An ID document (type and number) is required by organization policy.");
+        return;
+      }
+      if (!docFile && !hasSavedDocOnFile) {
+        toast.error("Please upload or take a photo of your ID document.");
+        return;
+      }
+    }
+    if (existingVisitor?.id_document_type && data.id_document_type === existingVisitor.id_document_type) {
+      if (existingVisitor.id_document_number && data.id_document_number?.trim() !== existingVisitor.id_document_number.trim()) {
+        toast.error(`A different ${existingVisitor.id_document_type.toUpperCase()} number is already registered for this profile. If carrying an alternate ID, select a different document type.`);
+        return;
+      }
+    }
+    if (checkinConfig?.require_laptop && (!data.is_laptop || !data.serial_no?.trim())) {
+      toast.error("Laptop registration and serial number are required by organization policy.");
+      return;
+    }
+    if (checkinConfig?.require_vehicle && (!data.is_vehicle || !data.vehicle_no?.trim())) {
+      toast.error("Vehicle registration number is required by organization policy.");
       return;
     }
     submitLock.current = true;
@@ -312,7 +441,9 @@ export default function VisitorForm({
       }
 
       // Photo file
-      formData.append("visitor_photo", capturedFile);
+      if (capturedFile) {
+        formData.append("visitor_photo", capturedFile);
+      }
 
       // ── Laptop Logic ─────────────────────────────
       const hasLaptopDetails =
@@ -339,6 +470,15 @@ export default function VisitorForm({
         formData.append("vehicle_no", (data.vehicle_no ?? "").trim());
       } else {
         formData.append("vehicle_no", "");
+      }
+
+      // ── Identity Document Logic ─────────────────
+      if (data.id_document_type && data.id_document_type !== "none") {
+        formData.append("id_document_type", data.id_document_type);
+        formData.append("id_document_number", data.id_document_number?.trim() || "");
+        if (docFile) {
+          formData.append("id_document_photo", docFile);
+        }
       }
 
       formData.append("update_visitor_profile", String(returningVisitorFound && updateReturningProfile));
@@ -406,9 +546,9 @@ export default function VisitorForm({
         email,
         otp: visitorOtp.join(""),
         slug,
-        lookup_existing_profile: lookupExistingProfile,
+        lookup_existing_profile: true,
       }).unwrap();
-      const saved = lookupExistingProfile ? result.data?.existingVisitor : null;
+      const saved = result.data?.existingVisitor ?? null;
       if (lookupExistingProfile) {
         if (!saved) {
           setVisitorType("new");
@@ -424,13 +564,23 @@ export default function VisitorForm({
       setValue("is_vehicle", false);
       setValue("vehicle_no", "");
       setExistingVisitor(saved || null);
-      // Require explicit confirmation before revealing saved details on the next step.
+      if (saved) {
+        if (saved.id_document_type) {
+          setValue("id_document_type", saved.id_document_type as "none" | "passport" | "aadhaar" | "pan" | "driving_license", { shouldValidate: true });
+        }
+        if (saved.id_document_number) {
+          setValue("id_document_number", saved.id_document_number, { shouldValidate: true });
+        }
+      }
+      // Require explicit confirmation before revealing saved details on the next step when returning.
       setReturningProfileConfirmed(false);
       setUpdateReturningProfile(false);
-      setReturningVisitorFound(Boolean(saved));
+      setReturningVisitorFound(lookupExistingProfile && Boolean(saved));
       setVisitorEmailVerified(true);
       if (lookupExistingProfile && saved) {
         toast.success("Email verified. Confirm the matching profile to continue.");
+      } else if (!lookupExistingProfile && saved) {
+        toast.success("Email verified. Your saved profile details are linked.");
       } else if (!lookupExistingProfile) {
         toast.success("Email verified. Enter your personal details to continue.");
       } else {
@@ -709,7 +859,12 @@ export default function VisitorForm({
                           setValue("phone", "");
                           setValue("company", "");
                           setValue("position", "");
+                          setValue("id_document_type", checkinConfig?.require_id_document ? "aadhaar" : "none");
+                          setValue("id_document_number", "");
                           setExistingVisitor(null);
+                          setDocFile(null);
+                          setDocPreview(null);
+                          if (docInputRef.current) docInputRef.current.value = "";
                         }
                         setReturningProfileConfirmed(false);
                         setUpdateReturningProfile(false);
@@ -888,126 +1043,363 @@ export default function VisitorForm({
                   <SectionHeader
                     icon={Laptop}
                     heading="Additional Details"
-                    description="Optional security & parking information"
+                    description="Declarations & identity verification"
                     color="bg-purple-700"
                   />
 
-                  {/* Laptop toggle */}
-                  <div className="overflow-hidden rounded-md border-2 border-gray-200 transition-all hover:border-purple-300">
-                    <label className="group flex cursor-pointer items-center gap-4 px-4 py-3">
-                      <input
-                        type="checkbox"
-                        {...register("is_laptop")}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setValue("is_laptop", checked);
-                          if (!checked) {
-                            setValue("make", "");
-                            setValue("model", "");
-                            setValue("serial_no", "");
-                          }
-                        }}
-                        className="size-4 rounded border-input accent-primary"
-                      />
-                      <div className="flex flex-1 items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-purple-100 transition-colors group-hover:bg-purple-200">
-                          <Laptop className="h-4 w-4 text-purple-700" />
+                  {/* Laptop & Vehicle Declarations (Compact 2-Column Grid) */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {/* Laptop toggle */}
+                    <div
+                      className={`overflow-hidden rounded-lg border-2 transition-all ${
+                        hasLaptop ? "border-purple-400 bg-purple-50/20 shadow-xs" : "border-gray-200 bg-white hover:border-purple-300"
+                      }`}
+                    >
+                      <label className="flex cursor-pointer items-center gap-3 p-3">
+                        <input
+                          type="checkbox"
+                          {...register("is_laptop")}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setValue("is_laptop", checked);
+                            if (!checked) {
+                              setValue("make", "");
+                              setValue("model", "");
+                              setValue("serial_no", "");
+                            }
+                          }}
+                          className="size-4 rounded border-input accent-primary"
+                        />
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-purple-100 text-purple-700">
+                          <Laptop className="h-4 w-4" />
                         </div>
-                        <div>
-                          <p className="text-sm font-semibold text-gray-900">
-                            Carrying a Laptop?
-                          </p>
-                          <p className="text-xs text-gray-500">
-                            Security will register your device
-                          </p>
-                        </div>
-                      </div>
-                    </label>
-                    <AnimatePresence>
-                      {hasLaptop && (
-                        <motion.div
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: "auto" }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="border-t border-purple-100 bg-purple-50/60"
-                        >
-                          <div className="space-y-4 p-5">
-                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                              <CustomInputField<VisitorFormValues>
-                                name="make"
-                                label="Laptop Make"
-                                placeholder="Dell"
-                                control={control}
-                                required={false}
-                              />
-                              <CustomInputField<VisitorFormValues>
-                                name="model"
-                                label="Laptop Model"
-                                placeholder="Inspiron 15"
-                                control={control}
-                                required={false}
-                              />
-                            </div>
-                            <CustomInputField<VisitorFormValues>
-                              name="serial_no"
-                              label="Serial Number"
-                              placeholder="SN123456789"
-                              control={control}
-                              required={false}
-                            />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-xs font-semibold text-gray-900">Carrying a Laptop?</p>
+                            {checkinConfig?.require_laptop ? (
+                              <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
+                                Required
+                              </span>
+                            ) : (
+                              <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500">
+                                Optional
+                              </span>
+                            )}
                           </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                          <p className="truncate text-[11px] text-gray-500">Declare portable computer</p>
+                        </div>
+                      </label>
+                    </div>
+
+                    {/* Vehicle toggle */}
+                    <div
+                      className={`overflow-hidden rounded-lg border-2 transition-all ${
+                        hasVehicle ? "border-blue-400 bg-blue-50/20 shadow-xs" : "border-gray-200 bg-white hover:border-blue-300"
+                      }`}
+                    >
+                      <label className="flex cursor-pointer items-center gap-3 p-3">
+                        <input
+                          type="checkbox"
+                          {...register("is_vehicle")}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setValue("is_vehicle", checked);
+                            if (!checked) setValue("vehicle_no", "");
+                          }}
+                          className="size-4 rounded border-input accent-primary"
+                        />
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-blue-100 text-blue-700">
+                          <Car className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-xs font-semibold text-gray-900">Bringing a Vehicle?</p>
+                            {checkinConfig?.require_vehicle ? (
+                              <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
+                                Required
+                              </span>
+                            ) : (
+                              <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500">
+                                Optional
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-[11px] text-gray-500">Register parking access</p>
+                        </div>
+                      </label>
+                    </div>
                   </div>
 
-                  {/* Vehicle toggle */}
-                  <div className="mt-5 overflow-hidden rounded-md border-2 border-gray-200 transition-all hover:border-blue-300">
-                    <label className="group flex cursor-pointer items-center gap-4 px-4 py-3">
-                      <input
-                        type="checkbox"
-                        {...register("is_vehicle")}
-                        onChange={(e) => {
-                          const checked = e.target.checked;
-                          setValue("is_vehicle", checked);
-                          if (!checked) setValue("vehicle_no", "");
-                        }}
-                        className="size-4 rounded border-input accent-primary"
-                      />
-                      <div className="flex flex-1 items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 transition-colors group-hover:bg-blue-200">
-                          <Car className="h-4 w-4 text-blue-700" />
+                  {/* Expandable Laptop Details */}
+                  <AnimatePresence>
+                    {hasLaptop && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        className="mt-2.5 overflow-hidden rounded-lg border border-purple-200 bg-purple-50/50 p-3"
+                      >
+                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-purple-900">
+                          Laptop Details {checkinConfig?.require_laptop && <span className="text-rose-500">*</span>}
+                        </p>
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                          <CustomInputField<VisitorFormValues>
+                            name="make"
+                            label="Make"
+                            placeholder="Dell, Apple..."
+                            control={control}
+                            required={false}
+                          />
+                          <CustomInputField<VisitorFormValues>
+                            name="model"
+                            label="Model"
+                            placeholder="Inspiron, MacBook..."
+                            control={control}
+                            required={false}
+                          />
+                          <CustomInputField<VisitorFormValues>
+                            name="serial_no"
+                            label="Serial Number"
+                            placeholder="SN123456"
+                            control={control}
+                            required={Boolean(checkinConfig?.require_laptop)}
+                          />
                         </div>
-                        <div>
-                          <p className="text-sm font-semibold text-gray-900">
-                            Bringing a Vehicle?
-                          </p>
-                          <p className="text-xs text-gray-500">
-                            Register for parking access
-                          </p>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {/* Expandable Vehicle Details */}
+                  <AnimatePresence>
+                    {hasVehicle && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        className="mt-2.5 overflow-hidden rounded-lg border border-blue-200 bg-blue-50/50 p-3"
+                      >
+                        <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-blue-900">
+                          Vehicle Details {checkinConfig?.require_vehicle && <span className="text-rose-500">*</span>}
+                        </p>
+                        <CustomInputField<VisitorFormValues>
+                          name="vehicle_no"
+                          label="Registration Number"
+                          placeholder="MH12AB1234"
+                          control={control}
+                          required={Boolean(checkinConfig?.require_vehicle)}
+                        />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {/* ID Document Selection & Upload (Sleek Compact Card) */}
+                  <div className="mt-3.5 overflow-hidden rounded-lg border-2 border-gray-200 bg-white transition-all hover:border-emerald-300">
+                    <div className="flex items-center justify-between border-b border-gray-100 bg-slate-50/70 px-3.5 py-2.5">
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                          <FileText className="h-3.5 w-3.5" />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <p className="text-xs font-semibold text-gray-900">Government ID Proof</p>
+                          {checkinConfig?.require_id_document ? (
+                            <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
+                              Required
+                            </span>
+                          ) : (
+                            <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500">
+                              Optional
+                            </span>
+                          )}
                         </div>
                       </div>
-                    </label>
-                    <AnimatePresence>
-                      {hasVehicle && (
+                      <p className="hidden text-[11px] text-gray-500 sm:block">Aadhaar, PAN, DL, or Passport</p>
+                    </div>
+
+                    <div className="space-y-3 p-3.5">
+                      {/* Document Type & Number in single 2-column row */}
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold text-gray-700">
+                            Select Document Type {checkinConfig?.require_id_document && <span className="text-rose-500">*</span>}
+                          </label>
+                          <select
+                            {...register("id_document_type")}
+                            onChange={(e) => {
+                              const val = e.target.value as "none" | "passport" | "aadhaar" | "pan" | "driving_license";
+                              setValue("id_document_type", val, { shouldValidate: true });
+                              if (val === "none") {
+                                setValue("id_document_number", "");
+                                setDocFile(null);
+                                setDocPreview(null);
+                                if (docInputRef.current) docInputRef.current.value = "";
+                              } else if (existingVisitor?.id_document_type && val === existingVisitor.id_document_type) {
+                                if (existingVisitor.id_document_number) {
+                                  setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
+                                }
+                                setDocFile(null);
+                                setDocPreview(null);
+                                if (docInputRef.current) docInputRef.current.value = "";
+                              } else {
+                                setValue("id_document_number", "");
+                                setDocFile(null);
+                                setDocPreview(null);
+                                if (docInputRef.current) docInputRef.current.value = "";
+                              }
+                            }}
+                            className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                          >
+                            {!checkinConfig?.require_id_document && (
+                              <option value="none">No Document (Skip)</option>
+                            )}
+                            <option value="aadhaar">Aadhaar Card</option>
+                            <option value="pan">PAN Card</option>
+                            <option value="driving_license">Driving License</option>
+                            <option value="passport">Passport</option>
+                          </select>
+                        </div>
+
+                        {idDocType && idDocType !== "none" ? (
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-gray-700">
+                              {idDocType === "aadhaar"
+                                ? "Aadhaar Number"
+                                : idDocType === "pan"
+                                ? "PAN Number"
+                                : idDocType === "driving_license"
+                                ? "Driving License No."
+                                : idDocType === "passport"
+                                ? "Passport Number"
+                                : "Document Number"}{" "}
+                              {checkinConfig?.require_id_document && <span className="text-rose-500">*</span>}
+                            </label>
+                            <input
+                              {...register("id_document_number")}
+                              type="text"
+                              placeholder={
+                                idDocType === "aadhaar"
+                                  ? "12-digit Aadhaar number"
+                                  : idDocType === "pan"
+                                  ? "e.g. ABCDE1234F"
+                                  : idDocType === "driving_license"
+                                  ? "DL number"
+                                  : "Passport number"
+                              }
+                              className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
+                            {existingVisitor?.id_document_type &&
+                              idDocType === existingVisitor.id_document_type &&
+                              existingVisitor.id_document_number && (
+                                <p className="mt-1 text-[11px] text-emerald-700">
+                                  Verified ID registered for this visitor profile. To use another ID today, change the document type above.
+                                </p>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="flex items-center text-xs text-gray-400 italic pt-6 sm:pt-4">
+                            Select an ID type to enter document details
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Compact File Upload Row */}
+                      {idDocType && idDocType !== "none" && (
                         <motion.div
                           initial={{ opacity: 0, height: 0 }}
                           animate={{ opacity: 1, height: "auto" }}
                           exit={{ opacity: 0, height: 0 }}
-                          className="border-t border-blue-100 bg-blue-50/60"
+                          className="pt-1"
                         >
-                          <div className="p-5">
-                            <CustomInputField<VisitorFormValues>
-                              name="vehicle_no"
-                              label="Vehicle Registration Number"
-                              placeholder="MH12AB1234"
-                              control={control}
-                              required={false}
-                            />
-                          </div>
+                          <input
+                            ref={docInputRef}
+                            type="file"
+                            accept="image/*,application/pdf"
+                            capture="environment"
+                            className="hidden"
+                            onChange={handleDocFileChange}
+                          />
+
+                          {existingVisitor?.id_document_url &&
+                          idDocType === existingVisitor.id_document_type &&
+                          !docFile ? (
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50/70 p-2.5">
+                              <div className="flex items-center gap-2">
+                                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-emerald-600 text-white">
+                                  <Check className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-emerald-950">
+                                    Previously uploaded document on file
+                                  </p>
+                                  <p className="text-[10px] text-emerald-800">
+                                    No upload required. You can replace the file if needed.
+                                  </p>
+                                </div>
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => docInputRef.current?.click()}
+                                className="h-7 text-xs border-emerald-400 text-emerald-900 hover:bg-emerald-100 shrink-0"
+                              >
+                                <Upload className="mr-1.5 h-3 w-3" />
+                                Replace file
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-dashed border-gray-300 bg-slate-50/60 p-2.5 hover:border-emerald-400 transition">
+                              <div className="flex items-center gap-2">
+                                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-emerald-100 text-emerald-700">
+                                  <Upload className="h-3.5 w-3.5" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-medium text-gray-800">
+                                    Document Photo or PDF {checkinConfig?.require_id_document && <span className="text-rose-500">*</span>}
+                                  </p>
+                                  <p className="text-[10px] text-gray-500">PNG, JPG, PDF up to 5 MB</p>
+                                </div>
+                              </div>
+
+                              {!docFile ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => docInputRef.current?.click()}
+                                  className="h-8 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50 shrink-0"
+                                >
+                                  <Upload className="mr-1.5 h-3.5 w-3.5" />
+                                  Upload / Take photo
+                                </Button>
+                              ) : (
+                                <div className="flex items-center gap-2 bg-emerald-50 px-2.5 py-1 rounded border border-emerald-200">
+                                  {docPreview && docPreview !== "pdf" ? (
+                                    <img src={docPreview} alt="doc" className="h-6 w-8 rounded object-cover border border-emerald-300" />
+                                  ) : (
+                                    <span className="text-[10px] font-bold text-emerald-700">PDF</span>
+                                  )}
+                                  <span className="truncate text-xs font-medium text-emerald-900 max-w-[140px]">
+                                    {docFile.name}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDocFile(null);
+                                      setDocPreview(null);
+                                      if (docInputRef.current) docInputRef.current.value = "";
+                                    }}
+                                    className="text-gray-400 hover:text-rose-600 p-0.5"
+                                    title="Remove"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </motion.div>
                       )}
-                    </AnimatePresence>
+                    </div>
                   </div>
                 </div>
               </motion.div>
@@ -1056,11 +1448,15 @@ export default function VisitorForm({
               <Button
               type="button"
               onClick={nextStep}
-              disabled={step === 1 && (!visitorEmailVerified || (returningVisitorFound && !returningProfileConfirmed))}
+              disabled={
+                step === 1 &&
+                ((checkinConfig?.require_email !== false && !visitorEmailVerified) ||
+                  (returningVisitorFound && !returningProfileConfirmed))
+              }
               className="min-h-10 bg-maroon text-white shadow-sm hover:bg-maroon-dark disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
             >
               <ArrowRight className="h-4 w-4" />
-              {step === 1 && !visitorEmailVerified
+              {step === 1 && checkinConfig?.require_email !== false && !visitorEmailVerified
                 ? "Verify email first"
                 : step === 1 && returningVisitorFound && !returningProfileConfirmed
                   ? "Confirm profile to continue"

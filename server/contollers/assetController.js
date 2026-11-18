@@ -1,0 +1,471 @@
+import sql from "../db/database.js";
+import asyncHandler from "../utils/asyncHandler.js";
+import ApiError from "../utils/ApiError.js";
+import sendResponse from "../utils/sendResponse.js";
+import { normalizeEmployeeAsset } from "../utils/employeeAssetValidation.js";
+import XLSX from "xlsx";
+
+const searchValue = (value) => String(value || "").trim().slice(0, 100);
+const paging = (query) => ({
+  page: Math.max(1, Math.min(Number.parseInt(query.page, 10) || 1, 100000)),
+  limit: Math.max(1, Math.min(Number.parseInt(query.limit, 10) || 50, 100)),
+});
+
+export const getEmployeeAssetsForUser = asyncHandler(async (req, res) => {
+  const { userId } = req.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+    throw new ApiError(400, "Invalid employee identifier");
+  }
+  const rows = await sql`
+    SELECT a.id, a.asset_type, a.serial_no, a.make, a.model, a.color,
+           a.notes, a.created_at, a.updated_at,
+           u.id AS employee_user_id,
+           COALESCE(NULLIF(concat_ws(' ', u.first_name, u.last_name), ''), a.employee_name) AS employee_name,
+           COALESCE(u.email, a.employee_email) AS employee_email, u.phone,
+           d.name AS department_name
+    FROM "EmployeeAssets" a
+    JOIN "Employee" e ON e.id = a.employee_id AND e.organization_id = a.organization_id
+    JOIN "Users" u ON u.id = e.user_id AND u.organization_id = a.organization_id
+    LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = a.organization_id
+    WHERE u.id = ${userId}
+      AND a.organization_id = ${req.user.organization_id}
+      AND a.is_active = true
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+      ))
+    ORDER BY a.created_at DESC
+  `;
+  sendResponse(res, 200, rows, "Employee assets loaded");
+});
+
+export const getEmployeeAssets = asyncHandler(async (req, res) => {
+  const search = searchValue(req.query.search);
+  const { page, limit } = paging(req.query);
+  const offset = (page - 1) * limit;
+  const [count] = await sql`
+    SELECT count(*) AS total
+    FROM "EmployeeAssets" a
+    LEFT JOIN "Employee" e ON e.id = a.employee_id AND e.organization_id = a.organization_id
+    LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = a.organization_id
+    WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+      ))
+      AND (${search} = '' OR a.serial_no ILIKE ${`%${search}%`}
+           OR a.make ILIKE ${`%${search}%`} OR a.model ILIKE ${`%${search}%`}
+           OR u.first_name ILIKE ${`%${search}%`} OR u.last_name ILIKE ${`%${search}%`}
+           OR concat_ws(' ', u.first_name, u.last_name) ILIKE ${`%${search}%`}
+           OR a.employee_name ILIKE ${`%${search}%`})
+  `;
+  const rows = await sql`
+    SELECT a.id, a.asset_type, a.serial_no, a.make, a.model, a.color,
+           a.notes, a.created_at, a.updated_at,
+           u.id AS employee_user_id,
+           COALESCE(NULLIF(concat_ws(' ', u.first_name, u.last_name), ''), a.employee_name) AS employee_name,
+           COALESCE(u.email, a.employee_email) AS employee_email, u.phone,
+           d.name AS department_name
+    FROM "EmployeeAssets" a
+    LEFT JOIN "Employee" e ON e.id = a.employee_id AND e.organization_id = a.organization_id
+    LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = a.organization_id
+    LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = a.organization_id
+    WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+      ))
+      AND (${search} = '' OR a.serial_no ILIKE ${`%${search}%`}
+           OR a.make ILIKE ${`%${search}%`} OR a.model ILIKE ${`%${search}%`}
+           OR u.first_name ILIKE ${`%${search}%`} OR u.last_name ILIKE ${`%${search}%`}
+           OR concat_ws(' ', u.first_name, u.last_name) ILIKE ${`%${search}%`}
+           OR a.employee_name ILIKE ${`%${search}%`})
+    ORDER BY a.created_at DESC
+    LIMIT ${limit} OFFSET ${offset}
+  `;
+  const total = Number(count.total);
+  sendResponse(res, 200, { data: rows, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } }, "Employee assets loaded");
+});
+
+export const getVisitorAssets = asyncHandler(async (req, res) => {
+  const search = searchValue(req.query.search);
+  const { page, limit } = paging(req.query);
+  const offset = (page - 1) * limit;
+
+  const [count] = await sql`
+    WITH filtered_visitors AS (
+      SELECT v.id
+      FROM "Visitors" v
+      LEFT JOIN "Appointments" a ON a.visitor_id = v.id AND a.organization_id = v.organization_id
+      WHERE v.organization_id = ${req.user.organization_id}
+        AND (${req.user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${req.user.branch_id ?? null}::uuid)
+        AND (
+          a.is_laptop = true
+          OR NULLIF(BTRIM(a.serial_no), '') IS NOT NULL
+          OR (COALESCE(a.id_document_type, v.id_document_type) IS NOT NULL AND COALESCE(a.id_document_type, v.id_document_type) != 'none')
+          OR v.is_laptop = true
+          OR NULLIF(BTRIM(v.laptop_serial_no), '') IS NOT NULL
+        )
+        AND (${search} = '' OR a.serial_no ILIKE ${`%${search}%`}
+             OR a.make ILIKE ${`%${search}%`} OR a.model ILIKE ${`%${search}%`}
+             OR COALESCE(a.id_document_number, v.id_document_number) ILIKE ${`%${search}%`}
+             OR v.first_name ILIKE ${`%${search}%`} OR v.last_name ILIKE ${`%${search}%`}
+             OR v.email ILIKE ${`%${search}%`} OR v.phone ILIKE ${`%${search}%`}
+             OR concat_ws(' ', v.first_name, v.last_name) ILIKE ${`%${search}%`})
+      GROUP BY v.id
+    )
+    SELECT count(*) AS total FROM filtered_visitors
+  `;
+
+  const rows = await sql`
+    WITH visitor_base AS (
+      SELECT
+        v.id AS visitor_id,
+        v.first_name,
+        v.last_name,
+        v.email,
+        v.phone,
+        COALESCE(v.company, MAX(a.visitor_company)) AS company,
+        COUNT(a.id) AS total_visits,
+        MAX(COALESCE(a.check_in, a.date_time, a.created_at)) AS latest_visit_date,
+        (
+          SELECT jsonb_build_object(
+            'appointment_id', a_latest.id,
+            'check_in', a_latest.check_in,
+            'check_out', a_latest.check_out,
+            'date_time', a_latest.date_time,
+            'is_approve', a_latest.is_approve,
+            'is_rejected', a_latest.is_rejected
+          )
+          FROM "Appointments" a_latest
+          WHERE a_latest.visitor_id = v.id AND a_latest.organization_id = v.organization_id
+          ORDER BY COALESCE(a_latest.check_in, a_latest.date_time, a_latest.created_at) DESC
+          LIMIT 1
+        ) AS latest_appointment,
+        (
+          SELECT COALESCE(jsonb_agg(DISTINCT l), '[]'::jsonb)
+          FROM (
+            SELECT
+              NULLIF(BTRIM(make), '') AS make,
+              NULLIF(BTRIM(model), '') AS model,
+              NULLIF(BTRIM(serial_no), '') AS serial_no
+            FROM "Appointments"
+            WHERE visitor_id = v.id AND organization_id = v.organization_id
+              AND (is_laptop = true OR NULLIF(BTRIM(serial_no), '') IS NOT NULL)
+            UNION
+            SELECT
+              NULLIF(BTRIM(laptop_make), '') AS make,
+              NULLIF(BTRIM(laptop_model), '') AS model,
+              NULLIF(BTRIM(laptop_serial_no), '') AS serial_no
+            FROM "Visitors"
+            WHERE id = v.id AND organization_id = v.organization_id
+              AND (is_laptop = true OR NULLIF(BTRIM(laptop_serial_no), '') IS NOT NULL)
+          ) l
+          WHERE l.serial_no IS NOT NULL OR l.make IS NOT NULL
+        ) AS laptops,
+        (
+          SELECT COALESCE(jsonb_agg(DISTINCT doc), '[]'::jsonb)
+          FROM (
+            SELECT
+              NULLIF(BTRIM(id_document_type), '') AS id_document_type,
+              NULLIF(BTRIM(id_document_number), '') AS id_document_number,
+              NULLIF(BTRIM(id_document_url), '') AS id_document_url
+            FROM "Appointments"
+            WHERE visitor_id = v.id AND organization_id = v.organization_id
+              AND id_document_type IS NOT NULL AND id_document_type != 'none'
+            UNION
+            SELECT
+              NULLIF(BTRIM(id_document_type), '') AS id_document_type,
+              NULLIF(BTRIM(id_document_number), '') AS id_document_number,
+              NULLIF(BTRIM(id_document_url), '') AS id_document_url
+            FROM "Visitors"
+            WHERE id = v.id AND organization_id = v.organization_id
+              AND id_document_type IS NOT NULL AND id_document_type != 'none'
+          ) doc
+          WHERE doc.id_document_type IS NOT NULL
+        ) AS documents
+      FROM "Visitors" v
+      LEFT JOIN "Appointments" a ON a.visitor_id = v.id AND a.organization_id = v.organization_id
+      WHERE v.organization_id = ${req.user.organization_id}
+        AND (${req.user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${req.user.branch_id ?? null}::uuid)
+        AND (
+          a.is_laptop = true
+          OR NULLIF(BTRIM(a.serial_no), '') IS NOT NULL
+          OR (COALESCE(a.id_document_type, v.id_document_type) IS NOT NULL AND COALESCE(a.id_document_type, v.id_document_type) != 'none')
+          OR v.is_laptop = true
+          OR NULLIF(BTRIM(v.laptop_serial_no), '') IS NOT NULL
+        )
+        AND (${search} = '' OR a.serial_no ILIKE ${`%${search}%`}
+             OR a.make ILIKE ${`%${search}%`} OR a.model ILIKE ${`%${search}%`}
+             OR COALESCE(a.id_document_number, v.id_document_number) ILIKE ${`%${search}%`}
+             OR v.first_name ILIKE ${`%${search}%`} OR v.last_name ILIKE ${`%${search}%`}
+             OR v.email ILIKE ${`%${search}%`} OR v.phone ILIKE ${`%${search}%`}
+             OR concat_ws(' ', v.first_name, v.last_name) ILIKE ${`%${search}%`})
+      GROUP BY v.id, v.first_name, v.last_name, v.email, v.phone, v.company
+    )
+    SELECT * FROM visitor_base
+    ORDER BY latest_visit_date DESC NULLS LAST
+    LIMIT ${limit} OFFSET ${offset}
+  `;
+  const total = Number(count.total);
+  sendResponse(res, 200, { data: rows, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } }, "Visitor asset history loaded");
+});
+
+export const addEmployeeAsset = asyncHandler(async (req, res) => {
+  const { userId } = req.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+    throw new ApiError(400, "Invalid employee identifier");
+  }
+  const { serial_no: serialNo, asset_type: assetType, ...details } = normalizeEmployeeAsset(req.body);
+  const asset = await sql.begin(async (tx) => {
+    const [employee] = await tx`
+      SELECT e.id, e.organization_id, u.first_name, u.last_name, u.email
+      FROM "Employee" e JOIN "Users" u ON u.id = e.user_id
+      WHERE e.user_id = ${userId}
+        AND u.organization_id = ${req.user.organization_id}
+        AND (e.organization_id = ${req.user.organization_id} OR e.organization_id IS NULL)
+      FOR UPDATE OF e
+    `;
+    if (!employee) throw new ApiError(404, "Employee not found in this organization");
+
+    if (!employee.organization_id) {
+      await tx`
+        UPDATE "Employee" SET organization_id = ${req.user.organization_id}
+        WHERE id = ${employee.id} AND organization_id IS NULL
+      `;
+    }
+
+    try {
+      const [createdAsset] = await tx`
+        INSERT INTO "EmployeeAssets"
+          (employee_id, employee_name, employee_email, organization_id, asset_type, serial_no, make, model, color, notes, created_by)
+        VALUES
+          (${employee.id}, ${`${employee.first_name} ${employee.last_name}`.trim()}, ${employee.email}, ${req.user.organization_id}, ${assetType}, ${serialNo},
+           ${details.make || null}, ${details.model || null},
+           ${details.color || null}, ${details.notes || null}, ${req.user.id})
+        RETURNING id, asset_type, serial_no, make, model, color, notes, created_at
+      `;
+      return createdAsset;
+    } catch (error) {
+      if (error?.code === "23505") throw new ApiError(409, "This asset serial number is already registered and active in your organization");
+      throw error;
+    }
+  });
+  sendResponse(res, 201, asset, "Employee asset added");
+});
+
+export const archiveEmployeeAsset = asyncHandler(async (req, res) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.assetId)) {
+    throw new ApiError(400, "Invalid asset identifier");
+  }
+  const [asset] = await sql`
+    UPDATE "EmployeeAssets" SET is_active = false, updated_at = now()
+    WHERE id = ${req.params.assetId} AND organization_id = ${req.user.organization_id} AND is_active = true
+    RETURNING id
+  `;
+  if (!asset) throw new ApiError(404, "Asset not found");
+  sendResponse(res, 200, asset, "Employee asset archived");
+});
+
+export const exportEmployeeAssets = asyncHandler(async (req, res) => {
+  const search = searchValue(req.query.search);
+  const format = String(req.query.format || "xlsx").toLowerCase() === "csv" ? "csv" : "xlsx";
+  const fromDate = req.query.from_date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from_date).trim())
+    ? String(req.query.from_date).trim()
+    : null;
+  const toDate = req.query.to_date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to_date).trim())
+    ? String(req.query.to_date).trim()
+    : null;
+
+  const rows = await sql`
+    SELECT a.id, a.asset_type, a.serial_no, a.make, a.model, a.color,
+           a.notes,
+           TO_CHAR(a.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY HH12:MI AM') AS added_on,
+           COALESCE(NULLIF(concat_ws(' ', u.first_name, u.last_name), ''), a.employee_name) AS employee_name,
+           COALESCE(u.email, a.employee_email) AS employee_email, u.phone,
+           d.name AS department_name
+    FROM "EmployeeAssets" a
+    LEFT JOIN "Employee" e ON e.id = a.employee_id AND e.organization_id = a.organization_id
+    LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = a.organization_id
+    LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = a.organization_id
+    WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM "BranchMemberships" bm
+        WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+      ))
+      AND (${search} = '' OR a.serial_no ILIKE ${`%${search}%`}
+           OR a.make ILIKE ${`%${search}%`} OR a.model ILIKE ${`%${search}%`}
+           OR u.first_name ILIKE ${`%${search}%`} OR u.last_name ILIKE ${`%${search}%`}
+           OR concat_ws(' ', u.first_name, u.last_name) ILIKE ${`%${search}%`}
+           OR a.employee_name ILIKE ${`%${search}%`})
+      AND (${fromDate}::date IS NULL OR DATE(a.created_at AT TIME ZONE 'Asia/Kolkata') >= ${fromDate}::date)
+      AND (${toDate}::date IS NULL OR DATE(a.created_at AT TIME ZONE 'Asia/Kolkata') <= ${toDate}::date)
+    ORDER BY a.created_at DESC
+  `;
+
+  const formatted = rows.map((r) => ({
+    "Asset Type": r.asset_type ? r.asset_type.charAt(0).toUpperCase() + r.asset_type.slice(1) : "Laptop",
+    "Serial Number": r.serial_no || "—",
+    "Make": r.make || "—",
+    "Model": r.model || "—",
+    "Color": r.color || "—",
+    "Employee Name": r.employee_name || "—",
+    "Employee Email": r.employee_email || "—",
+    "Phone": r.phone || "—",
+    "Department": r.department_name || "—",
+    "Notes": r.notes || "—",
+    "Added On": r.added_on || "—",
+  }));
+
+  const worksheet = XLSX.utils.json_to_sheet(formatted);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Employee Assets");
+  const fileBuffer = XLSX.write(workbook, {
+    type: "buffer",
+    bookType: format === "csv" ? "csv" : "xlsx",
+  });
+  const mimeType = format === "csv"
+    ? "text/csv; charset=utf-8"
+    : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const today = new Date().toISOString().slice(0, 10);
+  const fileName = fromDate && toDate
+    ? `employee-assets-${fromDate}-to-${toDate}.${format}`
+    : `employee-assets-${today}.${format}`;
+
+  res.setHeader("Content-Type", mimeType);
+  res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+  res.status(200).send(fileBuffer);
+});
+
+export const exportVisitorAssets = asyncHandler(async (req, res) => {
+  const search = searchValue(req.query.search);
+  const format = String(req.query.format || "xlsx").toLowerCase() === "csv" ? "csv" : "xlsx";
+  const fromDate = req.query.from_date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from_date).trim())
+    ? String(req.query.from_date).trim()
+    : null;
+  const toDate = req.query.to_date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to_date).trim())
+    ? String(req.query.to_date).trim()
+    : null;
+
+  const rows = await sql`
+    WITH visitor_base AS (
+      SELECT
+        v.id AS visitor_id,
+        v.first_name,
+        v.last_name,
+        v.email,
+        v.phone,
+        COALESCE(v.company, MAX(a.visitor_company)) AS company,
+        COUNT(a.id) AS total_visits,
+        MAX(COALESCE(a.check_in, a.date_time, a.created_at)) AS latest_visit_date,
+        (
+          SELECT jsonb_agg(DISTINCT l)
+          FROM (
+            SELECT
+              NULLIF(BTRIM(make), '') AS make,
+              NULLIF(BTRIM(model), '') AS model,
+              NULLIF(BTRIM(serial_no), '') AS serial_no
+            FROM "Appointments"
+            WHERE visitor_id = v.id AND organization_id = v.organization_id
+              AND (is_laptop = true OR NULLIF(BTRIM(serial_no), '') IS NOT NULL)
+            UNION
+            SELECT
+              NULLIF(BTRIM(laptop_make), '') AS make,
+              NULLIF(BTRIM(laptop_model), '') AS model,
+              NULLIF(BTRIM(laptop_serial_no), '') AS serial_no
+            FROM "Visitors"
+            WHERE id = v.id AND organization_id = v.organization_id
+              AND (is_laptop = true OR NULLIF(BTRIM(laptop_serial_no), '') IS NOT NULL)
+          ) l
+          WHERE l.serial_no IS NOT NULL OR l.make IS NOT NULL
+        ) AS laptops,
+        (
+          SELECT jsonb_agg(DISTINCT doc)
+          FROM (
+            SELECT
+              NULLIF(BTRIM(id_document_type), '') AS id_document_type,
+              NULLIF(BTRIM(id_document_number), '') AS id_document_number,
+              NULLIF(BTRIM(id_document_url), '') AS id_document_url
+            FROM "Appointments"
+            WHERE visitor_id = v.id AND organization_id = v.organization_id
+              AND id_document_type IS NOT NULL AND id_document_type != 'none'
+            UNION
+            SELECT
+              NULLIF(BTRIM(id_document_type), '') AS id_document_type,
+              NULLIF(BTRIM(id_document_number), '') AS id_document_number,
+              NULLIF(BTRIM(id_document_url), '') AS id_document_url
+            FROM "Visitors"
+            WHERE id = v.id AND organization_id = v.organization_id
+              AND id_document_type IS NOT NULL AND id_document_type != 'none'
+          ) doc
+          WHERE doc.id_document_type IS NOT NULL
+        ) AS documents
+      FROM "Visitors" v
+      LEFT JOIN "Appointments" a ON a.visitor_id = v.id AND a.organization_id = v.organization_id
+      WHERE a.organization_id = ${req.user.organization_id}
+        AND (${req.user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${req.user.branch_id ?? null}::uuid)
+        AND (
+          a.is_laptop = true
+          OR NULLIF(BTRIM(a.serial_no), '') IS NOT NULL
+          OR (COALESCE(a.id_document_type, v.id_document_type) IS NOT NULL AND COALESCE(a.id_document_type, v.id_document_type) != 'none')
+          OR v.is_laptop = true
+          OR NULLIF(BTRIM(v.laptop_serial_no), '') IS NOT NULL
+        )
+        AND (${search} = '' OR a.serial_no ILIKE ${`%${search}%`}
+             OR a.make ILIKE ${`%${search}%`} OR a.model ILIKE ${`%${search}%`}
+             OR COALESCE(a.id_document_number, v.id_document_number) ILIKE ${`%${search}%`}
+             OR v.first_name ILIKE ${`%${search}%`} OR v.last_name ILIKE ${`%${search}%`}
+             OR v.email ILIKE ${`%${search}%`} OR v.phone ILIKE ${`%${search}%`}
+             OR concat_ws(' ', v.first_name, v.last_name) ILIKE ${`%${search}%`})
+        AND (${fromDate}::date IS NULL OR DATE(COALESCE(a.check_in, a.date_time, a.created_at) AT TIME ZONE 'Asia/Kolkata') >= ${fromDate}::date)
+        AND (${toDate}::date IS NULL OR DATE(COALESCE(a.check_in, a.date_time, a.created_at) AT TIME ZONE 'Asia/Kolkata') <= ${toDate}::date)
+      GROUP BY v.id, v.first_name, v.last_name, v.email, v.phone, v.company
+    )
+    SELECT * FROM visitor_base
+    ORDER BY latest_visit_date DESC NULLS LAST
+  `;
+
+  const formatDocName = (type) => {
+    switch (String(type || "").toLowerCase()) {
+      case "aadhaar": return "Aadhaar Card";
+      case "pan": return "PAN Card";
+      case "passport": return "Passport";
+      case "driving_license": return "Driving License";
+      default: return type ? String(type).toUpperCase() : "—";
+    }
+  };
+
+  const formatted = rows.map((r) => {
+    const docs = (r.documents || []).map((d) => `${formatDocName(d.id_document_type)}: ${d.id_document_number || "on file"}`).join("; ");
+    const laptops = (r.laptops || []).map((l) => `${[l.make, l.model].filter(Boolean).join(" ")} (${l.serial_no || "—"})`).join("; ");
+    return {
+      "Visitor Name": `${r.first_name || ""} ${r.last_name || ""}`.trim() || "—",
+      "Visitor Email": r.email || "—",
+      "Visitor Phone": r.phone || "—",
+      "Company": r.company || "—",
+      "Total Visits": Number(r.total_visits || 0),
+      "Latest Visit": r.latest_visit_date ? new Date(r.latest_visit_date).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : "—",
+      "ID Documents": docs || "—",
+      "Registered Laptops": laptops || "—",
+    };
+  });
+
+  const worksheet = XLSX.utils.json_to_sheet(formatted);
+  const workbook = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook, worksheet, "Visitor Assets");
+  const fileBuffer = XLSX.write(workbook, {
+    type: "buffer",
+    bookType: format === "csv" ? "csv" : "xlsx",
+  });
+  const mimeType = format === "csv"
+    ? "text/csv; charset=utf-8"
+    : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const today = new Date().toISOString().slice(0, 10);
+  const fileName = fromDate && toDate
+    ? `visitor-assets-${fromDate}-to-${toDate}.${format}`
+    : `visitor-assets-${today}.${format}`;
+
+  res.setHeader("Content-Type", mimeType);
+  res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+  res.status(200).send(fileBuffer);
+});

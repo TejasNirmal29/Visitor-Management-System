@@ -149,6 +149,9 @@ export interface AppointmentRow {
   laptop_serial_no: string | null;
   is_vehicle: boolean;
   vehicle_no: string | null;
+  id_document_type?: string | null;
+  id_document_number?: string | null;
+  id_document_url?: string | null;
   // ── Visitor User ───────────────────────────
   visitor_first_name: string;
   visitor_last_name: string;
