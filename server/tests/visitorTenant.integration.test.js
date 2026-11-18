@@ -79,7 +79,8 @@ before(async () => {
   await db`CREATE TABLE "Organizations" (
     id uuid PRIMARY KEY, plan_id uuid NOT NULL REFERENCES "Plans"(id),
     is_active boolean NOT NULL DEFAULT true, storage_used double precision NOT NULL DEFAULT 0,
-    slug text, name text, subscription_ends_on date
+    slug text, name text, subscription_ends_on date,
+    checkin_form_config jsonb NOT NULL DEFAULT '{"require_id_document":false,"require_visitor_photo":true,"require_company":true,"require_laptop":false,"require_vehicle":false,"require_email":true,"require_phone":true}'::jsonb
   )`;
   await db`CREATE TABLE "OrganizationSubscriptions" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL,
@@ -114,7 +115,9 @@ before(async () => {
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
     first_name text, last_name text, email text, phone text, organization_id uuid NOT NULL, user_id uuid,
     is_laptop boolean, laptop_make text, laptop_model text, laptop_serial_no text,
-    is_vehicle boolean, vehicle_no text, position text, company text, photo text
+    is_vehicle boolean, vehicle_no text, position text, company text, photo text,
+    id_document_type varchar(50) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
+    id_document_url text DEFAULT NULL
   )`;
   await db`CREATE TABLE "Appointments" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
@@ -125,6 +128,8 @@ before(async () => {
     visitor_position text, visitor_img text, purpose text, schedule_by uuid,
     organization_id uuid NOT NULL, other_person_name text, other_department text,
     other_person_phone text, other_person_email text,
+    id_document_type varchar(50) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
+    id_document_url text DEFAULT NULL,
     branch_id uuid, gate_id uuid,
     is_approve boolean NOT NULL DEFAULT false,
     is_rejected boolean NOT NULL DEFAULT false,
