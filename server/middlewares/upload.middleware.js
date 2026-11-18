@@ -12,16 +12,20 @@ export const memoryUpload = multer({
   limits: { fileSize: 50 * 1024 * 1024 },
 });
 
-// Disk storage (photos)
+// Disk storage (photos & documents)
 const uploadPath = path.join(UPLOAD_BASE_DIR, "visitor_photos");
+const documentsUploadPath = path.join(UPLOAD_BASE_DIR, "visitor_documents");
 
 if (!fs.existsSync(uploadPath)) {
   fs.mkdirSync(uploadPath, { recursive: true });
 }
+if (!fs.existsSync(documentsUploadPath)) {
+  fs.mkdirSync(documentsUploadPath, { recursive: true });
+}
 
 const diskStorage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, uploadPath);
+    cb(null, (file.fieldname === "id_document_photo" || file.fieldname === "id_document_file") ? documentsUploadPath : uploadPath);
   },
   filename: (req, file, cb) => {
     const uniqueName = Date.now() + "-" + Math.round(Math.random() * 1e9);
@@ -29,7 +33,8 @@ const diskStorage = multer.diskStorage({
       "image/jpeg": ".jpg",
       "image/png": ".png",
       "image/webp": ".webp",
-    }[file.mimetype];
+      "application/pdf": ".pdf",
+    }[file.mimetype] || ".jpg";
     cb(null, uniqueName + extension);
   },
 });
@@ -38,9 +43,9 @@ export const diskUpload = multer({
   storage: diskStorage,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const allowed = new Set(["image/jpeg", "image/png", "image/webp"]);
+    const allowed = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
     if (!allowed.has(file.mimetype)) {
-      const error = new Error("Visitor photos must be JPEG, PNG, or WebP images");
+      const error = new Error("Uploaded files must be JPEG, PNG, WebP images, or PDF documents");
       error.statusCode = 400;
       cb(error);
       return;
@@ -50,13 +55,26 @@ export const diskUpload = multer({
 });
 
 export const uploadVisitorPhoto = (req, res, next) => {
-  diskUpload.single("visitor_photo")(req, res, (error) => {
-    if (!error) return next();
+  diskUpload.fields([
+    { name: "visitor_photo", maxCount: 1 },
+    { name: "id_document_photo", maxCount: 1 },
+    { name: "id_document_file", maxCount: 1 },
+  ])(req, res, (error) => {
+    if (!error) {
+      if (req.files?.visitor_photo?.[0]) {
+        req.file = req.files.visitor_photo[0];
+      }
+      const doc = req.files?.id_document_photo?.[0] || req.files?.id_document_file?.[0];
+      if (doc) {
+        req.idDocumentFile = doc;
+      }
+      return next();
+    }
     if (error instanceof multer.MulterError) {
       const tooLarge = error.code === "LIMIT_FILE_SIZE";
       return next(new ApiError(tooLarge ? 413 : 400, tooLarge
-        ? "Visitor photo must be 5 MB or smaller"
-        : "Visitor photo upload is invalid"));
+        ? "Uploaded file must be 5 MB or smaller"
+        : "File upload is invalid"));
     }
     if (error.statusCode === 400) return next(new ApiError(400, error.message));
     return next(error);

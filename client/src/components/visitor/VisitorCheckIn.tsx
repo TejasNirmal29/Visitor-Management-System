@@ -188,6 +188,11 @@ function VisitorCheckInContent({
               >
                 <FaceCapture
                   onBack={() => setPhase("qr")}
+                  onSkip={
+                    org.checkin_form_config?.require_visitor_photo === false
+                      ? () => setPhase("form")
+                      : undefined
+                  }
                   onComplete={(file, preview) => {
                     setCapturedFile(file);
                     setCapturedImage(preview);
@@ -204,6 +209,7 @@ function VisitorCheckInContent({
                 setPhase={setPhase}
                 capturedImage={capturedImage}
                 capturedFile={capturedFile}
+                checkinConfig={org.checkin_form_config}
               />
             )}
 

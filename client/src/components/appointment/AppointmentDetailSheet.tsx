@@ -27,6 +27,7 @@ import {
   // ShieldCheck,
   IdCard,
   Printer,
+  ExternalLink,
   type LucideIcon,
 } from "lucide-react";
 
@@ -408,41 +409,93 @@ function AppointmentDetailSheetContent({
               </div>
             </section>
 
-            {/* ASSETS */}
-            {(appointment.is_laptop || appointment.is_vehicle) && (
+            {/* ASSETS & IDENTITY DOCUMENT */}
+            {Boolean(
+              (appointment.id_document_type && appointment.id_document_type !== "none") ||
+              appointment.is_laptop ||
+              appointment.laptop_serial_no ||
+              appointment.laptop_make ||
+              appointment.is_vehicle ||
+              appointment.vehicle_no
+            ) && (
               <section className="print-section mb-6">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
-                  Assets
+                  Assets & Identity Document
                 </h3>
 
                 <div className="rounded-2xl border bg-white px-4 print-card">
-                  {appointment.is_laptop && (
+                  {appointment.id_document_type && appointment.id_document_type !== "none" && (
                     <>
                       <DetailRow
-                        icon={Laptop}
-                        label="Laptop Make"
-                        value={appointment.laptop_make}
-                      />
-
-                      <DetailRow
-                        icon={Laptop}
-                        label="Laptop Model"
-                        value={appointment.laptop_model}
-                      />
-
-                      <DetailRow
                         icon={IdCard}
+                        label="Government ID Proof"
+                        value={
+                          appointment.id_document_type === "aadhaar"
+                            ? "Aadhaar Card"
+                            : appointment.id_document_type === "pan"
+                              ? "PAN Card"
+                              : appointment.id_document_type === "driving_license"
+                                ? "Driving License"
+                                : appointment.id_document_type === "passport"
+                                  ? "Passport"
+                                  : appointment.id_document_type
+                        }
+                      />
+                      {appointment.id_document_number && (
+                        <DetailRow
+                          icon={IdCard}
+                          label="Document Number"
+                          value={appointment.id_document_number}
+                        />
+                      )}
+                      {appointment.id_document_url && (
+                        <div className="flex items-center justify-between py-2 border-t border-gray-100 text-sm">
+                          <span className="text-gray-500 font-medium">Document File</span>
+                          <a
+                            href={resolveImageUrl(appointment.id_document_url)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex items-center gap-1.5 font-medium text-maroon hover:underline"
+                          >
+                            <span>View Document</span>
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                        </div>
+                      )}
+                    </>
+                  )}
+
+                  {Boolean(appointment.is_laptop || appointment.laptop_serial_no || appointment.laptop_make) && (
+                    <>
+                      {appointment.laptop_make && (
+                        <DetailRow
+                          icon={Laptop}
+                          label="Laptop Make"
+                          value={appointment.laptop_make}
+                        />
+                      )}
+
+                      {appointment.laptop_model && (
+                        <DetailRow
+                          icon={Laptop}
+                          label="Laptop Model"
+                          value={appointment.laptop_model}
+                        />
+                      )}
+
+                      <DetailRow
+                        icon={Laptop}
                         label="Laptop Serial Number"
-                        value={appointment.laptop_serial_no}
+                        value={appointment.laptop_serial_no || "—"}
                       />
                     </>
                   )}
 
-                  {appointment.is_vehicle && (
+                  {Boolean(appointment.is_vehicle || appointment.vehicle_no) && (
                     <DetailRow
                       icon={Car}
                       label="Vehicle Number"
-                      value={appointment.vehicle_no}
+                      value={appointment.vehicle_no || "—"}
                     />
                   )}
                 </div>

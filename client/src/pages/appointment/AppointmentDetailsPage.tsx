@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useReactToPrint } from "react-to-print";
-import { Building2, CalendarDays, Car, Clock3, Laptop, LoaderCircle, Mail, Phone, Printer, RefreshCw, UserRound, type LucideIcon } from "lucide-react";
+import { Building2, CalendarDays, Car, Clock3, ExternalLink, IdCard, Laptop, LoaderCircle, Mail, Phone, Printer, RefreshCw, UserRound, type LucideIcon } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -119,10 +119,68 @@ export default function AppointmentDetailsPage() {
             <Info icon={Clock3} label="Checked out" value={appointment.check_out ? format(parseISO(appointment.check_out), "dd MMM yyyy, hh:mm a") : "Not checked out"} />
           </InfoCard>
 
-          {(appointment.is_laptop || appointment.is_vehicle) && <InfoCard title="Registered items">
-            {appointment.is_laptop && <><Info icon={Laptop} label="Laptop" value={[appointment.laptop_make, appointment.laptop_model].filter(Boolean).join(" ")} /><Info icon={Laptop} label="Serial number" value={appointment.laptop_serial_no} /></>}
-            {appointment.is_vehicle && <Info icon={Car} label="Vehicle number" value={appointment.vehicle_no} />}
-          </InfoCard>}
+          {Boolean(
+            (appointment.id_document_type && appointment.id_document_type !== "none") ||
+            appointment.is_laptop ||
+            appointment.laptop_serial_no ||
+            appointment.laptop_make ||
+            appointment.is_vehicle ||
+            appointment.vehicle_no
+          ) && (
+            <InfoCard title="Registered items & ID Proof">
+              {appointment.id_document_type && appointment.id_document_type !== "none" && (
+                <>
+                  <Info
+                    icon={IdCard}
+                    label="Government ID"
+                    value={
+                      appointment.id_document_type === "aadhaar"
+                        ? "Aadhaar Card"
+                        : appointment.id_document_type === "pan"
+                          ? "PAN Card"
+                          : appointment.id_document_type === "driving_license"
+                            ? "Driving License"
+                            : appointment.id_document_type === "passport"
+                              ? "Passport"
+                              : appointment.id_document_type
+                    }
+                  />
+                  {appointment.id_document_number && (
+                    <Info icon={IdCard} label="Document Number" value={appointment.id_document_number} />
+                  )}
+                  {appointment.id_document_url && (
+                    <div className="flex items-center justify-between border-t pt-2 text-sm">
+                      <span className="text-xs text-muted-foreground">Document File</span>
+                      <a
+                        href={resolveImageUrl(appointment.id_document_url)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                      >
+                        <span>View Document</span>
+                        <ExternalLink className="size-3" />
+                      </a>
+                    </div>
+                  )}
+                </>
+              )}
+              {Boolean(appointment.is_laptop || appointment.laptop_serial_no || appointment.laptop_make) && (
+                <>
+                  <Info
+                    icon={Laptop}
+                    label="Laptop"
+                    value={[appointment.laptop_make, appointment.laptop_model].filter(Boolean).join(" ") || "Laptop registered"}
+                  />
+                  {appointment.laptop_serial_no && (
+                    <Info icon={Laptop} label="Serial number" value={appointment.laptop_serial_no} />
+                  )}
+                </>
+              )}
+              {Boolean(appointment.is_vehicle || appointment.vehicle_no) && (
+                <Info icon={Car} label="Vehicle number" value={appointment.vehicle_no || "Vehicle registered"} />
+              )}
+            </InfoCard>
+          )}
         </div>
 
         <div className="space-y-4">

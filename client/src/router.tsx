@@ -23,6 +23,7 @@ const ForgetPassword = lazy(()=> import("@/pages/ForgetPassword"))
 const PreSchedule = lazy(() => import("@/pages/employee/PreSchedule"));
 const ManageTeam = lazy(() => import("@/components/team/ManageTeam"));
 const VehicleManagement = lazy(() => import("@/pages/vehicles/VehicleManagement"));
+const AssetManagement = lazy(() => import("@/pages/assets/AssetManagement"));
 const ChangePassword = lazy(() => import("@/pages/settings/ChangePassword"));
 const Profile = lazy(() => import("@/pages/settings/Profile"));
 const CheckIn = lazy(() => import("@/pages/admin-check-in/CheckIn"));
@@ -60,6 +61,7 @@ const orgOpsChildren = [
   { path: "visitors/:appointmentId", element: <AppointmentDetailsPage /> },
   { path: "team", element: <ManageTeam /> },
   { path: "vehicles", element: <VehicleManagement /> },
+  { path: "assets", element: <AssetManagement /> },
   { path: "audit", element: <Audit /> },
   { path: "settings", element: <Settings /> },
   { path: "upgrade", element: <SubscriptionPage view="upgrade" /> },
@@ -152,6 +154,7 @@ const router = createBrowserRouter([
           { path: "visitors", element: <ManageAppointment /> },
           { path: "visitors/:appointmentId", element: <AppointmentDetailsPage /> },
           { path: "vehicles", element: <VehicleManagement /> },
+          { path: "assets", element: <AssetManagement /> },
           { path: "check-in", element: <CheckIn /> },
           {
             element: <ProtectedRoute requiredBranchAccessRole="branch_admin" />,

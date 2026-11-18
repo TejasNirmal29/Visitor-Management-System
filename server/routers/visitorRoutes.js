@@ -9,6 +9,7 @@ import { checkIn,
     searchPublicBranchHosts,
     getEmployees,
     getVisitorPhoto,
+    getVisitorDocument,
     visitorInfo,
     verifyOtp,
     sendOtp   
@@ -42,6 +43,7 @@ router.get("/public/branches/:slug", getPublicOrganizationBranches)
 router.get("/public/branches/:slug/hosts", searchPublicBranchHosts)
 router.get("/employees/:dept_id", getEmployees)
 router.get("/files/visitor-photos/:filename", protect, authorize("admin", "user", "receptionist"), getVisitorPhoto)
+router.get("/files/visitor-documents/:filename", protect, authorize("admin", "user", "receptionist"), getVisitorDocument)
 router.get("/visitor/:appointment_id",protect, authorize('admin', "user"), visitorInfo)
 router.post("/send-otp", sendOtp)
 router.post("/verify-otp", verifyOtp)

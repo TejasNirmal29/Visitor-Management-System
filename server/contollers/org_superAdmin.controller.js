@@ -22,6 +22,7 @@ import {
     deleteOrganizationAdminService,
     setOrganizationAdminStatusService,
     updateMyOrganizationService,
+    updateCheckInConfigService,
     getEmpbySearchService,
     getAllAuditService,
     getAuditExportService,
@@ -653,6 +654,11 @@ const updateMyOrganization = asyncHandler(async (req, res) => {
     sendResponse(res, 200, organization, "Organization settings updated");
 });
 
+const updateMyOrganizationCheckInConfig = asyncHandler(async (req, res) => {
+    const organization = await updateCheckInConfigService(req.body, req.user);
+    sendResponse(res, 200, organization, "Check-in form configuration updated");
+});
+
 const getAllUsers = asyncHandler(async (req, res) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
@@ -901,6 +907,7 @@ export {
     getMyOrganizationBilling,
     updateMyOrganizationPaymentMethod,
     updateMyOrganization,
+    updateMyOrganizationCheckInConfig,
     getAllUsers,
     addDepartment,
     updateEmployee,

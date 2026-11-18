@@ -3,6 +3,7 @@ import {
   CalendarClock,
   CarFront,
   ChartNoAxesCombined,
+  Laptop,
   Layers,
   MessageSquareText,
   Search,
@@ -87,6 +88,13 @@ export const ORG_ADMIN_TASKS = [
     path: "/org/vehicles",
   },
   {
+    key: "assets",
+    label: "Assets",
+    icon: Laptop,
+    bg: "bg-indigo-700 shadow-lg shadow-indigo-700/40",
+    path: "/org/assets",
+  },
+  {
     key: "analytics",
     label: "Analytics",
     icon: ChartNoAxesCombined,
@@ -119,6 +127,13 @@ export const RECEPTIONIST_TASKS = [
     icon: CarFront,
     bg: "bg-emerald-700 shadow-lg shadow-emerald-700/40",
     path: "/user/vehicles",
+  },
+  {
+    key: "assets",
+    label: "Assets",
+    icon: Laptop,
+    bg: "bg-indigo-700 shadow-lg shadow-indigo-700/40",
+    path: "/user/assets",
   },
   {
     key: "visitors",

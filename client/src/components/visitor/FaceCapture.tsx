@@ -21,12 +21,14 @@ interface Props {
     ) => void;
 
     onBack?: () => void;
+    onSkip?: () => void;
 }
 
 export default function FaceCapture({
     onComplete,
     centered = false,
     onBack,
+    onSkip,
 }: Props) {
     const webcamRef = useRef<Webcam>(null);
     const faceApiRef = useRef<typeof FaceApi | null>(null);
@@ -188,23 +190,35 @@ export default function FaceCapture({
                 }
     `}
         >
-            {onBack && (
-    <div className={centered ? "w-full flex justify-center" : ""}>
-        <Button
-            type="button"
-            variant="outline"
-            onClick={onBack}
-            className="
-                rounded-full border-gray-300
-                px-4 py-2 text-sm text-gray-700
-                hover:bg-gray-50
-                flex items-center gap-2
-            "
-        >
-            <ArrowLeft className="h-4 w-4" />
-            Scan QR
-            <QrCode className="h-4 w-4" />
-        </Button>
+            {(onBack || onSkip) && (
+    <div className={centered ? "w-full flex justify-between items-center px-2 max-w-md mx-auto" : "flex justify-between items-center"}>
+        {onBack ? (
+            <Button
+                type="button"
+                variant="outline"
+                onClick={onBack}
+                className="
+                    rounded-full border-gray-300
+                    px-4 py-2 text-sm text-gray-700
+                    hover:bg-gray-50
+                    flex items-center gap-2
+                "
+            >
+                <ArrowLeft className="h-4 w-4" />
+                Scan QR
+                <QrCode className="h-4 w-4" />
+            </Button>
+        ) : <div />}
+        {onSkip && (
+            <Button
+                type="button"
+                variant="ghost"
+                onClick={onSkip}
+                className="rounded-full text-xs text-gray-500 hover:text-gray-900"
+            >
+                Skip photo &rarr;
+            </Button>
+        )}
     </div>
 )}
 

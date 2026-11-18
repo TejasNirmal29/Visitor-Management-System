@@ -24,6 +24,7 @@ import { getALLEmployees,
     getMyOrganizationBilling,
     updateMyOrganizationPaymentMethod,
     updateMyOrganization,
+    updateMyOrganizationCheckInConfig,
     getAllUsers,
     addEmployee,
     addDepartment,
@@ -44,6 +45,7 @@ import { getALLEmployees,
 
 import { addEmployeeValidator, updateEmployeeValidator, organizationAdminValidators, updateOrganizationAdminValidators, setOrganizationAdminStatusValidators, updateMyOrganizationValidators, updateMyOrganizationPaymentMethodValidators, startOrganizationSubscriptionValidators, verifyOrganizationRenewalValidators, verifyOrganizationSubscriptionStartValidators, startOrganizationPlanUpgradeValidators, verifyOrganizationPlanUpgradePaymentValidators, abortOrganizationPlanUpgradeValidators, reconcileOrganizationPlanUpgradeValidators } from "../validations/superAdminValidations.js";
 import { addEmployeeVehicle, archiveEmployeeVehicle, exportEmployeeVehicles, exportVisitorVehicles, getEmployeeVehicles, getEmployeeVehiclesForUser, getVisitorVehicles } from "../contollers/vehicleController.js";
+import { addEmployeeAsset, archiveEmployeeAsset, exportEmployeeAssets, exportVisitorAssets, getEmployeeAssets, getEmployeeAssetsForUser, getVisitorAssets } from "../contollers/assetController.js";
 import {
     addGate,
     addGateValidators,
@@ -93,6 +95,7 @@ router.post('/my-organization/subscription/upgrade/reconcile', protect, organiza
 router.get('/my-organization/billing', protect, organizationAdminOnly, getMyOrganizationBilling)
 router.post('/my-organization/billing/payment-method/verify', protect, organizationAdminOnly, updateMyOrganizationPaymentMethodValidators, validate, updateMyOrganizationPaymentMethod)
 router.put('/my-organization', protect, organizationAdminOnly, updateMyOrganizationValidators, validate, updateMyOrganization)
+router.patch('/my-organization/checkin-config', protect, organizationAdminOnly, updateMyOrganizationCheckInConfig)
 router.get('/branches', protect, authorize('admin', 'user', 'employee', 'receptionist'), listBranches)
 router.post('/branches', protect, organizationAdminOnly, createBranchValidators, validate, createBranch)
 router.put('/branches/:branchId', protect, authorize('admin', 'user', 'employee', 'receptionist'), updateBranchValidators, validate, updateBranch)
@@ -127,6 +130,13 @@ router.get('/vehicles/employees/:userId', protect, authorize('admin', 'user'), g
 router.get('/vehicles/visitors', protect, authorize('admin', 'user'), getVisitorVehicles)
 router.post('/vehicles/employees/:userId', protect, authorize('admin'), addEmployeeVehicle)
 router.delete('/vehicles/employees/:vehicleId', protect, authorize('admin'), archiveEmployeeVehicle)
+router.get('/assets/employees/export', protect, authorize('admin', 'user'), exportEmployeeAssets)
+router.get('/assets/visitors/export', protect, authorize('admin', 'user'), exportVisitorAssets)
+router.get('/assets/employees', protect, authorize('admin', 'user'), getEmployeeAssets)
+router.get('/assets/employees/:userId', protect, authorize('admin', 'user'), getEmployeeAssetsForUser)
+router.get('/assets/visitors', protect, authorize('admin', 'user'), getVisitorAssets)
+router.post('/assets/employees/:userId', protect, authorize('admin'), addEmployeeAsset)
+router.delete('/assets/employees/:assetId', protect, authorize('admin'), archiveEmployeeAsset)
 router.post('/reports/monthly-visitors/send-now', protect, organizationAdminOnly, sendMyOrganizationMonthlyVisitorReport)
 
 export default router;

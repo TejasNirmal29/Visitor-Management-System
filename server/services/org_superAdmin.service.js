@@ -801,6 +801,29 @@ const updateMyOrganizationService = async (data, user) => {
   return organization;
 };
 
+const updateCheckInConfigService = async (config, user) => {
+  if (user?.role !== "admin" || !user.organization_id) {
+    throw new ApiError(403, "Organization administrator access required");
+  }
+  const cleanConfig = {
+    require_id_document: Boolean(config?.require_id_document),
+    require_visitor_photo: config?.require_visitor_photo !== false,
+    require_company: config?.require_company !== false,
+    require_laptop: Boolean(config?.require_laptop),
+    require_vehicle: Boolean(config?.require_vehicle),
+    require_email: config?.require_email !== false,
+    require_phone: config?.require_phone !== false,
+  };
+  const [organization] = await sql`
+    UPDATE "Organizations"
+    SET checkin_form_config = ${sql.json(cleanConfig)}, updated_at = NOW()
+    WHERE id = ${user.organization_id}
+    RETURNING id, name, slug, checkin_form_config, updated_at
+  `;
+  if (!organization) throw new ApiError(404, "Organization not found");
+  return organization;
+};
+
 const setOrganizationAdminStatusService = async (id, isActive, user) => sql.begin(async (tx) => {
   if (typeof isActive !== "boolean") throw new ApiError(400, "Admin status must be true or false");
   if (!isActive && String(id).toLowerCase() === String(user.id).toLowerCase()) {
@@ -1218,6 +1241,65 @@ const getAuditActorLabel = (auditRecord, action) => {
   return "Not recorded";
 };
 
+const summarizeAuditDetails = (action, auditRecord) => {
+  if (!auditRecord) return "—";
+  let rec = auditRecord;
+  if (typeof rec === "string") {
+    try {
+      rec = JSON.parse(rec);
+    } catch {
+      return rec;
+    }
+  }
+  if (!rec || typeof rec !== "object") return String(rec || "—");
+
+  const parts = [];
+
+  if (rec.message && typeof rec.message === "string") {
+    parts.push(rec.message);
+  }
+
+  const act = String(action || "").toLowerCase();
+
+  if (act.includes("checkin") || act.includes("checkout") || act.includes("preschedule")) {
+    const v = rec.visitor?.[0] || rec.visitorexist || rec.visitor || {};
+    const visitorName = [v.first_name || rec.first_name, v.last_name || rec.last_name].filter(Boolean).join(" ");
+    if (visitorName) parts.push(`Visitor: ${visitorName}`);
+    if (rec.company || v.company) parts.push(`Company: ${rec.company || v.company}`);
+    const host = rec.employee || {};
+    const hostName = [host.first_name, host.last_name].filter(Boolean).join(" ") || rec.other_person_name;
+    if (hostName) parts.push(`Host: ${hostName}`);
+    if (rec.purpose) parts.push(`Purpose: ${rec.purpose}`);
+  } else if (act.includes("employee")) {
+    const empName = [rec.first_name, rec.last_name].filter(Boolean).join(" ") || rec.name;
+    if (empName) parts.push(`Employee: ${empName}`);
+    if (rec.email) parts.push(`Email: ${rec.email}`);
+    if (rec.department) parts.push(`Dept: ${rec.department}`);
+    if (rec.position) parts.push(`Position: ${rec.position}`);
+  } else if (act.includes("signin") || act.includes("logout")) {
+    if (rec.email) parts.push(`Account: ${rec.email}`);
+    if (rec.reason) parts.push(`Reason: ${rec.reason}`);
+  } else if (act.includes("profile") || act.includes("password")) {
+    const p = rec.profile || rec.user || rec;
+    const pName = [p.first_name, p.last_name].filter(Boolean).join(" ") || p.name;
+    if (pName) parts.push(`Name: ${pName}`);
+    if (p.email) parts.push(`Email: ${p.email}`);
+    if (rec.reason) parts.push(`Reason: ${rec.reason}`);
+  }
+
+  if (parts.length > 0) {
+    return parts.join("  |  ");
+  }
+
+  const simpleKeys = Object.entries(rec)
+    .filter(([k, v]) => typeof v === "string" || typeof v === "number" || typeof v === "boolean")
+    .filter(([k]) => !["user_id", "organization_id", "branch_id", "gate_id", "id", "updated_by"].includes(k))
+    .map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`)
+    .slice(0, 4);
+
+  return simpleKeys.length > 0 ? simpleKeys.join("; ") : "Action completed";
+};
+
 const getAuditExportService = async ({ from_date, to_date, format = "xlsx" }, login_user) => {
   if (!["csv", "xlsx", "pdf"].includes(format)) {
     throw new ApiError(400, "Choose CSV, XLSX, or PDF format.");
@@ -1261,12 +1343,10 @@ const getAuditExportService = async ({ from_date, to_date, format = "xlsx" }, lo
     date_time: row.date_time,
     action: row.action,
     performed_by: [row.actor_first_name, row.actor_last_name].filter(Boolean).join(" ").trim()
-      ? `${[row.actor_first_name, row.actor_last_name].filter(Boolean).join(" ").trim()}${row.actor_email ? ` · ${row.actor_email}` : ""}`
+      ? `${[row.actor_first_name, row.actor_last_name].filter(Boolean).join(" ").trim()}${row.actor_email ? ` (${row.actor_email})` : ""}`
       : row.actor_email || getAuditActorLabel(row.audit_record, row.action),
-    ip_address: row.ip_address || "",
-    details: typeof row.audit_record === "string"
-      ? row.audit_record
-      : JSON.stringify(row.audit_record ?? {}),
+    ip_address: row.ip_address || "—",
+    details: summarizeAuditDetails(row.action, row.audit_record),
   }));
   const safeRows = rows.map((row) => Object.fromEntries(
     Object.entries(row).map(([key, value]) => {
@@ -1300,27 +1380,182 @@ const getAuditExportService = async ({ from_date, to_date, format = "xlsx" }, lo
     mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   } else {
     fileBuffer = await new Promise((resolve, reject) => {
-      const doc = new PDFDocument({ size: "A4", margin: 42, bufferPages: true });
+      const doc = new PDFDocument({
+        size: "A4",
+        layout: "landscape",
+        margin: 32,
+        bufferPages: true,
+      });
       const chunks = [];
       doc.on("data", (chunk) => chunks.push(chunk));
       doc.on("error", reject);
       doc.on("end", () => resolve(Buffer.concat(chunks)));
 
-      doc.fontSize(18).fillColor("#6f142b").text("Audit Trail", { align: "left" });
-      doc.moveDown(0.35);
-      doc.fontSize(9).fillColor("#555555").text(`Date range: ${from_date} to ${to_date}`);
-      doc.moveDown();
-      if (audits.length === 0) {
-        doc.fontSize(11).fillColor("#222222").text("No audit records found for this date range.");
+      const PAGE_WIDTH = doc.page.width;
+      const PAGE_HEIGHT = doc.page.height;
+      const MARGIN_LEFT = 32;
+      const MARGIN_TOP = 32;
+      const MARGIN_BOTTOM = 36;
+      const CONTENT_WIDTH = PAGE_WIDTH - MARGIN_LEFT * 2;
+
+      const formatActionName = (action) => {
+        return String(action || "")
+          .split("_")
+          .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+          .join(" ");
+      };
+
+      const columns = [
+        { key: "index", label: "#", width: 28, align: "center" },
+        { key: "date_time", label: "Date & Time", width: 105, align: "left" },
+        { key: "action", label: "Action", width: 95, align: "left" },
+        { key: "performed_by", label: "Performed By", width: 155, align: "left" },
+        { key: "ip_address", label: "IP Address", width: 85, align: "left" },
+        { key: "details", label: "Details & Event Summary", width: 309, align: "left" },
+      ];
+
+      const drawReportHeader = () => {
+        doc.font("Helvetica-Bold").fontSize(15).fillColor("#6f142b").text("Audit Trail Report", MARGIN_LEFT, MARGIN_TOP);
+        doc.font("Helvetica").fontSize(8.5).fillColor("#64748b").text(
+          `Date Range: ${from_date} to ${to_date}   |   Total Records: ${rows.length}`,
+          MARGIN_LEFT,
+          MARGIN_TOP + 18
+        );
+
+        const printDate = new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
+        doc.font("Helvetica").fontSize(8).fillColor("#94a3b8").text(
+          `Generated: ${printDate}`,
+          MARGIN_LEFT,
+          MARGIN_TOP + 18,
+          { width: CONTENT_WIDTH, align: "right" }
+        );
+
+        doc.strokeColor("#cbd5e1").lineWidth(0.75).moveTo(MARGIN_LEFT, MARGIN_TOP + 32).lineTo(MARGIN_LEFT + CONTENT_WIDTH, MARGIN_TOP + 32).stroke();
+      };
+
+      const HEADER_ROW_HEIGHT = 20;
+
+      const drawTableHeader = (y) => {
+        let x = MARGIN_LEFT;
+        doc.rect(x, y, CONTENT_WIDTH, HEADER_ROW_HEIGHT).fill("#6f142b");
+
+        doc.font("Helvetica-Bold").fontSize(8).fillColor("#ffffff");
+        for (const col of columns) {
+          doc.text(col.label, x + 4, y + 5.5, {
+            width: col.width - 8,
+            align: col.align,
+            ellipsis: true,
+          });
+          x += col.width;
+        }
+      };
+
+      drawReportHeader();
+      let currentY = MARGIN_TOP + 40;
+
+      if (rows.length === 0) {
+        doc.rect(MARGIN_LEFT, currentY, CONTENT_WIDTH, 40).fillAndStroke("#f8fafc", "#e2e8f0");
+        doc.font("Helvetica").fontSize(9.5).fillColor("#64748b").text(
+          "No audit records found for the selected date range.",
+          MARGIN_LEFT,
+          currentY + 14,
+          { width: CONTENT_WIDTH, align: "center" }
+        );
       } else {
-        for (const row of rows) {
-          doc.fontSize(10).fillColor("#222222").text(`${row.date_time}  |  ${row.action}  |  ${row.performed_by}`);
-          doc.fontSize(8).fillColor("#555555").text(`IP address: ${row.ip_address || "—"}`);
-          doc.fontSize(8).fillColor("#555555").text(`Details: ${row.details || "{}"}`, { width: 510 });
-          doc.moveDown(0.65);
-          if (doc.y > 735) doc.addPage();
+        drawTableHeader(currentY);
+        currentY += HEADER_ROW_HEIGHT;
+
+        doc.font("Helvetica").fontSize(7.5);
+
+        for (let i = 0; i < rows.length; i++) {
+          const row = rows[i];
+          const actionText = formatActionName(row.action);
+          const performedByText = row.performed_by || "—";
+          const detailsText = row.details || "—";
+          const ipText = row.ip_address || "—";
+          const dateTimeText = row.date_time || "—";
+
+          const detailsHeight = doc.heightOfString(detailsText, { width: 309 - 8 });
+          const performedByHeight = doc.heightOfString(performedByText, { width: 155 - 8 });
+          const calculatedHeight = Math.max(detailsHeight, performedByHeight, 14);
+          const rowHeight = Math.max(18, Math.min(60, calculatedHeight + 6));
+
+          if (currentY + rowHeight > PAGE_HEIGHT - MARGIN_BOTTOM) {
+            doc.addPage();
+            drawReportHeader();
+            currentY = MARGIN_TOP + 40;
+            drawTableHeader(currentY);
+            currentY += HEADER_ROW_HEIGHT;
+            doc.font("Helvetica").fontSize(7.5);
+          }
+
+          const isEven = i % 2 === 0;
+          const bgCol = isEven ? "#ffffff" : "#f8fafc";
+
+          doc.rect(MARGIN_LEFT, currentY, CONTENT_WIDTH, rowHeight).fillAndStroke(bgCol, "#e2e8f0");
+
+          let x = MARGIN_LEFT;
+
+          // 1. Index
+          doc.fillColor("#64748b").text(String(i + 1), x + 2, currentY + 4.5, {
+            width: 28 - 4,
+            align: "center",
+          });
+          x += 28;
+
+          // 2. Date & Time
+          doc.fillColor("#334155").text(dateTimeText, x + 4, currentY + 4.5, {
+            width: 105 - 8,
+            align: "left",
+          });
+          x += 105;
+
+          // 3. Action
+          doc.font("Helvetica-Bold").fillColor("#0f172a").text(actionText, x + 4, currentY + 4.5, {
+            width: 95 - 8,
+            align: "left",
+          });
+          doc.font("Helvetica");
+          x += 95;
+
+          // 4. Performed By
+          doc.fillColor("#334155").text(performedByText, x + 4, currentY + 4.5, {
+            width: 155 - 8,
+            align: "left",
+          });
+          x += 155;
+
+          // 5. IP Address
+          doc.fillColor("#64748b").text(ipText, x + 4, currentY + 4.5, {
+            width: 85 - 8,
+            align: "left",
+          });
+          x += 85;
+
+          // 6. Details
+          doc.fillColor("#1e293b").text(detailsText, x + 4, currentY + 4.5, {
+            width: 309 - 8,
+            align: "left",
+            lineBreak: true,
+            ellipsis: true,
+            height: rowHeight - 5,
+          });
+
+          currentY += rowHeight;
         }
       }
+
+      const pages = doc.bufferedPageRange();
+      for (let p = 0; p < pages.count; p++) {
+        doc.switchToPage(p);
+        doc.font("Helvetica").fontSize(7.5).fillColor("#94a3b8").text(
+          `Page ${p + 1} of ${pages.count}   |   Confidential - Internal Audit Record`,
+          MARGIN_LEFT,
+          PAGE_HEIGHT - 22,
+          { width: CONTENT_WIDTH, align: "center" }
+        );
+      }
+
       doc.end();
     });
     mimeType = "application/pdf";
@@ -1338,6 +1573,7 @@ export {
   updateEmployeeService,
   updateOrganizationAdminService,
   updateMyOrganizationService,
+  updateCheckInConfigService,
   updateUserService,
   deleteDeparmentService,
   deleteEmployeeService,

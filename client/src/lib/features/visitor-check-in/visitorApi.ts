@@ -130,6 +130,7 @@ type VisitorVerifyOtpPayload = {
 };
 
 export interface ExistingVisitorProfile {
+  id?: string;
   first_name: string;
   last_name: string;
   phone: string;
@@ -141,6 +142,9 @@ export interface ExistingVisitorProfile {
   laptop_serial_no: string | null;
   is_vehicle: boolean;
   vehicle_no: string | null;
+  id_document_type?: string | null;
+  id_document_number?: string | null;
+  id_document_url?: string | null;
 }
 
 export interface ReceptionistVisitorMatch {
@@ -215,6 +219,15 @@ export type CheckSlugOrganization = {
   name: string;
   slug: string;
   is_active: boolean;
+  checkin_form_config?: {
+    require_id_document?: boolean;
+    require_visitor_photo?: boolean;
+    require_company?: boolean;
+    require_laptop?: boolean;
+    require_vehicle?: boolean;
+    require_email?: boolean;
+    require_phone?: boolean;
+  } | null;
 };
 
 export type CheckSlugResult = {

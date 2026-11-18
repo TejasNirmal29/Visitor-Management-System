@@ -22,7 +22,7 @@ import { createOAuth2Client, oauth2Client } from "./config/googleCalender.js";
 import { protect } from "./middlewares/authmiddleware.js";
 import { authorize } from "./middlewares/authoriseRoleMiddleware.js";
 import { createCsrfProtection } from "./middlewares/csrfProtection.js";
-import { getVisitorPhoto } from "./contollers/visitorController.js";
+import { getVisitorPhoto, getVisitorDocument } from "./contollers/visitorController.js";
 import sql from "./db/database.js";
 import path from "path";
 import { encryptSecret } from "./utils/cryptoSecrets.js";
@@ -74,6 +74,7 @@ app.use("/export", express.static(path.join(process.cwd(), "data", "export")));
 // Visitor photos contain personal data and are checked against the requesting
 // user's organization before the file is returned.
 app.get("/uploads/visitor_photos/:filename", protect, authorize("admin", "user", "receptionist"), getVisitorPhoto);
+app.get("/uploads/visitor_documents/:filename", protect, authorize("admin", "user", "receptionist"), getVisitorDocument);
 
 // Uploads served by nginx in production
 if (!IS_PRODUCTION) {

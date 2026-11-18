@@ -73,22 +73,20 @@ const verifyOtp = asyncHandler(async (req, res) => {
   );
 
   if (!verifiedOtp) throw new ApiError(401, "OTP is invalid or expired");
-  // Only returning-visitor flow needs to discover a saved profile. The new-
-  // visitor path verifies email without querying profile data.
-  let existingVisitor = null;
-  if (req.body.lookup_existing_profile !== false) {
-    [existingVisitor] = await sql`
-      SELECT first_name, last_name, phone, position, company,
-             COALESCE(is_laptop, false) AS is_laptop,
-             laptop_make, laptop_model, laptop_serial_no,
-             COALESCE(is_vehicle, false) AS is_vehicle, vehicle_no
-      FROM "Visitors"
-      WHERE organization_id = ${orgPlan.organization_id}
-        AND lower(email) = ${email}
-      ORDER BY created_at, id
-      LIMIT 1
-    `;
-  }
+  
+  const [existingVisitor] = await sql`
+    SELECT id, first_name, last_name, phone, position, company,
+           COALESCE(is_laptop, false) AS is_laptop,
+           laptop_make, laptop_model, laptop_serial_no,
+           COALESCE(is_vehicle, false) AS is_vehicle, vehicle_no,
+           id_document_type, id_document_number, id_document_url
+    FROM "Visitors"
+    WHERE organization_id = ${orgPlan.organization_id}
+      AND lower(email) = ${email}
+    ORDER BY created_at, id
+    LIMIT 1
+  `;
+
   sendResponse(res, 200, { otpVerified: true, existingVisitor: existingVisitor || null }, "OTP is verified");
 });
 
@@ -154,12 +152,13 @@ const checkIn = asyncHandler(async (req, res) => {
   }
 
   let appointment;
+  const idDocumentUrl = req.idDocumentFile ? `/uploads/visitor_documents/${req.idDocumentFile.filename}` : null;
   try {
     const purpose = req.body.visitor_profile_id
       ? `receptionist_visitor_check_in:${req.body.visitor_profile_id}`
       : "visitor_check_in";
     const onVerified = (tx) => checkInService(
-        { ...req.body, loggedin_user },
+        { ...req.body, loggedin_user, id_document_url: idDocumentUrl },
         req.file ?? null,
         req.ip,
         org_plan,
@@ -182,6 +181,7 @@ const checkIn = asyncHandler(async (req, res) => {
     appointment = verifiedOtp.value;
   } catch (error) {
     if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
+    if (req.idDocumentFile?.path) await fs.unlink(req.idDocumentFile.path).catch(() => {});
     if (requestIdentity) {
       const replayAppointmentId = await lookupCheckInIdempotencyService(
         org_plan.organization_id,
@@ -343,6 +343,27 @@ const getVisitorPhoto = asyncHandler(async (req, res) => {
   });
 });
 
+const getVisitorDocument = asyncHandler(async (req, res) => {
+  const filename = String(req.params.filename ?? "");
+  if (!/^[a-zA-Z0-9-]+\.(jpg|png|webp|pdf)$/.test(filename)) {
+    throw new ApiError(404, "Document not found");
+  }
+  const documentUrl = `/uploads/visitor_documents/${filename}`;
+  if (!await canAccessVisitorPhotoService(documentUrl, req.user)) {
+    throw new ApiError(404, "Document not found");
+  }
+
+  const uploadDir = path.resolve(process.env.UPLOAD_BASE_DIR || path.join(process.cwd(), "uploads"), "visitor_documents");
+  const filePath = path.resolve(uploadDir, filename);
+  if (!filePath.startsWith(`${uploadDir}${path.sep}`)) throw new ApiError(404, "Document not found");
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.type(path.extname(filename));
+  res.sendFile(filePath, (error) => {
+    if (error && !res.headersSent) res.status(error.statusCode || 404).end();
+  });
+});
+
 const visitorInfo = asyncHandler(async (req, res) => {
   const { appointment_id } = req.params;
   const info = await visitorInfoService(appointment_id,req.user);
@@ -357,6 +378,7 @@ export {
     searchPublicBranchHosts,
   getEmployees,
     getVisitorPhoto,
+    getVisitorDocument,
   verifyOtp,
   sendOtp,
   visitorInfo,
