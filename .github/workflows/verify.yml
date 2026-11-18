@@ -147,6 +147,8 @@ jobs:
             039-basic-annual-no-trial-v1
             040-restore-basic-trial-after-cancelled-upgrade-v1
             041-enterprise-offers-v1
+            042-checkin-form-config-and-documents-v1
+            043-employee-assets-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"
