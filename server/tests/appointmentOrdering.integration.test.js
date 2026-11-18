@@ -44,14 +44,18 @@ before(async () => {
     is_rejected boolean DEFAULT false, pass_id text, visitor_img text, employee_id uuid, visitor_id uuid,
     organization_id uuid NOT NULL, branch_id uuid, gate_id uuid, is_laptop boolean DEFAULT false, make text, model text, serial_no text,
     is_vehicle boolean DEFAULT false, vehicle_no text, visitor_company text, visitor_position text, other_person_name text,
-    other_department text, other_person_phone text, other_person_email text
+    other_department text, other_person_phone text, other_person_email text,
+    id_document_type varchar(50) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
+    id_document_url text DEFAULT NULL
   )`;
   await db`CREATE TABLE "Employee" (id uuid PRIMARY KEY, position text, department uuid, user_id uuid, organization_id uuid)`;
   await db`CREATE TABLE "Users" (id uuid PRIMARY KEY, first_name text, last_name text, email text, phone text, organization_id uuid)`;
   await db`CREATE TABLE "Visitors" (
     id uuid PRIMARY KEY, organization_id uuid, position text, company text, is_laptop boolean,
     laptop_make text, laptop_model text, laptop_serial_no text, is_vehicle boolean, vehicle_no text,
-    first_name text, last_name text, email text, phone text, user_id uuid, photo text
+    first_name text, last_name text, email text, phone text, user_id uuid, photo text,
+    id_document_type varchar(50) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
+    id_document_url text DEFAULT NULL
   )`;
   await db`CREATE TABLE "Organizations" (id uuid PRIMARY KEY, name text)`;
   await db`CREATE TABLE "Branches" (id uuid PRIMARY KEY, organization_id uuid, name text, is_active boolean DEFAULT true)`;
