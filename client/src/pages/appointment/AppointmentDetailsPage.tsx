@@ -11,9 +11,9 @@ import VisitorPassCard, { VISITOR_PASS_PRINT_PAGE_STYLE } from "@/components/app
 import { useGetAppointmentByIdQuery } from "@/lib/features/appointment/appointmentApi";
 import { resolveImageUrl } from "@/lib/utils/helperFunctions";
 
-function InfoCard({ title, children }: { title: string; children: React.ReactNode }) {
+function InfoCard({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
   return (
-    <section className="rounded-xl border bg-card p-5 shadow-sm">
+    <section className={`rounded-xl border bg-card p-5 shadow-sm ${className}`}>
       <h2 className="mb-4 text-base font-semibold">{title}</h2>
       <div className="space-y-4">{children}</div>
     </section>
@@ -46,6 +46,14 @@ export default function AppointmentDetailsPage() {
   const canPrintPass = Boolean(appointment?.is_approve && !appointment.is_rejected && passId);
   const canAssignPass = Boolean(appointment?.is_approve && !appointment.is_rejected && !appointment.check_out && !passId);
   const photoUrl = appointment?.visitor_img ? resolveImageUrl(appointment.visitor_img) : "";
+  const hasRegisteredItems = Boolean(
+    (appointment?.id_document_type && appointment.id_document_type !== "none") ||
+    appointment?.is_laptop ||
+    appointment?.laptop_serial_no ||
+    appointment?.laptop_make ||
+    appointment?.is_vehicle ||
+    appointment?.vehicle_no
+  );
 
   const printPass = useReactToPrint({
     contentRef: passCardRef,
@@ -91,8 +99,8 @@ export default function AppointmentDetailsPage() {
         <Badge className={statusClass}>{status}</Badge>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="space-y-5">
+      <div className="grid items-start gap-5 lg:grid-cols-[1.15fr_0.85fr]">
+        <div className="order-2 space-y-5 lg:order-1">
           <InfoCard title="Visitor">
             <div className="flex items-center gap-4">
               {photoUrl ? <img src={photoUrl} alt={`${visitorName} visitor photo`} className="size-16 rounded-lg border object-cover" /> : <div className="flex size-16 items-center justify-center rounded-lg bg-muted"><UserRound className="size-7 text-muted-foreground" /></div>}
@@ -110,80 +118,75 @@ export default function AppointmentDetailsPage() {
             {appointment.other_department && <Info icon={UserRound} label="Department" value={appointment.other_department} />}
           </InfoCard>
 
-          <InfoCard title="Visit">
-            <Info icon={Building2} label="Branch" value={appointment.branch_name} />
-            <Info icon={Building2} label="Gate" value={appointment.gate_name} />
-            <Info icon={CalendarDays} label="Scheduled" value={appointment.date_time ? format(parseISO(appointment.date_time), "dd MMM yyyy") : null} />
-            <Info icon={Clock3} label="Time" value={appointment.date_time ? format(parseISO(appointment.date_time), "hh:mm a") : null} />
-            <Info icon={Clock3} label="Checked in" value={appointment.check_in ? format(parseISO(appointment.check_in), "dd MMM yyyy, hh:mm a") : "Not checked in"} />
-            <Info icon={Clock3} label="Checked out" value={appointment.check_out ? format(parseISO(appointment.check_out), "dd MMM yyyy, hh:mm a") : "Not checked out"} />
-          </InfoCard>
-
-          {Boolean(
-            (appointment.id_document_type && appointment.id_document_type !== "none") ||
-            appointment.is_laptop ||
-            appointment.laptop_serial_no ||
-            appointment.laptop_make ||
-            appointment.is_vehicle ||
-            appointment.vehicle_no
-          ) && (
-            <InfoCard title="Registered items & ID Proof">
-              {appointment.id_document_type && appointment.id_document_type !== "none" && (
-                <>
-                  <Info
-                    icon={IdCard}
-                    label="Government ID"
-                    value={
-                      appointment.id_document_type === "aadhaar"
-                        ? "Aadhaar Card"
-                        : appointment.id_document_type === "pan"
-                          ? "PAN Card"
-                          : appointment.id_document_type === "driving_license"
-                            ? "Driving License"
-                            : appointment.id_document_type === "passport"
-                              ? "Passport"
-                              : appointment.id_document_type
-                    }
-                  />
-                  {appointment.id_document_number && (
-                    <Info icon={IdCard} label="Document Number" value={appointment.id_document_number} />
-                  )}
-                  {appointment.id_document_url && (
-                    <div className="flex items-center justify-between border-t pt-2 text-sm">
-                      <span className="text-xs text-muted-foreground">Document File</span>
-                      <a
-                        href={resolveImageUrl(appointment.id_document_url)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-                      >
-                        <span>View Document</span>
-                        <ExternalLink className="size-3" />
-                      </a>
-                    </div>
-                  )}
-                </>
-              )}
-              {Boolean(appointment.is_laptop || appointment.laptop_serial_no || appointment.laptop_make) && (
-                <>
-                  <Info
-                    icon={Laptop}
-                    label="Laptop"
-                    value={[appointment.laptop_make, appointment.laptop_model].filter(Boolean).join(" ") || "Laptop registered"}
-                  />
-                  {appointment.laptop_serial_no && (
-                    <Info icon={Laptop} label="Serial number" value={appointment.laptop_serial_no} />
-                  )}
-                </>
-              )}
-              {Boolean(appointment.is_vehicle || appointment.vehicle_no) && (
-                <Info icon={Car} label="Vehicle number" value={appointment.vehicle_no || "Vehicle registered"} />
-              )}
+          <div className={hasRegisteredItems ? "grid gap-5 md:grid-cols-2" : "space-y-5"}>
+            <InfoCard title="Visit" className={hasRegisteredItems ? "h-full" : ""}>
+              <Info icon={Building2} label="Branch" value={appointment.branch_name} />
+              <Info icon={Building2} label="Gate" value={appointment.gate_name} />
+              <Info icon={CalendarDays} label="Scheduled" value={appointment.date_time ? format(parseISO(appointment.date_time), "dd MMM yyyy") : null} />
+              <Info icon={Clock3} label="Time" value={appointment.date_time ? format(parseISO(appointment.date_time), "hh:mm a") : null} />
+              <Info icon={Clock3} label="Checked in" value={appointment.check_in ? format(parseISO(appointment.check_in), "dd MMM yyyy, hh:mm a") : "Not checked in"} />
+              <Info icon={Clock3} label="Checked out" value={appointment.check_out ? format(parseISO(appointment.check_out), "dd MMM yyyy, hh:mm a") : "Not checked out"} />
             </InfoCard>
-          )}
+
+            {hasRegisteredItems && (
+              <InfoCard title="Registered items & ID Proof" className="h-full">
+                {appointment.id_document_type && appointment.id_document_type !== "none" && (
+                  <>
+                    <Info
+                      icon={IdCard}
+                      label="Government ID"
+                      value={
+                        appointment.id_document_type === "aadhaar"
+                          ? "Aadhaar Card"
+                          : appointment.id_document_type === "pan"
+                            ? "PAN Card"
+                            : appointment.id_document_type === "driving_license"
+                              ? "Driving License"
+                              : appointment.id_document_type === "passport"
+                                ? "Passport"
+                                : appointment.id_document_type
+                      }
+                    />
+                    {appointment.id_document_number && (
+                      <Info icon={IdCard} label="Document Number" value={appointment.id_document_number} />
+                    )}
+                    {appointment.id_document_url && (
+                      <div className="flex items-center justify-between border-t pt-2 text-sm">
+                        <span className="text-xs text-muted-foreground">Document File</span>
+                        <a
+                          href={resolveImageUrl(appointment.id_document_url)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                        >
+                          <span>View Document</span>
+                          <ExternalLink className="size-3" />
+                        </a>
+                      </div>
+                    )}
+                  </>
+                )}
+                {Boolean(appointment.is_laptop || appointment.laptop_serial_no || appointment.laptop_make) && (
+                  <>
+                    <Info
+                      icon={Laptop}
+                      label="Laptop"
+                      value={[appointment.laptop_make, appointment.laptop_model].filter(Boolean).join(" ") || "Laptop registered"}
+                    />
+                    {appointment.laptop_serial_no && (
+                      <Info icon={Laptop} label="Serial number" value={appointment.laptop_serial_no} />
+                    )}
+                  </>
+                )}
+                {Boolean(appointment.is_vehicle || appointment.vehicle_no) && (
+                  <Info icon={Car} label="Vehicle number" value={appointment.vehicle_no || "Vehicle registered"} />
+                )}
+              </InfoCard>
+            )}
+          </div>
         </div>
 
-        <div className="space-y-4">
+        <div className="order-1 space-y-4 lg:order-2">
           <InfoCard title="Visitor pass">
             {appointment.is_rejected ? (
               <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">This appointment was rejected. No visitor pass can be issued.</p>

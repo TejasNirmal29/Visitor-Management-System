@@ -18,7 +18,7 @@ export const getEmployeeAssetsForUser = asyncHandler(async (req, res) => {
   }
   const rows = await sql`
     SELECT a.id, a.asset_type, a.serial_no, a.make, a.model, a.color,
-           a.notes, a.created_at, a.updated_at,
+           a.notes, a.status, a.returned_at, a.return_notes, a.created_at, a.updated_at,
            u.id AS employee_user_id,
            COALESCE(NULLIF(concat_ws(' ', u.first_name, u.last_name), ''), a.employee_name) AS employee_name,
            COALESCE(u.email, a.employee_email) AS employee_email, u.phone,
@@ -41,6 +41,7 @@ export const getEmployeeAssetsForUser = asyncHandler(async (req, res) => {
 
 export const getEmployeeAssets = asyncHandler(async (req, res) => {
   const search = searchValue(req.query.search);
+  const status = req.query.status ? String(req.query.status).trim().toLowerCase() : null;
   const { page, limit } = paging(req.query);
   const offset = (page - 1) * limit;
   const [count] = await sql`
@@ -49,6 +50,7 @@ export const getEmployeeAssets = asyncHandler(async (req, res) => {
     LEFT JOIN "Employee" e ON e.id = a.employee_id AND e.organization_id = a.organization_id
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
+      AND (${status}::text IS NULL OR a.status = ${status})
       AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
@@ -61,7 +63,7 @@ export const getEmployeeAssets = asyncHandler(async (req, res) => {
   `;
   const rows = await sql`
     SELECT a.id, a.asset_type, a.serial_no, a.make, a.model, a.color,
-           a.notes, a.created_at, a.updated_at,
+           a.notes, a.status, a.returned_at, a.return_notes, a.created_at, a.updated_at,
            u.id AS employee_user_id,
            COALESCE(NULLIF(concat_ws(' ', u.first_name, u.last_name), ''), a.employee_name) AS employee_name,
            COALESCE(u.email, a.employee_email) AS employee_email, u.phone,
@@ -71,6 +73,7 @@ export const getEmployeeAssets = asyncHandler(async (req, res) => {
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = a.organization_id
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
+      AND (${status}::text IS NULL OR a.status = ${status})
       AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
@@ -238,20 +241,157 @@ export const addEmployeeAsset = asyncHandler(async (req, res) => {
     try {
       const [createdAsset] = await tx`
         INSERT INTO "EmployeeAssets"
-          (employee_id, employee_name, employee_email, organization_id, asset_type, serial_no, make, model, color, notes, created_by)
+          (employee_id, employee_name, employee_email, organization_id, asset_type, serial_no, make, model, color, notes, status, created_by)
         VALUES
           (${employee.id}, ${`${employee.first_name} ${employee.last_name}`.trim()}, ${employee.email}, ${req.user.organization_id}, ${assetType}, ${serialNo},
            ${details.make || null}, ${details.model || null},
-           ${details.color || null}, ${details.notes || null}, ${req.user.id})
-        RETURNING id, asset_type, serial_no, make, model, color, notes, created_at
+           ${details.color || null}, ${details.notes || null}, 'assigned', ${req.user.id})
+        RETURNING id, asset_type, serial_no, make, model, color, notes, status, returned_at, return_notes, created_at
       `;
       return createdAsset;
     } catch (error) {
-      if (error?.code === "23505") throw new ApiError(409, "This asset serial number is already registered and active in your organization");
+      if (error?.code === "23505") throw new ApiError(409, "This asset serial number is already registered and actively assigned in your organization");
       throw error;
     }
   });
   sendResponse(res, 201, asset, "Employee asset added");
+});
+
+export const updateEmployeeAsset = asyncHandler(async (req, res) => {
+  const { assetId } = req.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) {
+    throw new ApiError(400, "Invalid asset identifier");
+  }
+  const { serial_no: serialNo, asset_type: assetType, ...details } = normalizeEmployeeAsset(req.body);
+  const employeeUserId = req.body.employee_user_id || req.body.userId;
+
+  const updatedAsset = await sql.begin(async (tx) => {
+    const [existing] = await tx`
+      SELECT a.*, e.user_id AS employee_user_id
+      FROM "EmployeeAssets" a
+      LEFT JOIN "Employee" e ON e.id = a.employee_id
+      WHERE a.id = ${assetId} AND a.organization_id = ${req.user.organization_id}
+      FOR UPDATE OF a
+    `;
+    if (!existing) throw new ApiError(404, "Asset not found");
+
+    const [conflict] = await tx`
+      SELECT id FROM "EmployeeAssets"
+      WHERE organization_id = ${req.user.organization_id}
+        AND lower(btrim(serial_no)) = lower(btrim(${serialNo}))
+        AND id != ${assetId}
+        AND is_active = true
+        AND status = 'assigned'
+      LIMIT 1
+    `;
+    if (conflict) {
+      throw new ApiError(409, "This asset serial number is already registered and actively assigned to another employee");
+    }
+
+    let newEmployee = null;
+    if (employeeUserId && employeeUserId !== existing.employee_user_id) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(employeeUserId)) {
+        throw new ApiError(400, "Invalid employee identifier");
+      }
+      const [emp] = await tx`
+        SELECT e.id, u.first_name, u.last_name, u.email
+        FROM "Employee" e JOIN "Users" u ON u.id = e.user_id
+        WHERE e.user_id = ${employeeUserId}
+          AND u.organization_id = ${req.user.organization_id}
+        FOR UPDATE OF e
+      `;
+      if (!emp) throw new ApiError(404, "Target employee not found in this organization");
+      newEmployee = emp;
+    }
+
+    const [updated] = await tx`
+      UPDATE "EmployeeAssets"
+      SET
+        asset_type = ${assetType},
+        serial_no = ${serialNo},
+        make = ${details.make || null},
+        model = ${details.model || null},
+        color = ${details.color || null},
+        notes = ${details.notes || null},
+        employee_id = ${newEmployee ? newEmployee.id : existing.employee_id},
+        employee_name = ${newEmployee ? `${newEmployee.first_name} ${newEmployee.last_name}`.trim() : existing.employee_name},
+        employee_email = ${newEmployee ? newEmployee.email : existing.employee_email},
+        updated_at = now()
+      WHERE id = ${assetId} AND organization_id = ${req.user.organization_id}
+      RETURNING id, asset_type, serial_no, make, model, color, notes, status, returned_at, return_notes, updated_at
+    `;
+    return updated;
+  });
+
+  sendResponse(res, 200, updatedAsset, "Employee asset updated");
+});
+
+export const returnEmployeeAsset = asyncHandler(async (req, res) => {
+  const { assetId } = req.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) {
+    throw new ApiError(400, "Invalid asset identifier");
+  }
+  const targetStatus = String(req.body.status || "returned").toLowerCase();
+  if (!["returned", "assigned"].includes(targetStatus)) {
+    throw new ApiError(400, "Invalid status. Must be 'assigned' or 'returned'");
+  }
+  const returnNotes = req.body.return_notes ? String(req.body.return_notes).trim() : null;
+
+  const result = await sql.begin(async (tx) => {
+    const [existing] = await tx`
+      SELECT id, serial_no, status FROM "EmployeeAssets"
+      WHERE id = ${assetId} AND organization_id = ${req.user.organization_id} AND is_active = true
+      FOR UPDATE
+    `;
+    if (!existing) throw new ApiError(404, "Asset not found");
+
+    if (targetStatus === "assigned") {
+      const [conflict] = await tx`
+        SELECT id FROM "EmployeeAssets"
+        WHERE organization_id = ${req.user.organization_id}
+          AND lower(btrim(serial_no)) = lower(btrim(${existing.serial_no}))
+          AND id != ${assetId}
+          AND is_active = true
+          AND status = 'assigned'
+        LIMIT 1
+      `;
+      if (conflict) {
+        throw new ApiError(409, "Another active asset with this serial number is already assigned");
+      }
+      const [updated] = await tx`
+        UPDATE "EmployeeAssets"
+        SET status = 'assigned', returned_at = NULL, return_notes = NULL, updated_at = now()
+        WHERE id = ${assetId} AND organization_id = ${req.user.organization_id}
+        RETURNING id, status, returned_at, return_notes
+      `;
+      return updated;
+    } else {
+      const [updated] = await tx`
+        UPDATE "EmployeeAssets"
+        SET status = 'returned', returned_at = now(), return_notes = ${returnNotes}, updated_at = now()
+        WHERE id = ${assetId} AND organization_id = ${req.user.organization_id}
+        RETURNING id, status, returned_at, return_notes
+      `;
+      return updated;
+    }
+  });
+
+  const msg = targetStatus === "returned" ? "Employee asset marked as returned" : "Employee asset marked as assigned";
+  sendResponse(res, 200, result, msg);
+});
+
+export const deleteEmployeeAsset = asyncHandler(async (req, res) => {
+  const { assetId } = req.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) {
+    throw new ApiError(400, "Invalid asset identifier");
+  }
+  const [asset] = await sql`
+    DELETE FROM "EmployeeAssets"
+    WHERE id = ${assetId} AND organization_id = ${req.user.organization_id}
+    RETURNING id
+  `;
+  if (!asset) throw new ApiError(404, "Asset not found");
+  sendResponse(res, 200, asset, "Employee asset deleted");
 });
 
 export const archiveEmployeeAsset = asyncHandler(async (req, res) => {
@@ -269,6 +409,7 @@ export const archiveEmployeeAsset = asyncHandler(async (req, res) => {
 
 export const exportEmployeeAssets = asyncHandler(async (req, res) => {
   const search = searchValue(req.query.search);
+  const status = req.query.status ? String(req.query.status).trim().toLowerCase() : null;
   const format = String(req.query.format || "xlsx").toLowerCase() === "csv" ? "csv" : "xlsx";
   const fromDate = req.query.from_date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from_date).trim())
     ? String(req.query.from_date).trim()
@@ -279,8 +420,9 @@ export const exportEmployeeAssets = asyncHandler(async (req, res) => {
 
   const rows = await sql`
     SELECT a.id, a.asset_type, a.serial_no, a.make, a.model, a.color,
-           a.notes,
+           a.notes, a.status, a.returned_at, a.return_notes,
            TO_CHAR(a.created_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY HH12:MI AM') AS added_on,
+           TO_CHAR(a.returned_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY HH12:MI AM') AS returned_on,
            COALESCE(NULLIF(concat_ws(' ', u.first_name, u.last_name), ''), a.employee_name) AS employee_name,
            COALESCE(u.email, a.employee_email) AS employee_email, u.phone,
            d.name AS department_name
@@ -289,6 +431,7 @@ export const exportEmployeeAssets = asyncHandler(async (req, res) => {
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = a.organization_id
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
+      AND (${status}::text IS NULL OR a.status = ${status})
       AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
@@ -305,6 +448,7 @@ export const exportEmployeeAssets = asyncHandler(async (req, res) => {
 
   const formatted = rows.map((r) => ({
     "Asset Type": r.asset_type ? r.asset_type.charAt(0).toUpperCase() + r.asset_type.slice(1) : "Laptop",
+    "Status": r.status ? (r.status.charAt(0).toUpperCase() + r.status.slice(1)) : "Assigned",
     "Serial Number": r.serial_no || "—",
     "Make": r.make || "—",
     "Model": r.model || "—",
@@ -315,6 +459,8 @@ export const exportEmployeeAssets = asyncHandler(async (req, res) => {
     "Department": r.department_name || "—",
     "Notes": r.notes || "—",
     "Added On": r.added_on || "—",
+    "Returned On": r.returned_on || "—",
+    "Return Notes": r.return_notes || "—",
   }));
 
   const worksheet = XLSX.utils.json_to_sheet(formatted);

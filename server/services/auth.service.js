@@ -566,7 +566,7 @@ export const verifySetupService = async (userId, otp) => {
         RETURNING id, session_version
       `;
       if (!enabled) throw new ApiError(409, "Authenticator setup is no longer available");
-      return { sessionVersion: enabled.session_version };
+      return { sessionVersion: Number(enabled.session_version) };
     });
     return result.value;
 };
@@ -582,6 +582,9 @@ export const cancelAuthenticatorSetupService = async (userId) => {
 // }
 
 const disableMFAService = async (userId, password, otp) => {
+    if (!password || typeof password !== "string") {
+        throw new ApiError(401, "Invalid password");
+    }
 
     const [user] = await sql`
         SELECT id, password

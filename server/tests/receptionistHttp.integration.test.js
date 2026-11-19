@@ -702,7 +702,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     assert.ok(returningAppointment?.check_in, "successful browser check-in must persist arrival");
 
     await page.getByRole("tab", { name: "Prescheduled Visitor" }).click();
-    await page.getByLabel("Appointment reference or visit pass ID").fill("VIS-SYNTHETIC-123");
+    await page.getByLabel("Visit pass ID").fill("VIS-SYNTHETIC-123");
     await page.getByRole("button", { name: "Find appointment" }).click();
     await page.getByText("Appointment:").waitFor({ state: "visible" });
     await page.getByRole("checkbox").check();
@@ -714,7 +714,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     await page.locator("[data-sonner-toast]").filter({ hasText: "Prescheduled visitor checked in." }).waitFor({ state: "visible" });
     const [prescheduledPass] = await db`SELECT pass_id FROM "Appointments" WHERE id = ${ids.appointment} AND organization_id = ${ids.orgA}`;
     assert.equal(prescheduledPass.pass_id, "VIS-SYNTHETIC-123", "arrival must preserve the existing pass ID");
-    await page.getByLabel("Appointment reference or visit pass ID").fill("VIS-SYNTHETIC-123");
+    await page.getByLabel("Visit pass ID").fill("VIS-SYNTHETIC-123");
     await page.getByRole("button", { name: "Find appointment" }).click();
     await page.getByRole("alert").filter({ hasText: "This appointment cannot be checked in" }).waitFor({ state: "visible" });
     assert.equal(await page.getByRole("button", { name: "Complete check-in" }).isDisabled(), true, "an arrived appointment must be blocked on a fresh lookup");

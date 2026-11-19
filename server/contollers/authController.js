@@ -557,6 +557,9 @@ const sendOtp = asyncHandler(async (req, res) => {
 });
 
 export const reauthenticateForMfaSetup = asyncHandler(async (req, res) => {
+  if (!req.body.password || typeof req.body.password !== "string") {
+    throw new ApiError(401, "Password verification failed");
+  }
   const [account] =
     await sql`SELECT password, session_version, is_2fa_enabled FROM "Users" WHERE id = ${req.user.id} AND is_active = true`;
   if (
@@ -646,6 +649,9 @@ export const setupAuthenticator = asyncHandler(async (req, res) => {
 
 export const verifySetup = asyncHandler(async (req, res) => {
   const { otp } = req.body;
+  if (!otp || !/^\d{6}$/.test(String(otp).trim())) {
+    throw new ApiError(400, "Enter a valid 6-digit authenticator code");
+  }
 
   const enabled = await verifySetupService(req.user.id, otp);
   disconnectUserSockets(req.user.id);
@@ -798,6 +804,12 @@ const verifyOtp = asyncHandler(async (req, res) => {
 
 const disableMFA = asyncHandler(async (req, res) => {
   const { password, otp } = req.body;
+  if (!password || typeof password !== "string") {
+    throw new ApiError(401, "Invalid password");
+  }
+  if (!otp || !/^\d{6}$/.test(String(otp).trim())) {
+    throw new ApiError(400, "Enter a valid 6-digit authenticator code");
+  }
 
   const result = await disableMFAService(req.user.id, password, otp);
   disconnectUserSockets(req.user.id);

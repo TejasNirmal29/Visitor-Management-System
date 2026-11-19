@@ -103,9 +103,11 @@ export type EditOrganizationFormValues = z.infer<
 export type OrgSelfSettingsFormValues = z.infer<typeof orgSelfSettingsSchema>;
 
 export function slugifyOrgName(name: string) {
-  return name
+  return String(name ?? "")
     .toLowerCase()
-    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 200);
 }

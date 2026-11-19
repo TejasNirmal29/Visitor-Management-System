@@ -86,6 +86,8 @@ export interface PreSchedulePayload {
   otp?: string;
   visitor_otp_email?: string;
   visitor_otp?: string;
+  employee_otp_email?: string;
+  employee_otp?: string;
   /** Authenticated actor for the dashboard flow; the public flow sends an empty string. */
   login_user:
     | string
@@ -108,13 +110,13 @@ export type VisitorCheckInArgs = {
 
 type SendOtpPayload = {
   employee_email: string;
-  visitor_email: string;
+  visitor_email?: string;
   slug: string;
   branch_id?: string;
 };
 
 type VerifyOtpPayload = {
-  email: string;
+  email?: string;
   otp: string;
   slug: string;
   employee_email: string;

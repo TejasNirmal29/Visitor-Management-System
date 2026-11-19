@@ -659,6 +659,8 @@ jobs:
             cat server/db/migrations/041_enterprise_offers.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/042_checkin_form_config_and_documents.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/043_employee_assets.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+            cat server/db/migrations/044_employee_asset_lifecycle.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+            cat server/db/migrations/045_mfa_and_session_audit_actions.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/002_concurrent_indexes.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
 
             echo "Activating restricted runtime database login..."

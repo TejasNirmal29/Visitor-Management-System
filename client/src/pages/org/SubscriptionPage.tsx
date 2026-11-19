@@ -12,6 +12,7 @@ import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
 import { AlertTriangle, Check, CircleCheck, ClipboardList, CreditCard, ExternalLink, HardDrive, KeyRound, Loader2, ShieldCheck, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { notify as toast } from "@/lib/utils/toasts";
+import { loadRazorpayCheckout } from "@/lib/utils/razorpay";
 import {
   useCancelMyOrganizationSubscriptionMutation,
   useCancelMyOrganizationScheduledPlanChangeMutation,
@@ -57,18 +58,6 @@ type RazorpayCheckoutResponse = {
   razorpay_order_id?: string;
   razorpay_signature: string;
 };
-
-function loadRazorpayCheckout() {
-  if (window.Razorpay) return Promise.resolve(true);
-  return new Promise<boolean>((resolve) => {
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    script.onload = () => resolve(Boolean(window.Razorpay));
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
 
 function formatBillingAmount(amountInSubunits: number, currency = "INR") {
   return new Intl.NumberFormat("en-IN", {

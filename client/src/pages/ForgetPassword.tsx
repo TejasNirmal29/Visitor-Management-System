@@ -43,7 +43,7 @@ const getErrorMessage = (error: unknown, fallback: string) => {
 export default function ForgetPassword() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialToken = searchParams.get("token") ?? "";
+  const initialToken = (searchParams.get("token") ?? "").trim();
   const tokenIsWellFormed = /^[A-Za-z0-9_-]{43}$/.test(initialToken);
   const [step, setStep] = useState<RecoveryStep>(initialToken ? "reset" : "email");
   const [token, setToken] = useState(tokenIsWellFormed ? initialToken : "");
@@ -117,7 +117,7 @@ export default function ForgetPassword() {
           <CheckCircle2 className="mx-auto size-11 text-emerald-600" aria-hidden="true" />
           <div>
             <h1 className="text-xl font-semibold">Check your email</h1>
-            <p className="mt-2 text-sm text-muted-foreground">If an active account uses <span className="font-medium text-foreground">{email}</span>, a password reset link is on its way. The link expires in 5 minutes and can only be used once.</p>
+            <p className="mt-2 text-sm text-muted-foreground">If an active account uses <span className="font-medium text-foreground">{email}</span>, a password reset link is on its way. The link expires in 15 minutes and can only be used once.</p>
             <p className="mt-2 text-sm text-muted-foreground">Check your inbox and spam folder.</p>
           </div>
           <Button type="button" variant="outline" className="w-full" onClick={requestAnotherLink}>Use a different email</Button>
@@ -126,7 +126,7 @@ export default function ForgetPassword() {
         {step === "reset" && <>
           <div>
             <h1 className="text-center text-xl font-semibold">Choose a new password</h1>
-            <p className="mt-1 text-center text-sm text-muted-foreground">Enter and confirm your new password. This secure link expires in 5 minutes and works once.</p>
+            <p className="mt-1 text-center text-sm text-muted-foreground">Enter and confirm your new password. This secure link expires in 15 minutes and works once.</p>
           </div>
           <form className="space-y-4" onSubmit={submitPassword(updatePassword)} noValidate>
             <p className="text-xs text-muted-foreground">Use at least 8 characters, including an uppercase letter, a number, and a special character.</p>

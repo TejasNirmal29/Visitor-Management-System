@@ -5,7 +5,8 @@ import { decryptSecret } from "../utils/cryptoSecrets.js";
 import ApiError from "../utils/ApiError.js";
 import { logSafeError } from "../utils/safeLogger.js";
 
-const OTP_TTL_SECONDS = 5 * 60;
+export const OTP_TTL_SECONDS = 5 * 60;
+export const PASSWORD_RESET_LINK_TTL_SECONDS = 15 * 60;
 const OTP_RESEND_SECONDS = 30;
 const MAX_ATTEMPTS = 5;
 const PURPOSES = new Set([
@@ -44,7 +45,15 @@ const validateScope = (email, purpose) => {
 };
 
 /** Store only an HMAC of the code. Resends are serialized in the database. */
-export const issueEmailOtp = async (email, otp, organizationId = null, purpose) => {
+export const issueEmailOtp = async (
+  email,
+  otp,
+  organizationId = null,
+  purpose,
+  ttlSeconds = purpose === "password_reset_link"
+    ? PASSWORD_RESET_LINK_TTL_SECONDS
+    : OTP_TTL_SECONDS,
+) => {
   const normalizedEmail = validateScope(email, purpose);
   const codeHash = hashOtp(otp).toString("hex");
   const [record] = await sql`
@@ -54,7 +63,7 @@ export const issueEmailOtp = async (email, otp, organizationId = null, purpose) 
     )
     VALUES (
       ${normalizedEmail}, NULL, ${codeHash}, 0, ${MAX_ATTEMPTS},
-      NOW() + (${OTP_TTL_SECONDS} * INTERVAL '1 second'),
+      NOW() + (${ttlSeconds} * INTERVAL '1 second'),
       NOW() + (${OTP_RESEND_SECONDS} * INTERVAL '1 second'),
       ${organizationId}, ${purpose}, NULL
     )
@@ -188,14 +197,15 @@ export const consumePasswordResetToken = async (token, onConsumed) => {
 
   const result = await sql.begin(async (tx) => {
     const [candidate] = await tx`
-      SELECT id, email, organization_id, expires_at
+      SELECT id, email, organization_id, expires_at,
+             (expires_at <= NOW()) AS is_expired
       FROM "EmailOtp"
       WHERE purpose = 'password_reset_link'
         AND otp_hash = ${tokenHash}
       FOR UPDATE
     `;
     if (!candidate) return { status: "NOT_FOUND" };
-    if (new Date(candidate.expires_at) <= new Date()) {
+    if (candidate.is_expired || new Date(candidate.expires_at) <= new Date()) {
       await tx`DELETE FROM "EmailOtp" WHERE id = ${candidate.id}`;
       return { status: "EXPIRED" };
     }

@@ -67,6 +67,15 @@ export const addEmployeeValidator = [
         .withMessage("Company name is too long"),
 
     body("department")
+        .if((value, { req }) => req.body.role !== "admin")
+        .trim()
+        .notEmpty()
+        .withMessage("Department is required")
+        .isUUID()
+        .withMessage("Department must be a valid UUID"),
+
+    body("department")
+        .if((value, { req }) => req.body.role === "admin")
         .optional({ nullable: true, checkFalsy: true })
         .isUUID()
         .withMessage("Department must be a valid UUID"),
@@ -95,7 +104,18 @@ export const updateEmployeeValidator = [
     body("email").trim().isEmail().withMessage("Enter a valid email address"),
     validIndianPhone(),
     body("role").isIn(["admin", "employee", "user"]).withMessage("Select a valid organization role"),
-    body("department").optional({ nullable: true, checkFalsy: true }).isUUID().withMessage("Department must be a valid UUID"),
+    body("department")
+        .if((value, { req }) => req.body.role !== "admin")
+        .trim()
+        .notEmpty()
+        .withMessage("Department is required")
+        .isUUID()
+        .withMessage("Department must be a valid UUID"),
+    body("department")
+        .if((value, { req }) => req.body.role === "admin")
+        .optional({ nullable: true, checkFalsy: true })
+        .isUUID()
+        .withMessage("Department must be a valid UUID"),
     body("position").optional({ nullable: true, checkFalsy: true }).trim().isLength({ max: 255 }).withMessage("Position is too long"),
     body("company").optional({ nullable: true, checkFalsy: true }).trim().isLength({ max: 255 }).withMessage("Company name is too long"),
     body("birth_date").optional({ nullable: true, checkFalsy: true }).isISO8601().withMessage("Enter a valid birth date"),

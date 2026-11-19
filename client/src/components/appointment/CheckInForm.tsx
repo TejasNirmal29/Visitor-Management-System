@@ -136,29 +136,47 @@ export default function CheckInForm({
   const employees = data?.data || [];
 
   return (
-    <FieldGroup className="max-w-xl">
+    <FieldGroup className="max-w-3xl">
       <FieldSet>
         <FieldGroup className="gap-2">
-          {/* Employee Selection (Walk-in only) */}
+          {/* Whom to Meet & Purpose of Visit (Walk-in only) */}
           {isWalkIn && (
             <div className="border border-gray-200 p-4 rounded-xl">
-              <h3 className="font-semibold text-sm mb-1">Whom To Meet</h3>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start">
+                <div>
+                  <h3 className="font-semibold text-sm mb-1">Whom To Meet</h3>
 
-              <EmployeeSearchSelect<WalkinFormValues>
-                employees={employees}
-                isLoading={empSearchLoading}
-                setValue={setValue}
-                employeeSearch={employeeSearch}
-                setEmployeeSearch={setEmployeeSearch}
-                selectedEmployee={selectedEmployee}
-                setSelectedEmployee={setSelectedEmployee}
-                debounced={debounced}
-                setDebounced={setDebounced}
-                errorMsg={errorMsg}
-                onSelectOther={setIsOtherHost}
-              />
+                  <EmployeeSearchSelect<WalkinFormValues>
+                    employees={employees}
+                    isLoading={empSearchLoading}
+                    setValue={setValue}
+                    employeeSearch={employeeSearch}
+                    setEmployeeSearch={setEmployeeSearch}
+                    selectedEmployee={selectedEmployee}
+                    setSelectedEmployee={setSelectedEmployee}
+                    debounced={debounced}
+                    setDebounced={setDebounced}
+                    errorMsg={errorMsg}
+                    onSelectOther={setIsOtherHost}
+                  />
+                </div>
+
+                <div>
+                  <h3 className="font-semibold text-sm mb-1">
+                    Purpose of visit <span className="text-red-500">*</span>
+                  </h3>
+
+                  <CustomInputField<WalkinFormValues>
+                    name="purpose"
+                    placeholder="Meeting with local clients"
+                    control={control}
+                    required={true}
+                  />
+                </div>
+              </div>
+
               {isOtherHost && (
-                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="mt-4 border-t border-gray-100 pt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <CustomInputField<WalkinFormValues>
                     name="other_person_name"
                     label="Person to meet"
@@ -185,21 +203,6 @@ export default function CheckInForm({
                   />
                 </div>
               )}
-            </div>
-          )}
-
-          {/* Purpose of Visit (Walk-in only) */}
-          {isWalkIn && (
-            <div className="border border-gray-200 p-4 rounded-xl">
-              <h3 className="font-semibold text-sm mb-1">Purpose of visit</h3>
-
-              <CustomInputField<WalkinFormValues>
-                name="purpose"
-                label="Purpose of visit"
-                placeholder="Meeting with local clients"
-                control={control}
-                required={true}
-              />
             </div>
           )}
 

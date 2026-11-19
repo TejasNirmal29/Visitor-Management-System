@@ -94,7 +94,7 @@ const guides: Guide[] = [
     icon: CalendarCheck,
     steps: [
       { text: "Open Check In and select Prescheduled Visitor." , link: "/check-in", linkLabel: "Open Check In" },
-      { text: "Search using the appointment reference or visitor details requested on screen, then confirm the appointment and host match the visitor." },
+      { text: "Search using the visit pass ID requested on screen, then confirm the appointment and host match the visitor." },
       { text: "Complete the visitor email OTP verification and declarations shown in the form." },
       { text: "Choose a gate when the form asks for one, take or confirm the visitor photo, and submit the arrival." },
       { text: "If no appointment is found, check the visitor’s details and ask the host or an administrator to confirm the appointment before creating a separate walk-in." },

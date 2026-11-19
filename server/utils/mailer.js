@@ -11,14 +11,14 @@ export const buildPasswordResetLinkMessage = (token) => {
   const resetUrl = new URL("/forget-password", getPublicAppUrl());
   resetUrl.searchParams.set("token", value);
   const link = resetUrl.toString();
-  const text = `Use this secure link to reset your Visit MI password: ${link}\n\nThe link expires in 5 minutes and can only be used once. If you did not request a password reset, you can ignore this email.`;
+  const text = `Use this secure link to reset your Visit MI password: ${link}\n\nThe link expires in 15 minutes and can only be used once. If you did not request a password reset, you can ignore this email.`;
   const html = buildBrandedEmail({
     title: "Reset your Visit MI password",
-    preheader: "Your secure password reset link expires in 5 minutes.",
+    preheader: "Your secure password reset link expires in 15 minutes.",
     content: `
       <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#51464a;">We received a request to reset the password for your Visit MI account.</p>
       <p style="margin:0 0 22px;">${emailButton(link, "Reset password")}</p>
-      <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#51464a;"><strong>This link expires in 5 minutes and can only be used once.</strong></p>
+      <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#51464a;"><strong>This link expires in 15 minutes and can only be used once.</strong></p>
       <p style="margin:0;font-size:13px;line-height:1.6;color:#7b7174;">If you did not request this, you can ignore this email. Your password will not change.</p>
     `,
   });

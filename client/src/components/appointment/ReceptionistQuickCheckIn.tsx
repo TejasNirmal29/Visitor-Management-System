@@ -811,14 +811,13 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
           <header>
             <h2 className="text-xl font-semibold">Prescheduled visitor</h2>
             <p className="text-sm text-muted-foreground">
-              Find an existing appointment by appointment reference or visit
-              pass ID. The appointment must be approved and not already checked
-              in or out.
+              Find an existing appointment by visit pass ID. The appointment
+              must be approved and not already checked in or out.
             </p>
           </header>
           <div className="flex gap-2">
             <label className="sr-only" htmlFor="appointment-reference">
-              Appointment reference or visit pass ID
+              Visit pass ID
             </label>
             <Input
               id="appointment-reference"
@@ -834,7 +833,7 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                 setCapturedImage(null);
                 idempotencyKey.current = crypto.randomUUID();
               }}
-              placeholder="Appointment reference or VIS-…"
+              placeholder="Visit pass ID (e.g. VIS-…)"
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -853,7 +852,7 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
           </div>
           {lookupState.isError && (
             <p role="alert" className="text-sm text-red-800">
-              Appointment not found or unavailable. Confirm the reference and
+              Appointment not found or unavailable. Confirm the visit pass ID and
               organization.
             </p>
           )}

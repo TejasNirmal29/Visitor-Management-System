@@ -83,6 +83,8 @@ const restoreBasicTrialAccessAfterCancelledUpgradeMigrationFilePath = path.resol
 const enterpriseOffersMigrationFilePath = path.resolve("db/migrations/041_enterprise_offers.sql");
 const checkinFormConfigMigrationFilePath = path.resolve("db/migrations/042_checkin_form_config_and_documents.sql");
 const employeeAssetsMigrationFilePath = path.resolve("db/migrations/043_employee_assets.sql");
+const employeeAssetLifecycleMigrationFilePath = path.resolve("db/migrations/044_employee_asset_lifecycle.sql");
+const mfaAndSessionAuditMigrationFilePath = path.resolve("db/migrations/045_mfa_and_session_audit_actions.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -127,6 +129,8 @@ const restoreBasicTrialAccessAfterCancelledUpgradeMigrationSql = fs.readFileSync
 const enterpriseOffersMigrationSql = fs.readFileSync(enterpriseOffersMigrationFilePath, "utf8");
 const checkinFormConfigMigrationSql = fs.readFileSync(checkinFormConfigMigrationFilePath, "utf8");
 const employeeAssetsMigrationSql = fs.readFileSync(employeeAssetsMigrationFilePath, "utf8");
+const employeeAssetLifecycleMigrationSql = fs.readFileSync(employeeAssetLifecycleMigrationFilePath, "utf8");
+const mfaAndSessionAuditMigrationSql = fs.readFileSync(mfaAndSessionAuditMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -218,6 +222,8 @@ const run = async () => {
     await client.query(enterpriseOffersMigrationSql);
     await client.query(checkinFormConfigMigrationSql);
     await client.query(employeeAssetsMigrationSql);
+    await client.query(employeeAssetLifecycleMigrationSql);
+    await client.query(mfaAndSessionAuditMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

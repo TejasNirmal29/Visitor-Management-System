@@ -1,11 +1,25 @@
 import { useEffect, useState } from "react";
-import { Laptop, Search, Plus, Archive, UserRound, CalendarClock, X, ExternalLink, FileText } from "lucide-react";
+import {
+  Laptop,
+  Search,
+  Plus,
+  UserRound,
+  CalendarClock,
+  X,
+  ExternalLink,
+  FileText,
+  Pencil,
+  Trash2,
+  RotateCcw,
+  CheckCircle2,
+} from "lucide-react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ColumnFilterMenu } from "@/components/ui/column-filter-menu";
 import { useSelector } from "react-redux";
 import { notify as toast } from "@/lib/utils/toasts";
 import { selectUser } from "@/lib/features/auth/authSlice";
@@ -14,7 +28,9 @@ import { resolveImageUrl } from "@/lib/utils/helperFunctions";
 import AssetReportDownload from "./AssetReportDownload";
 import {
   useAddEmployeeAssetMutation,
-  useArchiveEmployeeAssetMutation,
+  useUpdateEmployeeAssetMutation,
+  useReturnEmployeeAssetMutation,
+  useDeleteEmployeeAssetMutation,
   useGetEmployeeAssetsQuery,
   useLazyGetEmployeeAssetsQuery,
   useGetVisitorAssetsQuery,
@@ -35,6 +51,7 @@ export default function AssetManagement() {
   const isAdmin = user?.role === "admin";
   const [tab, setTab] = useState("employees");
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
   const [page, setPage] = useState(1);
   const [employeeAssetPage, setEmployeeAssetPage] = useState(1);
   const [visitorAssetPage, setVisitorAssetPage] = useState(1);
@@ -49,10 +66,28 @@ export default function AssetManagement() {
   const [isCheckingAsset, setIsCheckingAsset] = useState(false);
   const [asset, setAsset] = useState<AssetPayload>({ asset_type: "laptop", serial_no: "" });
 
+  // Edit asset dialog state
+  const [editAsset, setEditAsset] = useState<EmployeeAsset | null>(null);
+  const [editForm, setEditForm] = useState<AssetPayload>({ asset_type: "laptop", serial_no: "" });
+  const [editEmployee, setEditEmployee] = useState<{ id: string; name: string; email: string } | null>(null);
+  const [editError, setEditError] = useState("");
+  const [editPickerOpen, setEditPickerOpen] = useState(false);
+
+  // Return asset dialog state
+  const [assetToReturn, setAssetToReturn] = useState<EmployeeAsset | null>(null);
+  const [returnNotes, setReturnNotes] = useState("");
+
+  // Delete asset dialog state
+  const [assetToDelete, setAssetToDelete] = useState<EmployeeAsset | null>(null);
+
   const globalSearch = Boolean(search.trim());
   const { data: employeeAssetResponse, isLoading: employeeLoading, isFetching: employeeFetching } =
     useGetEmployeeAssetsQuery(
-      { search, page: globalSearch ? employeeAssetPage : page },
+      {
+        search,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        page: globalSearch ? employeeAssetPage : page,
+      },
       { skip: !globalSearch && tab !== "employees" }
     );
   const { data: visitorAssetResponse, isLoading: visitorLoading, isFetching: visitorFetching } =
@@ -62,11 +97,13 @@ export default function AssetManagement() {
     );
   const { data: employeesResponse, isFetching: employeesFetching } = useGetAllEmployeesQuery(
     { page: employeeSearchPage, limit: 50, search: debouncedEmployeeSearch },
-    { skip: !dialogOpen }
+    { skip: !dialogOpen && !editPickerOpen }
   );
 
   const [addAsset, { isLoading: isAdding }] = useAddEmployeeAssetMutation();
-  const [archiveAsset] = useArchiveEmployeeAssetMutation();
+  const [updateAssetMutation, { isLoading: isUpdating }] = useUpdateEmployeeAssetMutation();
+  const [returnAssetMutation, { isLoading: isReturning }] = useReturnEmployeeAssetMutation();
+  const [deleteAssetMutation, { isLoading: isDeleting }] = useDeleteEmployeeAssetMutation();
   const [checkEmployeeAssets] = useLazyGetEmployeeAssetsQuery();
 
   const employeeAssets = employeeAssetResponse?.data?.data || [];
@@ -140,6 +177,92 @@ export default function AssetManagement() {
     }
   };
 
+  const handleOpenEdit = (item: EmployeeAsset) => {
+    setEditAsset(item);
+    setEditForm({
+      asset_type: item.asset_type || "laptop",
+      serial_no: item.serial_no || "",
+      make: item.make || "",
+      model: item.model || "",
+      color: item.color || "",
+      notes: item.notes || "",
+    });
+    setEditEmployee({
+      id: item.employee_user_id,
+      name: item.employee_name,
+      email: item.employee_email,
+    });
+    setEditError("");
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editAsset || !editForm.serial_no.trim()) return;
+    const serialNo = editForm.serial_no.trim().toUpperCase();
+    try {
+      await updateAssetMutation({
+        assetId: editAsset.id,
+        asset: {
+          ...editForm,
+          serial_no: serialNo,
+          employee_user_id: editEmployee?.id !== editAsset.employee_user_id ? editEmployee?.id : undefined,
+        },
+      }).unwrap();
+      toast.success("Asset details updated");
+      setEditAsset(null);
+    } catch (err) {
+      const message =
+        (err as { data?: { message?: string } })?.data?.message || "Failed to update asset";
+      setEditError(message);
+      toast.error(message);
+    }
+  };
+
+  const handleOpenReturn = (item: EmployeeAsset) => {
+    setAssetToReturn(item);
+    setReturnNotes(item.return_notes || "");
+  };
+
+  const handleConfirmReturn = async () => {
+    if (!assetToReturn) return;
+    const targetStatus = assetToReturn.status === "returned" ? "assigned" : "returned";
+    try {
+      await returnAssetMutation({
+        assetId: assetToReturn.id,
+        status: targetStatus,
+        return_notes: targetStatus === "returned" ? returnNotes.trim() : undefined,
+      }).unwrap();
+      toast.success(
+        targetStatus === "returned"
+          ? "Asset marked as returned"
+          : "Asset re-assigned to employee"
+      );
+      setAssetToReturn(null);
+      setReturnNotes("");
+    } catch (err) {
+      const message =
+        (err as { data?: { message?: string } })?.data?.message ||
+        "Could not update asset return status";
+      toast.error(message);
+    }
+  };
+
+  const handleOpenDelete = (item: EmployeeAsset) => {
+    setAssetToDelete(item);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!assetToDelete) return;
+    try {
+      await deleteAssetMutation(assetToDelete.id).unwrap();
+      toast.success(`Asset ${assetToDelete.serial_no} deleted`);
+      setAssetToDelete(null);
+    } catch (err) {
+      const message =
+        (err as { data?: { message?: string } })?.data?.message || "Could not delete asset";
+      toast.error(message);
+    }
+  };
+
   return (
     <>
       <AdminSubHeader
@@ -173,34 +296,36 @@ export default function AssetManagement() {
             </div>
           </div>
 
-          <div className="relative mb-5 w-full sm:max-w-sm">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" size={16} />
-            <Input
-              className="border border-input bg-transparent pl-9 pr-9"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setPage(1);
-                setEmployeeAssetPage(1);
-                setVisitorAssetPage(1);
-              }}
-              placeholder="Search employee / visitor name or serial number"
-            />
-            {search && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch("");
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="relative w-full sm:max-w-sm">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" size={16} />
+              <Input
+                className="border border-input bg-transparent pl-9 pr-9"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
                   setPage(1);
                   setEmployeeAssetPage(1);
                   setVisitorAssetPage(1);
                 }}
-                aria-label="Clear search"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
+                placeholder="Search employee / visitor name or serial number"
+              />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearch("");
+                    setPage(1);
+                    setEmployeeAssetPage(1);
+                    setVisitorAssetPage(1);
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           </div>
 
           {globalSearch ? (
@@ -217,9 +342,17 @@ export default function AssetManagement() {
                   page={employeeAssetPage}
                   totalPages={employeeAssetResponse?.data?.pagination.totalPages || 1}
                   total={employeeAssetResponse?.data?.pagination.total || 0}
+                  statusFilter={statusFilter}
+                  onStatusFilterChange={(val) => {
+                    setStatusFilter(val);
+                    setEmployeeAssetPage(1);
+                    setPage(1);
+                  }}
                   onPageChange={setEmployeeAssetPage}
                   onView={setViewAsset}
-                  onArchive={(id) => archiveAsset(id)}
+                  onEdit={handleOpenEdit}
+                  onReturn={handleOpenReturn}
+                  onDelete={handleOpenDelete}
                 />
               </section>
               <section>
@@ -270,9 +403,17 @@ export default function AssetManagement() {
                   page={page}
                   totalPages={employeeAssetResponse?.data?.pagination.totalPages || 1}
                   total={employeeAssetResponse?.data?.pagination.total || 0}
+                  statusFilter={statusFilter}
+                  onStatusFilterChange={(val) => {
+                    setStatusFilter(val);
+                    setPage(1);
+                    setEmployeeAssetPage(1);
+                  }}
                   onPageChange={setPage}
                   onView={setViewAsset}
-                  onArchive={(id) => archiveAsset(id)}
+                  onEdit={handleOpenEdit}
+                  onReturn={handleOpenReturn}
+                  onDelete={handleOpenDelete}
                 />
               </TabsContent>
               <TabsContent value="visitors" className="mt-5">
@@ -700,6 +841,18 @@ export default function AssetManagement() {
                           : "Laptop"
                       }
                     />
+                    <Detail
+                      label="Status"
+                      value={
+                        viewAsset.status === "returned" ? "Returned" : "Assigned"
+                      }
+                    />
+                    {viewAsset.status === "returned" && (
+                      <>
+                        <Detail label="Returned On" value={dateLabel(viewAsset.returned_at)} />
+                        <Detail label="Return Notes" value={viewAsset.return_notes || "—"} />
+                      </>
+                    )}
                     <Detail label="Employee" value={viewAsset.employee_name} />
                     <Detail label="Email" value={viewAsset.employee_email} />
                     <Detail label="Phone" value={viewAsset.phone} />
@@ -719,6 +872,257 @@ export default function AssetManagement() {
             )}
           </DialogContent>
         </Dialog>
+
+        {/* Edit Employee Asset Dialog */}
+        <Dialog open={Boolean(editAsset)} onOpenChange={(open) => { if (!open && !isUpdating) setEditAsset(null); }}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Pencil className="h-5 w-5 text-maroon" />
+                Edit employee asset
+              </DialogTitle>
+              <DialogDescription>
+                Update specifications or reassign this device to another employee.
+              </DialogDescription>
+            </DialogHeader>
+            <form onSubmit={(e) => { e.preventDefault(); handleSaveEdit(); }} className="space-y-4">
+              <div className="space-y-1">
+                <label className="block text-sm font-medium">Assigned Employee *</label>
+                <div className="flex items-center justify-between rounded-lg bg-slate-50 border px-3 py-2 text-xs">
+                  <div>
+                    <span className="font-semibold text-slate-900 block">{editEmployee?.name}</span>
+                    <span className="text-slate-500">{editEmployee?.email}</span>
+                  </div>
+                  <Popover open={editPickerOpen} onOpenChange={setEditPickerOpen}>
+                    <PopoverTrigger asChild>
+                      <Button type="button" variant="outline" size="sm">
+                        Change
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent align="end" className="z-[80] w-80 p-2">
+                      <Input
+                        autoFocus
+                        value={employeeSearch}
+                        onChange={(event) => setEmployeeSearch(event.target.value)}
+                        placeholder="Search employee name or email"
+                      />
+                      <div className="mt-2 max-h-56 overflow-y-auto">
+                        {employeesFetching ? (
+                          <p className="px-3 py-5 text-center text-sm text-slate-500">Searching employees…</p>
+                        ) : employees.length === 0 ? (
+                          <p className="px-3 py-5 text-center text-sm text-slate-500">No employees match this search.</p>
+                        ) : (
+                          employees.map((employee) => (
+                            <button
+                              key={employee.id}
+                              type="button"
+                              className={`block w-full rounded-md px-3 py-2 text-left hover:bg-slate-100 ${
+                                editEmployee?.id === employee.id ? "bg-slate-100" : ""
+                              }`}
+                              onClick={() => {
+                                setEditEmployee({
+                                  id: employee.id,
+                                  name: employee.full_name,
+                                  email: employee.email,
+                                });
+                                setEditPickerOpen(false);
+                              }}
+                            >
+                              <span className="block truncate text-sm font-medium">{employee.full_name}</span>
+                              <span className="block truncate text-xs text-slate-500">{employee.email}</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                </div>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block space-y-1 text-sm font-medium">
+                  Asset Type
+                  <select
+                    className="h-10 w-full rounded-md border bg-white px-3 font-normal"
+                    value={editForm.asset_type}
+                    onChange={(event) => setEditForm((item) => ({ ...item, asset_type: event.target.value }))}
+                  >
+                    <option value="laptop">Laptop</option>
+                    <option value="tablet">Tablet</option>
+                    <option value="other">Other Device</option>
+                  </select>
+                </label>
+                <label className="block space-y-1 text-sm font-medium">
+                  Serial Number *
+                  <Input
+                    required
+                    maxLength={100}
+                    className={`h-10 rounded-md border border-input bg-white px-3 font-normal uppercase ${
+                      editError ? "border-red-500" : ""
+                    }`}
+                    placeholder="e.g. SN123456789"
+                    value={editForm.serial_no}
+                    onChange={(event) => {
+                      setEditError("");
+                      setEditForm((item) => ({ ...item, serial_no: event.target.value.toUpperCase() }));
+                    }}
+                  />
+                </label>
+                <label className="block space-y-1 text-sm font-medium">
+                  Make
+                  <Input
+                    maxLength={100}
+                    placeholder="e.g. Dell, Apple, Lenovo"
+                    className="h-10 rounded-md border border-input bg-white px-3 font-normal"
+                    value={editForm.make || ""}
+                    onChange={(event) => setEditForm((item) => ({ ...item, make: event.target.value }))}
+                  />
+                </label>
+                <label className="block space-y-1 text-sm font-medium">
+                  Model
+                  <Input
+                    maxLength={100}
+                    placeholder="e.g. XPS 15, MacBook Pro"
+                    className="h-10 rounded-md border border-input bg-white px-3 font-normal"
+                    value={editForm.model || ""}
+                    onChange={(event) => setEditForm((item) => ({ ...item, model: event.target.value }))}
+                  />
+                </label>
+                <label className="block space-y-1 text-sm font-medium">
+                  Color
+                  <Input
+                    maxLength={50}
+                    placeholder="e.g. Silver, Space Gray"
+                    className="h-10 rounded-md border border-input bg-white px-3 font-normal"
+                    value={editForm.color || ""}
+                    onChange={(event) => setEditForm((item) => ({ ...item, color: event.target.value }))}
+                  />
+                </label>
+                <label className="block space-y-1 text-sm font-medium sm:col-span-2">
+                  Notes
+                  <textarea
+                    maxLength={500}
+                    rows={2}
+                    placeholder="Optional details or accessories..."
+                    className="w-full rounded-md border px-3 py-2 font-normal"
+                    value={editForm.notes || ""}
+                    onChange={(event) => setEditForm((item) => ({ ...item, notes: event.target.value }))}
+                  />
+                </label>
+              </div>
+
+              {editError && (
+                <span role="alert" className="block text-xs font-normal text-red-600">
+                  {editError}
+                </span>
+              )}
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={isUpdating}
+                  onClick={() => setEditAsset(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={!editEmployee || !editForm.serial_no.trim() || isUpdating}
+                  className="bg-maroon hover:bg-maroon-dark"
+                >
+                  {isUpdating ? "Saving…" : "Save Changes"}
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+
+        {/* Return / Reassign Asset Dialog */}
+        <Dialog open={Boolean(assetToReturn)} onOpenChange={(open) => { if (!open && !isReturning) setAssetToReturn(null); }}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <RotateCcw className="h-5 w-5 text-maroon" />
+                {assetToReturn?.status === "returned" ? "Reassign Asset" : "Mark Asset as Returned"}
+              </DialogTitle>
+              <DialogDescription>
+                {assetToReturn?.status === "returned"
+                  ? `Mark ${assetToReturn?.serial_no} as active / assigned to ${assetToReturn?.employee_name}?`
+                  : `Record that ${assetToReturn?.employee_name} has returned this device (${assetToReturn?.serial_no}) to inventory.`}
+              </DialogDescription>
+            </DialogHeader>
+            {assetToReturn?.status !== "returned" && (
+              <div className="space-y-3 py-2">
+                <label className="block space-y-1 text-sm font-medium">
+                  Return Notes (optional)
+                  <textarea
+                    maxLength={500}
+                    rows={3}
+                    placeholder="e.g. Device returned in good condition upon project completion..."
+                    className="w-full rounded-md border px-3 py-2 text-sm font-normal"
+                    value={returnNotes}
+                    onChange={(e) => setReturnNotes(e.target.value)}
+                  />
+                </label>
+              </div>
+            )}
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isReturning}
+                onClick={() => setAssetToReturn(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={isReturning}
+                onClick={handleConfirmReturn}
+                className="bg-maroon hover:bg-maroon-dark"
+              >
+                {isReturning ? "Processing…" : assetToReturn?.status === "returned" ? "Reassign Asset" : "Confirm Return"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Delete Asset Confirmation Dialog */}
+        <Dialog open={Boolean(assetToDelete)} onOpenChange={(open) => { if (!open && !isDeleting) setAssetToDelete(null); }}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-red-600">
+                <Trash2 className="h-5 w-5" />
+                Delete Employee Asset
+              </DialogTitle>
+              <DialogDescription>
+                Are you sure you want to permanently delete asset <strong className="text-slate-900">{assetToDelete?.serial_no}</strong> assigned to <strong className="text-slate-900">{assetToDelete?.employee_name}</strong>?
+                <span className="block mt-2 text-xs text-red-600 font-medium">
+                  This will permanently remove this asset record from your organization. This action cannot be undone.
+                </span>
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isDeleting}
+                onClick={() => setAssetToDelete(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={isDeleting}
+                onClick={handleConfirmDelete}
+              >
+                {isDeleting ? "Deleting…" : "Delete Asset"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </main>
     </>
   );
@@ -731,9 +1135,13 @@ function EmployeeAssetResults({
   page,
   totalPages,
   total,
+  statusFilter = "all",
+  onStatusFilterChange,
   onPageChange,
   onView,
-  onArchive,
+  onEdit,
+  onReturn,
+  onDelete,
 }: {
   assets: EmployeeAsset[];
   loading: boolean;
@@ -741,64 +1149,136 @@ function EmployeeAssetResults({
   page: number;
   totalPages: number;
   total: number;
+  statusFilter?: string;
+  onStatusFilterChange?: (status: string) => void;
   onPageChange: (page: number) => void;
   onView: (asset: EmployeeAsset) => void;
-  onArchive: (id: string) => void;
+  onEdit: (asset: EmployeeAsset) => void;
+  onReturn: (asset: EmployeeAsset) => void;
+  onDelete: (asset: EmployeeAsset) => void;
 }) {
   if (loading) return <Loading />;
-  if (!assets.length) return <Empty title="No matching employee assets" />;
   return (
     <>
       <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full min-w-[820px] text-left text-sm">
+        <table className="w-full min-w-[850px] text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
             <tr>
               <th className="px-4 py-3">Asset</th>
               <th className="px-4 py-3">Employee</th>
               <th className="px-4 py-3">Department</th>
+              <th className="px-4 py-3">
+                {onStatusFilterChange ? (
+                  <ColumnFilterMenu
+                    label="Status"
+                    value={statusFilter}
+                    options={[
+                      { value: "all", label: "All statuses" },
+                      { value: "assigned", label: "Assigned" },
+                      { value: "returned", label: "Returned" },
+                    ]}
+                    onValueChange={onStatusFilterChange}
+                    contentClassName="w-36"
+                  />
+                ) : (
+                  "Status"
+                )}
+              </th>
               <th className="px-4 py-3">Added</th>
               <th className="px-4 py-3">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y">
-            {assets.map((item) => (
-              <tr key={item.id} className="hover:bg-slate-50/70">
-                <td className="px-4 py-3">
-                  <div className="font-semibold text-slate-900">{item.serial_no}</div>
-                  <div className="text-xs capitalize text-slate-500">
-                    {[item.color, item.make, item.model, item.asset_type].filter(Boolean).join(" · ")}
-                  </div>
-                </td>
-                <td className="px-4 py-3">
-                  <div className="font-medium">{item.employee_name}</div>
-                  <div className="text-xs text-slate-500">{item.employee_email}</div>
-                </td>
-                <td className="px-4 py-3">{item.department_name || "—"}</td>
-                <td className="px-4 py-3">{dateLabel(item.created_at)}</td>
-                <td className="px-4 py-3">
-                  <div className="flex items-center gap-1">
-                    <Button variant="outline" size="sm" onClick={() => onView(item)}>
-                      View
-                    </Button>
-                    {isAdmin && (
-                      <Button
-                        aria-label={`Archive ${item.serial_no}`}
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onArchive(item.id)}
-                      >
-                        <Archive className="mr-1 h-4 w-4" />
-                        Archive
-                      </Button>
-                    )}
-                  </div>
+            {assets.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="py-12 text-center">
+                  <Laptop className="mx-auto mb-2 h-8 w-8 text-slate-300" />
+                  <p className="font-medium text-slate-700">No matching employee assets</p>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {statusFilter !== "all"
+                      ? "Try changing the status filter or search keyword."
+                      : "Try another name or serial number."}
+                  </p>
                 </td>
               </tr>
-            ))}
+            ) : (
+              assets.map((item) => (
+                <tr key={item.id} className="hover:bg-slate-50/70">
+                  <td className="px-4 py-3">
+                    <div className="font-semibold text-slate-900">{item.serial_no}</div>
+                    <div className="text-xs capitalize text-slate-500">
+                      {[item.color, item.make, item.model, item.asset_type].filter(Boolean).join(" · ")}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="font-medium">{item.employee_name}</div>
+                    <div className="text-xs text-slate-500">{item.employee_email}</div>
+                  </td>
+                  <td className="px-4 py-3">{item.department_name || "—"}</td>
+                  <td className="px-4 py-3">
+                    {item.status === "returned" ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700 border border-slate-200">
+                        <RotateCcw className="h-3 w-3" />
+                        Returned
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 border border-emerald-200">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Assigned
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">{dateLabel(item.created_at)}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-1">
+                      <Button variant="outline" size="sm" onClick={() => onView(item)}>
+                        View
+                      </Button>
+                      {isAdmin && (
+                        <>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="text-slate-700 hover:text-slate-900"
+                            onClick={() => onEdit(item)}
+                            title="Edit asset details"
+                          >
+                            <Pencil className="mr-1 h-3.5 w-3.5" />
+                            Edit
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className={item.status === "returned" ? "text-blue-700 hover:text-blue-800" : "text-amber-700 hover:text-amber-800"}
+                            onClick={() => onReturn(item)}
+                            title={item.status === "returned" ? "Reassign asset" : "Mark as returned"}
+                          >
+                            <RotateCcw className="mr-1 h-3.5 w-3.5" />
+                            {item.status === "returned" ? "Reassign" : "Returned"}
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                            onClick={() => onDelete(item)}
+                            title="Delete asset"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span className="sr-only">Delete</span>
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
           </tbody>
         </table>
       </div>
-      <AssetPagination page={page} totalPages={totalPages} total={total} onPageChange={onPageChange} />
+      {assets.length > 0 && (
+        <AssetPagination page={page} totalPages={totalPages} total={total} onPageChange={onPageChange} />
+      )}
     </>
   );
 }

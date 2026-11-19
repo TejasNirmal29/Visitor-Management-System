@@ -28,6 +28,8 @@ export function ColumnFilterMenu({
   onValueChange,
   contentClassName = "w-48",
 }: ColumnFilterMenuProps) {
+  const isFiltered = Boolean(value && value !== "all" && value !== "undefined");
+
   return (
     <div className="flex items-center gap-1.5">
       <span>{label}</span>
@@ -37,12 +39,18 @@ export function ColumnFilterMenu({
             type="button"
             variant="ghost"
             size="icon-xs"
-            // className={active ? "text-maroon hover:text-maroon" : "text-muted-foreground hover:text-maroon"}
-            className="text-maroon"
+            className={
+              isFiltered
+                ? "text-maroon bg-maroon/10 hover:bg-maroon/20 hover:text-maroon"
+                : "text-maroon"
+            }
             aria-label={`Filter ${label.toLowerCase()}`}
             title={`Filter ${label.toLowerCase()}`}
           >
-            <Filter aria-hidden="true" className="size-3" />
+            <Filter
+              aria-hidden="true"
+              className={`size-3 ${isFiltered ? "fill-current" : ""}`}
+            />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className={`${contentClassName} max-h-72 overflow-y-auto border bg-white shadow-md`}>

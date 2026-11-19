@@ -149,6 +149,8 @@ jobs:
             041-enterprise-offers-v1
             042-checkin-form-config-and-documents-v1
             043-employee-assets-v1
+            044-employee-asset-lifecycle-v1
+            045-mfa-and-session-audit-actions-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"

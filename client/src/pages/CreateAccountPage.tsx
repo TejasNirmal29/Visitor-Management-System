@@ -1,5 +1,7 @@
 import {
   useState,
+  useEffect,
+  useRef,
   type FormEvent,
   type ReactNode,
 } from "react";
@@ -32,55 +34,23 @@ import {
   useSubmitEnterpriseQuoteRequestMutation,
   type CheckoutPlan,
 } from "@/lib/features/auth/authApi";
-import { createOrganizationSchema, type CreateOrganizationFormValues } from "@/schema/createOrganizationSchema";
+import {
+  createOrganizationSchema,
+  slugifyOrgName,
+  type CreateOrganizationFormValues,
+} from "@/schema/createOrganizationSchema";
 import { PLAN_FEATURE_OPTIONS } from "@/data/saasModels";
 import { notify } from "@/lib/utils/toasts";
+import { loadRazorpayCheckout } from "@/lib/utils/razorpay";
 
-type RazorpayResponse = {
-  razorpay_payment_id: string;
-  razorpay_subscription_id: string;
-  razorpay_signature: string;
-};
 type SignupVerificationAttempt = {
   signup_id: string;
   razorpay_payment_id: string;
   razorpay_subscription_id: string;
   razorpay_signature: string;
 };
-type RazorpayOptions = {
-  key: string;
-  subscription_id?: string;
-  order_id?: string;
-  subscription_card_change?: 0 | 1;
-  name: string;
-  description: string;
-  prefill: { name: string; email: string; contact: string };
-  theme: { color: string };
-  handler: (response: RazorpayResponse) => void | Promise<void>;
-  modal?: { ondismiss?: () => void };
-};
 const CURRENCY_OPTIONS = ["INR", "EUR", "USD", "JPY", "GBP"] as const;
 type SignupCurrency = (typeof CURRENCY_OPTIONS)[number];
-declare global {
-  interface Window {
-    Razorpay?: new (options: RazorpayOptions) => {
-      open: () => void;
-      on?: (event: string, callback: (response: unknown) => void) => void;
-    };
-  }
-}
-
-function loadRazorpayCheckout() {
-  if (window.Razorpay) return Promise.resolve(true);
-  return new Promise<boolean>((resolve) => {
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    script.onload = () => resolve(Boolean(window.Razorpay));
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
 
 function money(value: number, currency: SignupCurrency = "INR") {
   return new Intl.NumberFormat("en-IN", {
@@ -124,12 +94,14 @@ function Field({
   rightElement,
   required = true,
   className = "",
+  inputClassName = "",
   minLength,
   maxLength,
   min,
   max,
   pattern,
   register,
+  onChange,
   error,
 }: {
   id: string;
@@ -143,14 +115,18 @@ function Field({
   rightElement?: ReactNode;
   required?: boolean;
   className?: string;
+  inputClassName?: string;
   minLength?: number;
   maxLength?: number;
   min?: number;
   max?: number;
   pattern?: string;
   register?: UseFormRegister<CreateOrganizationFormValues>;
+  onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   error?: string;
 }) {
+  const registration = register && name ? register(name as keyof CreateOrganizationFormValues) : undefined;
+
   return (
     <div className={`space-y-2 ${className}`}>
       <label htmlFor={id} className="block text-xs font-medium text-[#1a1a2e]">
@@ -177,8 +153,12 @@ function Field({
           min={min}
           max={max}
           pattern={pattern}
-          {...(register && name ? register(name as keyof CreateOrganizationFormValues) : {})}
-          className={`rounded-md border border-[#e8e8f0] bg-[#fafafa] text-sm text-[#1a1a2e] placeholder:text-xs placeholder:text-muted-foreground ${Icon ? "pl-10" : ""} ${rightElement ? "pr-10" : ""}`}
+          {...(registration ?? {})}
+          onChange={(event) => {
+            registration?.onChange(event);
+            onChange?.(event);
+          }}
+          className={`rounded-md border border-[#e8e8f0] bg-[#fafafa] text-sm text-[#1a1a2e] placeholder:text-xs placeholder:text-muted-foreground ${Icon ? "pl-10" : ""} ${rightElement ? "pr-10" : ""} ${inputClassName}`}
         />
         {rightElement && (
           <span className="absolute right-3 top-1/2 -translate-y-1/2">
@@ -210,11 +190,22 @@ export default function CreateAccountPage() {
     control,
     handleSubmit,
     setValue,
+    watch,
     formState: { errors },
   } = useForm<CreateOrganizationFormValues>({
     resolver: zodResolver(createOrganizationSchema),
     defaultValues: { country: "India", gstin: "", address: "" },
   });
+  const slugTouchedRef = useRef(false);
+  const orgName = watch("name");
+
+  useEffect(() => {
+    if (slugTouchedRef.current) return;
+    const nextSlug = slugifyOrgName(orgName || "");
+    setValue("slug", nextSlug, {
+      shouldValidate: !!nextSlug && nextSlug.length >= 2,
+    });
+  }, [orgName, setValue]);
   const billingCountry = useWatch({ control, name: "country" }) ?? "India";
   const [signupStep, setSignupStep] = useState<"plan" | "details">("plan");
   const [billingInterval, setBillingInterval] = useState<"month" | "year">("month");
@@ -859,6 +850,14 @@ export default function CreateAccountPage() {
                       icon={Building2}
                       autoComplete="organization"
                       className="sm:col-span-2"
+                      onChange={(e) => {
+                        if (!slugTouchedRef.current) {
+                          const nextSlug = slugifyOrgName(e.target.value);
+                          setValue("slug", nextSlug, {
+                            shouldValidate: !!nextSlug && nextSlug.length >= 2,
+                          });
+                        }
+                      }}
                     />
                     <div className="space-y-1">
                       <Field
@@ -866,10 +865,20 @@ export default function CreateAccountPage() {
                         name="slug"
                         register={register}
                         error={errors.slug?.message}
-                        label="Organization URL"
+                        label="Organization Slug"
                         placeholder="acme-corp"
                         minLength={2}
                         maxLength={200}
+                        inputClassName="lowercase"
+                        onChange={(e) => {
+                          const val = e.target.value.trim();
+                          const currentName = watch("name") || "";
+                          if (!val || val === slugifyOrgName(currentName)) {
+                            slugTouchedRef.current = false;
+                          } else {
+                            slugTouchedRef.current = true;
+                          }
+                        }}
                       />
                       <p className="rounded-lg border border-amber-100 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
                         Choose carefully — it becomes part of your public
