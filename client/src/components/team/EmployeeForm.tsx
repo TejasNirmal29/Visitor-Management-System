@@ -411,21 +411,16 @@ export default function EmployeeForm({
               />
               <SelectField<EmployeeFormValues>
                 name="department"
-                label={selectedAccountType === "admin" ? "Department (optional)" : "Department"}
+                label="Department (optional)"
                 control={control}
                 placeholder="Select department"
-                required={selectedAccountType !== "admin"}
+                required={false}
                 options={departments.map((department) => ({
                   label: department.name,
                   value: department.id,
                 }))}
               />
             </div>
-            {selectedAccountType !== "admin" && departments.length === 0 && (
-              <p className="-mt-2 text-xs text-amber-700">
-                No departments available. Please create a department in Teams first.
-              </p>
-            )}
 
             <SelectField<EmployeeFormValues>
               name="role"
