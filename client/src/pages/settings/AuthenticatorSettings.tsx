@@ -37,7 +37,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-// import { toast } from "sonner";
+import { notify as toast } from "@/lib/utils/toasts";
 
 type SetupDetails = {
   qrCode: string;
@@ -56,6 +56,7 @@ export default function AuthenticatorSettings() {
   const [showPassword, setShowPassword] = useState(false);
   const [reauthOpen, setReauthOpen] = useState(false);
   const [reauthPassword, setReauthPassword] = useState("");
+  const [showReauthPassword, setShowReauthPassword] = useState(false);
   const [authError, setAuthError] = useState("");
 
   // Keep user-driven edits locally while the server remains the initial source.
@@ -82,6 +83,7 @@ export default function AuthenticatorSettings() {
 
     if (!next && isEnabled) {
       // Currently enabled -> require password + OTP to disable
+      setAuthError("");
       setDisableOpen(true);
       return;
     }
@@ -92,6 +94,7 @@ export default function AuthenticatorSettings() {
       setEnabledThisSession(false);
       setSetupDetails(null);
       setCode("");
+      setAuthError("");
     }
   };
 
@@ -114,19 +117,21 @@ export default function AuthenticatorSettings() {
           }),
         );
       }
-      // toast.success(
-      //   next
-      //     ? "Email OTP authentication enabled"
-      //     : "Email OTP authentication disabled",
-      // );
+      toast.success(
+        next
+          ? "Email OTP authentication enabled"
+          : "Email OTP authentication disabled",
+      );
     } catch {
       setEmailOtpCheckedOverride(!next);
+      toast.error("Could not update email OTP setting. Try again.");
     }
   };
 
   const beginSetup = () => {
     setAuthError("");
     setReauthPassword("");
+    setShowReauthPassword(false);
     setReauthOpen(true);
   };
 
@@ -137,9 +142,11 @@ export default function AuthenticatorSettings() {
       setSetupDetails(response.data);
       setCode("");
       setReauthOpen(false);
+      setReauthPassword("");
+      setShowReauthPassword(false);
       setAuthError("");
-    } catch {
-      setAuthError("Could not verify your password or start setup. Check your password and try again.");
+    } catch (err: any) {
+      setAuthError(err?.data?.message || "Could not verify your password or start setup. Check your password and try again.");
     }
   };
 
@@ -149,8 +156,8 @@ export default function AuthenticatorSettings() {
       setSetupDetails(null);
       setCode("");
       setAuthError("");
-    } catch {
-      setAuthError("Could not cancel authenticator setup. Try again.");
+    } catch (err: any) {
+      setAuthError(err?.data?.message || "Could not cancel authenticator setup. Try again.");
     }
   };
 
@@ -164,13 +171,14 @@ export default function AuthenticatorSettings() {
       setEnabledThisSession(true);
       setSetupDetails(null);
       setCode("");
+      setAuthError("");
       if (user) {
         dispatch(updateUserProfile({ ...user, is_2fa_enabled: true }));
       }
       setMfaCheckedOverride(true);
-      // toast.success("Authenticator enabled");
-    } catch {
-      setAuthError("That code could not be verified. Check the current code or restart setup if it expired.");
+      toast.success("Authenticator app enabled successfully");
+    } catch (err: any) {
+      setAuthError(err?.data?.message || "That code could not be verified. Check the current code or restart setup if it expired.");
       setCode("");
     }
   };
@@ -188,9 +196,11 @@ export default function AuthenticatorSettings() {
       setEnabledThisSession(false);
       setSetupDetails(null);
       setCode("");
+      setAuthError("");
       setDisableOpen(false);
       setDisablePassword("");
       setDisableOtp("");
+      setShowPassword(false);
       setMfaCheckedOverride(false);
       if (user) {
         dispatch(
@@ -200,9 +210,9 @@ export default function AuthenticatorSettings() {
           }),
         );
       }
-      // toast.success("Authenticator MFA disabled");
-    } catch {
-      setAuthError("MFA could not be disabled. Verify your password and current authenticator code.");
+      toast.success("Authenticator MFA disabled successfully");
+    } catch (err: any) {
+      setAuthError(err?.data?.message || "MFA could not be disabled. Verify your password and current authenticator code.");
       setDisableOtp("");
     }
   };
@@ -212,9 +222,9 @@ export default function AuthenticatorSettings() {
 
     try {
       await navigator.clipboard.writeText(setupDetails.secret);
-      // toast.success("Setup key copied");
+      toast.success("Setup key copied to clipboard");
     } catch {
-      // toast.error("Could not copy setup key");
+      toast.error("Could not copy setup key");
     }
   };
 
@@ -356,7 +366,14 @@ export default function AuthenticatorSettings() {
           </CardHeader>
 
           <CardContent className="space-y-5">
-            {authError && <p role="alert" className="text-sm text-red-700">{authError}</p>}
+            {authError && (
+              <p
+                role="alert"
+                className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md p-2.5"
+              >
+                {authError}
+              </p>
+            )}
             {isEnabled && !setupDetails ? (
               <div className="flex items-start gap-3 rounded-xl border border-green-200 bg-green-50 p-4">
                 <CheckCircle2 className="text-green-700 shrink-0" size={20} />
@@ -456,11 +473,22 @@ export default function AuthenticatorSettings() {
                     <Input
                       id="authenticator-code"
                       value={code}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        setAuthError("");
                         setCode(
                           event.target.value.replace(/\D/g, "").slice(0, 6),
-                        )
-                      }
+                        );
+                      }}
+                      onKeyDown={(event) => {
+                        if (
+                          event.key === "Enter" &&
+                          code.length === 6 &&
+                          !isEnabling &&
+                          !issettigAuth
+                        ) {
+                          confirmSetup();
+                        }
+                      }}
                       inputMode="numeric"
                       autoComplete="one-time-code"
                       placeholder="000000"
@@ -487,26 +515,96 @@ export default function AuthenticatorSettings() {
       )}
 
       {/* ------------------------------------------------------------------ */}
-      {/* Disable MFA dialog                                                   */}
+      {/* Reauthenticate for setup dialog                                      */}
       {/* ------------------------------------------------------------------ */}
-      <Dialog open={reauthOpen} onOpenChange={setReauthOpen}>
+      <Dialog
+        open={reauthOpen}
+        onOpenChange={(open) => {
+          setReauthOpen(open);
+          if (!open) {
+            setReauthPassword("");
+            setShowReauthPassword(false);
+            setAuthError("");
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Confirm your password</DialogTitle>
-            <DialogDescription>Enter your current password to start a 10-minute authenticator setup.</DialogDescription>
+            <DialogDescription>
+              Enter your current password to start a 10-minute authenticator setup.
+            </DialogDescription>
           </DialogHeader>
-          <label htmlFor="mfa-reauth-password" className="text-sm font-medium">Current password</label>
-          <Input id="mfa-reauth-password" type="password" autoComplete="current-password" value={reauthPassword} onChange={(event) => setReauthPassword(event.target.value)} />
-          {authError && <p role="alert" className="text-sm text-red-700">{authError}</p>}
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <label htmlFor="mfa-reauth-password" className="text-sm font-medium">
+                Current password
+              </label>
+              <div className="relative">
+                <Input
+                  id="mfa-reauth-password"
+                  type={showReauthPassword ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={reauthPassword}
+                  onChange={(event) => {
+                    setAuthError("");
+                    setReauthPassword(event.target.value);
+                  }}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      reauthPassword &&
+                      !isReauthenticating &&
+                      !isStarting
+                    ) {
+                      confirmReauthentication();
+                    }
+                  }}
+                  placeholder="Your account password"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowReauthPassword((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-maroon"
+                  aria-label={showReauthPassword ? "Hide password" : "Show password"}
+                >
+                  {showReauthPassword ? <Eye size={16} /> : <EyeOff size={16} />}
+                </button>
+              </div>
+            </div>
+            {authError && (
+              <p
+                role="alert"
+                className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md p-2.5"
+              >
+                {authError}
+              </p>
+            )}
+          </div>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setReauthOpen(false)}>Cancel</Button>
-            <Button type="button" onClick={confirmReauthentication} disabled={!reauthPassword || isReauthenticating || isStarting}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setReauthOpen(false)}
+              disabled={isReauthenticating || isStarting}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={confirmReauthentication}
+              disabled={!reauthPassword || isReauthenticating || isStarting}
+              className="bg-maroon hover:bg-maroon-dark text-white"
+            >
               {(isReauthenticating || isStarting) && <Loader2 className="animate-spin" />} Continue
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
+      {/* ------------------------------------------------------------------ */}
+      {/* Disable MFA dialog                                                   */}
+      {/* ------------------------------------------------------------------ */}
       <Dialog
         open={disableOpen}
         onOpenChange={(open) => {
@@ -515,6 +613,7 @@ export default function AuthenticatorSettings() {
             setDisablePassword("");
             setDisableOtp("");
             setShowPassword(false);
+            setAuthError("");
           }
         }}
       >
@@ -540,7 +639,20 @@ export default function AuthenticatorSettings() {
                   id="disable-mfa-password"
                   type={showPassword ? "text" : "password"}
                   value={disablePassword}
-                  onChange={(event) => setDisablePassword(event.target.value)}
+                  onChange={(event) => {
+                    setAuthError("");
+                    setDisablePassword(event.target.value);
+                  }}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      disablePassword &&
+                      disableOtp.length === 6 &&
+                      !isDisabling
+                    ) {
+                      handleDisableMFA();
+                    }
+                  }}
                   placeholder="Your account password"
                   autoComplete="current-password"
                 />
@@ -562,17 +674,37 @@ export default function AuthenticatorSettings() {
               <Input
                 id="disable-mfa-otp"
                 value={disableOtp}
-                onChange={(event) =>
+                onChange={(event) => {
+                  setAuthError("");
                   setDisableOtp(
                     event.target.value.replace(/\D/g, "").slice(0, 6),
-                  )
-                }
+                  );
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    disablePassword &&
+                    disableOtp.length === 6 &&
+                    !isDisabling
+                  ) {
+                    handleDisableMFA();
+                  }
+                }}
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 placeholder="000000"
                 className="tracking-[0.35em] text-center font-semibold"
               />
             </div>
+
+            {authError && (
+              <p
+                role="alert"
+                className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-md p-2.5"
+              >
+                {authError}
+              </p>
+            )}
           </div>
 
           <DialogFooter>

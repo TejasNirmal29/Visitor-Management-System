@@ -45,7 +45,7 @@ import { getALLEmployees,
 
 import { addEmployeeValidator, updateEmployeeValidator, organizationAdminValidators, updateOrganizationAdminValidators, setOrganizationAdminStatusValidators, updateMyOrganizationValidators, updateMyOrganizationPaymentMethodValidators, startOrganizationSubscriptionValidators, verifyOrganizationRenewalValidators, verifyOrganizationSubscriptionStartValidators, startOrganizationPlanUpgradeValidators, verifyOrganizationPlanUpgradePaymentValidators, abortOrganizationPlanUpgradeValidators, reconcileOrganizationPlanUpgradeValidators } from "../validations/superAdminValidations.js";
 import { addEmployeeVehicle, archiveEmployeeVehicle, exportEmployeeVehicles, exportVisitorVehicles, getEmployeeVehicles, getEmployeeVehiclesForUser, getVisitorVehicles } from "../contollers/vehicleController.js";
-import { addEmployeeAsset, archiveEmployeeAsset, exportEmployeeAssets, exportVisitorAssets, getEmployeeAssets, getEmployeeAssetsForUser, getVisitorAssets } from "../contollers/assetController.js";
+import { addEmployeeAsset, updateEmployeeAsset, returnEmployeeAsset, deleteEmployeeAsset, archiveEmployeeAsset, exportEmployeeAssets, exportVisitorAssets, getEmployeeAssets, getEmployeeAssetsForUser, getVisitorAssets } from "../contollers/assetController.js";
 import {
     addGate,
     addGateValidators,
@@ -136,7 +136,9 @@ router.get('/assets/employees', protect, authorize('admin', 'user'), getEmployee
 router.get('/assets/employees/:userId', protect, authorize('admin', 'user'), getEmployeeAssetsForUser)
 router.get('/assets/visitors', protect, authorize('admin', 'user'), getVisitorAssets)
 router.post('/assets/employees/:userId', protect, authorize('admin'), addEmployeeAsset)
-router.delete('/assets/employees/:assetId', protect, authorize('admin'), archiveEmployeeAsset)
+router.put('/assets/employees/:assetId', protect, authorize('admin'), updateEmployeeAsset)
+router.patch('/assets/employees/:assetId/return', protect, authorize('admin'), returnEmployeeAsset)
+router.delete('/assets/employees/:assetId', protect, authorize('admin'), deleteEmployeeAsset)
 router.post('/reports/monthly-visitors/send-now', protect, organizationAdminOnly, sendMyOrganizationMonthlyVisitorReport)
 
 export default router;

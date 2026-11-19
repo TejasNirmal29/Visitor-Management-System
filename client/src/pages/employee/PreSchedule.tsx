@@ -137,20 +137,15 @@ export default function PreSchedule() {
     },
   });
 
-  const primaryVisitorEmail = String(watch("visitors.0.email") ?? "").trim().toLowerCase();
-  const isVisitorEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(primaryVisitorEmail);
-  const isScheduleDisabled =
-    !date || !time || !isLocationComplete || !isHostEmailValid || !isValid || isSubmitting;
-
   useEffect(() => {
-    if (otpEmail && primaryVisitorEmail !== otpEmail) {
+    if (otpEmail && empEmail.trim().toLowerCase() !== otpEmail) {
       setOtpEmail("");
       setOtp(["", "", "", "", "", ""]);
       setOtpSent(false);
       setOtpVerified(false);
       setResendTimer(30);
     }
-  }, [otpEmail, primaryVisitorEmail]);
+  }, [otpEmail, empEmail]);
 
   const { fields, append, remove } = useFieldArray({
     control,
@@ -161,8 +156,9 @@ export default function PreSchedule() {
 
   const onSubmit = async (data: FormValues) => {
     if (!date || !time) return;
-    if (!otpVerified || otpEmail !== String(data.visitors[0]?.email ?? "").trim().toLowerCase()) {
-      toast.error("Verify the primary visitor’s email before submitting the appointment request.");
+    const email = empEmail.trim().toLowerCase();
+    if (!otpVerified || otpEmail !== email) {
+      toast.error("Verify your employee email before submitting the appointment request.");
       return;
     }
     if (!trimmedSlug) {
@@ -175,23 +171,19 @@ export default function PreSchedule() {
     ).toISOString();
 
     try {
-      const result = await preScheduleVisitor({
+      await preScheduleVisitor({
         slug: trimmedSlug ?? null,
         date_time,
         branch_id: branchId,
         gate_id: gateId || null,
-        employee_email: empEmail,
+        employee_email: email,
         visitors: data.visitors,
         login_user: "",
-        visitor_otp_email: otpEmail,
-        visitor_otp: otp.join(""),
+        employee_otp_email: email,
+        employee_otp: otp.join(""),
       }).unwrap();
 
-      if (result.data?.approval_notification_sent === false) {
-        toast.error("Your request was saved, but we could not email the host. Please contact the organization to confirm it.");
-      } else {
-        toast.success("Appointment request sent to the host for approval.");
-      }
+      toast.success("Appointment scheduled successfully! Visitor invitation and pass have been issued.");
 
       reset();
 
@@ -209,58 +201,58 @@ export default function PreSchedule() {
       setResendTimer(30);
     } catch (err) {
       console.error(err);
-      toast.error("Could not submit the appointment request. Please review the form and try again.");
+      toast.error("Could not schedule the visit. Please review the form and try again.");
     }
   };
 
   const handleSendOtp = async () => {
-    if (!isVisitorEmailValid) {
-      toast.error("Enter a valid email for the primary visitor first.");
+    if (!isHostEmailValid) {
+      toast.error("Enter your valid employee email address first.");
+      return;
+    }
+    if (!isLocationComplete) {
+      toast.error("Select a branch and gate first.");
       return;
     }
     try {
+      const email = empEmail.trim().toLowerCase();
       await sendOtp({
-        employee_email: empEmail,
-        visitor_email: primaryVisitorEmail,
+        employee_email: email,
         slug: trimmedSlug,
         branch_id: branchId,
       }).unwrap();
 
-      setOtpEmail(primaryVisitorEmail);
+      setOtpEmail(email);
       setOtpSent(true);
       setResendTimer(30);
-      toast.success("A verification code was sent to the primary visitor’s email.");
+      toast.success(`A verification code was sent to ${email}.`);
     } catch (error) {
       console.error(error);
-      toast.error("Could not send the visitor verification code. Check the host and branch, then try again.");
+      toast.error("Could not send verification code. Confirm that your employee email is assigned to this branch.");
     }
   };
 
   const handleResendOtp = async () => {
     try {
       setResendLoading(true);
+      const email = empEmail.trim().toLowerCase();
 
       await sendOtp({
-        employee_email: empEmail,
-        visitor_email: primaryVisitorEmail,
+        employee_email: email,
         slug: trimmedSlug,
         branch_id: branchId,
       }).unwrap();
 
-      // reset otp boxes
       setOtp(["", "", "", "", "", ""]);
-      setOtpEmail(primaryVisitorEmail);
-
-      // restart timer
+      setOtpEmail(email);
       setResendTimer(30);
 
-      // focus first box
       const firstInput = document.getElementById("otp-0") as HTMLInputElement;
-
       firstInput?.focus();
+      toast.success(`A new verification code was sent to ${email}.`);
     } catch (error) {
       console.error(error);
-      toast.error("Could not resend the visitor verification code.");
+      toast.error("Could not resend the verification code.");
     } finally {
       setResendLoading(false);
     }
@@ -269,19 +261,20 @@ export default function PreSchedule() {
   const handleVerifyOtp = async () => {
     try {
       const enteredOtp = otp.join("");
+      const email = empEmail.trim().toLowerCase();
 
       await verifyOtp({
-        email: otpEmail,
+        email,
+        employee_email: email,
         otp: enteredOtp,
         slug: trimmedSlug,
-        employee_email: empEmail,
         branch_id: branchId,
       }).unwrap();
       setOtpVerified(true);
-      toast.success("Visitor email verified. The appointment request will be sent to the host for approval.");
+      toast.success("Employee email verified successfully. You can now add visitor details and schedule the visit.");
     } catch (error) {
       console.error(error);
-      toast.error("The visitor verification code is invalid or expired.");
+      toast.error("The employee verification code is invalid or expired.");
     }
   };
 
@@ -308,8 +301,6 @@ export default function PreSchedule() {
       return () => clearTimeout(timer);
     }
   }, [status, navigate, employeeBasePath]);
-
-  const canSchedule = otpVerified && otpEmail === primaryVisitorEmail;
 
   if (!trimmedSlug) {
     return <Navigate to="/404" replace />;
@@ -528,16 +519,31 @@ export default function PreSchedule() {
 
                 {/* Host email */}
                 <div className="space-y-2 sm:col-span-2">
-                  <FormLabel
-                    htmlFor="host_email"
-                    label="Host email"
-                    required={true}
-                  />
+                  <div className="flex items-center justify-between">
+                    <FormLabel
+                      htmlFor="host_email"
+                      label="Employee email"
+                      required={true}
+                    />
+                    {isHostEmailValid && !otpVerified && !otpSent && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        onClick={handleSendOtp}
+                        disabled={sendOtpLoading || !isLocationComplete || !date || !time}
+                        className="text-xs text-maroon border-maroon/30 hover:bg-maroon/10"
+                      >
+                        {sendOtpLoading ? "Sending code…" : "Verify employee email"}
+                      </Button>
+                    )}
+                  </div>
                   <Input
                     name="host_email"
                     type="email"
                     placeholder="name@company.com"
                     value={empEmail}
+                    disabled={otpVerified}
                     onChange={(e) => {
                       const nextEmail = e.target.value;
                       if (nextEmail.trim().toLowerCase() !== empEmail.trim().toLowerCase()) {
@@ -553,11 +559,16 @@ export default function PreSchedule() {
 
                   <div className="min-h-5">
                     {empEmail.trim() && !isHostEmailValid && (
-                      <p className="text-xs text-red-700">Enter a valid host email address.</p>
+                      <p className="text-xs text-red-700">Enter a valid employee email address.</p>
                     )}
-                    {isHostEmailValid && (
+                    {isHostEmailValid && !otpVerified && !otpSent && (
                       <p className="text-xs text-muted-foreground">
-                        The host must be an active organization member assigned to this branch. After you submit, they’ll receive an approval request by email.
+                        Enter your official employee email to verify your identity and receive a 6-digit confirmation code.
+                      </p>
+                    )}
+                    {otpVerified && (
+                      <p className="text-xs font-medium text-emerald-700 flex items-center gap-1">
+                        <span>✓ Employee email verified ({empEmail})</span>
                       </p>
                     )}
                   </div>
@@ -566,9 +577,38 @@ export default function PreSchedule() {
               </div>
             </div>
 
-            {date && time && isLocationComplete && empEmail && isHostEmailValid && (
+            {otpSent && !otpVerified && (
+              <div
+                className="rounded-2xl border bg-white p-5 space-y-5"
+              >
+                <div>
+                  <h3 className="font-semibold text-lg">Verify employee email</h3>
+
+                  <p className="text-sm text-muted-foreground leading-5">
+                    Enter the 6 digit code sent to <strong className="text-slate-900">{otpEmail || empEmail}</strong>
+                  </p>
+                </div>
+
+                <OTPVerification
+                  otp={otp}
+                  setOtp={setOtp}
+                  handleVerifyOtp={handleVerifyOtp}
+                  handleResendOtp={handleResendOtp}
+                  verifyOtpLoading={verifyOtpLoading}
+                  resendLoading={resendLoading}
+                  resendTimer={resendTimer}
+                />
+              </div>
+            )}
+
+            {date && time && isLocationComplete && empEmail && otpVerified && (
               <div className="space-y-5">
-                <p className="text-sm text-muted-foreground">The first visitor is the booking contact. We’ll send the verification code to that visitor’s email, then ask the selected host to approve the request.</p>
+                <div className="border-b pb-2">
+                  <h3 className="font-semibold text-base text-slate-900">Visitor Details</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Add the visitor(s) you are expecting. A visit pass and meeting invite will be sent to them.
+                  </p>
+                </div>
                 {fields.map((field, index) => (
                   <VisitorCard
                     key={field.id}
@@ -603,89 +643,16 @@ export default function PreSchedule() {
               </div>
             )}
 
-            {otpSent && !otpVerified && (
-              <div
-                className={`
-                rounded-2xl
-                border
-                bg-white
-                p-5
-                space-y-5
-            `}
-              >
-                <div>
-                  <h3 className="font-semibold text-lg">Verify visitor email</h3>
-
-                  <p className={`text-sm text-muted-foreground leading-5`}>
-                    Enter the 6 digit code sent to {otpEmail || "the primary visitor email"}
-                  </p>
-                </div>
-
-                <OTPVerification
-                  otp={otp}
-                  setOtp={setOtp}
-                  handleVerifyOtp={handleVerifyOtp}
-                  handleResendOtp={handleResendOtp}
-                  verifyOtpLoading={verifyOtpLoading}
-                  resendLoading={resendLoading}
-                  resendTimer={resendTimer}
-                />
-              </div>
-            )}
-            {canSchedule && (
-              <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-                Visitor email verified. Submitting will send this appointment request to the host for approval.
-              </p>
-            )}
-
-            {/* {otpVerified && (
-                            <>
-                                {
-                                    status === "success" && (
-                                        <div className="rounded-md bg-green-100 text-green-700 p-3 text-sm">
-                                            Google Calendar connected successfully, now all future appointments will be directly available on your calender with reminders.
-                                        </div>
-                                    )
-                                }
-
-                                {
-                                    status === "failed" && (
-                                        <div className="rounded-md bg-red-100 text-red-700 p-3 text-sm">
-                                            Failed to connect Google Calendar, but you can still schedule appointment.
-                                        </div>
-                                    )
-                                }
-
-                                <div className="rounded-2xl border bg-white p-5 space-y-4">
-
-                                    <div>
-                                        <h3 className="font-semibold text-lg">
-                                            Connect Google Calendar
-                                        </h3>
-
-                                        <p className="text-sm text-muted-foreground">
-                                            Connect your Google Calendar to automatically receive
-                                            meeting reminders and future visitor schedules.
-                                        </p>
-                                    </div>
-                                </div>
-
-                            </>
-
-
-                        )} */}
-
             <div className="border-t p-4 flex justify-end">
-              {/* Verify the primary visitor's email before sending the request to the host. */}
               {isHostEmailValid &&
                 !otpSent && !otpVerified && (
                   <Button
                     type="button"
-                    disabled={isScheduleDisabled}
+                    disabled={!isHostEmailValid || !isLocationComplete || !date || !time}
                     onClick={handleSendOtp}
                     className="bg-maroon hover:bg-maroon-dark"
                   >
-                    {sendOtpLoading ? "Sending code..." : "Verify visitor email"}
+                    {sendOtpLoading ? "Sending code..." : "Verify employee email"}
                   </Button>
                 )}
 
@@ -696,18 +663,18 @@ export default function PreSchedule() {
                   disabled
                   className="bg-maroon hover:bg-maroon-dark"
                 >
-                  Verify visitor email first
+                  Verify employee email first
                 </Button>
               )}
 
               {/* FINAL SUBMIT */}
-              {canSchedule && (
+              {otpVerified && (
                 <Button
                   type="submit"
-                  disabled={isSubmitting || isScheduleDisabled}
+                  disabled={isSubmitting || !isValid || !date || !time}
                   className="bg-maroon hover:bg-maroon-dark"
                 >
-                  {isSubmitting ? "Submitting..." : "Submit appointment request"}
+                  {isSubmitting ? "Scheduling..." : "Schedule Visit"}
                 </Button>
               )}
             </div>

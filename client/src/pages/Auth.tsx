@@ -330,7 +330,7 @@ export default function Auth() {
             </form>
 
             <div className="mt-5 border-t border-gray-100 pt-4 text-center text-sm text-gray-600">
-              New to Iravya?{" "}
+              New to Visit MI?{" "}
               <Link
                 to="/create-account"
                 className="font-semibold text-maroon hover:underline"

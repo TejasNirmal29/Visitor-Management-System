@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
@@ -201,7 +202,7 @@ const chekIsApproveService = async (is_approve, appointment_id, ip, login_user, 
 };
 
 const preScheduleService = async (
-  { visitors, date_time, employee_email, login_user, other_host, branch_id, gate_id },
+  { visitors, date_time, employee_email, login_user, other_host, branch_id, gate_id, is_preapproved },
   ip, plan
 ) => {
   if (other_host) {
@@ -374,11 +375,13 @@ const preScheduleService = async (
         `;
       }
 
+      const isApproved = Boolean(login_user || is_preapproved);
+      const generatedPassId = isApproved ? `VIS-${crypto.randomUUID().replace(/-/g, "").slice(0, 16).toUpperCase()}` : null;
       const [appointment] = await tx`
         INSERT INTO "Appointments"
-          ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email", "branch_id", "gate_id")
+          ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "pass_id", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email", "branch_id", "gate_id")
         VALUES (
-          ${employee?.employee_id ?? null}, ${visitor.id}, ${true}, ${date_time}, ${Boolean(login_user)},
+          ${employee?.employee_id ?? null}, ${visitor.id}, ${true}, ${date_time}, ${isApproved}, ${generatedPassId},
           ${visitorInput.company}, ${visitorInput.position}, ${plan.organization_id},
           ${other_host?.name ?? (employee && !employee.employee_id ? `${employee.first_name} ${employee.last_name}`.trim() : null)}, ${null},
           ${other_host?.phone ?? (employee && !employee.employee_id ? employee.phone : null)},

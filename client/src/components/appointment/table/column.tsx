@@ -1,10 +1,12 @@
+import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ArrowDown, ArrowUp, ArrowUpDown, Clock, Eye, Printer } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, Clock, Copy, Eye, Printer } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import type { AppointmentRow } from '@/types';
 import type { ColumnDef, RowData } from "@tanstack/react-table";
 import { ColumnFilterMenu } from "@/components/ui/column-filter-menu";
+import { notify } from "@/lib/utils/toasts";
 import {
   ActionsCell,
   ApproveBadge,
@@ -31,16 +33,46 @@ function fmtTime(iso: string | null) {
 }
 
 function PassIdValue({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
   const id = value.trim();
   const displayId = id.length > 20 ? `${id.slice(0, 11)}…${id.slice(-7)}` : id;
+
+  const handleCopy = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(id);
+      } else {
+        const textArea = document.createElement("textarea");
+        textArea.value = id;
+        document.body.appendChild(textArea);
+        textArea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textArea);
+      }
+      setCopied(true);
+      notify.success(`Visit pass ID ${id} copied to clipboard`);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      notify.error("Could not copy pass ID");
+    }
+  };
+
   return (
-    <span
-      className="inline-block max-w-36 truncate rounded bg-gray-100 px-2 py-0.5 text-xs"
-      title={id}
-      aria-label={`Visit pass ID ${id}`}
+    <button
+      type="button"
+      onClick={handleCopy}
+      className="group inline-flex items-center gap-1.5 rounded-md bg-slate-100 hover:bg-slate-200 active:bg-slate-300 px-2 py-0.5 text-xs font-mono font-medium text-slate-800 transition-colors cursor-pointer border border-slate-200/80 hover:border-slate-300 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      title={`Click to copy visit pass ID: ${id}`}
+      aria-label={`Copy visit pass ID ${id}`}
     >
-      {displayId}
-    </span>
+      <span className="truncate max-w-36">{displayId}</span>
+      {copied ? (
+        <Check className="size-3 text-emerald-600 shrink-0" aria-hidden="true" />
+      ) : (
+        <Copy className="size-3 text-slate-400 group-hover:text-slate-700 shrink-0" aria-hidden="true" />
+      )}
+    </button>
   );
 }
 

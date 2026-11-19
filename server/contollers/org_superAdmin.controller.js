@@ -226,6 +226,7 @@ const addEmployees = asyncHandler(async (req, res) => {
         }
     }
 
+    let orgDeptNamesCache = null;
     for (let index = 0; index < employees.length; index++) {
         const row = employees[index];
         try {
@@ -242,13 +243,13 @@ const addEmployees = asyncHandler(async (req, res) => {
             const normalizedEmail = String(email ?? "").trim().toLowerCase();
             const departmentName = String(department ?? "").trim();
 
-            if (!first_name || !last_name || !email) {
+            if (!first_name || !last_name || !email || !departmentName) {
                 failed.push({
                     rowNumber: index + 2,
                     row,
                     email,
                     reason:
-                        "Required fields are missing: first_name, last_name, and email are mandatory",
+                        "Required fields are missing: first_name, last_name, email, and department are mandatory",
                 });
 
                 continue;
@@ -266,16 +267,24 @@ const addEmployees = asyncHandler(async (req, res) => {
             const [departmentData] = departmentName ? await sql`
                 SELECT id, name
                 FROM "Departments"
-                WHERE LOWER(name) = LOWER(${departmentName})
+                WHERE LOWER(BTRIM(name)) = LOWER(BTRIM(${departmentName}))
                 AND (organization_id = ${login_user.organization_id})
             ` : [];
 
             if (departmentName && !departmentData) {
+                if (!orgDeptNamesCache) {
+                    const depts = await sql`
+                        SELECT name FROM "Departments"
+                        WHERE organization_id = ${login_user.organization_id}
+                        ORDER BY name ASC
+                    `;
+                    orgDeptNamesCache = depts.map(d => `"${d.name}"`).join(", ");
+                }
                 failed.push({
                     rowNumber: index + 2,
                     row,
                     email,
-                    reason: `Department "${departmentName}" does not exist. Create it first or correct the department name.`,
+                    reason: `Department "${departmentName}" does not exist. Available departments: ${orgDeptNamesCache || 'None found. Create departments in Teams first.'}`,
                 });
 
                 continue;

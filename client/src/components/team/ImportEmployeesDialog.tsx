@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useImportEmployeesMutation, type ImportEmployeeResponse } from "@/lib/features/employee/employeeApi";
 import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
+import { useGetOrganizationDepartmentsQuery } from "@/lib/features/visitor-check-in/visitorApi";
 
 const EMPLOYEE_IMPORT_COLUMNS = [
   "first_name",
@@ -32,6 +33,7 @@ const EMPLOYEE_IMPORT_REQUIRED = [
   "first_name",
   "last_name",
   "email",
+  "department",
 ] as const;
 
 const importEmployeesSchema = z.object({
@@ -65,6 +67,7 @@ export default function ImportEmployeesDialog({
   const { data: branchResponse } = useGetOrganizationBranchesQuery();
   const activeBranches = (branchResponse?.data?.branches ?? []).filter((branch) => branch.is_active);
   const [branchId, setBranchId] = useState("");
+  const { data: departments = [] } = useGetOrganizationDepartmentsQuery(undefined, { skip: !open });
 
   const {
     handleSubmit,
@@ -103,6 +106,7 @@ export default function ImportEmployeesDialog({
   };
 
   const downloadTemplate = () => {
+    const sampleDept = departments[0]?.name || "Human Resources";
     const rows = [
       {
         first_name: "Rahul",
@@ -112,9 +116,24 @@ export default function ImportEmployeesDialog({
         role: "employee",
         birth_date: "1998-05-15",
         company: "Acme Pvt Ltd",
-        department: "",
+        department: sampleDept,
         position: "Executive",
       },
+      ...(departments.length > 1
+        ? [
+            {
+              first_name: "Priya",
+              last_name: "Patel",
+              email: "priya.patel@example.com",
+              phone: "9876543211",
+              role: "user",
+              birth_date: "1995-10-22",
+              company: "Acme Pvt Ltd",
+              department: departments[1].name,
+              position: "Lead",
+            },
+          ]
+        : []),
     ];
 
     const csv = Papa.unparse(rows);
@@ -173,19 +192,46 @@ export default function ImportEmployeesDialog({
               {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
             </select>
           </label>}
-          <div className="rounded-md border bg-muted/30 px-3 py-2 text-xs space-y-2">
+          <div className="rounded-md border bg-muted/30 px-3.5 py-3 text-xs space-y-2.5">
             <p>
-              <span className="font-medium text-foreground">Columns: </span>
+              <span className="font-semibold text-foreground">Columns: </span>
               {EMPLOYEE_IMPORT_COLUMNS.join(", ")}
             </p>
             <p>
-              <span className="font-medium text-foreground">role: </span>
-              optional; use `user` for a branch gate account or `employee` for a standard team account
+              <span className="font-semibold text-foreground">role: </span>
+              optional; use `user` for a dashboard sign-in account or `employee` for a standard team account
             </p>
-            <p className="text-muted-foreground">Department is optional. Use an existing department name if supplied; leave it blank otherwise.</p>
+
+            <div className="space-y-1.5 rounded-md border border-border/70 bg-background/70 p-2.5">
+              <p className="font-semibold text-foreground">
+                Active organization departments (mandatory):
+              </p>
+              {departments.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {departments.map((dept) => (
+                    <span
+                      key={dept.id}
+                      className="inline-flex items-center rounded-md border bg-muted px-2 py-0.5 text-[11px] font-medium text-foreground"
+                    >
+                      {dept.name}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-amber-800 font-medium">
+                  No departments found. Please create your departments in Teams first before importing staff.
+                </p>
+              )}
+              <p className="text-[11px] text-muted-foreground pt-0.5">
+                • Matching is case-insensitive (e.g. "{departments[0]?.name?.toLowerCase() || 'hr'}" or "{departments[0]?.name?.toUpperCase() || 'HR'}" both match).
+                <br />
+                • The department in your spreadsheet must match one of your organization's department names above.
+              </p>
+            </div>
+
             <p className="text-muted-foreground">Imported employees are assigned to the selected branch. Configure usual gates later in Settings → Branches and gates.</p>
             <p>
-              <span className="font-medium text-foreground">birth_date: </span>
+              <span className="font-semibold text-foreground">birth_date: </span>
               YYYY-MM-DD (e.g. 1998-05-15)
             </p>
             <p className="text-amber-800">

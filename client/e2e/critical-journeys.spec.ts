@@ -517,7 +517,7 @@ test("approved prescheduled visitor check-in uses existing appointment, OTP, pho
   await signInAsAdmin(page);
   await page.goto("/org/check-in");
   await page.getByRole("tab", { name: "Prescheduled Visitor" }).click();
-  await page.getByLabel("Appointment reference or visit pass ID").fill("VIS-PRESCHEDULE-1");
+  await page.getByLabel("Visit pass ID").fill("VIS-PRESCHEDULE-1");
   await page.getByRole("button", { name: "Find appointment" }).click();
   await expect(page.getByText(/Pass VIS-PRESCHEDULE-1/)).toBeVisible();
   await page.getByLabel(/I confirm the visitor in front of me/).check();

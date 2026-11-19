@@ -17,6 +17,9 @@ export interface EmployeeAsset {
   model: string | null;
   color: string | null;
   notes: string | null;
+  status?: "assigned" | "returned" | string;
+  returned_at?: string | null;
+  return_notes?: string | null;
   created_at: string;
   employee_user_id: string;
   employee_name: string;
@@ -93,6 +96,7 @@ export interface AssetListResponse<T> {
 
 export interface AssetSearchParams {
   search?: string;
+  status?: string;
   page?: number;
   limit?: number;
 }
@@ -114,9 +118,14 @@ export interface ExportVisitorAssetsPayload {
 export const assetApi = api.injectEndpoints({
   endpoints: (builder) => ({
     getEmployeeAssets: builder.query<AssetListResponse<EmployeeAsset>, AssetSearchParams>({
-      query: ({ search = "", page = 1, limit = 50 }) => ({
+      query: ({ search = "", status, page = 1, limit = 50 }) => ({
         url: "/api/v1/admin/assets/employees",
-        params: { search, page, limit },
+        params: {
+          search,
+          page,
+          limit,
+          ...(status ? { status } : {}),
+        },
       }),
       providesTags: ["Employees"],
       extraOptions: { skipToast: true },
@@ -142,6 +151,37 @@ export const assetApi = api.injectEndpoints({
       }),
       invalidatesTags: ["Employees"],
       extraOptions: { skipToast: true },
+    }),
+    updateEmployeeAsset: builder.mutation<
+      { data: EmployeeAsset },
+      { assetId: string; asset: AssetPayload & { employee_user_id?: string } }
+    >({
+      query: ({ assetId, asset }) => ({
+        url: `/api/v1/admin/assets/employees/${assetId}`,
+        method: "PUT",
+        body: asset,
+      }),
+      invalidatesTags: ["Employees"],
+      extraOptions: { skipToast: true },
+    }),
+    returnEmployeeAsset: builder.mutation<
+      { data: EmployeeAsset },
+      { assetId: string; status?: "returned" | "assigned"; return_notes?: string }
+    >({
+      query: ({ assetId, status = "returned", return_notes }) => ({
+        url: `/api/v1/admin/assets/employees/${assetId}/return`,
+        method: "PATCH",
+        body: { status, return_notes },
+      }),
+      invalidatesTags: ["Employees"],
+      extraOptions: { skipToast: true },
+    }),
+    deleteEmployeeAsset: builder.mutation<unknown, string>({
+      query: (id) => ({
+        url: `/api/v1/admin/assets/employees/${id}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Employees"],
     }),
     archiveEmployeeAsset: builder.mutation<unknown, string>({
       query: (id) => ({
@@ -187,6 +227,9 @@ export const {
   useGetEmployeeAssetsForUserQuery,
   useGetVisitorAssetsQuery,
   useAddEmployeeAssetMutation,
+  useUpdateEmployeeAssetMutation,
+  useReturnEmployeeAssetMutation,
+  useDeleteEmployeeAssetMutation,
   useArchiveEmployeeAssetMutation,
   useExportEmployeeAssetsMutation,
   useExportVisitorAssetsMutation,

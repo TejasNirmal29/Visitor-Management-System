@@ -1330,7 +1330,7 @@ export default function CheckIn() {
                                     </Suspense>
                                 ) : (
                                     <div className="space-y-4">
-                                        <div className={`grid max-w-xl gap-3 rounded-xl border bg-white p-4 ${!isBranchManager && branches.length > 0 && activeGates.length > 0 ? "sm:grid-cols-2" : ""}`}>
+                                        <div className={`grid max-w-3xl gap-3 rounded-xl border bg-white p-4 ${!isBranchManager && branches.length > 0 && activeGates.length > 0 ? "sm:grid-cols-2" : ""}`}>
                                             {!isBranchManager && branches.length > 0 && <label className="space-y-1 text-sm font-medium">Branch
                                                 <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={currentBranch?.id ?? ""} onChange={(event) => { setBranchId(event.target.value); setGateId(""); }}>
                                                     {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
@@ -1416,7 +1416,7 @@ export default function CheckIn() {
 
                                 {/* Walk-in Footer */}
                                 {walkinStep === "form" && (
-                                    <div className="border-t border-gray-200 max-w-xl mt-4 py-4 flex gap-2">
+                                    <div className="border-t border-gray-200 max-w-3xl mt-4 py-4 flex gap-2">
                                         <Button
                                             type="submit"
                                             className="bg-maroon hover:bg-maroon-dark"
