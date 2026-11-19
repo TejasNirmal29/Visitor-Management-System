@@ -217,7 +217,11 @@ jobs:
 
       - name: Install Chromium for backend browser integration test
         working-directory: ./client
-        run: npx playwright install --with-deps chromium
+        run: |
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          echo 'Acquire::http::Timeout "30";' | sudo tee -a /etc/apt/apt.conf.d/80-retries
+          echo 'Acquire::https::Timeout "30";' | sudo tee -a /etc/apt/apt.conf.d/80-retries
+          npx playwright install --with-deps chromium || (sudo apt-get update --fix-missing && npx playwright install --with-deps chromium) || npx playwright install chromium
 
       - name: Run PostgreSQL security integration tests
         working-directory: ./server
@@ -257,7 +261,11 @@ jobs:
         run: npm run build -- --mode e2e
       - name: Install Playwright Chromium
         working-directory: ./client
-        run: npx playwright install --with-deps chromium
+        run: |
+          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
+          echo 'Acquire::http::Timeout "30";' | sudo tee -a /etc/apt/apt.conf.d/80-retries
+          echo 'Acquire::https::Timeout "30";' | sudo tee -a /etc/apt/apt.conf.d/80-retries
+          npx playwright install --with-deps chromium || (sudo apt-get update --fix-missing && npx playwright install --with-deps chromium) || npx playwright install chromium
       - name: Run browser critical journeys
         working-directory: ./client
         env:
