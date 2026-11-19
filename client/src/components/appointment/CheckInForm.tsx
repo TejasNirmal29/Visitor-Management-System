@@ -162,9 +162,9 @@ export default function CheckInForm({
                 </div>
 
                 <div>
-                  <h3 className="font-semibold text-sm mb-1">
+                  <label htmlFor="purpose" className="block font-semibold text-sm mb-1">
                     Purpose of visit <span className="text-red-500">*</span>
-                  </h3>
+                  </label>
 
                   <CustomInputField<WalkinFormValues>
                     name="purpose"

@@ -563,7 +563,7 @@ export default function PreSchedule() {
                     )}
                     {isHostEmailValid && !otpVerified && !otpSent && (
                       <p className="text-xs text-muted-foreground">
-                        Enter your official employee email to verify your identity and receive a 6-digit confirmation code.
+                        Enter your official employee email to verify your identity and receive a 6-digit confirmation code. The host must be an active organization member assigned to this branch.
                       </p>
                     )}
                     {otpVerified && (
