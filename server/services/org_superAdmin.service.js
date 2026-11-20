@@ -50,7 +50,7 @@ const getALLEmployeesservice = async (
         SELECT 
             e.id AS employee_id,
             e.created_at AS employee_created_at,
-            e.position,
+            COALESCE(e.position, CASE WHEN u.role = 'admin' THEN 'Administrator' ELSE NULL END) AS position,
             e.department,
             e.user_id,
             e.company,
@@ -144,7 +144,7 @@ const getALLEmployeesservice = async (
       ))
     )
 
-        ORDER BY e.created_at DESC
+        ORDER BY COALESCE(e.created_at, u.created_at) DESC
 
         LIMIT ${limit}
         OFFSET ${offset}

@@ -817,6 +817,7 @@ import { homePathForRole } from "@/contants";
 import { notify as toast } from "@/lib/utils/toasts";
 import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
+import { compressImageFile } from "@/lib/utils/imageCompressor";
 
 // type AppointmentFormValues = z.infer<
 //     typeof visitorSchema
@@ -933,6 +934,7 @@ export default function CheckIn() {
             is_vehicle: false,
             vehicle_no: "",
             id_document_type: "none",
+            id_document_name: "",
             id_document_number: "",
             employee_id: "",
             other_person_name: "",
@@ -957,9 +959,15 @@ export default function CheckIn() {
         }
     }, [checkinConfig, setValue]);
 
-    const handleDocFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
+    const handleDocFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const rawFile = e.target.files?.[0];
+        if (!rawFile) return;
+
+        let file = rawFile;
+        if (rawFile.type.startsWith("image/")) {
+            file = await compressImageFile(rawFile);
+        }
+
         if (file.size > 5 * 1024 * 1024) {
             toast.error("Document file size must be less than 5 MB");
             return;
@@ -994,6 +1002,7 @@ export default function CheckIn() {
             is_vehicle: false,
             vehicle_no: "",
             id_document_type: "none",
+            id_document_name: "",
             id_document_number: "",
             employee_id: "",
             other_person_name: "",
@@ -1041,14 +1050,18 @@ export default function CheckIn() {
         );
 
         if (checkinConfig?.require_id_document) {
-            if (!data.id_document_type || data.id_document_type === "none" || !data.id_document_number?.trim()) {
-                toast.error("An ID document (type and number) is required by organization policy.");
+            if (!data.id_document_type || data.id_document_type === "none" || !data.id_document_number?.trim() || (data.id_document_type === "other" && !data.id_document_name?.trim())) {
+                toast.error("An ID document (type, name, and number) is required by organization policy.");
                 return;
             }
             if (!docFile && !hasSavedDocOnFile) {
                 toast.error("Please upload or take a photo of the ID document.");
                 return;
             }
+        }
+        if (data.id_document_type === "other" && !data.id_document_name?.trim()) {
+            toast.error("Enter the document name for the other ID proof.");
+            return;
         }
 
         if (savedProfile?.id_document_type && data.id_document_type === savedProfile.id_document_type) {
@@ -1113,12 +1126,14 @@ export default function CheckIn() {
             if (data.id_document_type && data.id_document_type !== "none") {
                 formData.append("id_document_type", data.id_document_type);
             }
+            if (data.id_document_name?.trim()) {
+                formData.append("id_document_name", data.id_document_name.trim());
+            }
             if (data.id_document_number?.trim()) {
                 formData.append("id_document_number", data.id_document_number.trim());
             }
             if (docFile) {
                 formData.append("id_document_photo", docFile);
-                formData.append("id_document_file", docFile);
             }
 
             formData.append("branch_id", branchId);
@@ -1147,8 +1162,16 @@ export default function CheckIn() {
             setVisitorEmailVerified(false);
             setReturningVisitorFound(false);
             toast.success("Visitor check-in completed.");
-        } catch {
-            toast.error("Unable to check in this visitor. Please check the details and try again.");
+        } catch (err) {
+            const error = err as { status?: unknown; data?: { message?: string } } | undefined;
+            const status = error?.status;
+            const message = String(error?.data?.message ?? "");
+
+            if (status === 413 || message.toLowerCase().includes("too large") || message.toLowerCase().includes("5 mb")) {
+                toast.error("Uploaded document or photo exceeds the allowed size limit (5 MB). Please choose a smaller file.");
+            } else {
+                toast.error(message || "Unable to check in this visitor. Please check the details and try again.");
+            }
         } finally {
             checkInSubmissionLock.current = false;
         }
@@ -1190,7 +1213,10 @@ export default function CheckIn() {
                 setValue("is_vehicle", saved.is_vehicle, { shouldValidate: true });
                 setValue("vehicle_no", saved.vehicle_no || "", { shouldValidate: true });
                 if (saved.id_document_type) {
-                    setValue("id_document_type", saved.id_document_type as "none" | "passport" | "aadhaar" | "pan" | "driving_license", { shouldValidate: true });
+                    setValue("id_document_type", saved.id_document_type as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other", { shouldValidate: true });
+                }
+                if (saved.id_document_name) {
+                    setValue("id_document_name", saved.id_document_name, { shouldValidate: true });
                 }
                 if (saved.id_document_number) {
                     setValue("id_document_number", saved.id_document_number, { shouldValidate: true });

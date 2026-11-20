@@ -443,7 +443,10 @@ test("visitor check-in form verifies email and creates an appointment", async ({
   }));
   await signInAsAdmin(page);
   await page.goto("/org/check-in");
-  await page.getByRole("button", { name: "Retake Photo" }).click();
+  const retakeButton = page.getByRole("button", { name: "Retake Photo" });
+  if (await retakeButton.isVisible()) {
+    await retakeButton.click();
+  }
   await page.getByLabel("Choose a visitor photo").setInputFiles({
     name: "synthetic-visitor.jpg",
     mimeType: "image/jpeg",
@@ -1058,7 +1061,7 @@ test("vehicle page modal supports cancel, save and reopening to add another vehi
   await page.goto("/org/vehicles");
   await vehicleListLoaded;
   await expect(page.getByRole("heading", { name: "Vehicle Management" })).toBeVisible();
-  const addVehicleButton = page.getByRole("button", { name: "Add employee vehicle" });
+  const addVehicleButton = page.getByRole("button", { name: /Add employee/ });
   await expect(addVehicleButton).toBeVisible();
   await addVehicleButton.click();
   await page.locator('button[role="combobox"]').click();
@@ -1072,7 +1075,7 @@ test("vehicle page modal supports cancel, save and reopening to add another vehi
   await saveButton.click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Add employee vehicle" }).click();
+  await page.getByRole("button", { name: /Add employee/ }).click();
   await expect(page.getByLabel("Vehicle registration number *")).toHaveValue("");
   await expect(page.locator('button[role="combobox"]')).toContainText("Search and select an employee");
   await page.locator('button[role="combobox"]').click();
@@ -1081,9 +1084,180 @@ test("vehicle page modal supports cancel, save and reopening to add another vehi
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Add employee vehicle" }).click();
+  await page.getByRole("button", { name: /Add employee/ }).click();
   await expect(page.getByLabel("Vehicle registration number *")).toHaveValue("");
   await expect(page.locator('button[role="combobox"]')).toContainText("Search and select an employee");
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("dashboard check-in with all mandatory rules submits successfully with photo and ID document", async ({ page }) => {
+  const { calls, externalRequests } = await installApiMocks(page);
+  await page.route("**/api/v1/admin/my-organization", (route) => json(route, {
+    id: organizationId,
+    name: "Synthetic Organization",
+    slug: "example-org",
+    email: "org@example.invalid",
+    phone: "9876543210",
+    address: "Road",
+    city: "Pune",
+    state: "Maharashtra",
+    country: "India",
+    pincode: "411001",
+    gstin: "",
+    plan_id: "41000000-0000-4000-8000-000000000031",
+    features: { pre_schedule_check_in: true },
+    links: [],
+    checkin_form_config: {
+      require_id_document: true,
+      require_visitor_photo: true,
+      require_company: true,
+      require_laptop: true,
+      require_vehicle: true,
+      require_email: true,
+      require_phone: true,
+    },
+  }));
+  await signInAsAdmin(page);
+  await page.goto("/org/check-in");
+  const retakeButton = page.getByRole("button", { name: "Retake Photo" });
+  if (await retakeButton.isVisible()) {
+    await retakeButton.click();
+  }
+  await page.getByLabel("Choose a visitor photo").setInputFiles({
+    name: "synthetic-visitor.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
+  });
+  await page.getByRole("button", { name: "Use this photo" }).click();
+  await page.getByRole("combobox", { name: "Search and select a host" }).click();
+  await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");
+  await page.getByRole("option", { name: /Asha Host/ }).click();
+  await page.getByLabel("First Name").fill("Morgan");
+  await page.getByLabel("Last Name").fill("Checkin");
+  await page.getByLabel("Phone Number").fill("9876543210");
+  await page.getByLabel("Email Address").fill("morgan@example.com");
+  await page.getByLabel("Company Name").fill("Mandatory Co");
+  await page.getByPlaceholder("Meeting with local clients").fill("Annual review");
+  await page.getByRole("button", { name: "Verify Email" }).click();
+  for (let index = 0; index < 6; index += 1) {
+    await page.locator(`#otp-${index}`).fill(String(index + 1));
+  }
+  await page.getByRole("button", { name: "Verify", exact: true }).click();
+  await expect(page.getByText("Email verified.")).toBeVisible();
+
+  // ID Document details
+  await page.locator('select[name="id_document_type"]').selectOption("aadhaar");
+  await page.locator('input[name="id_document_number"]').fill("123456789012");
+  await page.locator('input[type="file"][accept*="pdf"]').setInputFiles({
+    name: "aadhaar-card.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
+  });
+
+  // Laptop details
+  await page.locator('input[name="make"]').fill("Dell");
+  await page.locator('input[name="model"]').fill("Latitude 5420");
+  await page.locator('input[name="serial_no"]').fill("DELL-SN-12345");
+
+  // Vehicle details
+  await page.locator('input[name="vehicle_no"]').fill("MH12AB1234");
+
+  const createAppointment = page.getByRole("button", { name: "Create Appointment" });
+  await createAppointment.click();
+  await expect(page.getByText("Visitor check-in completed.")).toBeVisible();
+
+  const checkInCall = calls.find((call) => call.pathname.startsWith("/api/v1/visitors/check-in/"));
+  expect(checkInCall).toBeTruthy();
+  expect(externalRequests).toEqual([]);
+});
+
+test("public check-in with all mandatory rules submits successfully with photo and ID document", async ({ page }) => {
+  const { calls, externalRequests } = await installApiMocks(page);
+  let submittedCheckInBody: string | null = null;
+  await page.route("**/api/v1/appointments/check-slug/example-org", async (route) => json(route, {
+    exists: true,
+    organization: {
+      id: organizationId,
+      name: "Synthetic Organization",
+      slug: "example-org",
+      is_active: true,
+      checkin_form_config: {
+        require_id_document: true,
+        require_visitor_photo: true,
+        require_company: true,
+        require_laptop: true,
+        require_vehicle: true,
+        require_email: true,
+        require_phone: true,
+      },
+    },
+  }));
+  await page.route("**/api/v1/visitors/check-in/example-org", async (route) => {
+    submittedCheckInBody = route.request().postDataBuffer()?.toString("utf8") ?? "";
+    await json(route, { success: true, message: "Checked in", data: { appointment: [], visitor: [] } });
+  });
+
+  await page.goto("/visitor-check-in/example-org");
+  await page.getByRole("button", { name: "Start Check-In" }).click();
+  await page.getByLabel("Choose a visitor photo").setInputFiles({
+    name: "synthetic-public-visitor.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
+  });
+  await page.getByRole("button", { name: "Use this photo" }).click();
+  await page.getByRole("button", { name: /I’m a new visitor/ }).click();
+
+  // Step 1: Host and Basic Details
+  await page.getByRole("combobox", { name: "Search and select a host" }).click();
+  await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");
+  await page.getByRole("option", { name: /Asha Host/ }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // Step 1: Personal Contact Details & Email Verification
+  await expect(page.getByRole("heading", { name: "Personal Information" })).toBeVisible();
+  await page.getByLabel("First Name").fill("Alex");
+  await page.getByLabel("Last Name").fill("Public");
+  await page.getByLabel("Phone Number").fill("9876543210");
+  await page.getByLabel("Email Address").fill("alex@example.com");
+  await page.getByRole("button", { name: "Verify", exact: true }).click();
+  for (let index = 0; index < 6; index += 1) await page.locator(`#otp-${index}`).fill(String(index + 1));
+  await page.getByRole("button", { name: "Verify", exact: true }).click();
+  await expect(page.getByText("Email verified.")).toBeVisible();
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // Step 2: Company Information
+  await expect(page.getByRole("heading", { name: "Company Information" })).toBeVisible();
+  await page.getByLabel("Company Name").fill("Acme Corp");
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // Step 3: Additional Details (ID Document, Laptop, Vehicle)
+  await expect(page.getByRole("heading", { name: "Additional Details" })).toBeVisible();
+  await page.locator('select[name="id_document_type"]').selectOption("aadhaar");
+  await page.locator('input[name="id_document_number"]').fill("123456789012");
+  await page.locator('input[type="file"][accept*="application/pdf"]').setInputFiles({
+    name: "aadhaar-card.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
+  });
+
+  // Laptop details
+  await page.locator('input[name="is_laptop"]').check();
+  await page.locator('input[name="make"]').fill("HP");
+  await page.locator('input[name="model"]').fill("EliteBook");
+  await page.locator('input[name="serial_no"]').fill("HP-SN-9988");
+
+  // Vehicle details
+  await page.locator('input[name="is_vehicle"]').check();
+  await page.locator('input[name="vehicle_no"]').fill("KA05CD5678");
+
+  await page.getByRole("button", { name: "Complete check-in" }).click();
+  await expect(page.getByText("Check-in request submitted")).toBeVisible();
+
+  expect(submittedCheckInBody).toContain('name="id_document_photo"');
+  expect(submittedCheckInBody).toContain('name="id_document_type"');
+  expect(submittedCheckInBody).toContain('name="id_document_number"');
+  expect(submittedCheckInBody).toContain('name="is_laptop"');
+  expect(submittedCheckInBody).toContain('name="is_vehicle"');
+  expect(externalRequests).toEqual([]);
 });

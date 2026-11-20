@@ -34,7 +34,8 @@ export const visitorFieldsSchema = z.object({
   serial_no: z.string().trim().max(255, "Laptop serial number must be 255 characters or fewer").optional(),
   is_vehicle: z.boolean().optional(),
   vehicle_no: z.string().trim().max(32, "Vehicle number must be 32 characters or fewer").optional(),
-  id_document_type: z.enum(["none", "passport", "aadhaar", "pan", "driving_license"]).optional(),
+  id_document_type: z.enum(["none", "passport", "aadhaar", "pan", "driving_license", "other"]).optional(),
+  id_document_name: z.string().trim().max(100, "Document name must be 100 characters or fewer").optional(),
   id_document_number: z.string().trim().max(100, "Document number must be 100 characters or fewer").optional(),
   employee_id: z.string().min(1, "Employee is required"),
   other_person_name: z.string().optional(),
@@ -56,8 +57,13 @@ export const visitorSchema = visitorFieldsSchema
     if (values.is_vehicle && !values.vehicle_no?.trim()) {
       context.addIssue({ code: "custom", path: ["vehicle_no"], message: "Enter a vehicle number" });
     }
-    if (values.id_document_type && values.id_document_type !== "none" && !values.id_document_number?.trim()) {
-      context.addIssue({ code: "custom", path: ["id_document_number"], message: "Enter the document number for the selected ID" });
+    if (values.id_document_type && values.id_document_type !== "none") {
+      if (values.id_document_type === "other" && !values.id_document_name?.trim()) {
+        context.addIssue({ code: "custom", path: ["id_document_name"], message: "Enter the document name" });
+      }
+      if (!values.id_document_number?.trim()) {
+        context.addIssue({ code: "custom", path: ["id_document_number"], message: "Enter the document number for the selected ID" });
+      }
     }
   })
   .transform(normalizeOtherHost);
@@ -70,8 +76,13 @@ export const walkinSchema = visitorFieldsSchema.extend({
     if (values.is_vehicle && !values.vehicle_no?.trim()) {
       context.addIssue({ code: "custom", path: ["vehicle_no"], message: "Enter a vehicle number" });
     }
-    if (values.id_document_type && values.id_document_type !== "none" && !values.id_document_number?.trim()) {
-      context.addIssue({ code: "custom", path: ["id_document_number"], message: "Enter the document number for the selected ID" });
+    if (values.id_document_type && values.id_document_type !== "none") {
+      if (values.id_document_type === "other" && !values.id_document_name?.trim()) {
+        context.addIssue({ code: "custom", path: ["id_document_name"], message: "Enter the document name" });
+      }
+      if (!values.id_document_number?.trim()) {
+        context.addIssue({ code: "custom", path: ["id_document_number"], message: "Enter the document number for the selected ID" });
+      }
     }
   })
   .transform(normalizeOtherHost);

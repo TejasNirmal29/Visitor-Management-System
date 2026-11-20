@@ -39,6 +39,7 @@ import { selectUser } from "@/lib/features/auth/authSlice";
 import { notify as toast } from "@/lib/utils/toasts";
 import type { SearchEmployee } from "@/lib/features/employee/employeeApi";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { compressImageFile } from "@/lib/utils/imageCompressor";
 
 type VisitorFormValues = z.infer<typeof visitorSchema>;
 //
@@ -158,6 +159,7 @@ export default function VisitorForm({
       is_vehicle: false,
       vehicle_no: "",
       id_document_type: "none",
+      id_document_name: "",
       id_document_number: "",
       employee_id: "",
       other_person_name: "",
@@ -174,9 +176,15 @@ export default function VisitorForm({
   const hasIdDoc = Boolean(checkinConfig?.require_id_document || (idDocType && idDocType !== "none"));
   const visitorEmail = useWatch({ control, name: "email" });
 
-  const handleDocFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleDocFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+
+    let file = rawFile;
+    if (rawFile.type.startsWith("image/")) {
+      file = await compressImageFile(rawFile);
+    }
+
     if (file.size > 5 * 1024 * 1024) {
       toast.error("Document file must be 5 MB or smaller");
       return;
@@ -326,7 +334,10 @@ export default function VisitorForm({
       setValue("position", existingVisitor.position || "", { shouldValidate: true });
       setValue("company", existingVisitor.company || "", { shouldValidate: true });
       if (existingVisitor.id_document_type) {
-        setValue("id_document_type", existingVisitor.id_document_type as "none" | "passport" | "aadhaar" | "pan" | "driving_license", { shouldValidate: true });
+        setValue("id_document_type", existingVisitor.id_document_type as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other", { shouldValidate: true });
+      }
+      if (existingVisitor.id_document_name) {
+        setValue("id_document_name", existingVisitor.id_document_name, { shouldValidate: true });
       }
       if (existingVisitor.id_document_number) {
         setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
@@ -337,7 +348,10 @@ export default function VisitorForm({
 
     if (step === 1 && !isReturningProfileFlow && existingVisitor) {
       if (existingVisitor.id_document_type && (!getValues("id_document_type") || getValues("id_document_type") === "none")) {
-        setValue("id_document_type", existingVisitor.id_document_type as "none" | "passport" | "aadhaar" | "pan" | "driving_license", { shouldValidate: true });
+        setValue("id_document_type", existingVisitor.id_document_type as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other", { shouldValidate: true });
+      }
+      if (existingVisitor.id_document_name && !getValues("id_document_name")) {
+        setValue("id_document_name", existingVisitor.id_document_name, { shouldValidate: true });
       }
       if (existingVisitor.id_document_number && !getValues("id_document_number")) {
         setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
@@ -374,14 +388,18 @@ export default function VisitorForm({
       data.id_document_type === existingVisitor.id_document_type
     );
     if (checkinConfig?.require_id_document) {
-      if (!data.id_document_type || data.id_document_type === "none" || !data.id_document_number?.trim()) {
-        toast.error("An ID document (type and number) is required by organization policy.");
+      if (!data.id_document_type || data.id_document_type === "none" || !data.id_document_number?.trim() || (data.id_document_type === "other" && !data.id_document_name?.trim())) {
+        toast.error("An ID document (type, name, and number) is required by organization policy.");
         return;
       }
       if (!docFile && !hasSavedDocOnFile) {
         toast.error("Please upload or take a photo of your ID document.");
         return;
       }
+    }
+    if (data.id_document_type === "other" && !data.id_document_name?.trim()) {
+      toast.error("Enter the document name for the other ID proof.");
+      return;
     }
     if (existingVisitor?.id_document_type && data.id_document_type === existingVisitor.id_document_type) {
       if (existingVisitor.id_document_number && data.id_document_number?.trim() !== existingVisitor.id_document_number.trim()) {
@@ -476,6 +494,9 @@ export default function VisitorForm({
       // ── Identity Document Logic ─────────────────
       if (data.id_document_type && data.id_document_type !== "none") {
         formData.append("id_document_type", data.id_document_type);
+        if (data.id_document_name?.trim()) {
+          formData.append("id_document_name", data.id_document_name.trim());
+        }
         formData.append("id_document_number", data.id_document_number?.trim() || "");
         if (docFile) {
           formData.append("id_document_photo", docFile);
@@ -499,9 +520,15 @@ export default function VisitorForm({
       setUpdateReturningProfile(false);
       setPhase("done");
     } catch (error) {
-      const message = error && typeof error === "object" && "data" in error
-        ? String((error as { data?: { message?: string } }).data?.message ?? "")
-        : "";
+      const err = error as { status?: unknown; data?: { message?: string } } | undefined;
+      const status = err?.status;
+      const message = String(err?.data?.message ?? "");
+
+      if (status === 413 || message.toLowerCase().includes("too large") || message.toLowerCase().includes("5 mb")) {
+        toast.error("Uploaded document or photo exceeds the allowed size limit (5 MB). Please choose a smaller file.");
+        return;
+      }
+
       if (message.toLowerCase().includes("email verification expired")) {
         setVisitorEmailVerified(false);
         setVisitorOtpSent(false);
@@ -511,7 +538,7 @@ export default function VisitorForm({
         toast.error(`${message} Your entered details and photo are still here.`);
         return;
       }
-      toast.error("Unable to complete check-in. Verify the details and try again.");
+      toast.error(message || "Unable to complete check-in. Verify the details and try again.");
     } finally {
       submitLock.current = false;
     }
@@ -1212,11 +1239,17 @@ export default function VisitorForm({
                               ? existingVisitor.id_document_type
                               : "aadhaar";
                             setValue("id_document_type", preferred as any, { shouldValidate: true });
-                            if (existingVisitor?.id_document_type === preferred && existingVisitor.id_document_number) {
-                              setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
+                            if (existingVisitor?.id_document_type === preferred) {
+                              if (existingVisitor.id_document_name) {
+                                setValue("id_document_name", existingVisitor.id_document_name, { shouldValidate: true });
+                              }
+                              if (existingVisitor.id_document_number) {
+                                setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
+                              }
                             }
                           } else {
                             setValue("id_document_type", "none", { shouldValidate: true });
+                            setValue("id_document_name", "");
                             setValue("id_document_number", "");
                             setDocFile(null);
                             setDocPreview(null);
@@ -1241,7 +1274,7 @@ export default function VisitorForm({
                             </span>
                           )}
                         </div>
-                        <p className="truncate text-[11px] text-gray-500">Aadhaar, PAN, Driving License, or Passport</p>
+                        <p className="truncate text-[11px] text-gray-500">Aadhaar, PAN, Driving License, Passport, or other ID proof</p>
                       </div>
                     </label>
                   </div>
@@ -1255,8 +1288,8 @@ export default function VisitorForm({
                         exit={{ opacity: 0, height: 0 }}
                         className="mt-2.5 overflow-hidden rounded-lg border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-3"
                       >
-                      {/* Document Type & Number in single 2-column row */}
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {/* Document Type & Number in responsive row */}
+                      <div className={`grid grid-cols-1 gap-3 ${idDocType === "other" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
                         <div>
                           <label className="mb-1 block text-[11px] font-semibold text-gray-700">
                             Select Document Type {checkinConfig?.require_id_document && <span className="text-rose-500">*</span>}
@@ -1264,14 +1297,18 @@ export default function VisitorForm({
                           <select
                             {...register("id_document_type")}
                             onChange={(e) => {
-                              const val = e.target.value as "none" | "passport" | "aadhaar" | "pan" | "driving_license";
+                              const val = e.target.value as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other";
                               setValue("id_document_type", val, { shouldValidate: true });
                               if (val === "none") {
+                                setValue("id_document_name", "");
                                 setValue("id_document_number", "");
                                 setDocFile(null);
                                 setDocPreview(null);
                                 if (docInputRef.current) docInputRef.current.value = "";
                               } else if (existingVisitor?.id_document_type && val === existingVisitor.id_document_type) {
+                                if (existingVisitor.id_document_name) {
+                                  setValue("id_document_name", existingVisitor.id_document_name, { shouldValidate: true });
+                                }
                                 if (existingVisitor.id_document_number) {
                                   setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
                                 }
@@ -1279,6 +1316,7 @@ export default function VisitorForm({
                                 setDocPreview(null);
                                 if (docInputRef.current) docInputRef.current.value = "";
                               } else {
+                                setValue("id_document_name", "");
                                 setValue("id_document_number", "");
                                 setDocFile(null);
                                 setDocPreview(null);
@@ -1294,8 +1332,23 @@ export default function VisitorForm({
                             <option value="pan">PAN Card</option>
                             <option value="driving_license">Driving License</option>
                             <option value="passport">Passport</option>
+                            <option value="other">Other</option>
                           </select>
                         </div>
+
+                        {idDocType === "other" && (
+                          <div>
+                            <label className="mb-1 block text-[11px] font-semibold text-gray-700">
+                              Which Document <span className="text-rose-500">*</span>
+                            </label>
+                            <input
+                              {...register("id_document_name")}
+                              type="text"
+                              placeholder="e.g. Voter ID, Student ID"
+                              className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
+                          </div>
+                        )}
 
                         {idDocType && idDocType !== "none" ? (
                           <div>
@@ -1321,7 +1374,9 @@ export default function VisitorForm({
                                   ? "e.g. ABCDE1234F"
                                   : idDocType === "driving_license"
                                   ? "DL number"
-                                  : "Passport number"
+                                  : idDocType === "passport"
+                                  ? "Passport number"
+                                  : "Enter document number"
                               }
                               className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                             />

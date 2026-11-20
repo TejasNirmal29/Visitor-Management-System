@@ -280,7 +280,7 @@ before(async () => {
     first_name text, last_name text, email text, phone text, organization_id uuid NOT NULL, user_id uuid,
     is_laptop boolean, laptop_make text, laptop_model text, laptop_serial_no text,
     is_vehicle boolean, vehicle_no text, position text, company text, photo text,
-    id_document_type varchar(50) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
+    id_document_type varchar(50) DEFAULT NULL, id_document_name varchar(100) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
     id_document_url text DEFAULT NULL
   )`;
   await db`CREATE TABLE "Appointments" (
@@ -291,7 +291,7 @@ before(async () => {
     visitor_company text, visitor_position text, visitor_img text, purpose text, schedule_by uuid,
     organization_id uuid NOT NULL, other_person_name text, other_department text, other_person_phone text,
     other_person_email text, branch_id uuid, gate_id uuid, is_approve boolean NOT NULL DEFAULT false, is_rejected boolean NOT NULL DEFAULT false,
-    id_document_type varchar(50) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
+    id_document_type varchar(50) DEFAULT NULL, id_document_name varchar(100) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
     id_document_url text DEFAULT NULL,
     UNIQUE (id, organization_id)
   )`;

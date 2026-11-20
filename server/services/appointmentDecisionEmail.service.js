@@ -5,6 +5,7 @@ import escapeHtml from "../utils/escapeHtml.js";
 import QRCode from "qrcode";
 import { buildBrandedEmail, emailDetailsTable } from "../utils/emailTemplate.js";
 import { buildCalendarInviteAttachment } from "../utils/icsInvite.js";
+import { loadVisitorPhotoAttachment } from "./visitorService.js";
 
 const formatDate = (value) => {
   if (!value) return "To be confirmed";
@@ -14,7 +15,7 @@ const formatDate = (value) => {
     : date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" });
 };
 
-export const buildAppointmentDecisionCard = ({ title, subtitle, status, accent, visitor, hostName, organizationName, appointment, forHost, approved, qrCid, branchName, gateName }) => {
+export const buildAppointmentDecisionCard = ({ title, subtitle, status, accent, visitor, hostName, organizationName, appointment, forHost, approved, qrCid, photoCid, branchName, gateName }) => {
   // An appointment UUID is an internal database key, not a visitor pass number.
   const passNumber = approved && typeof appointment.pass_id === "string"
     ? appointment.pass_id.trim() || null
@@ -39,8 +40,15 @@ export const buildAppointmentDecisionCard = ({ title, subtitle, status, accent, 
     <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">${escapeHtml(subtitle)}</p>
     <div style="padding:18px;border:1px solid #ece7e9;border-radius:12px;background:#faf9fa;">
       <p style="margin:0 0 4px;font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#7b7174;">${forHost ? "Visitor details" : approved ? "Your visitor pass" : "Visit request"}</p>
-      <p style="margin:0;font-size:21px;line-height:1.3;font-weight:700;color:#24151a;overflow-wrap:anywhere;">${escapeHtml(visitorName)}</p>
-      <p style="margin:4px 0 14px;font-size:13px;line-height:1.5;color:#7b7174;">${escapeHtml(visitor.company || "Guest")}${visitor.position ? ` · ${escapeHtml(visitor.position)}` : ""}</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;margin:8px 0 14px;">
+        <tr>
+          ${photoCid ? `<td style="width:64px;vertical-align:middle;padding-right:12px;"><img src="cid:${photoCid}" width="64" height="64" alt="${escapeHtml(visitorName)}" style="display:block;width:64px;height:64px;border-radius:10px;object-fit:cover;border:1px solid #eadde1;"></td>` : ""}
+          <td style="vertical-align:middle;">
+            <p style="margin:0;font-size:20px;line-height:1.3;font-weight:700;color:#24151a;overflow-wrap:anywhere;">${escapeHtml(visitorName)}</p>
+            <p style="margin:4px 0 0;font-size:13px;line-height:1.5;color:#7b7174;">${escapeHtml(visitor.company || "Guest")}${visitor.position ? ` · ${escapeHtml(visitor.position)}` : ""}</p>
+          </td>
+        </tr>
+      </table>
       ${details}
     </div>
     ${qrCid && passNumber ? `<div style="box-sizing:border-box;margin-top:16px;padding:14px;border:1px solid #eadde1;border-radius:12px;background:#ffffff;"><table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr><td style="padding-right:14px;vertical-align:middle;"><img src="cid:${qrCid}" width="96" height="96" alt="Visitor pass QR code" style="display:block;width:96px;height:96px;image-rendering:pixelated;"></td><td style="vertical-align:middle;"><div style="font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:#7b7174;">Visit pass ID</div><div style="margin-top:5px;font-size:19px;line-height:1.2;font-weight:800;letter-spacing:.04em;color:#6f142b;overflow-wrap:anywhere;">${escapeHtml(passNumber)}</div><div style="margin-top:7px;font-size:11px;line-height:1.5;color:#7b7174;">Show this pass to reception. The QR code identifies the pass.</div></td></tr></table></div>` : ""}
@@ -109,19 +117,63 @@ export const sendAppointmentDecisionEmails = async ({
     approved ? "Show this email or visit pass ID to reception when you arrive." : "No visitor pass was issued.",
     "Powered by Iravya.",
   ].filter(Boolean).join("\n");
+  let passNumber = approved && typeof appointment?.pass_id === "string" && appointment.pass_id.trim()
+    ? appointment.pass_id.trim()
+    : null;
+  if (approved && !passNumber && appointment?.id) {
+    try {
+      const [passRow] = await sql`
+        SELECT pass_id FROM "Appointments"
+        WHERE id = ${appointment.id} AND organization_id = ${organizationId}
+        LIMIT 1
+      `;
+      if (passRow?.pass_id?.trim()) {
+        passNumber = passRow.pass_id.trim();
+        appointment.pass_id = passNumber;
+      }
+    } catch (error) {
+      logSafeError("appointment_pass_lookup_failed", error, { operation: "lookup_appointment_pass_id" });
+    }
+  }
+
+  let photoRef = appointment?.visitor_img
+    || visitor?.photo
+    || appointment?.visitor_photo
+    || visitor?.visitor_img
+    || visitor?.photo_url
+    || appointment?.photo;
+
+  if (!photoRef && appointment?.id) {
+    try {
+      const [photoRow] = await sql`
+        SELECT visitor_img
+        FROM "Appointments"
+        WHERE id = ${appointment.id} AND organization_id = ${organizationId}
+        LIMIT 1
+      `;
+      if (photoRow?.visitor_img) {
+        photoRef = photoRow.visitor_img;
+      }
+    } catch (error) {
+      logSafeError("appointment_photo_lookup_failed", error, { operation: "lookup_appointment_photo" });
+    }
+  }
+
   const tasks = [];
   let passQrAttachment;
-  if (approved && typeof appointment.pass_id === "string" && appointment.pass_id.trim()) {
+  if (approved && passNumber) {
     try {
       const payload = JSON.stringify({
         version: 1,
         type: "visitmi_visitor_pass",
         organization_id: organizationId,
-        pass_id: appointment.pass_id.trim(),
+        pass_id: passNumber,
       });
       passQrAttachment = {
         filename: "visitmi-visitor-pass.png",
         content: await QRCode.toBuffer(payload, { type: "png", errorCorrectionLevel: "M", margin: 2, width: 256 }),
+        contentType: "image/png",
+        contentDisposition: "inline",
         cid: "visitmi-visitor-pass-qr",
       };
     } catch (error) {
@@ -129,6 +181,10 @@ export const sendAppointmentDecisionEmails = async ({
     }
   }
   const qrCid = passQrAttachment?.cid;
+
+  const photoAttachment = await loadVisitorPhotoAttachment(photoRef, "visitor-photo");
+  const photoCid = photoAttachment?.cid;
+
   const branchName = appointment.branch_name || location?.branch_name;
   const gateName = appointment.gate_name || location?.gate_name;
   const calendarAttachment =
@@ -154,7 +210,7 @@ export const sendAppointmentDecisionEmails = async ({
           attendees: [hostEmail, visitorEmail],
         })
       : null;
-  const attachmentList = [passQrAttachment, calendarAttachment].filter(Boolean);
+  const attachmentList = [passQrAttachment, photoAttachment, calendarAttachment].filter(Boolean);
   const attachments = attachmentList.length > 0 ? attachmentList : undefined;
 
   if (visitorEmail) {
@@ -174,6 +230,7 @@ export const sendAppointmentDecisionEmails = async ({
         forHost: false,
         approved,
         qrCid,
+        photoCid,
         branchName: appointment.branch_name || location?.branch_name,
         gateName: appointment.gate_name || location?.gate_name,
       }),
@@ -198,6 +255,7 @@ export const sendAppointmentDecisionEmails = async ({
         forHost: true,
         approved,
         qrCid,
+        photoCid,
         branchName: appointment.branch_name || location?.branch_name,
         gateName: appointment.gate_name || location?.gate_name,
       }),

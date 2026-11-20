@@ -33,6 +33,7 @@ const setPassId = asyncHandler(async (req, res) => {
           phone: details.visitor_phone,
           company: details.company,
           position: details.visitor_position,
+          photo: details.visitor_img,
         },
         organizationId: req.user.organization_id,
         approved: true,

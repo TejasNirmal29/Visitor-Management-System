@@ -438,7 +438,9 @@ function AppointmentDetailSheetContent({
                                 ? "Driving License"
                                 : appointment.id_document_type === "passport"
                                   ? "Passport"
-                                  : appointment.id_document_type
+                                  : appointment.id_document_type === "other"
+                                    ? (appointment.id_document_name || "Other ID")
+                                    : appointment.id_document_name || appointment.id_document_type
                         }
                       />
                       {appointment.id_document_number && (

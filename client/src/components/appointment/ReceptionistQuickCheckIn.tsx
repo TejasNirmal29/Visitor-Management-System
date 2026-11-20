@@ -19,8 +19,16 @@ import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi
 import { notify } from "@/lib/utils/toasts";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { useSelector } from "react-redux";
-import { Car, Laptop, Search, UserRoundCheck } from "lucide-react";
+import { Car, Laptop, Pencil, Search, UserRoundCheck } from "lucide-react";
 import { resolveImageUrl } from "@/lib/utils/urlConfig";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 const FaceCapture = lazy(() => import("@/components/visitor/FaceCapture"));
 
@@ -44,6 +52,8 @@ function OtpPanel({
   verified,
   sent,
   emailProvided,
+  targetEmail,
+  mode,
 }: {
   otp: string[];
   setOtp: React.Dispatch<React.SetStateAction<string[]>>;
@@ -54,6 +64,8 @@ function OtpPanel({
   verified: boolean;
   sent: boolean;
   emailProvided?: boolean;
+  targetEmail?: string;
+  mode?: Mode;
 }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -74,7 +86,21 @@ function OtpPanel({
           Visitor email verification
         </h3>
         <p className="text-sm text-muted-foreground">
-          Send a one-time code to the visitor’s {emailProvided ? "current email address" : "saved email"}. The code is required to finish check-in.
+          {targetEmail ? (
+            <>
+              Send a one-time code to the updated email (
+              <span className="font-medium text-foreground">{targetEmail}</span>
+              ). Because the email was edited, the verification code will be sent to this new address instead of the already existing saved email. The code is required to finish check-in.
+            </>
+          ) : mode === "returning" ? (
+            <>
+              Send a one-time code to the visitor’s saved email. If not edited, the verification code goes to the already existing saved email; if edited (using the <strong>Edit</strong> button above), the code goes to that updated email. The code is required to finish check-in.
+            </>
+          ) : (
+            <>
+              Send a one-time code to the visitor’s {emailProvided ? "current email address" : "saved email"}. The code is required to finish check-in.
+            </>
+          )}
         </p>
       </div>
       {!verified && !sent && (
@@ -91,7 +117,15 @@ function OtpPanel({
       )}
       {!verified && sent && (
         <p role="status" className="text-sm text-muted-foreground">
-          A code was sent to the {emailProvided ? "current email address" : "saved email address"}. The address is not shown here.
+          {targetEmail ? (
+            <>
+              A code was sent to the updated email address (
+              <span className="font-medium text-foreground">{targetEmail}</span>
+              ).
+            </>
+          ) : (
+            "A code was sent to the saved email address. The address is not shown here."
+          )}
         </p>
       )}
       {!verified && sent && (
@@ -378,6 +412,8 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
   const [verified, setVerified] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [currentVisitorEmail, setCurrentVisitorEmail] = useState("");
+  const [editEmailDialogOpen, setEditEmailDialogOpen] = useState(false);
+  const [tempEmail, setTempEmail] = useState("");
   const [branchId, setBranchId] = useState("");
   const [gateId, setGateId] = useState("");
   const [isLaptop, setIsLaptop] = useState(false);
@@ -545,8 +581,8 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
       setOtp(["", "", "", "", "", ""]);
       setVerified(false);
       notify.success(currentVisitorEmail.trim()
-        ? "Verification code sent to the visitor’s new email. It will replace the saved email after check-in."
-        : "Verification code sent to the visitor’s saved email.");
+        ? `Verification code sent to ${currentVisitorEmail.trim()}. It will replace the saved email after check-in.`
+        : "Verification code sent to the visitor’s already existing saved email.");
     } catch (error) {
       notify.error(
         errorMessage(error, "Could not send the verification code."),
@@ -898,21 +934,65 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                   {scheduledIdentity.pass_id || "not assigned"}
                 </p>
               )}
+              {mode === "returning" && identity && (
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+                  {currentVisitorEmail.trim() ? (
+                    <>
+                      <span className="text-muted-foreground">Email:</span>
+                      <span className="font-medium text-maroon">{currentVisitorEmail.trim()}</span>
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">
+                        Edited
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCurrentVisitorEmail("");
+                          setTempEmail("");
+                          setOtp(["", "", "", "", "", ""]);
+                          setOtpSent(false);
+                          setVerified(false);
+                        }}
+                        className="text-xs text-muted-foreground hover:text-red-600 underline cursor-pointer"
+                      >
+                        Reset to saved
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">
+                      Email: Using already existing saved email
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
             {identity && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setSelectedVisitor(null);
-                  setCurrentVisitorEmail("");
-                  setVerified(false);
-                  setOtpSent(false);
-                  setOtp(["", "", "", "", "", ""]);
-                }}
-              >
-                Choose another
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setTempEmail(currentVisitorEmail);
+                    setEditEmailDialogOpen(true);
+                  }}
+                >
+                  <Pencil className="mr-1.5 h-4 w-4" />
+                  Edit
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setSelectedVisitor(null);
+                    setCurrentVisitorEmail("");
+                    setTempEmail("");
+                    setVerified(false);
+                    setOtpSent(false);
+                    setOtp(["", "", "", "", "", ""]);
+                  }}
+                >
+                  Choose another
+                </Button>
+              </div>
             )}
             {scheduledIdentity && (
               <Button
@@ -962,29 +1042,6 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
               </label>
             </div>
           )}
-          {mode === "returning" && identityConfirmed && identity && (
-            <div className="space-y-2 rounded-lg border bg-white p-4">
-              <label htmlFor="returning-visitor-current-email" className="text-sm font-medium">
-                Current email, if it has changed
-              </label>
-              <Input
-                id="returning-visitor-current-email"
-                type="email"
-                autoComplete="email"
-                value={currentVisitorEmail}
-                onChange={(event) => {
-                  setCurrentVisitorEmail(event.target.value);
-                  setOtp(["", "", "", "", "", ""]);
-                  setOtpSent(false);
-                  setVerified(false);
-                }}
-                placeholder="Leave blank to use the saved email"
-              />
-              <p className="text-xs text-muted-foreground">
-                If entered, the verification code goes to this address. It replaces the saved email after check-in succeeds.
-              </p>
-            </div>
-          )}
           {appointmentEligible && identityConfirmed && (
             <OtpPanel
               otp={otp}
@@ -1000,6 +1057,8 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
               verified={verified}
               sent={otpSent}
               emailProvided={Boolean(currentVisitorEmail.trim())}
+              targetEmail={currentVisitorEmail.trim()}
+              mode={mode}
             />
           )}
           {appointmentEligible && identityConfirmed && (
@@ -1123,6 +1182,77 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
           </Button>
         </>
       )}
+
+      <Dialog open={editEmailDialogOpen} onOpenChange={setEditEmailDialogOpen}>
+        <DialogContent className="sm:max-w-md bg-white">
+          <DialogHeader>
+            <DialogTitle>Edit Visitor Email</DialogTitle>
+            <DialogDescription>
+              Update the email address for {identity?.first_name} {identity?.last_name}.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = tempEmail.trim();
+              if (trimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+                notify.error("Enter a valid email address.");
+                return;
+              }
+              setCurrentVisitorEmail(trimmed);
+              setOtp(["", "", "", "", "", ""]);
+              setOtpSent(false);
+              setVerified(false);
+              setEditEmailDialogOpen(false);
+              if (trimmed) {
+                notify.success(`Email updated to ${trimmed}`);
+              } else {
+                notify.info("Using saved visitor email.");
+              }
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-2">
+              <label
+                htmlFor="returning-visitor-current-email"
+                className="text-sm font-medium"
+              >
+                Current email, if it has changed
+              </label>
+              <Input
+                id="returning-visitor-current-email"
+                type="email"
+                autoComplete="email"
+                value={tempEmail}
+                onChange={(e) => setTempEmail(e.target.value)}
+                placeholder="Leave blank to use the saved email"
+                autoFocus
+              />
+              <p className="text-xs text-muted-foreground">
+                If not edited (left blank), the verification code goes to the already existing saved email. If edited, the code goes to this new email and replaces the saved email after check-in succeeds.
+              </p>
+            </div>
+            <DialogFooter className="flex gap-2 sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setTempEmail(currentVisitorEmail);
+                  setEditEmailDialogOpen(false);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                className="bg-maroon hover:bg-maroon-dark text-white"
+              >
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import Webcam from "react-webcam";
 import type * as FaceApi from "@vladmandic/face-api";
 // import * as faceapi from "face-api.js";
 import { useEffect, useRef, useState } from "react";
+import { compressImageFile } from "@/lib/utils/imageCompressor";
 import { Button } from "../ui/button";
 import {
     Camera,
@@ -152,13 +153,19 @@ export default function FaceCapture({
         }
     };
 
-    const handlePhotoFile = (event: React.ChangeEvent<HTMLInputElement>) => {
-        const file = event.currentTarget.files?.[0];
+    const handlePhotoFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        const rawFile = event.currentTarget.files?.[0];
         event.currentTarget.value = "";
-        if (!file) return;
-        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        if (!rawFile) return;
+        if (!["image/jpeg", "image/png", "image/webp"].includes(rawFile.type)) {
             setCameraError("Choose a JPG, PNG or WebP photo.");
             return;
+        }
+        let file = rawFile;
+        try {
+            file = await compressImageFile(rawFile, 1200, 0.85);
+        } catch {
+            file = rawFile;
         }
         if (file.size > 5 * 1024 * 1024) {
             setCameraError("Choose a photo smaller than 5 MB.");
