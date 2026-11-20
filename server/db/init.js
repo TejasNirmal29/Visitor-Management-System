@@ -138,13 +138,8 @@ const canonicalSevenPlansMigrationSql = fs.readFileSync(canonicalSevenPlansMigra
 
 const run = async () => {
   let client;
-  let activeMigration = "connect_and_preflight";
   try {
     client = await pool.connect();
-    const applyMigration = async (name, sql) => {
-      activeMigration = name;
-      await client.query(sql);
-    };
     const [identity] = (await client.query(`
       SELECT
         NOT r.rolsuper AND NOT r.rolcreatedb AND NOT r.rolcreaterole AND NOT r.rolbypassrls
@@ -181,74 +176,83 @@ const run = async () => {
 
     const schemaState = await client.query(`SELECT to_regclass('public."Plans"') AS plans_table`);
     if (!schemaState.rows[0].plans_table) {
-      activeMigration = "visitmi.sql";
       await client.query(schemaSql);
     }
-    activeMigration = "visitmi_migration.sql";
     await client.query(migrationSql);
-    activeMigration = "runtime_role_grants";
     await client.query(`GRANT USAGE ON SCHEMA public TO visitmi_app`);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await client.query(`ALTER DEFAULT PRIVILEGES FOR ROLE ${quoteIdentifier(migrationUser)} IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO visitmi_app`);
     await client.query(`ALTER DEFAULT PRIVILEGES FOR ROLE ${quoteIdentifier(migrationUser)} IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO visitmi_app`);
-    await applyMigration("securityMigrationSql", securityMigrationSql);
-    await applyMigration("employeeVehiclesMigrationSql", employeeVehiclesMigrationSql);
-    await applyMigration("employeeTenantMigrationSql", employeeTenantMigrationSql);
-    await applyMigration("appointmentValidationMigrationSql", appointmentValidationMigrationSql);
-    await applyMigration("approvalTokensMigrationSql", approvalTokensMigrationSql);
-    await applyMigration("tenantRelationshipsMigrationSql", tenantRelationshipsMigrationSql);
-    await applyMigration("staffPhoneMigrationSql", staffPhoneMigrationSql);
-    await applyMigration("mfaSessionMigrationSql", mfaSessionMigrationSql);
-    await applyMigration("totpLoginChallengesMigrationSql", totpLoginChallengesMigrationSql);
-    await applyMigration("organizationAdminAuditMigrationSql", organizationAdminAuditMigrationSql);
-    await applyMigration("receptionistCheckInMigrationSql", receptionistCheckInMigrationSql);
-    await applyMigration("branchesAndGatesMigrationSql", branchesAndGatesMigrationSql);
-    await applyMigration("branchSubscriptionLimitsMigrationSql", branchSubscriptionLimitsMigrationSql);
-    await applyMigration("usualGateAssignmentsMigrationSql", usualGateAssignmentsMigrationSql);
-    await applyMigration("notificationInboxMigrationSql", notificationInboxMigrationSql);
-    await applyMigration("organizationPlanAlertsMigrationSql", organizationPlanAlertsMigrationSql);
-    await applyMigration("planCatalogMigrationSql", planCatalogMigrationSql);
-    await applyMigration("customPlanTypesMigrationSql", customPlanTypesMigrationSql);
-    await applyMigration("gateDeleteMigrationSql", gateDeleteMigrationSql);
-    await applyMigration("singleBranchMembershipMigrationSql", singleBranchMembershipMigrationSql);
-    await applyMigration("deviceSessionsMigrationSql", deviceSessionsMigrationSql);
-    await applyMigration("razorpayPlanCatalogMigrationSql", razorpayPlanCatalogMigrationSql);
-    await applyMigration("saasSubscriptionCheckoutMigrationSql", saasSubscriptionCheckoutMigrationSql);
-    await applyMigration("razorpaySubscriptionLifecycleMigrationSql", razorpaySubscriptionLifecycleMigrationSql);
-    await applyMigration("subscriptionRenewalCheckoutMigrationSql", subscriptionRenewalCheckoutMigrationSql);
-    await applyMigration("flatMonthlyPlanTiersMigrationSql", flatMonthlyPlanTiersMigrationSql);
-    await applyMigration("enterpriseQuoteRequestsMigrationSql", enterpriseQuoteRequestsMigrationSql);
-    await applyMigration("organizationSubscriptionStartMigrationSql", organizationSubscriptionStartMigrationSql);
-    await applyMigration("upgradeProrationReferencesMigrationSql", upgradeProrationReferencesMigrationSql);
-    await applyMigration("annualStandardPlanPricingMigrationSql", annualStandardPlanPricingMigrationSql);
-    await applyMigration("razorpayCurrencyPlanMappingMigrationSql", razorpayCurrencyPlanMappingMigrationSql);
-    await applyMigration("planCurrencyMappingsMigrationSql", planCurrencyMappingsMigrationSql);
-    await applyMigration("scheduledPlanChangeCancellationMigrationSql", scheduledPlanChangeCancellationMigrationSql);
-    await applyMigration("subscriptionEmailOutboxMigrationSql", subscriptionEmailOutboxMigrationSql);
-    await applyMigration("subscriptionGstPricingMigrationSql", subscriptionGstPricingMigrationSql);
-    await applyMigration("enterpriseUpgradeOffersMigrationSql", enterpriseUpgradeOffersMigrationSql);
-    await applyMigration("feedbackSubmissionsMigrationSql", feedbackSubmissionsMigrationSql);
-    await applyMigration("basicAnnualNoTrialMigrationSql", basicAnnualNoTrialMigrationSql);
-    await applyMigration("restoreBasicTrialAccessAfterCancelledUpgradeMigrationSql", restoreBasicTrialAccessAfterCancelledUpgradeMigrationSql);
-    await applyMigration("enterpriseOffersMigrationSql", enterpriseOffersMigrationSql);
-    await applyMigration("checkinFormConfigMigrationSql", checkinFormConfigMigrationSql);
-    await applyMigration("employeeAssetsMigrationSql", employeeAssetsMigrationSql);
-    await applyMigration("employeeAssetLifecycleMigrationSql", employeeAssetLifecycleMigrationSql);
-    await applyMigration("mfaAndSessionAuditMigrationSql", mfaAndSessionAuditMigrationSql);
-    await applyMigration("idDocumentOtherNameMigrationSql", idDocumentOtherNameMigrationSql);
-    await applyMigration("canonicalSevenPlansMigrationSql", canonicalSevenPlansMigrationSql);
-    activeMigration = "final_runtime_role_grants";
+    await client.query(securityMigrationSql);
+    await client.query(employeeVehiclesMigrationSql);
+    await client.query(employeeTenantMigrationSql);
+    await client.query(appointmentValidationMigrationSql);
+    await client.query(approvalTokensMigrationSql);
+    await client.query(tenantRelationshipsMigrationSql);
+    await client.query(staffPhoneMigrationSql);
+    await client.query(mfaSessionMigrationSql);
+    await client.query(totpLoginChallengesMigrationSql);
+    await client.query(organizationAdminAuditMigrationSql);
+    await client.query(receptionistCheckInMigrationSql);
+    await client.query(branchesAndGatesMigrationSql);
+    await client.query(branchSubscriptionLimitsMigrationSql);
+    await client.query(usualGateAssignmentsMigrationSql);
+    await client.query(notificationInboxMigrationSql);
+    await client.query(organizationPlanAlertsMigrationSql);
+    await client.query(planCatalogMigrationSql);
+    await client.query(customPlanTypesMigrationSql);
+    await client.query(gateDeleteMigrationSql);
+    await client.query(singleBranchMembershipMigrationSql);
+    await client.query(deviceSessionsMigrationSql);
+    await client.query(razorpayPlanCatalogMigrationSql);
+    await client.query(saasSubscriptionCheckoutMigrationSql);
+    await client.query(razorpaySubscriptionLifecycleMigrationSql);
+    await client.query(subscriptionRenewalCheckoutMigrationSql);
+    // Migration 027 normalizes the original monthly catalog by setting every
+    // standard tier row to the monthly interval. Migration 047 later adds
+    // annual rows and a unique active public (type, interval) index. Replaying
+    // 027 after that point would try to turn each annual row into a second
+    // monthly row and violate plans_public_type_interval_unique. The migration
+    // ledger is authoritative: execute this one-time data migration only once.
+    const flatMonthlyPlanTiersApplied = await client.query(
+      `SELECT EXISTS (
+         SELECT 1 FROM public."SchemaMigrations"
+         WHERE id = $1
+       ) AS applied`,
+      ["027-flat-monthly-plan-tiers-v1"],
+    );
+    if (flatMonthlyPlanTiersApplied.rows[0]?.applied) {
+      console.log("Skipping already-applied migration 027-flat-monthly-plan-tiers-v1.");
+    } else {
+      await client.query(flatMonthlyPlanTiersMigrationSql);
+    }
+    await client.query(enterpriseQuoteRequestsMigrationSql);
+    await client.query(organizationSubscriptionStartMigrationSql);
+    await client.query(upgradeProrationReferencesMigrationSql);
+    await client.query(annualStandardPlanPricingMigrationSql);
+    await client.query(razorpayCurrencyPlanMappingMigrationSql);
+    await client.query(planCurrencyMappingsMigrationSql);
+    await client.query(scheduledPlanChangeCancellationMigrationSql);
+    await client.query(subscriptionEmailOutboxMigrationSql);
+    await client.query(subscriptionGstPricingMigrationSql);
+    await client.query(enterpriseUpgradeOffersMigrationSql);
+    await client.query(feedbackSubmissionsMigrationSql);
+    await client.query(basicAnnualNoTrialMigrationSql);
+    await client.query(restoreBasicTrialAccessAfterCancelledUpgradeMigrationSql);
+    await client.query(enterpriseOffersMigrationSql);
+    await client.query(checkinFormConfigMigrationSql);
+    await client.query(employeeAssetsMigrationSql);
+    await client.query(employeeAssetLifecycleMigrationSql);
+    await client.query(mfaAndSessionAuditMigrationSql);
+    await client.query(idDocumentOtherNameMigrationSql);
+    await client.query(canonicalSevenPlansMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
-    activeMigration = "applyConcurrentIndexes";
     await applyConcurrentIndexes(client);
     console.log("✅ Database initialization completed.");
   } catch (err) {
-    logSafeError("database_initialization_failed", err, {
-      operation: "apply_schema_and_migrations",
-      migration: activeMigration,
-    });
+    logSafeError("database_initialization_failed", err, { operation: "apply_schema_and_migrations" });
     process.exit(1);
   } finally {
     if (client) client.release();
