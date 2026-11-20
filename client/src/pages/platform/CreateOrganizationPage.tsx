@@ -25,10 +25,19 @@ export default function CreateOrganizationPage() {
   const [createOrganization, { isLoading: isCreating }] =
     useCreateOrganizationMutation();
 
-  const activePlans = useMemo(
-    () => plans.filter((plan) => plan.is_active),
-    [plans],
-  );
+  const activePlans = useMemo(() => {
+    const list = plans.filter((plan) => plan.is_active);
+    const seen = new Set<string>();
+    const unique: typeof plans = [];
+    for (const p of list) {
+      const key = `${(p.code || p.name).toLowerCase()}_${p.billing_interval || "month"}_${p.is_public !== false}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        unique.push(p);
+      }
+    }
+    return unique;
+  }, [plans]);
 
   const { control, handleSubmit, setValue, watch } =
     useForm<CreateOrganizationFormValues>({
