@@ -444,9 +444,8 @@ test("visitor check-in form verifies email and creates an appointment", async ({
   await signInAsAdmin(page);
   await page.goto("/org/check-in");
   const retakeButton = page.getByRole("button", { name: "Retake Photo" });
-  if (await retakeButton.isVisible()) {
-    await retakeButton.click();
-  }
+  await expect(retakeButton).toBeVisible();
+  await retakeButton.click();
   await page.getByLabel("Choose a visitor photo").setInputFiles({
     name: "synthetic-visitor.jpg",
     mimeType: "image/jpeg",
@@ -1121,9 +1120,8 @@ test("dashboard check-in with all mandatory rules submits successfully with phot
   await signInAsAdmin(page);
   await page.goto("/org/check-in");
   const retakeButton = page.getByRole("button", { name: "Retake Photo" });
-  if (await retakeButton.isVisible()) {
-    await retakeButton.click();
-  }
+  await expect(retakeButton).toBeVisible();
+  await retakeButton.click();
   await page.getByLabel("Choose a visitor photo").setInputFiles({
     name: "synthetic-visitor.jpg",
     mimeType: "image/jpeg",
