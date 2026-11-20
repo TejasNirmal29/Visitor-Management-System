@@ -41,10 +41,24 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
   const [updateOrganization, { isLoading: isUpdating }] =
     useUpdateOrganizationMutation();
 
-  const activePlans = useMemo(
-    () => plans.filter((plan) => plan.is_active || plan.id === org.plan_id),
-    [plans, org.plan_id],
-  );
+  const activePlans = useMemo(() => {
+    const list = plans.filter((plan) => plan.is_active || plan.id === org.plan_id);
+    const seen = new Set<string>();
+    const unique: typeof plans = [];
+    for (const p of list) {
+      if (p.id === org.plan_id) {
+        unique.push(p);
+        seen.add(`${(p.code || p.name).toLowerCase()}_${p.billing_interval || "month"}_${p.is_public !== false}`);
+        continue;
+      }
+      const key = `${(p.code || p.name).toLowerCase()}_${p.billing_interval || "month"}_${p.is_public !== false}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        unique.push(p);
+      }
+    }
+    return unique;
+  }, [plans, org.plan_id]);
 
   const { control, handleSubmit, reset, watch } = useForm<EditOrganizationFormValues>({
     resolver: zodResolver(editOrganizationSchema),

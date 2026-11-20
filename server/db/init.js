@@ -86,6 +86,7 @@ const employeeAssetsMigrationFilePath = path.resolve("db/migrations/043_employee
 const employeeAssetLifecycleMigrationFilePath = path.resolve("db/migrations/044_employee_asset_lifecycle.sql");
 const mfaAndSessionAuditMigrationFilePath = path.resolve("db/migrations/045_mfa_and_session_audit_actions.sql");
 const idDocumentOtherNameMigrationFilePath = path.resolve("db/migrations/046_id_document_other_name.sql");
+const canonicalSevenPlansMigrationFilePath = path.resolve("db/migrations/047_canonical_seven_plans_and_uniqueness.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -133,6 +134,7 @@ const employeeAssetsMigrationSql = fs.readFileSync(employeeAssetsMigrationFilePa
 const employeeAssetLifecycleMigrationSql = fs.readFileSync(employeeAssetLifecycleMigrationFilePath, "utf8");
 const mfaAndSessionAuditMigrationSql = fs.readFileSync(mfaAndSessionAuditMigrationFilePath, "utf8");
 const idDocumentOtherNameMigrationSql = fs.readFileSync(idDocumentOtherNameMigrationFilePath, "utf8");
+const canonicalSevenPlansMigrationSql = fs.readFileSync(canonicalSevenPlansMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -227,6 +229,7 @@ const run = async () => {
     await client.query(employeeAssetLifecycleMigrationSql);
     await client.query(mfaAndSessionAuditMigrationSql);
     await client.query(idDocumentOtherNameMigrationSql);
+    await client.query(canonicalSevenPlansMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

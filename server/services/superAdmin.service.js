@@ -623,8 +623,53 @@ const getAllPlansService = async ({
   const searchPattern = trimmedSearch ? `%${trimmedSearch}%` : null;
 
   const plans = await sql`
+    WITH ranked_plans AS (
+      SELECT
+        p.*,
+        ROW_NUMBER() OVER (
+          PARTITION BY lower(p.type), p.billing_interval, p.is_public
+          ORDER BY
+            (EXISTS (SELECT 1 FROM "Organizations" o WHERE o.plan_id = p.id)) DESC,
+            (EXISTS (SELECT 1 FROM "OrganizationSubscriptions" s WHERE s.plan_id = p.id)) DESC,
+            (p.razorpay_plan_id IS NOT NULL) DESC,
+            (p.is_active IS TRUE) DESC,
+            (p.id IN (
+              'a1b2c3d4-e5f6-7890-abcd-ef1234567890'::uuid,
+              '298cca35-bfbb-4e3f-8024-d1367f8b0937'::uuid,
+              'b2c3d4e5-f6a7-8901-bcde-f12345678901'::uuid
+            )) DESC,
+            p.created_at ASC,
+            p.id ASC
+        ) AS rank
+      FROM "Plans" p
+      WHERE
+        (${searchPattern}::text IS NULL OR p.name ILIKE ${searchPattern})
+        AND NOT EXISTS (SELECT 1 FROM "EnterpriseOffers" offer WHERE offer.plan_id = p.id AND offer.status <> 'converted')
+        AND (
+          ${is_active}::boolean IS NULL
+          OR COALESCE(p.is_active, true) = ${is_active}
+        )
+    )
     SELECT
-      p.*,
+      p.id,
+      p.name,
+      p.type,
+      p.no_of_users,
+      p.no_of_branches,
+      p.no_of_admins,
+      p.no_of_visitors,
+      p.storage_gb,
+      p.features,
+      p.description,
+      p.support,
+      p.price,
+      p.list_price,
+      p.billing_interval,
+      p.trial_days,
+      p.razorpay_plan_id,
+      p.is_public,
+      p.is_active,
+      p.created_at,
       COALESCE(
         (
           SELECT mapping.razorpay_plan_id
@@ -649,32 +694,64 @@ const getAllPlansService = async ({
         WHERE mapping.plan_id = p.id
       ), '{}'::jsonb) AS currency_prices,
       COUNT(o.id)::INT AS assigned_org_count
-    FROM "Plans" p
+    FROM ranked_plans p
     LEFT JOIN "Organizations" o
       ON o.plan_id = p.id
-    WHERE
-      (${searchPattern}::text IS NULL OR p.name ILIKE ${searchPattern})
-      AND NOT EXISTS (SELECT 1 FROM "EnterpriseOffers" offer WHERE offer.plan_id = p.id AND offer.status <> 'converted')
-      AND (
-        ${is_active}::boolean IS NULL
-        OR COALESCE(p.is_active, true) = ${is_active}
-      )
-    GROUP BY p.id
-    ORDER BY p.created_at DESC
+    WHERE p.rank = 1
+    GROUP BY
+      p.id, p.name, p.type, p.no_of_users, p.no_of_branches, p.no_of_admins,
+      p.no_of_visitors, p.storage_gb, p.features, p.description, p.support,
+      p.price, p.list_price, p.billing_interval, p.trial_days, p.razorpay_plan_id,
+      p.is_public, p.is_active, p.created_at
+    ORDER BY
+      CASE lower(p.type)
+        WHEN 'basic' THEN 1
+        WHEN 'business' THEN 2
+        WHEN 'enterprise' THEN 3
+        WHEN 'customise' THEN 4
+        ELSE 5
+      END ASC,
+      CASE p.billing_interval
+        WHEN 'month' THEN 1
+        WHEN 'year' THEN 2
+        ELSE 3
+      END ASC,
+      p.created_at ASC
     LIMIT ${safeLimit}
     OFFSET ${offset};
   `;
 
   const [{ total }] = await sql`
+    WITH ranked_plans AS (
+      SELECT
+        p.id,
+        ROW_NUMBER() OVER (
+          PARTITION BY lower(p.type), p.billing_interval, p.is_public
+          ORDER BY
+            (EXISTS (SELECT 1 FROM "Organizations" o WHERE o.plan_id = p.id)) DESC,
+            (EXISTS (SELECT 1 FROM "OrganizationSubscriptions" s WHERE s.plan_id = p.id)) DESC,
+            (p.razorpay_plan_id IS NOT NULL) DESC,
+            (p.is_active IS TRUE) DESC,
+            (p.id IN (
+              'a1b2c3d4-e5f6-7890-abcd-ef1234567890'::uuid,
+              '298cca35-bfbb-4e3f-8024-d1367f8b0937'::uuid,
+              'b2c3d4e5-f6a7-8901-bcde-f12345678901'::uuid
+            )) DESC,
+            p.created_at ASC,
+            p.id ASC
+        ) AS rank
+      FROM "Plans" p
+      WHERE
+        (${searchPattern}::text IS NULL OR p.name ILIKE ${searchPattern})
+        AND NOT EXISTS (SELECT 1 FROM "EnterpriseOffers" offer WHERE offer.plan_id = p.id AND offer.status <> 'converted')
+        AND (
+          ${is_active}::boolean IS NULL
+          OR COALESCE(p.is_active, true) = ${is_active}
+        )
+    )
     SELECT COUNT(*)::int AS total
-    FROM "Plans" p
-    WHERE
-      (${searchPattern}::text IS NULL OR p.name ILIKE ${searchPattern})
-      AND NOT EXISTS (SELECT 1 FROM "EnterpriseOffers" offer WHERE offer.plan_id = p.id AND offer.status <> 'converted')
-      AND (
-        ${is_active}::boolean IS NULL
-        OR COALESCE(p.is_active, true) = ${is_active}
-      );
+    FROM ranked_plans
+    WHERE rank = 1;
   `;
 
   return {

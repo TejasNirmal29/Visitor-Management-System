@@ -147,7 +147,7 @@ async function seed() {
 
     for (const plan of demoPlans) {
       const planResult = await client.query(
-        `SELECT id FROM public."Plans" WHERE lower(type) = lower($1) AND billing_interval = $2 LIMIT 1`,
+        `SELECT id FROM public."Plans" WHERE lower(type) = lower($1) AND billing_interval = $2 AND is_public IS TRUE AND is_active IS TRUE LIMIT 1`,
         [plan.type, plan.billing_interval],
       );
       const existingPlanId = planResult.rows[0]?.id;
@@ -159,10 +159,18 @@ async function seed() {
               (
                 name, type, no_of_users, no_of_admins, no_of_visitors,
                 storage_gb, features, description, support, price, list_price,
-                billing_interval, trial_days, is_active
+                billing_interval, trial_days, is_active, is_public
               )
             VALUES
-              ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, true)
+              ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, true, true)
+            ON CONFLICT (lower(type), billing_interval) WHERE is_public IS TRUE AND is_active IS TRUE
+            DO UPDATE SET
+              name = EXCLUDED.name,
+              price = EXCLUDED.price,
+              list_price = EXCLUDED.list_price,
+              features = EXCLUDED.features,
+              description = EXCLUDED.description,
+              support = EXCLUDED.support
             RETURNING id
           `,
           [
