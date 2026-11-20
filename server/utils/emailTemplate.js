@@ -34,10 +34,10 @@ export const buildBrandedEmail = ({ title, preheader = "", content, footer = "Th
               <table role="presentation" cellpadding="0" cellspacing="0" style="border-spacing:0;">
                 <tr>
                   <td valign="middle" style="padding:0 11px 0 0;">
-                    <img src="${escapeHtml(logoUrl)}" alt="Iravya logo" width="34" height="34" style="display:block;width:34px;height:34px;border:0;border-radius:6px;background:#ffffff;object-fit:contain;">
+                    <img src="${escapeHtml(logoUrl)}" alt="Visit MI logo" width="34" height="34" style="display:block;width:34px;height:34px;border:0;border-radius:6px;background:#ffffff;object-fit:contain;">
                   </td>
                   <td valign="middle">
-                    <div style="font-size:20px;line-height:1.1;font-weight:800;letter-spacing:.14em;">IRAVYA</div>
+                    <div style="font-size:20px;line-height:1.1;font-weight:800;letter-spacing:.14em;">VISIT MI</div>
                     <div style="margin-top:5px;font-size:10px;line-height:1.4;font-weight:600;letter-spacing:.16em;text-transform:uppercase;color:#f4dce3;">Visitor management</div>
                   </td>
                 </tr>

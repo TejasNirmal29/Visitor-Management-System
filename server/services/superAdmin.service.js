@@ -401,7 +401,7 @@ const addOrganizationService = async (data, paidSubscription = null) => {
     const emailTitle = isSubscriptionSignup ? "Your Visit MI subscription is ready" : `Welcome, ${admin_first_name}`;
     const emailSubject = isSubscriptionSignup
       ? `Your Visit MI ${plan.name} plan is ready`
-      : "Welcome to Iravya | Account created";
+      : "Welcome to Visit MI | Account created";
     await sendEmail({
       to: normalizedAdminEmail,
       subject: emailSubject,
@@ -481,12 +481,12 @@ const addOrgAdminService = async (data) => {
   try {
     await sendEmail({
       to: email,
-      subject: "Welcome to Iravya | Account created",
+      subject: "Welcome to Visit MI | Account created",
       text: `Welcome ${first_name}. Your organization admin account has been created. Use Forgot password on the sign-in page to set a secure password: ${getPublicAppUrl()}`,
       html: buildBrandedEmail({
         title: `Welcome, ${first_name}`,
         preheader: "Your organization admin account is ready to set up.",
-        content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your organization admin account has been created. Use <strong>Forgot password</strong> on the sign-in page to set a secure password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email]])}<div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Open Iravya")}</div>`,
+        content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your organization admin account has been created. Use <strong>Forgot password</strong> on the sign-in page to set a secure password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email]])}<div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Open Visit MI")}</div>`,
       }),
     });
   } catch (error) {
@@ -1668,7 +1668,12 @@ const getOrganizationsService = async (id) => {
     SELECT
       o.*,
       COALESCE(
-        (SELECT os.status FROM "OrganizationSubscriptions" os
+        (SELECT
+           CASE
+             WHEN os.status = 'authenticated' AND o.subscription_ends_on >= CURRENT_DATE THEN 'active'
+             ELSE os.status
+           END
+         FROM "OrganizationSubscriptions" os
          WHERE os.organization_id = o.id
          ORDER BY
            (os.plan_id = o.plan_id) DESC,
@@ -1677,7 +1682,7 @@ const getOrganizationsService = async (id) => {
            os.created_at DESC
          LIMIT 1),
         CASE
-          WHEN o.subscription_ends_on >= CURRENT_DATE AND (COALESCE(p.trial_days, 0) > 0 OR COALESCE(p.price, 0) = 0 OR p.razorpay_plan_id IS NULL) THEN 'trial'
+          WHEN o.subscription_ends_on >= CURRENT_DATE AND (COALESCE(p.trial_days, 0) > 0 OR COALESCE(p.price, 0) = 0 OR LOWER(p.type) = 'basic') THEN 'trial'
           WHEN o.subscription_ends_on >= CURRENT_DATE THEN 'active'
           WHEN o.subscription_ends_on < CURRENT_DATE THEN 'expired'
           ELSE NULL

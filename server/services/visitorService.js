@@ -155,7 +155,7 @@ export const sendCheckInApprovalNotification = async ({
       title: "Visitor approval required",
       preheader: `${input.first_name} ${input.last_name} has requested a visit.`,
       content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hi ${escapeHtml(approvalFirstName)}, <strong>${escapeHtml(input.first_name)} ${escapeHtml(input.last_name)}</strong> has requested a visit${isOtherPerson ? " to meet someone outside the employee directory" : " with you"}.</p>${photoHtml}${emailDetailsTable(approvalRows)}<div style="margin-top:24px;"> <a href="${escapeHtml(approveUrl.toString())}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 20px;border-radius:8px;background:#147d55;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Approve visit</a><a href="${escapeHtml(rejectUrl.toString())}" style="display:inline-block;margin:0 0 8px;padding:12px 20px;border-radius:8px;background:#a62a35;color:#ffffff;text-decoration:none;font-size:14px;font-weight:700;">Decline</a></div><p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#7b7174;">For your security, opening either link will ask you to confirm the decision.</p>`,
-      footer: "Iravya sent this message because a visitor requested an appointment.",
+      footer: "Visit MI sent this message because a visitor requested an appointment.",
     });
     await notifyApprovalRecipient({
       email: approvalRecipient,
@@ -166,7 +166,7 @@ export const sendCheckInApprovalNotification = async ({
     }).catch(() => {});
     const result = await sendApprovalNotification({
       to: approvalRecipient,
-      subject: "Iravya | Visitor approval required",
+      subject: "Visit MI | Visitor approval required",
       text,
       html,
       attachments: photoAttachment ? [photoAttachment] : undefined,
@@ -248,7 +248,7 @@ export const sendPreScheduleApprovalNotification = async ({ appointment, visitor
     }).catch(() => {});
     const result = await sendEmail({
       to: hostEmail,
-      subject: `${orgPlan.organization_name || "Iravya"} | Visitor appointment approval required`,
+      subject: `${orgPlan.organization_name || "Visit MI"} | Visitor appointment approval required`,
       text,
       html,
       attachments: photoAttachment ? [photoAttachment] : undefined,

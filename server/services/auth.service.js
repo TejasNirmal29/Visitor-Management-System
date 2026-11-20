@@ -112,11 +112,11 @@ const registerUserService = async (userData) => {
   try {
     await sendEmail({
       to: email,
-      subject: "Welcome to Iravya | Account created",
+      subject: "Welcome to Visit MI | Account created",
       text: `Welcome ${first_name}. Your account is ready. Sign in with the credentials provided by your organization administrator: ${getPublicAppUrl()}`,
       html: buildBrandedEmail({
         title: `Welcome, ${first_name}`,
-        preheader: "Your Iravya account has been created.",
+        preheader: "Your Visit MI account has been created.",
         content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your account is ready. Sign in with the credentials provided by your organization administrator.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email]])}<div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Sign in to your account")}</div>`,
       }),
     });

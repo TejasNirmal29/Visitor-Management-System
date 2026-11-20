@@ -171,6 +171,7 @@ export default function VisitorForm({
   const hasLaptop = useWatch({ control, name: "is_laptop" });
   const hasVehicle = useWatch({ control, name: "is_vehicle" });
   const idDocType = useWatch({ control, name: "id_document_type" });
+  const hasIdDoc = Boolean(checkinConfig?.require_id_document || (idDocType && idDocType !== "none"));
   const visitorEmail = useWatch({ control, name: "email" });
 
   const handleDocFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1192,15 +1193,44 @@ export default function VisitorForm({
                     )}
                   </AnimatePresence>
 
-                  {/* ID Document Selection & Upload (Sleek Compact Card) */}
-                  <div className="mt-3.5 overflow-hidden rounded-lg border-2 border-gray-200 bg-white transition-all hover:border-emerald-300">
-                    <div className="flex items-center justify-between border-b border-gray-100 bg-slate-50/70 px-3.5 py-2.5">
-                      <div className="flex items-center gap-2.5">
-                        <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                          <FileText className="h-3.5 w-3.5" />
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-xs font-semibold text-gray-900">Government ID Proof</p>
+                  {/* ID Document Toggle */}
+                  <div
+                    className={`mt-3.5 overflow-hidden rounded-lg border-2 transition-all ${
+                      hasIdDoc ? "border-emerald-400 bg-emerald-50/20 shadow-xs" : "border-gray-200 bg-white hover:border-emerald-300"
+                    }`}
+                  >
+                    <label className="flex cursor-pointer items-center gap-3 p-3">
+                      <input
+                        type="checkbox"
+                        checked={hasIdDoc}
+                        disabled={Boolean(checkinConfig?.require_id_document)}
+                        onChange={(e) => {
+                          if (checkinConfig?.require_id_document) return;
+                          const checked = e.target.checked;
+                          if (checked) {
+                            const preferred = (existingVisitor?.id_document_type && existingVisitor.id_document_type !== "none")
+                              ? existingVisitor.id_document_type
+                              : "aadhaar";
+                            setValue("id_document_type", preferred as any, { shouldValidate: true });
+                            if (existingVisitor?.id_document_type === preferred && existingVisitor.id_document_number) {
+                              setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
+                            }
+                          } else {
+                            setValue("id_document_type", "none", { shouldValidate: true });
+                            setValue("id_document_number", "");
+                            setDocFile(null);
+                            setDocPreview(null);
+                            if (docInputRef.current) docInputRef.current.value = "";
+                          }
+                        }}
+                        className="size-4 rounded border-input accent-primary"
+                      />
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
+                        <FileText className="h-4 w-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-semibold text-gray-900">Providing Government ID Proof?</p>
                           {checkinConfig?.require_id_document ? (
                             <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
                               Required
@@ -1211,11 +1241,20 @@ export default function VisitorForm({
                             </span>
                           )}
                         </div>
+                        <p className="truncate text-[11px] text-gray-500">Aadhaar, PAN, Driving License, or Passport</p>
                       </div>
-                      <p className="hidden text-[11px] text-gray-500 sm:block">Aadhaar, PAN, DL, or Passport</p>
-                    </div>
+                    </label>
+                  </div>
 
-                    <div className="space-y-3 p-3.5">
+                  {/* Expandable ID Document Details */}
+                  <AnimatePresence>
+                    {hasIdDoc && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        className="mt-2.5 overflow-hidden rounded-lg border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-3"
+                      >
                       {/* Document Type & Number in single 2-column row */}
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div>
@@ -1399,8 +1438,9 @@ export default function VisitorForm({
                           )}
                         </motion.div>
                       )}
-                    </div>
-                  </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 </div>
               </motion.div>
             )}

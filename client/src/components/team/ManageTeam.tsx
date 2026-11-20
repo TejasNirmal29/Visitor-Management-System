@@ -5,9 +5,6 @@ import { useGetAllEmployeesQuery, type Employee } from "@/lib/features/employee/
 import { useGetOrganizationDepartmentsQuery } from "@/lib/features/visitor-check-in/visitorApi";
 import TeamFilters from "./TeamFilter";
 import EmployeeForm from "./EmployeeForm";
-import { type Department } from "@/lib/features/visitor-check-in/visitorApi";
-import DepartmentForm from "./DepartmentForm";
-import AddOrgAdminModal from "./AddOrgAdminModal";
 import EditOrgAdminModal from "./EditOrgAdminModal";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
@@ -31,11 +28,6 @@ export default function ManageTeam() {
   );
   const [sheetMode, setSheetMode] = useState<"add" | "edit">("add");
 
-  const [departmentSheetOpen, setDepartmentSheetOpen] = useState(false);
-  const [selectedDepartment, setSelectedDepartment] =
-    useState<Department | null>(null);
-  const [sheetMode2, setSheetMode2] = useState<"add" | "edit">("add");
-  const [orgAdminModalOpen, setOrgAdminModalOpen] = useState(false);
   const [editAdminModalOpen, setEditAdminModalOpen] = useState(false);
   const [selectedAdmin, setSelectedAdmin] = useState<Employee | null>(null);
 
@@ -107,11 +99,6 @@ export default function ManageTeam() {
     setSelectedEmployee(null);
     setEmployeeSheetOpen(true);
   };
-  const handleAddDepartment = () => {
-    setSheetMode2("add");
-    setSelectedDepartment(null);
-    setDepartmentSheetOpen(true);
-  };
 
   return (
     <section className="mb-10">
@@ -127,10 +114,6 @@ export default function ManageTeam() {
         setSearchInput={setSearchInput}
         handleClear={handleClear}
         onCreate={handleAddEmployee}
-        onAddDept={handleAddDepartment}
-        onAddOrgAdmin={() => setOrgAdminModalOpen(true)}
-        canManageDepartments={user?.role === "admin" || (user?.role === "user" && user?.branch_access_role === "branch_admin")}
-        canManageOrganizationSettings={user?.role === "admin"}
       />
 
       <TeamTable
@@ -159,17 +142,6 @@ export default function ManageTeam() {
         departments={departments || []}
         mode={sheetMode}
       />}
-      <DepartmentForm
-        open={departmentSheetOpen}
-        onClose={setDepartmentSheetOpen}
-        employee={selectedDepartment}
-        departments={departments || []}
-        mode={sheetMode2}
-      />
-      <AddOrgAdminModal
-        open={orgAdminModalOpen}
-        onOpenChange={setOrgAdminModalOpen}
-      />
       <EditOrgAdminModal
         open={editAdminModalOpen}
         onOpenChange={setEditAdminModalOpen}

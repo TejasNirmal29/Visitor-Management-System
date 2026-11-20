@@ -22,6 +22,7 @@ const Profile = lazy(() => import("./Profile"));
 const ChangePassword = lazy(() => import("./ChangePassword"));
 const GoogleCalendarSettings = lazy(() => import("./GoogleCalendarSettings"));
 const OrganizationSettings = lazy(() => import("./OrganizationSettings"));
+const DepartmentsSettings = lazy(() => import("./DepartmentsSettings"));
 const CheckInRulesPage = lazy(() => import("./CheckInRulesPage"));
 const BranchManagement = lazy(() => import("./BranchManagement"));
 const AuthenticatorSettings = lazy(() => import("./AuthenticatorSettings"));
@@ -39,6 +40,7 @@ import { selectUser } from "@/lib/features/auth/authSlice";
 type SectionKey =
   | "profile"
   | "organization"
+  | "departments"
   | "checkin"
   | "branches"
   | "password"
@@ -84,14 +86,18 @@ export default function Settings() {
             ]
           : [
               { key: "organization" as const, label: "Organization", icon: Building2 },
+              { key: "departments" as const, label: "Departments", icon: Building2 },
               { key: "checkin" as const, label: "Check-in rules", icon: ShieldAlert },
               { key: "branches" as const, label: "Branches & gates", icon: GitBranch },
               { key: "billing" as const, label: "Billing", icon: CreditCard },
               { key: "usage" as const, label: "Usage", icon: ReceiptText },
             ]
-        : user?.branch_id
-          ? [{ key: "branches", label: isBranchManager ? "Branch & gates" : "Branch details", icon: GitBranch }]
-          : [];
+        : [
+            ...(isBranchManager ? [{ key: "departments" as const, label: "Departments", icon: Building2 }] : []),
+            ...(user?.branch_id
+              ? [{ key: "branches" as const, label: isBranchManager ? "Branch & gates" : "Branch details", icon: GitBranch }]
+              : []),
+          ];
 
       if (organizationItems.length > 0) {
         groups.push({ label: "My organization", items: organizationItems });
@@ -156,6 +162,7 @@ export default function Settings() {
 
   const SECTION_MAP: Record<SectionKey, React.ReactNode> = {
     organization: <OrganizationSettings />,
+    departments: <DepartmentsSettings />,
     checkin: <CheckInRulesPage />,
     branches: <BranchManagement />,
     profile: <Profile />,

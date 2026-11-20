@@ -500,19 +500,36 @@ const addEmployeeService = async (
   const publicAppUrl = getPublicAppUrl();
 
   try {
+    const isAdminAccount = role === "admin";
     const branchManagerWelcome = branch_access_role === "branch_admin";
+    const emailSubject = branchManagerWelcome
+      ? "Your Visit MI branch manager account"
+      : isAdminAccount
+      ? "Your Visit MI organization admin account"
+      : "Welcome to Visit MI | Account created";
+    const emailText = branchManagerWelcome
+      ? `Welcome ${first_name}. Your branch manager account for ${company || "your organization"} · ${branch_name || "your branch"} is ready. Email: ${email}. Temporary password: ${password}. Sign in and change this password as soon as possible: ${publicAppUrl}`
+      : isAdminAccount
+      ? `Welcome ${first_name}. Your organization admin account has been created for ${company || "your organization"}. Use Forgot password on the sign-in page to set your password and access the admin dashboard: ${publicAppUrl}`
+      : `Welcome ${first_name}. Your Visit MI staff account has been created. Use Forgot password on the sign-in page to set a password: ${publicAppUrl}`;
+    const emailContent = branchManagerWelcome
+      ? `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your branch manager account is ready for <strong>${escapeHtml(company || "your organization")}</strong> at <strong>${escapeHtml(branch_name || "your branch")}</strong>.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email], ["Temporary password", password]])}<div style="margin:18px 0;padding:13px 15px;border:1px solid #f0d8ae;border-radius:9px;background:#fff9ed;color:#704b10;font-size:13px;line-height:1.5;"><strong>Security reminder:</strong> Sign in and change the temporary password as soon as possible.</div><div style="margin-top:22px;">${emailButton(publicAppUrl, "Open Visit MI")}</div>`
+      : isAdminAccount
+      ? `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your organization admin account has been created for <strong>${escapeHtml(company || "your organization")}</strong>. Use <strong>Forgot password</strong> on the sign-in page to set your password and access the admin dashboard.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email], ["Role", "Organization Admin"]])}<div style="margin-top:24px;">${emailButton(publicAppUrl, "Open Visit MI")}</div>`
+      : `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your Visit MI staff account has been created. Use <strong>Forgot password</strong> on the sign-in page to set your password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email]])}<div style="margin-top:24px;">${emailButton(publicAppUrl, "Open Visit MI")}</div>`;
+
     await sendEmail({
       to: email,
-      subject: branchManagerWelcome ? "Your Iravya branch manager account" : "Welcome to Iravya | Account created",
-      text: branchManagerWelcome
-        ? `Welcome ${first_name}. Your branch manager account for ${company || "your organization"} · ${branch_name || "your branch"} is ready. Email: ${email}. Temporary password: ${password}. Sign in and change this password as soon as possible: ${publicAppUrl}`
-        : `Welcome ${first_name}. Your Iravya staff account has been created. Use Forgot password on the sign-in page to set a password: ${publicAppUrl}`,
+      subject: emailSubject,
+      text: emailText,
       html: buildBrandedEmail({
         title: `Welcome, ${first_name}`,
-        preheader: branchManagerWelcome ? "Your branch manager account is ready." : "Your staff account is ready to set up.",
-        content: branchManagerWelcome
-          ? `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your branch manager account is ready for <strong>${escapeHtml(company || "your organization")}</strong> at <strong>${escapeHtml(branch_name || "your branch")}</strong>.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email], ["Temporary password", password]])}<div style="margin:18px 0;padding:13px 15px;border:1px solid #f0d8ae;border-radius:9px;background:#fff9ed;color:#704b10;font-size:13px;line-height:1.5;"><strong>Security reminder:</strong> Sign in and change the temporary password as soon as possible.</div><div style="margin-top:22px;">${emailButton(publicAppUrl, "Open Iravya")}</div>`
-          : `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your Iravya staff account has been created. Use <strong>Forgot password</strong> on the sign-in page to set your password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email]])}<div style="margin-top:24px;">${emailButton(publicAppUrl, "Open Iravya")}</div>`,
+        preheader: branchManagerWelcome
+          ? "Your branch manager account is ready."
+          : isAdminAccount
+          ? "Your organization admin account is ready to set up."
+          : "Your staff account is ready to set up.",
+        content: emailContent,
       }),
     });
   } catch (error) {

@@ -26,6 +26,7 @@ import { Calendar as CalendarUI } from "@/components/ui/calendar";
 import { format } from "date-fns";
 
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 import {
   Building2,
@@ -52,6 +53,7 @@ import {
   type Employee,
   type VehiclePayload,
   useAddEmployeeVehicleMutation,
+  useAddDepartmentMutation,
   useGetEmployeeVehiclesForUserQuery,
   useLazyGetEmployeeVehiclesQuery,
 } from "@/lib/features/employee/employeeApi";
@@ -136,6 +138,7 @@ export default function EmployeeForm({
     control,
     handleSubmit,
     watch,
+    setValue,
   } = useForm<EmployeeFormValues>({
     resolver: zodResolver(
       employeeSchema
@@ -166,6 +169,10 @@ export default function EmployeeForm({
   ] = useUpdateEmployeeMutation();
   const [assignBranchMember] = useAssignBranchMemberMutation();
   const [addEmployeeVehicle, { isLoading: isAddingVehicle }] = useAddEmployeeVehicleMutation();
+  const [addDepartment, { isLoading: isAddingQuickDept }] = useAddDepartmentMutation();
+  const [showQuickAddDept, setShowQuickAddDept] = useState(false);
+  const [quickDeptName, setQuickDeptName] = useState("");
+  const [quickDeptError, setQuickDeptError] = useState("");
   const [vehicleDialogOpen, setVehicleDialogOpen] = useState(false);
   const [pendingVehicles, setPendingVehicles] = useState<VehiclePayload[]>([]);
   const [vehicleDraft, setVehicleDraft] = useState<VehiclePayload>({ vehicle_type: "car", vehicle_number: "" });
@@ -179,7 +186,7 @@ export default function EmployeeForm({
   const existingVehicles = existingVehiclesResponse?.data || [];
 
   const isLoading =
-    isAdding || isUpdating || isAddingVehicle || isCheckingVehicle;
+    isAdding || isUpdating || isAddingVehicle || isCheckingVehicle || isAddingQuickDept;
 
   // ── Submit ───────────────────────────────
   const onSubmit = async (
@@ -195,11 +202,11 @@ export default function EmployeeForm({
       role: values.role || "employee",
       company: organizationName || "Organization",
       ...(!isEdit && { vehicles: pendingVehicles }),
-      ...(!isEdit && branchId && { branch_id: branchId }),
+      ...(!isEdit && selectedAccountType !== "admin" && branchId && { branch_id: branchId }),
       ...(!isEdit && selectedAccountType === "user" && usualGateId && { gate_ids: [usualGateId] }),
     };
     try {
-      if (!isEdit && activeBranches.length > 1 && !branchId) {
+      if (!isEdit && selectedAccountType !== "admin" && activeBranches.length > 1 && !branchId) {
         toast.error("Choose a branch for this team member.");
         return;
       }
@@ -231,9 +238,15 @@ export default function EmployeeForm({
         }
       }
 
-      toast.success(isPromotingToOrganizationAdmin
-        ? "Organization admin access assigned successfully"
-        : isEdit ? "Employee updated successfully" : "Employee added successfully");
+      toast.success(
+        isPromotingToOrganizationAdmin
+          ? "Organization admin access assigned successfully"
+          : isEdit
+          ? "Employee updated successfully"
+          : selectedAccountType === "admin"
+          ? "Admin added successfully"
+          : "Employee added successfully"
+      );
       onClose(false);
     } catch (error) {
       console.error(error);
@@ -242,6 +255,29 @@ export default function EmployeeForm({
       // else if (/email/i.test(message)) setError("email", { type: "server", message });
       // else 
       toast.error(message);
+    }
+  };
+
+  const handleCreateQuickDept = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = quickDeptName.trim();
+    if (!trimmed) {
+      setQuickDeptError("Department name is required");
+      return;
+    }
+    try {
+      const res = await addDepartment({ name: trimmed }).unwrap();
+      const createdDept = (res as any)?.data || res;
+      if (createdDept?.id) {
+        setValue("department", String(createdDept.id), { shouldValidate: true });
+      }
+      toast.success(`Department "${trimmed}" added and selected.`);
+      setQuickDeptName("");
+      setQuickDeptError("");
+      setShowQuickAddDept(false);
+    } catch (err) {
+      const msg = (err as any)?.data?.message || "Failed to add department. Please try again.";
+      setQuickDeptError(msg);
     }
   };
 
@@ -409,17 +445,48 @@ export default function EmployeeForm({
                 icon={Briefcase}
                 required={false}
               />
-              <SelectField<EmployeeFormValues>
-                name="department"
-                label="Department (optional)"
-                control={control}
-                placeholder="Select department"
-                required={false}
-                options={departments.map((department) => ({
-                  label: department.name,
-                  value: department.id,
-                }))}
-              />
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <FormLabel htmlFor="department" label="Department" required={true} />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-2 text-xs text-maroon hover:text-maroon-dark hover:bg-maroon/10 font-medium flex items-center gap-1 cursor-pointer"
+                    onClick={() => setShowQuickAddDept(true)}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add Department
+                  </Button>
+                </div>
+                <SelectField<EmployeeFormValues>
+                  name="department"
+                  label=""
+                  control={control}
+                  placeholder="Select department"
+                  required={true}
+                  className="space-y-0"
+                  options={departments.map((department) => ({
+                    label: department.name,
+                    value: department.id,
+                  }))}
+                />
+                <div className="flex flex-wrap items-center justify-between text-[11px] text-muted-foreground mt-0.5">
+                  <span>
+                    Department not listed?{" "}
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickAddDept(true)}
+                      className="text-maroon hover:underline font-medium cursor-pointer"
+                    >
+                      + Add it now
+                    </button>
+                  </span>
+                  <span className="hidden sm:inline">
+                    Manage all departments in <span className="font-medium text-slate-700">Settings &gt; Departments</span>
+                  </span>
+                </div>
+              </div>
             </div>
 
             <SelectField<EmployeeFormValues>
@@ -430,14 +497,14 @@ export default function EmployeeForm({
               options={[
                 { label: "Employee profile · no sign-in", value: "employee" },
                 { label: "User account · can sign in", value: "user" },
-                ...(isEdit && user?.role === "admin"
-                  ? [{ label: "Organization admin · full organization access", value: "admin" }]
+                ...(user?.role === "admin"
+                  ? [{ label: "Admin · can sign in", value: "admin" }]
                   : []),
               ]}
             />
             <p className="-mt-3 text-xs text-muted-foreground">
-              {isPromotingToOrganizationAdmin
-                ? "This person will become an organization-wide admin. The plan’s admin seat limit applies, and branch assignments will be removed."
+              {selectedAccountType === "admin"
+                ? "This person will become an organization-wide admin with full dashboard access. The plan’s admin seat limit applies."
                 : isEdit && employee?.role === "employee" && selectedAccountType === "user"
                 ? "This keeps their employee profile and enables a dashboard login. We’ll email sign-in instructions; their existing password works, or they can use Forgot password to set a new one."
                 : "Choose whether this person needs their own dashboard login."}
@@ -562,6 +629,74 @@ export default function EmployeeForm({
             <Button type="button" variant="outline" disabled={!vehicleDraft.vehicle_number.trim() || isAddingVehicle || isCheckingVehicle} onClick={() => void saveVehicleDraft(true)}>{isAddingVehicle || isCheckingVehicle ? "Checking…" : "Save & Add Another"}</Button>
             <Button type="button" disabled={!vehicleDraft.vehicle_number.trim() || isAddingVehicle || isCheckingVehicle} className="bg-maroon hover:bg-maroon-dark" onClick={() => void saveVehicleDraft(false)}>{isAddingVehicle || isCheckingVehicle ? "Checking…" : "Save"}</Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={showQuickAddDept}
+        onOpenChange={(nextOpen) => {
+          if (!isAddingQuickDept) {
+            setShowQuickAddDept(nextOpen);
+            if (!nextOpen) {
+              setQuickDeptName("");
+              setQuickDeptError("");
+            }
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md bg-white">
+          <DialogHeader>
+            <DialogTitle>Add New Department</DialogTitle>
+            <DialogDescription>
+              Create a new department for your organization. It will be immediately selected for this employee.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateQuickDept} className="space-y-4">
+            <div className="space-y-2">
+              <FormLabel htmlFor="quick_dept_name" label="Department Name" required />
+              <Input
+                id="quick_dept_name"
+                value={quickDeptName}
+                onChange={(e) => {
+                  setQuickDeptName(e.target.value);
+                  if (quickDeptError) setQuickDeptError("");
+                }}
+                placeholder="e.g. Sales, Marketing, IT Support"
+                className={quickDeptError ? "border-red-500" : ""}
+                autoFocus
+              />
+              {quickDeptError && (
+                <p className="text-xs text-red-500">{quickDeptError}</p>
+              )}
+            </div>
+            <DialogFooter className="flex gap-2 sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setShowQuickAddDept(false);
+                  setQuickDeptName("");
+                  setQuickDeptError("");
+                }}
+                disabled={isAddingQuickDept}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={isAddingQuickDept || !quickDeptName.trim()}
+                className="bg-maroon hover:bg-maroon-dark text-white"
+              >
+                {isAddingQuickDept ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Adding...
+                  </>
+                ) : (
+                  "Add & Select"
+                )}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </Sheet>

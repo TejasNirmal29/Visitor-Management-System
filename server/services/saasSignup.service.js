@@ -1829,7 +1829,18 @@ export const startOrganizationPlanUpgrade = async (
       periodStart = paidReplacementPeriodStart;
     }
     if (!Number.isFinite(periodStart) || periodStart <= 0 || periodStart >= effectiveAt) {
-      periodStart = Number(current.start_at ?? Math.floor(new Date(source.local_start_at ?? source.activated_at).getTime() / 1000));
+      const candidateStart = Number(current.start_at ?? Math.floor(new Date(source.local_start_at ?? source.activated_at).getTime() / 1000));
+      if (Number.isFinite(candidateStart) && candidateStart > 0 && candidateStart < effectiveAt) {
+        periodStart = candidateStart;
+      }
+    }
+    if (!Number.isFinite(periodStart) || periodStart <= 0 || periodStart >= effectiveAt) {
+      const activatedAtEpoch = source.activated_at ? Math.floor(new Date(source.activated_at).getTime() / 1000) : 0;
+      if (activatedAtEpoch > 0 && activatedAtEpoch < effectiveAt) {
+        periodStart = activatedAtEpoch;
+      } else {
+        periodStart = effectiveAt - paidTrialSourceCycleSeconds;
+      }
     }
     if (!Number.isFinite(periodStart) || periodStart <= 0 || periodStart >= effectiveAt) {
       throw new ApiError(409, "Razorpay has not provided the current billing period start, so the prorated amount cannot be calculated safely.");

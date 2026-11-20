@@ -550,7 +550,7 @@ export default function SubscriptionPage({
         const modal = new Razorpay({
           key: change.key_id,
           subscription_id: subscriptionId,
-          name: "Iravya",
+          name: "Visit MI",
           description: razorpayDescription(`${change.plan_name} organization subscription${descriptionSuffix}`),
           prefill: change.prefill,
           theme: { color: "#800d3d" },
@@ -617,7 +617,7 @@ export default function SubscriptionPage({
         const orderModal = new Razorpay({
           key: change.key_id,
           order_id: change.order_id,
-          name: "Iravya",
+          name: "Visit MI",
           description: formatUpgradeCheckoutDescription(
             change.plan_name,
             change.proration_amount,
@@ -830,9 +830,8 @@ export default function SubscriptionPage({
       subscriptionPlanName && plan.name.trim().toLowerCase() === subscriptionPlanName,
     );
   const isCurrentPlanTrialEligible = Boolean(
-    org.plan_type?.toLowerCase() === "basic" ||
-    (org.trial_days != null && Number(org.trial_days) > 0) ||
-    (currentPlan && (Number(currentPlan.trial_days ?? 0) > 0 || currentPlan.type?.toLowerCase() === "basic"))
+    (org.plan_type?.toLowerCase() === "basic" || currentPlan?.type?.toLowerCase() === "basic") &&
+    (org.trial_days != null ? Number(org.trial_days) > 0 : (Number(currentPlan?.trial_days ?? 0) > 0 || !billing?.subscription))
   );
   const authenticatedTrialStartAt = isCurrentPlanTrialEligible &&
     billing?.subscription?.status === "authenticated" &&
@@ -999,10 +998,19 @@ export default function SubscriptionPage({
     ? (() => {
         const scale = subscriptionCurrency === "JPY" ? 1 : 100;
         const secondsPerDay = 24 * 60 * 60;
+        const periodEnd = Number(
+          billing.subscription.current_end ??
+          billing.subscription.charge_at ??
+          billing.subscription.start_at ??
+          (org.subscription_ends_on ? Math.floor(new Date(`${org.subscription_ends_on.slice(0, 10)}T23:59:59Z`).getTime() / 1000) : 0)
+        );
         const periodStart = billing.subscription.current_start
           ? Number(billing.subscription.current_start)
-          : Number(billing.subscription.activated_at ?? 0);
-        const periodEnd = Number(billing.subscription.current_end ?? 0);
+          : billing.subscription.activated_at
+          ? Number(billing.subscription.activated_at)
+          : org.created_at
+          ? Math.floor(new Date(org.created_at).getTime() / 1000)
+          : (periodEnd - (billing.subscription.billing_interval === "year" ? 365 : 30) * secondsPerDay);
         const now = Math.floor(Date.now() / 1000);
         if (!periodEnd || periodEnd <= now || !periodStart || periodStart >= periodEnd) return null;
 
@@ -1094,10 +1102,19 @@ export default function SubscriptionPage({
     ? (() => {
         const scale = subscriptionCurrency === "JPY" ? 1 : 100;
         const secondsPerDay = 24 * 60 * 60;
+        const periodEnd = Number(
+          billing.subscription.current_end ??
+          billing.subscription.charge_at ??
+          billing.subscription.start_at ??
+          (org.subscription_ends_on ? Math.floor(new Date(`${org.subscription_ends_on.slice(0, 10)}T23:59:59Z`).getTime() / 1000) : 0)
+        );
         const periodStart = billing.subscription.current_start
           ? Number(billing.subscription.current_start)
-          : Number(billing.subscription.activated_at ?? 0);
-        const periodEnd = Number(billing.subscription.current_end ?? 0);
+          : billing.subscription.activated_at
+          ? Number(billing.subscription.activated_at)
+          : org.created_at
+          ? Math.floor(new Date(org.created_at).getTime() / 1000)
+          : (periodEnd - (billing.subscription.billing_interval === "year" ? 365 : 30) * secondsPerDay);
         const now = Math.floor(Date.now() / 1000);
         if (!periodEnd || periodEnd <= now || !periodStart || periodStart >= periodEnd) return null;
 
@@ -1210,6 +1227,8 @@ export default function SubscriptionPage({
       ? "Ended"
     : isDirectTrialActive || org.subscription_status === "trial"
       ? (isFreePlan ? "Free Plan" : "Trial")
+    : org.subscription_status === "authenticated" && !authenticatedTrialStartAt && (hasFutureSubscriptionAccess || billing?.latest_payment?.status === "captured")
+      ? "Active"
     : org.subscription_status
       ? org.subscription_status.replaceAll("_", " ").replace(/\b\w/g, (character) => character.toUpperCase())
       : "No linked subscription";
@@ -1221,7 +1240,7 @@ export default function SubscriptionPage({
       ? "border-amber-200 bg-amber-50 text-amber-800"
     : subscriptionAccessHasEnded
       ? "border-slate-200 bg-slate-50 text-slate-700"
-    : isDirectTrialActive || org.subscription_status === "trial" || (org.subscription_status && !["cancelled", "completed", "expired"].includes(org.subscription_status))
+    : statusLabel === "Active" || isDirectTrialActive || org.subscription_status === "trial" || (org.subscription_status && !["cancelled", "completed", "expired"].includes(org.subscription_status))
       ? "border-emerald-200 bg-emerald-50 text-emerald-800"
       : "border-slate-200 bg-slate-50 text-slate-700";
   const hasInvoiceForLatestPayment = Boolean(

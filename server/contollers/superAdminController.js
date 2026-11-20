@@ -58,7 +58,7 @@ const addOrganization = asyncHandler(async (req, res) => {
     if(org){
         await notifyPlatformSuperAdmins({
           title: "Organization created",
-          message: `${org.organization.name} has been added to Iravya.`,
+          message: `${org.organization.name} has been added to Visit MI.`,
           type: "organization_created",
           link: `/admin/organizations/${org.organization.id}`,
           excludeUserId: req.user.id,
@@ -97,7 +97,7 @@ const updateOrganization = asyncHandler(async (req, res) => {
             notifyOrganizationAdmins({
               organizationId: org.id,
               title: `Organization ${state}`,
-              message: `Your organization was ${state} by the Iravya platform administrator.`,
+              message: `Your organization was ${state} by the Visit MI platform administrator.`,
               type: "organization_status",
               link: "/org/settings",
             }),
