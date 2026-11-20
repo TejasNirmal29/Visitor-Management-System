@@ -1,5 +1,6 @@
 const SAFE_CONTEXT_KEYS = new Set([
   "operation",
+  "migration",
   "requestId",
   "method",
   "route",
@@ -17,6 +18,9 @@ const safeCode = (value) => typeof value === "string" && /^[A-Z0-9_]{2,40}$/.tes
   ? value
   : undefined;
 const safeDiagnosticToken = (value) => typeof value === "string" && /^[A-Za-z0-9_]{2,40}$/.test(value)
+  ? value
+  : undefined;
+const safeSqlIdentifier = (value) => typeof value === "string" && /^[A-Za-z0-9_.$\"]{1,128}$/.test(value)
   ? value
   : undefined;
 
@@ -41,10 +45,16 @@ export const logSafeError = (event, error, context = {}) => {
   }
   const code = safeCode(error?.code);
   if (code) metadata.code = code;
+  for (const key of ["constraint", "table", "schema", "column"]) {
+    const identifier = safeSqlIdentifier(error?.[key]);
+    if (identifier) metadata[key] = identifier;
+  }
   if (Number.isInteger(error?.statusCode)) metadata.statusCode = error.statusCode;
   for (const [key, value] of Object.entries(context)) {
     if (!SAFE_CONTEXT_KEYS.has(key)) continue;
-    if (key === "providerCode") {
+    if (key === "migration") {
+      if (typeof value === "string" && /^[A-Za-z0-9_.-]{1,120}$/.test(value)) metadata[key] = value;
+    } else if (key === "providerCode") {
       const providerCode = safeCode(value);
       if (providerCode) metadata[key] = providerCode;
     } else if (["providerReason", "providerStep", "providerState"].includes(key)) {
