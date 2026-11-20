@@ -100,7 +100,46 @@ jobs:
           export DB_USER=visitmi_runtime DB_PASSWORD="$RUNTIME_PASSWORD"
           export VISITMI_SCHEMA_FILE=tests/fixtures/minimal-fresh-schema.sql
           npm run db:init
+
+          # Exercise migration 047's recovery path with synthetic duplicate-plan
+          # data before the idempotent initialization rerun. The duplicate is
+          # inactive, so it does not violate the active-plan uniqueness index.
+          PGPASSWORD="$MIGRATION_PASSWORD" psql -X --host="$PGHOST" --port="$PGPORT" \
+            --username=visitmi_migration --dbname="$FRESH_DB" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          DECLARE
+            canonical_plan_id uuid;
+          BEGIN
+            SELECT id INTO STRICT canonical_plan_id
+            FROM public."Plans"
+            WHERE lower(type) = 'enterprise'
+              AND billing_interval = 'month'
+              AND is_public IS TRUE
+              AND is_active IS TRUE;
+
+            INSERT INTO public."Plans" (
+              id, name, type, billing_interval, is_public, is_active
+            ) VALUES (
+              '04700000-0000-4000-8000-000000000001',
+              'CI synthetic duplicate', 'enterprise', 'month', TRUE, FALSE
+            );
+
+            INSERT INTO public."RazorpaySubscriptionTaxPlanMappings" (
+              plan_id, currency, tax_jurisdiction, tax_rate_bps,
+              taxable_amount, tax_amount, gross_amount, razorpay_plan_id
+            ) VALUES (
+              '04700000-0000-4000-8000-000000000001',
+              'USD', 'CI-TEST', 1234, 100.00, 18.00, 118.00,
+              'plan_CIMigration047'
+            );
+          END $$;
+          SQL
+
           npm run db:init
+          mapping_reparented="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) = 1 AND bool_and(m.taxable_amount = 100.00 AND m.tax_amount = 18.00 AND m.gross_amount = 118.00) FROM public.\"RazorpaySubscriptionTaxPlanMappings\" m JOIN public.\"Plans\" p ON p.id = m.plan_id WHERE m.razorpay_plan_id = 'plan_CIMigration047' AND lower(p.type) = 'enterprise' AND p.billing_interval = 'month' AND p.is_public IS TRUE AND p.is_active IS TRUE")"
+          test "$mapping_reparented" = t
+          duplicate_plan_removed="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT NOT EXISTS (SELECT 1 FROM public.\"Plans\" WHERE id = '04700000-0000-4000-8000-000000000001')")"
+          test "$duplicate_plan_removed" = t
 
           # psql does not treat a returned false value as an error, so every
           # catalog result is captured and asserted by the shell.

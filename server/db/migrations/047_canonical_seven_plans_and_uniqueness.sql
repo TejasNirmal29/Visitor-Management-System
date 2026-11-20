@@ -96,25 +96,45 @@ BEGIN
   END IF;
 
   IF to_regclass('public."RazorpaySubscriptionTaxPlanMappings"') IS NOT NULL THEN
-    INSERT INTO public."RazorpaySubscriptionTaxPlanMappings" (
-      plan_id, currency, tax_jurisdiction, tax_rate_bps,
-      taxable_amount, tax_amount, gross_amount, razorpay_plan_id
-    )
-    SELECT
-      r.canonical_id,
-      m.currency,
-      m.tax_jurisdiction,
-      m.tax_rate_bps,
-      m.taxable_amount,
-      m.tax_amount,
-      m.gross_amount,
-      m.razorpay_plan_id
-    FROM public."RazorpaySubscriptionTaxPlanMappings" m
-    JOIN _plan_replacements r ON r.duplicate_id = m.plan_id
-    ON CONFLICT (plan_id, currency, tax_jurisdiction, tax_rate_bps) DO NOTHING;
+    -- Multiple duplicate plans can converge on the same canonical plan. If
+    -- their mappings collide with each other, there is no safe implicit choice
+    -- between distinct Razorpay plan IDs, so fail before changing any mapping.
+    IF EXISTS (
+      SELECT 1
+      FROM public."RazorpaySubscriptionTaxPlanMappings" m
+      JOIN _plan_replacements r ON r.duplicate_id = m.plan_id
+      GROUP BY r.canonical_id, m.currency, m.tax_jurisdiction, m.tax_rate_bps
+      HAVING count(*) > 1
+         AND NOT EXISTS (
+           SELECT 1
+           FROM public."RazorpaySubscriptionTaxPlanMappings" canonical_mapping
+           WHERE canonical_mapping.plan_id = r.canonical_id
+             AND canonical_mapping.currency = m.currency
+             AND canonical_mapping.tax_jurisdiction = m.tax_jurisdiction
+             AND canonical_mapping.tax_rate_bps = m.tax_rate_bps
+         )
+    ) THEN
+      RAISE EXCEPTION 'Migration 047 found multiple duplicate tax mappings for one canonical tax profile; resolve the mapping conflict before retrying';
+    END IF;
 
-    DELETE FROM public."RazorpaySubscriptionTaxPlanMappings" m
+    -- Keep the already-canonical mapping if the logical key exists there,
+    -- matching the prior conflict policy. Otherwise reparent the source row in
+    -- place so its globally unique Razorpay plan ID is never inserted twice.
+    DELETE FROM public."RazorpaySubscriptionTaxPlanMappings" duplicate_mapping
     USING _plan_replacements r
+    WHERE duplicate_mapping.plan_id = r.duplicate_id
+      AND EXISTS (
+        SELECT 1
+        FROM public."RazorpaySubscriptionTaxPlanMappings" canonical_mapping
+        WHERE canonical_mapping.plan_id = r.canonical_id
+          AND canonical_mapping.currency = duplicate_mapping.currency
+          AND canonical_mapping.tax_jurisdiction = duplicate_mapping.tax_jurisdiction
+          AND canonical_mapping.tax_rate_bps = duplicate_mapping.tax_rate_bps
+      );
+
+    UPDATE public."RazorpaySubscriptionTaxPlanMappings" m
+    SET plan_id = r.canonical_id
+    FROM _plan_replacements r
     WHERE m.plan_id = r.duplicate_id;
   END IF;
 END $$;
