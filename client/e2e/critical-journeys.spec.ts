@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 const organizationId = "41000000-0000-4000-8000-000000000001";
+const departmentId = "41000000-0000-4000-8000-000000000071";
 const branchId = "41000000-0000-4000-8000-000000000061";
 const hostId = "41000000-0000-4000-8000-000000000021";
 const appointmentId = "41000000-0000-4000-8000-000000000051";
@@ -229,6 +230,13 @@ async function installApiMocks(page: Page, signedInUser = admin) {
     await json(route, []);
   });
 
+  await page.route("**/api/v1/visitors/admin/departments", async (route) => json(route, [
+    {
+      id: departmentId,
+      name: "Engineering",
+      organization_id: organizationId,
+    },
+  ]));
   await page.route("**/api/v1/admin/branches", async (route) => json(route, {
     branches: [{
       id: branchId,
@@ -1005,8 +1013,11 @@ test("employee vehicle save, add-another and cancel reset form-local state", asy
   await page.getByLabel("Last Name").fill("Rao");
   await page.getByLabel("Email").fill("vehicle.employee@example.com");
   await page.getByLabel("Phone").fill("9876543212");
+  await page.locator("#department").click();
+  await page.getByRole("option", { name: "Engineering" }).click();
   await page.getByRole("button", { name: "Add Employee" }).last().click();
   await expect.poll(() => employeePayload).toBeDefined();
+  expect(employeePayload?.department).toBe(departmentId);
   expect(employeePayload?.vehicles).toEqual([]);
   await expect(page.getByText("Employee added successfully")).toBeVisible();
 });

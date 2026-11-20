@@ -19,6 +19,8 @@ interface TeamFilterProps {
   >;
   handleClear: () => void;
   onCreate?: () => void;
+  onAddOrgAdmin?: () => void;
+  canManageOrganizationSettings?: boolean;
 }
 
 export default function TeamFilters({
@@ -26,6 +28,8 @@ export default function TeamFilters({
   setSearchInput,
   handleClear,
   onCreate,
+  onAddOrgAdmin,
+  canManageOrganizationSettings = false,
 }: TeamFilterProps) {
   // const [
   //   importSummary,
@@ -84,6 +88,16 @@ export default function TeamFilters({
             <Plus className="w-4 h-4" />
             Add Employee
           </Button>
+
+          {canManageOrganizationSettings && (
+            <Button
+              className="bg-maroon hover:bg-maroon-dark"
+              onClick={onAddOrgAdmin}
+            >
+              <Plus className="w-4 h-4" />
+              Add Admin
+            </Button>
+          )}
         </div>
 
       </div>
