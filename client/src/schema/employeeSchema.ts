@@ -14,7 +14,10 @@ export const employeeSchema = z.object({
 
   phone: indianPhoneSchema,
 
-  department: z.string().optional(),
+  department: z
+    .string()
+    .trim()
+    .min(1, "Department is required"),
 
   position: z.string().optional(),
 

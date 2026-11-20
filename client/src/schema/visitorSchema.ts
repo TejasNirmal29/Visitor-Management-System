@@ -65,7 +65,15 @@ export const visitorSchema = visitorFieldsSchema
 export const walkinSchema = visitorFieldsSchema.extend({
   purpose: z.string().min(1, "Purpose is required"),
 })
-  .superRefine(validateOtherHost)
+  .superRefine((values, context) => {
+    validateOtherHost(values, context);
+    if (values.is_vehicle && !values.vehicle_no?.trim()) {
+      context.addIssue({ code: "custom", path: ["vehicle_no"], message: "Enter a vehicle number" });
+    }
+    if (values.id_document_type && values.id_document_type !== "none" && !values.id_document_number?.trim()) {
+      context.addIssue({ code: "custom", path: ["id_document_number"], message: "Enter the document number for the selected ID" });
+    }
+  })
   .transform(normalizeOtherHost);
 
 export type VisitorFormValues = z.input<typeof visitorSchema>;

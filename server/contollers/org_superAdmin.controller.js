@@ -84,7 +84,8 @@ const parseCSV = async (buffer) => {
 
 const addEmployee = asyncHandler(async (req, res) => {
     // const {login_user} = req.user
-    const employee = await addEmployeeService(req.body, req.user, req.ip);
+    const allowOrganizationAdmin = req.user?.role === "admin";
+    const employee = await addEmployeeService(req.body, req.user, req.ip, allowOrganizationAdmin);
 
     if (employee) {
         if (req.body.branch_id) {
@@ -403,12 +404,12 @@ const addEmployees = asyncHandler(async (req, res) => {
             try {
                 await sendEmail({
                         to: normalizedEmail,
-                    subject: "Welcome to Iravya | Account created",
+                    subject: "Welcome to Visit MI | Account created",
                     text: `Welcome ${first_name}. Your staff account has been created. Set your password using Forgot password on the sign-in page: ${publicAppUrl}`,
                     html: buildBrandedEmail({
                         title: `Welcome, ${first_name}`,
                         preheader: "Your staff account is ready to set up.",
-                        content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your staff account has been created. Use <strong>Forgot password</strong> on the sign-in page to set your password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", normalizedEmail]])}<div style="margin-top:24px;">${emailButton(publicAppUrl, "Open Iravya")}</div>`,
+                        content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your staff account has been created. Use <strong>Forgot password</strong> on the sign-in page to set your password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", normalizedEmail]])}<div style="margin-top:24px;">${emailButton(publicAppUrl, "Open Visit MI")}</div>`,
                     }),
                 });
             } catch (emailError) {

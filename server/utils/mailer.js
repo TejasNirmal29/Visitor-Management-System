@@ -129,10 +129,10 @@ export const sendEmail = async ({ to, subject, text, html, attachments }) => {
     const brandedHtml = html
       ? html.includes('data-iravya-email-shell="true"')
         ? html
-        : buildBrandedEmail({ title: subject || "Iravya notification", content: html })
+        : buildBrandedEmail({ title: subject || "Visit MI notification", content: html })
       : undefined;
     const info = await transporter.sendMail({
-      from: { name: "Iravya", address: fromAddress },
+      from: { name: "Visit MI", address: fromAddress },
       replyTo: process.env.SMTP_REPLY_TO || undefined,
       to,
       subject,

@@ -67,7 +67,9 @@ export const addEmployeeValidator = [
         .withMessage("Company name is too long"),
 
     body("department")
-        .optional({ nullable: true, checkFalsy: true })
+        .trim()
+        .notEmpty()
+        .withMessage("Department is required")
         .isUUID()
         .withMessage("Department must be a valid UUID"),
 
@@ -80,7 +82,12 @@ export const addEmployeeValidator = [
     body("role")
         .optional({ checkFalsy: true })
         .trim()
-        .isIn(["employee", "user"])
+        .custom((val, { req }) => {
+            if (val === "admin" && req.user?.role !== "admin") {
+                throw new Error("Only organization admins can assign admin access");
+            }
+            return ["employee", "user", "admin"].includes(val);
+        })
         .withMessage("Invalid role"),
 
     body("branch_id").optional({ nullable: true, checkFalsy: true }).isUUID().withMessage("Branch must be valid"),

@@ -91,7 +91,7 @@ export const isAuthenticatedTrialAuthorization = ({
   if (status !== "authenticated" || currentStart || currentEnd || hasPaidProrationForCurrentPeriod) {
     return false;
   }
-  if (trialDays != null && Number(trialDays) === 0 && planType && String(planType).toLowerCase() !== "basic") {
+  if (planType && String(planType).toLowerCase() !== "basic" && Number(trialDays ?? 0) <= 0) {
     return false;
   }
   return true;

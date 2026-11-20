@@ -107,6 +107,7 @@ export default function CheckInForm({
   const [debounced, setDebounced] = useState("");
   const [isOtherHost, setIsOtherHost] = useState(false);
   const idDocType = watch("id_document_type");
+  const hasIdDoc = Boolean(checkinConfig?.require_id_document || (idDocType && idDocType !== "none"));
 
   useEffect(() => {
     if (checkinConfig?.require_id_document) {
@@ -413,29 +414,55 @@ export default function CheckInForm({
 
           {/* Government ID Proof (Walk-in only) */}
           {isWalkIn && (
-            <div className="mt-2 overflow-hidden rounded-md border border-gray-200 bg-white">
-              <div className="flex items-center justify-between border-b border-gray-100 bg-slate-50/70 px-3.5 py-2.5">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-                    <FileText className="h-3.5 w-3.5" />
-                  </div>
+            <div className="my-2 rounded-md border border-gray-200 overflow-hidden bg-white">
+              <label className="flex items-center justify-between p-3 cursor-pointer">
+                <div className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={hasIdDoc}
+                    disabled={Boolean(checkinConfig?.require_id_document)}
+                    onChange={(e) => {
+                      if (checkinConfig?.require_id_document) return;
+                      const checked = e.target.checked;
+                      if (checked) {
+                        const preferred = (savedProfile?.id_document_type && savedProfile.id_document_type !== "none")
+                          ? (savedProfile.id_document_type as "passport" | "aadhaar" | "pan" | "driving_license")
+                          : "aadhaar";
+                        setValue("id_document_type", preferred, { shouldValidate: true });
+                        if (savedProfile?.id_document_type === preferred && savedProfile.id_document_number) {
+                          setValue("id_document_number", savedProfile.id_document_number, { shouldValidate: true });
+                        }
+                      } else {
+                        setValue("id_document_type", "none", { shouldValidate: true });
+                        setValue("id_document_number", "");
+                        onRemoveDocFile?.();
+                      }
+                    }}
+                    className="size-4 rounded border-gray-300 accent-primary"
+                  />
                   <div className="flex items-center gap-2">
-                    <p className="text-sm font-medium text-gray-900">Government ID Proof</p>
-                    {checkinConfig?.require_id_document ? (
-                      <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
-                        Required
-                      </span>
-                    ) : (
-                      <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500">
-                        Optional
-                      </span>
-                    )}
+                    <FileText className="text-emerald-700 size-5" />
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <p className="font-medium text-sm">Providing Government ID Proof?</p>
+                        {checkinConfig?.require_id_document ? (
+                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
+                            Required
+                          </span>
+                        ) : (
+                          <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500">
+                            Optional
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-500">Aadhaar, PAN, DL, or Passport</p>
+                    </div>
                   </div>
                 </div>
-                <p className="hidden text-[11px] text-gray-500 sm:block">Aadhaar, PAN, DL, or Passport</p>
-              </div>
+              </label>
 
-              <div className="space-y-3 p-3.5">
+              {hasIdDoc && (
+                <div className="border-t bg-emerald-50/40 p-4 space-y-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-gray-700">
@@ -607,8 +634,9 @@ export default function CheckInForm({
                   </div>
                 )}
               </div>
-            </div>
-          )}
+            )}
+          </div>
+        )}
         </FieldGroup>
       </FieldSet>
     </FieldGroup>
