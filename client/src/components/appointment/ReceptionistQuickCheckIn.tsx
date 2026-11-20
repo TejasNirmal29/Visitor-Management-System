@@ -19,8 +19,16 @@ import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi
 import { notify } from "@/lib/utils/toasts";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { useSelector } from "react-redux";
-import { Car, Laptop, Search, UserRoundCheck } from "lucide-react";
+import { Car, Laptop, Pencil, Search, UserRoundCheck } from "lucide-react";
 import { resolveImageUrl } from "@/lib/utils/urlConfig";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 const FaceCapture = lazy(() => import("@/components/visitor/FaceCapture"));
 
@@ -378,6 +386,8 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
   const [verified, setVerified] = useState(false);
   const [otpSent, setOtpSent] = useState(false);
   const [currentVisitorEmail, setCurrentVisitorEmail] = useState("");
+  const [editEmailDialogOpen, setEditEmailDialogOpen] = useState(false);
+  const [tempEmail, setTempEmail] = useState("");
   const [branchId, setBranchId] = useState("");
   const [gateId, setGateId] = useState("");
   const [isLaptop, setIsLaptop] = useState(false);
@@ -898,21 +908,65 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                   {scheduledIdentity.pass_id || "not assigned"}
                 </p>
               )}
+              {mode === "returning" && identity && (
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+                  {currentVisitorEmail.trim() ? (
+                    <>
+                      <span className="text-muted-foreground">Email:</span>
+                      <span className="font-medium text-maroon">{currentVisitorEmail.trim()}</span>
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">
+                        Edited
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCurrentVisitorEmail("");
+                          setTempEmail("");
+                          setOtp(["", "", "", "", "", ""]);
+                          setOtpSent(false);
+                          setVerified(false);
+                        }}
+                        className="text-xs text-muted-foreground hover:text-red-600 underline cursor-pointer"
+                      >
+                        Reset to saved
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">
+                      Email: Using saved email
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
             {identity && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setSelectedVisitor(null);
-                  setCurrentVisitorEmail("");
-                  setVerified(false);
-                  setOtpSent(false);
-                  setOtp(["", "", "", "", "", ""]);
-                }}
-              >
-                Choose another
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setTempEmail(currentVisitorEmail);
+                    setEditEmailDialogOpen(true);
+                  }}
+                >
+                  <Pencil className="mr-1.5 h-4 w-4" />
+                  Edit
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setSelectedVisitor(null);
+                    setCurrentVisitorEmail("");
+                    setTempEmail("");
+                    setVerified(false);
+                    setOtpSent(false);
+                    setOtp(["", "", "", "", "", ""]);
+                  }}
+                >
+                  Choose another
+                </Button>
+              </div>
             )}
             {scheduledIdentity && (
               <Button
@@ -960,29 +1014,6 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                   {activeGates.map((gate) => <option key={gate.id} value={gate.id}>{gate.name}</option>)}
                 </select>
               </label>
-            </div>
-          )}
-          {mode === "returning" && identityConfirmed && identity && (
-            <div className="space-y-2 rounded-lg border bg-white p-4">
-              <label htmlFor="returning-visitor-current-email" className="text-sm font-medium">
-                Current email, if it has changed
-              </label>
-              <Input
-                id="returning-visitor-current-email"
-                type="email"
-                autoComplete="email"
-                value={currentVisitorEmail}
-                onChange={(event) => {
-                  setCurrentVisitorEmail(event.target.value);
-                  setOtp(["", "", "", "", "", ""]);
-                  setOtpSent(false);
-                  setVerified(false);
-                }}
-                placeholder="Leave blank to use the saved email"
-              />
-              <p className="text-xs text-muted-foreground">
-                If entered, the verification code goes to this address. It replaces the saved email after check-in succeeds.
-              </p>
             </div>
           )}
           {appointmentEligible && identityConfirmed && (
@@ -1123,6 +1154,77 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
           </Button>
         </>
       )}
+
+      <Dialog open={editEmailDialogOpen} onOpenChange={setEditEmailDialogOpen}>
+        <DialogContent className="sm:max-w-md bg-white">
+          <DialogHeader>
+            <DialogTitle>Edit Visitor Email</DialogTitle>
+            <DialogDescription>
+              Update the email address for {identity?.first_name} {identity?.last_name}.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = tempEmail.trim();
+              if (trimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+                notify.error("Enter a valid email address.");
+                return;
+              }
+              setCurrentVisitorEmail(trimmed);
+              setOtp(["", "", "", "", "", ""]);
+              setOtpSent(false);
+              setVerified(false);
+              setEditEmailDialogOpen(false);
+              if (trimmed) {
+                notify.success(`Email updated to ${trimmed}`);
+              } else {
+                notify.info("Using saved visitor email.");
+              }
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-2">
+              <label
+                htmlFor="returning-visitor-current-email"
+                className="text-sm font-medium"
+              >
+                Current email, if it has changed
+              </label>
+              <Input
+                id="returning-visitor-current-email"
+                type="email"
+                autoComplete="email"
+                value={tempEmail}
+                onChange={(e) => setTempEmail(e.target.value)}
+                placeholder="Leave blank to use the saved email"
+                autoFocus
+              />
+              <p className="text-xs text-muted-foreground">
+                If entered, the verification code goes to this address. It replaces the saved email after check-in succeeds.
+              </p>
+            </div>
+            <DialogFooter className="flex gap-2 sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setTempEmail(currentVisitorEmail);
+                  setEditEmailDialogOpen(false);
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                className="bg-maroon hover:bg-maroon-dark text-white"
+              >
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
