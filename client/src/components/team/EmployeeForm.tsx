@@ -447,7 +447,11 @@ export default function EmployeeForm({
               />
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <FormLabel htmlFor="department" label="Department" required={true} />
+                  <FormLabel
+                    htmlFor="department"
+                    label={selectedAccountType === "admin" ? "Department (optional)" : "Department"}
+                    required={selectedAccountType !== "admin"}
+                  />
                   <Button
                     type="button"
                     variant="ghost"
@@ -464,7 +468,7 @@ export default function EmployeeForm({
                   label=""
                   control={control}
                   placeholder="Select department"
-                  required={true}
+                  required={selectedAccountType !== "admin"}
                   className="space-y-0"
                   options={departments.map((department) => ({
                     label: department.name,

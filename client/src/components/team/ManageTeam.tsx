@@ -5,7 +5,6 @@ import { useGetAllEmployeesQuery, type Employee } from "@/lib/features/employee/
 import { useGetOrganizationDepartmentsQuery } from "@/lib/features/visitor-check-in/visitorApi";
 import TeamFilters from "./TeamFilter";
 import EmployeeForm from "./EmployeeForm";
-import AddOrgAdminModal from "./AddOrgAdminModal";
 import EditOrgAdminModal from "./EditOrgAdminModal";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
@@ -29,7 +28,6 @@ export default function ManageTeam() {
   );
   const [sheetMode, setSheetMode] = useState<"add" | "edit">("add");
 
-  const [orgAdminModalOpen, setOrgAdminModalOpen] = useState(false);
   const [editAdminModalOpen, setEditAdminModalOpen] = useState(false);
   const [selectedAdmin, setSelectedAdmin] = useState<Employee | null>(null);
 
@@ -116,8 +114,6 @@ export default function ManageTeam() {
         setSearchInput={setSearchInput}
         handleClear={handleClear}
         onCreate={handleAddEmployee}
-        onAddOrgAdmin={() => setOrgAdminModalOpen(true)}
-        canManageOrganizationSettings={user?.role === "admin"}
       />
 
       <TeamTable
@@ -146,10 +142,6 @@ export default function ManageTeam() {
         departments={departments || []}
         mode={sheetMode}
       />}
-      <AddOrgAdminModal
-        open={orgAdminModalOpen}
-        onOpenChange={setOrgAdminModalOpen}
-      />
       <EditOrgAdminModal
         open={editAdminModalOpen}
         onOpenChange={setEditAdminModalOpen}

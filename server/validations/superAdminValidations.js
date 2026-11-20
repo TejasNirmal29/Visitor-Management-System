@@ -67,9 +67,16 @@ export const addEmployeeValidator = [
         .withMessage("Company name is too long"),
 
     body("department")
+        .if((value, { req }) => req.body.role !== "admin")
         .trim()
         .notEmpty()
         .withMessage("Department is required")
+        .isUUID()
+        .withMessage("Department must be a valid UUID"),
+
+    body("department")
+        .if((value, { req }) => req.body.role === "admin")
+        .optional({ nullable: true, checkFalsy: true })
         .isUUID()
         .withMessage("Department must be a valid UUID"),
 
