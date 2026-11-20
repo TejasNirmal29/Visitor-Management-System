@@ -47,6 +47,7 @@ function getErrorMessage(error: unknown): string {
   if (status === 401) return "Your session has expired. Please sign in again.";
   if (status === 403) return "You do not have permission to perform this action.";
   if (status === 409) return "This change conflicts with existing information.";
+  if (status === 413) return "The uploaded document or photo exceeds the allowed file size limit (5 MB).";
   return "Something went wrong. Please try again.";
 }
 

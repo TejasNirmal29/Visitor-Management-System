@@ -39,6 +39,7 @@ import { selectUser } from "@/lib/features/auth/authSlice";
 import { notify as toast } from "@/lib/utils/toasts";
 import type { SearchEmployee } from "@/lib/features/employee/employeeApi";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { compressImageFile } from "@/lib/utils/imageCompressor";
 
 type VisitorFormValues = z.infer<typeof visitorSchema>;
 //
@@ -174,9 +175,15 @@ export default function VisitorForm({
   const hasIdDoc = Boolean(checkinConfig?.require_id_document || (idDocType && idDocType !== "none"));
   const visitorEmail = useWatch({ control, name: "email" });
 
-  const handleDocFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleDocFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+
+    let file = rawFile;
+    if (rawFile.type.startsWith("image/")) {
+      file = await compressImageFile(rawFile);
+    }
+
     if (file.size > 5 * 1024 * 1024) {
       toast.error("Document file must be 5 MB or smaller");
       return;
@@ -499,9 +506,15 @@ export default function VisitorForm({
       setUpdateReturningProfile(false);
       setPhase("done");
     } catch (error) {
-      const message = error && typeof error === "object" && "data" in error
-        ? String((error as { data?: { message?: string } }).data?.message ?? "")
-        : "";
+      const err = error as { status?: unknown; data?: { message?: string } } | undefined;
+      const status = err?.status;
+      const message = String(err?.data?.message ?? "");
+
+      if (status === 413 || message.toLowerCase().includes("too large") || message.toLowerCase().includes("5 mb")) {
+        toast.error("Uploaded document or photo exceeds the allowed size limit (5 MB). Please choose a smaller file.");
+        return;
+      }
+
       if (message.toLowerCase().includes("email verification expired")) {
         setVisitorEmailVerified(false);
         setVisitorOtpSent(false);
@@ -511,7 +524,7 @@ export default function VisitorForm({
         toast.error(`${message} Your entered details and photo are still here.`);
         return;
       }
-      toast.error("Unable to complete check-in. Verify the details and try again.");
+      toast.error(message || "Unable to complete check-in. Verify the details and try again.");
     } finally {
       submitLock.current = false;
     }

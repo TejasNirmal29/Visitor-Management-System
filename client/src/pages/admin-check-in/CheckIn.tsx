@@ -817,6 +817,7 @@ import { homePathForRole } from "@/contants";
 import { notify as toast } from "@/lib/utils/toasts";
 import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
+import { compressImageFile } from "@/lib/utils/imageCompressor";
 
 // type AppointmentFormValues = z.infer<
 //     typeof visitorSchema
@@ -957,9 +958,15 @@ export default function CheckIn() {
         }
     }, [checkinConfig, setValue]);
 
-    const handleDocFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
+    const handleDocFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        const rawFile = e.target.files?.[0];
+        if (!rawFile) return;
+
+        let file = rawFile;
+        if (rawFile.type.startsWith("image/")) {
+            file = await compressImageFile(rawFile);
+        }
+
         if (file.size > 5 * 1024 * 1024) {
             toast.error("Document file size must be less than 5 MB");
             return;
@@ -1118,7 +1125,6 @@ export default function CheckIn() {
             }
             if (docFile) {
                 formData.append("id_document_photo", docFile);
-                formData.append("id_document_file", docFile);
             }
 
             formData.append("branch_id", branchId);
@@ -1147,8 +1153,16 @@ export default function CheckIn() {
             setVisitorEmailVerified(false);
             setReturningVisitorFound(false);
             toast.success("Visitor check-in completed.");
-        } catch {
-            toast.error("Unable to check in this visitor. Please check the details and try again.");
+        } catch (err) {
+            const error = err as { status?: unknown; data?: { message?: string } } | undefined;
+            const status = error?.status;
+            const message = String(error?.data?.message ?? "");
+
+            if (status === 413 || message.toLowerCase().includes("too large") || message.toLowerCase().includes("5 mb")) {
+                toast.error("Uploaded document or photo exceeds the allowed size limit (5 MB). Please choose a smaller file.");
+            } else {
+                toast.error(message || "Unable to check in this visitor. Please check the details and try again.");
+            }
         } finally {
             checkInSubmissionLock.current = false;
         }
