@@ -1,7 +1,41 @@
+import fs from "node:fs";
 import nodemailer from "nodemailer";
 import { logSafeError } from "./safeLogger.js";
-import { buildBrandedEmail, emailButton } from "./emailTemplate.js";
+import { buildBrandedEmail, emailButton, EMAIL_LOGO_CID } from "./emailTemplate.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
+
+let cachedLogoBuffer = null;
+
+export const getLogoAttachment = () => {
+  if (!cachedLogoBuffer) {
+    const candidatePaths = [
+      new URL("../assets/visitmi-logo.png", import.meta.url),
+      new URL("../assets/iravya-logo.png", import.meta.url),
+      new URL("../../client/public/app.png", import.meta.url),
+      new URL("../../client/public/logo.png", import.meta.url),
+    ];
+    for (const candidate of candidatePaths) {
+      try {
+        if (fs.existsSync(candidate)) {
+          cachedLogoBuffer = fs.readFileSync(candidate);
+          break;
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+  }
+
+  if (!cachedLogoBuffer) return null;
+
+  return {
+    filename: "visitmi-logo.png",
+    content: cachedLogoBuffer,
+    contentType: "image/png",
+    contentDisposition: "inline",
+    cid: EMAIL_LOGO_CID,
+  };
+};
 
 export const buildPasswordResetLinkMessage = (token) => {
   const value = String(token ?? "");
@@ -131,6 +165,18 @@ export const sendEmail = async ({ to, subject, text, html, attachments }) => {
         ? html
         : buildBrandedEmail({ title: subject || "Visit MI notification", content: html })
       : undefined;
+
+    const allAttachments = Array.isArray(attachments) ? [...attachments] : [];
+    if (brandedHtml && brandedHtml.includes(`cid:${EMAIL_LOGO_CID}`)) {
+      const alreadyAttached = allAttachments.some((att) => att && att.cid === EMAIL_LOGO_CID);
+      if (!alreadyAttached) {
+        const logoAttachment = getLogoAttachment();
+        if (logoAttachment) {
+          allAttachments.push(logoAttachment);
+        }
+      }
+    }
+
     const info = await transporter.sendMail({
       from: { name: "Visit MI", address: fromAddress },
       replyTo: process.env.SMTP_REPLY_TO || undefined,
@@ -138,7 +184,7 @@ export const sendEmail = async ({ to, subject, text, html, attachments }) => {
       subject,
       text: text || (brandedHtml ? htmlToPlainText(brandedHtml) : undefined),
       html: brandedHtml,
-      attachments,
+      attachments: allAttachments.length > 0 ? allAttachments : undefined,
     });
 
     return {

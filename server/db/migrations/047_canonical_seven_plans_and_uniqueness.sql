@@ -96,8 +96,19 @@ BEGIN
   END IF;
 
   IF to_regclass('public."RazorpaySubscriptionTaxPlanMappings"') IS NOT NULL THEN
-    INSERT INTO public."RazorpaySubscriptionTaxPlanMappings" (plan_id, currency, tax_jurisdiction, tax_rate_bps, amount, razorpay_plan_id)
-    SELECT r.canonical_id, m.currency, m.tax_jurisdiction, m.tax_rate_bps, m.amount, m.razorpay_plan_id
+    INSERT INTO public."RazorpaySubscriptionTaxPlanMappings" (
+      plan_id, currency, tax_jurisdiction, tax_rate_bps,
+      taxable_amount, tax_amount, gross_amount, razorpay_plan_id
+    )
+    SELECT
+      r.canonical_id,
+      m.currency,
+      m.tax_jurisdiction,
+      m.tax_rate_bps,
+      m.taxable_amount,
+      m.tax_amount,
+      m.gross_amount,
+      m.razorpay_plan_id
     FROM public."RazorpaySubscriptionTaxPlanMappings" m
     JOIN _plan_replacements r ON r.duplicate_id = m.plan_id
     ON CONFLICT (plan_id, currency, tax_jurisdiction, tax_rate_bps) DO NOTHING;
