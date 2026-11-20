@@ -949,15 +949,24 @@ test("platform administrator dashboard keeps platform links without an internal 
 
 test("organization admin creation uses organization-scoped API authorization", async ({ page }) => {
   const { calls } = await installApiMocks(page);
+  await page.route("**/api/v1/admin/add", async (route) => {
+    await route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data: { user_: { id: "41000000-0000-4000-8000-000000000099" }, emp: {} }, message: "Admin added successfully" }),
+    });
+  });
   await signInAsAdmin(page);
   await page.goto("/org/team");
-  await page.getByRole("button", { name: "Add Admin" }).click();
+  await page.getByRole("button", { name: "Add Employee" }).first().click();
   await page.getByLabel("First name").fill("Asha");
   await page.getByLabel("Last name").fill("Rao");
   await page.getByLabel("Email").fill("asha.admin@example.com");
   await page.getByLabel("Phone").fill("9876543211");
-  await page.getByRole("button", { name: "Add admin" }).click();
-  await expect.poll(() => calls.some((call) => call.method === "POST" && call.pathname === "/api/v1/admin/organization-admins")).toBe(true);
+  await page.locator("#role").click();
+  await page.getByRole("option", { name: /Admin/ }).click();
+  await page.getByRole("button", { name: "Add Employee" }).last().click();
+  await expect.poll(() => calls.some((call) => call.method === "POST" && call.pathname === "/api/v1/admin/add")).toBe(true);
   expect(calls.some((call) => call.pathname === "/api/v1/super-admin/add-orgadmin")).toBe(false);
 });
 
