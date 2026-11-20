@@ -1,9 +1,8 @@
 import escapeHtml from "./escapeHtml.js";
-import { getPublicAppUrl } from "../config/runtimeUrls.js";
+
+export const EMAIL_LOGO_CID = "visitmi-logo";
 
 export const buildBrandedEmail = ({ title, preheader = "", content, footer = "This is an automated message. Please do not reply to this email." }) => {
-  const logoUrl = new URL("/logo.png", getPublicAppUrl()).toString();
-
   return `
   <!doctype html>
   <html lang="en">
@@ -34,7 +33,7 @@ export const buildBrandedEmail = ({ title, preheader = "", content, footer = "Th
               <table role="presentation" cellpadding="0" cellspacing="0" style="border-spacing:0;">
                 <tr>
                   <td valign="middle" style="padding:0 11px 0 0;">
-                    <img src="${escapeHtml(logoUrl)}" alt="Visit MI logo" width="34" height="34" style="display:block;width:34px;height:34px;border:0;border-radius:6px;background:#ffffff;object-fit:contain;">
+                    <img src="cid:${EMAIL_LOGO_CID}" alt="Visit MI logo" width="34" height="34" style="display:block;width:34px;height:34px;border:0;border-radius:6px;background:#ffffff;object-fit:contain;">
                   </td>
                   <td valign="middle">
                     <div style="font-size:20px;line-height:1.1;font-weight:800;letter-spacing:.14em;">VISIT MI</div>

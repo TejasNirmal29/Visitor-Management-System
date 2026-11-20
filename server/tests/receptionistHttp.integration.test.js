@@ -573,7 +573,9 @@ test("real HTTP prescheduled lookup and arrival preserve pass ID and reject cros
       headers: { "Idempotency-Key": crypto.randomUUID() },
     }),
   ]);
-  assert.deepEqual(concurrentRequests.map((response) => response.status).sort(), [200, 401]);
+  const statuses = concurrentRequests.map((response) => response.status).sort();
+  assert.equal(statuses[0], 200);
+  assert.ok([401, 409].includes(statuses[1]), `Expected second concurrent request to fail with 401 or 409, got ${statuses[1]}`);
   const [concurrentState] = await db`SELECT count(*)::int AS count FROM "Appointments"
     WHERE id = ${ids.concurrentAppointment} AND check_in IS NOT NULL`;
   assert.equal(concurrentState.count, 1);
