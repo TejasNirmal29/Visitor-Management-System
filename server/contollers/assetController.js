@@ -30,7 +30,7 @@ export const getEmployeeAssetsForUser = asyncHandler(async (req, res) => {
     WHERE u.id = ${userId}
       AND a.organization_id = ${req.user.organization_id}
       AND a.is_active = true
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
       ))
@@ -51,7 +51,7 @@ export const getEmployeeAssets = asyncHandler(async (req, res) => {
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
       AND (${status}::text IS NULL OR a.status = ${status})
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
       ))
@@ -74,7 +74,7 @@ export const getEmployeeAssets = asyncHandler(async (req, res) => {
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
       AND (${status}::text IS NULL OR a.status = ${status})
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
       ))
@@ -171,6 +171,7 @@ export const getVisitorAssets = asyncHandler(async (req, res) => {
           FROM (
             SELECT
               NULLIF(BTRIM(id_document_type), '') AS id_document_type,
+              NULLIF(BTRIM(id_document_name), '') AS id_document_name,
               NULLIF(BTRIM(id_document_number), '') AS id_document_number,
               NULLIF(BTRIM(id_document_url), '') AS id_document_url
             FROM "Appointments"
@@ -179,6 +180,7 @@ export const getVisitorAssets = asyncHandler(async (req, res) => {
             UNION
             SELECT
               NULLIF(BTRIM(id_document_type), '') AS id_document_type,
+              NULLIF(BTRIM(id_document_name), '') AS id_document_name,
               NULLIF(BTRIM(id_document_number), '') AS id_document_number,
               NULLIF(BTRIM(id_document_url), '') AS id_document_url
             FROM "Visitors"
@@ -221,20 +223,37 @@ export const addEmployeeAsset = asyncHandler(async (req, res) => {
   }
   const { serial_no: serialNo, asset_type: assetType, ...details } = normalizeEmployeeAsset(req.body);
   const asset = await sql.begin(async (tx) => {
-    const [employee] = await tx`
-      SELECT e.id, e.organization_id, u.first_name, u.last_name, u.email
-      FROM "Employee" e JOIN "Users" u ON u.id = e.user_id
-      WHERE e.user_id = ${userId}
+    const [userRow] = await tx`
+      SELECT u.id, u.organization_id, u.first_name, u.last_name, u.email, u.role
+      FROM "Users" u
+      WHERE u.id = ${userId}
         AND u.organization_id = ${req.user.organization_id}
-        AND (e.organization_id = ${req.user.organization_id} OR e.organization_id IS NULL)
-      FOR UPDATE OF e
+        AND u.role IN ('employee', 'admin', 'user')
+        AND u.is_active = true
+      FOR UPDATE
     `;
-    if (!employee) throw new ApiError(404, "Employee not found in this organization");
+    if (!userRow) throw new ApiError(404, "Employee or admin not found in this organization");
 
-    if (!employee.organization_id) {
+    let [employee] = await tx`
+      SELECT e.id, e.organization_id
+      FROM "Employee" e
+      WHERE e.user_id = ${userId}
+        AND (e.organization_id = ${req.user.organization_id} OR e.organization_id IS NULL)
+      FOR UPDATE
+    `;
+
+    let employeeId = employee?.id;
+    if (!employeeId) {
+      const [newEmp] = await tx`
+        INSERT INTO "Employee" (user_id, organization_id, position)
+        VALUES (${userId}, ${req.user.organization_id}, ${userRow.role === "admin" ? "Administrator" : null})
+        RETURNING id, organization_id
+      `;
+      employeeId = newEmp.id;
+    } else if (!employee.organization_id) {
       await tx`
         UPDATE "Employee" SET organization_id = ${req.user.organization_id}
-        WHERE id = ${employee.id} AND organization_id IS NULL
+        WHERE id = ${employeeId} AND organization_id IS NULL
       `;
     }
 
@@ -243,7 +262,7 @@ export const addEmployeeAsset = asyncHandler(async (req, res) => {
         INSERT INTO "EmployeeAssets"
           (employee_id, employee_name, employee_email, organization_id, asset_type, serial_no, make, model, color, notes, status, created_by)
         VALUES
-          (${employee.id}, ${`${employee.first_name} ${employee.last_name}`.trim()}, ${employee.email}, ${req.user.organization_id}, ${assetType}, ${serialNo},
+          (${employeeId}, ${`${userRow.first_name} ${userRow.last_name}`.trim()}, ${userRow.email}, ${req.user.organization_id}, ${assetType}, ${serialNo},
            ${details.make || null}, ${details.model || null},
            ${details.color || null}, ${details.notes || null}, 'assigned', ${req.user.id})
         RETURNING id, asset_type, serial_no, make, model, color, notes, status, returned_at, return_notes, created_at
@@ -293,15 +312,44 @@ export const updateEmployeeAsset = asyncHandler(async (req, res) => {
       if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(employeeUserId)) {
         throw new ApiError(400, "Invalid employee identifier");
       }
-      const [emp] = await tx`
-        SELECT e.id, u.first_name, u.last_name, u.email
-        FROM "Employee" e JOIN "Users" u ON u.id = e.user_id
-        WHERE e.user_id = ${employeeUserId}
+      const [targetUser] = await tx`
+        SELECT u.id, u.first_name, u.last_name, u.email, u.role
+        FROM "Users" u
+        WHERE u.id = ${employeeUserId}
           AND u.organization_id = ${req.user.organization_id}
-        FOR UPDATE OF e
+          AND u.role IN ('employee', 'admin', 'user')
+          AND u.is_active = true
+        FOR UPDATE
       `;
-      if (!emp) throw new ApiError(404, "Target employee not found in this organization");
-      newEmployee = emp;
+      if (!targetUser) throw new ApiError(404, "Target employee or admin not found in this organization");
+
+      let [emp] = await tx`
+        SELECT e.id, e.organization_id
+        FROM "Employee" e
+        WHERE e.user_id = ${employeeUserId}
+          AND (e.organization_id = ${req.user.organization_id} OR e.organization_id IS NULL)
+        FOR UPDATE
+      `;
+      let empId = emp?.id;
+      if (!empId) {
+        const [newEmp] = await tx`
+          INSERT INTO "Employee" (user_id, organization_id, position)
+          VALUES (${employeeUserId}, ${req.user.organization_id}, ${targetUser.role === "admin" ? "Administrator" : null})
+          RETURNING id, organization_id
+        `;
+        empId = newEmp.id;
+      } else if (!emp.organization_id) {
+        await tx`
+          UPDATE "Employee" SET organization_id = ${req.user.organization_id}
+          WHERE id = ${empId} AND organization_id IS NULL
+        `;
+      }
+      newEmployee = {
+        id: empId,
+        first_name: targetUser.first_name,
+        last_name: targetUser.last_name,
+        email: targetUser.email,
+      };
     }
 
     const [updated] = await tx`
@@ -432,7 +480,7 @@ export const exportEmployeeAssets = asyncHandler(async (req, res) => {
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
       AND (${status}::text IS NULL OR a.status = ${status})
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
       ))
@@ -530,6 +578,7 @@ export const exportVisitorAssets = asyncHandler(async (req, res) => {
           FROM (
             SELECT
               NULLIF(BTRIM(id_document_type), '') AS id_document_type,
+              NULLIF(BTRIM(id_document_name), '') AS id_document_name,
               NULLIF(BTRIM(id_document_number), '') AS id_document_number,
               NULLIF(BTRIM(id_document_url), '') AS id_document_url
             FROM "Appointments"
@@ -538,6 +587,7 @@ export const exportVisitorAssets = asyncHandler(async (req, res) => {
             UNION
             SELECT
               NULLIF(BTRIM(id_document_type), '') AS id_document_type,
+              NULLIF(BTRIM(id_document_name), '') AS id_document_name,
               NULLIF(BTRIM(id_document_number), '') AS id_document_number,
               NULLIF(BTRIM(id_document_url), '') AS id_document_url
             FROM "Visitors"
@@ -571,18 +621,19 @@ export const exportVisitorAssets = asyncHandler(async (req, res) => {
     ORDER BY latest_visit_date DESC NULLS LAST
   `;
 
-  const formatDocName = (type) => {
+  const formatDocName = (type, name) => {
     switch (String(type || "").toLowerCase()) {
       case "aadhaar": return "Aadhaar Card";
       case "pan": return "PAN Card";
       case "passport": return "Passport";
       case "driving_license": return "Driving License";
-      default: return type ? String(type).toUpperCase() : "—";
+      case "other": return name ? String(name).trim() : "Other ID";
+      default: return name ? String(name).trim() : (type ? String(type).toUpperCase() : "—");
     }
   };
 
   const formatted = rows.map((r) => {
-    const docs = (r.documents || []).map((d) => `${formatDocName(d.id_document_type)}: ${d.id_document_number || "on file"}`).join("; ");
+    const docs = (r.documents || []).map((d) => `${formatDocName(d.id_document_type, d.id_document_name)}: ${d.id_document_number || "on file"}`).join("; ");
     const laptops = (r.laptops || []).map((l) => `${[l.make, l.model].filter(Boolean).join(" ")} (${l.serial_no || "—"})`).join("; ");
     return {
       "Visitor Name": `${r.first_name || ""} ${r.last_name || ""}`.trim() || "—",

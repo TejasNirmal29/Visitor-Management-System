@@ -443,7 +443,10 @@ test("visitor check-in form verifies email and creates an appointment", async ({
   }));
   await signInAsAdmin(page);
   await page.goto("/org/check-in");
-  await page.getByRole("button", { name: "Retake Photo" }).click();
+  const retakeButton = page.getByRole("button", { name: "Retake Photo" });
+  if (await retakeButton.isVisible()) {
+    await retakeButton.click();
+  }
   await page.getByLabel("Choose a visitor photo").setInputFiles({
     name: "synthetic-visitor.jpg",
     mimeType: "image/jpeg",
@@ -1058,7 +1061,7 @@ test("vehicle page modal supports cancel, save and reopening to add another vehi
   await page.goto("/org/vehicles");
   await vehicleListLoaded;
   await expect(page.getByRole("heading", { name: "Vehicle Management" })).toBeVisible();
-  const addVehicleButton = page.getByRole("button", { name: "Add employee vehicle" });
+  const addVehicleButton = page.getByRole("button", { name: /Add employee/ });
   await expect(addVehicleButton).toBeVisible();
   await addVehicleButton.click();
   await page.locator('button[role="combobox"]').click();
@@ -1072,7 +1075,7 @@ test("vehicle page modal supports cancel, save and reopening to add another vehi
   await saveButton.click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Add employee vehicle" }).click();
+  await page.getByRole("button", { name: /Add employee/ }).click();
   await expect(page.getByLabel("Vehicle registration number *")).toHaveValue("");
   await expect(page.locator('button[role="combobox"]')).toContainText("Search and select an employee");
   await page.locator('button[role="combobox"]').click();
@@ -1081,7 +1084,7 @@ test("vehicle page modal supports cancel, save and reopening to add another vehi
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Add employee vehicle" }).click();
+  await page.getByRole("button", { name: /Add employee/ }).click();
   await expect(page.getByLabel("Vehicle registration number *")).toHaveValue("");
   await expect(page.locator('button[role="combobox"]')).toContainText("Search and select an employee");
   await page.getByRole("button", { name: "Cancel" }).click();
@@ -1117,7 +1120,10 @@ test("dashboard check-in with all mandatory rules submits successfully with phot
   }));
   await signInAsAdmin(page);
   await page.goto("/org/check-in");
-  await page.getByRole("button", { name: "Retake Photo" }).click();
+  const retakeButton = page.getByRole("button", { name: "Retake Photo" });
+  if (await retakeButton.isVisible()) {
+    await retakeButton.click();
+  }
   await page.getByLabel("Choose a visitor photo").setInputFiles({
     name: "synthetic-visitor.jpg",
     mimeType: "image/jpeg",

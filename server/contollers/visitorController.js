@@ -79,7 +79,7 @@ const verifyOtp = asyncHandler(async (req, res) => {
            COALESCE(is_laptop, false) AS is_laptop,
            laptop_make, laptop_model, laptop_serial_no,
            COALESCE(is_vehicle, false) AS is_vehicle, vehicle_no,
-           id_document_type, id_document_number, id_document_url
+           id_document_type, id_document_name, id_document_number, id_document_url
     FROM "Visitors"
     WHERE organization_id = ${orgPlan.organization_id}
       AND lower(email) = ${email}

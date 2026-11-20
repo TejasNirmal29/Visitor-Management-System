@@ -290,7 +290,7 @@ export default function AssetManagement() {
               {isAdmin && (tab === "employees" || globalSearch) && (
                 <Button onClick={openAddDialog} className="bg-maroon hover:bg-maroon-dark">
                   <Plus className="mr-2 h-4 w-4" />
-                  Add employee asset
+                  Add employee / admin asset
                 </Button>
               )}
             </div>
@@ -435,9 +435,9 @@ export default function AssetManagement() {
         <Dialog open={dialogOpen} onOpenChange={handleAssetDialogOpenChange}>
           <DialogContent className="sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle>Add employee asset</DialogTitle>
+              <DialogTitle>Add employee / admin asset</DialogTitle>
               <DialogDescription>
-                Register an employee laptop, tablet, or device to your organization inventory.
+                Register an employee or administrator laptop, tablet, or device to your organization inventory.
               </DialogDescription>
             </DialogHeader>
             <form
@@ -448,7 +448,7 @@ export default function AssetManagement() {
               className="space-y-4"
             >
               <div className="space-y-1 text-sm font-medium">
-                Employee *
+                Employee or Admin *
                 <Popover open={employeePickerOpen} onOpenChange={setEmployeePickerOpen}>
                   <PopoverTrigger asChild>
                     <Button
@@ -463,7 +463,7 @@ export default function AssetManagement() {
                           {selectedEmployee.name} · {selectedEmployee.email}
                         </span>
                       ) : (
-                        "Search and select an employee"
+                        "Search and select an employee or admin"
                       )}
                       <Search className="ml-2 h-4 w-4 shrink-0 text-slate-400" />
                     </Button>
@@ -473,14 +473,14 @@ export default function AssetManagement() {
                       autoFocus
                       value={employeeSearch}
                       onChange={(event) => setEmployeeSearch(event.target.value)}
-                      placeholder="Search employee name or email"
+                      placeholder="Search employee or admin name or email"
                     />
                     <div className="mt-2 max-h-56 overflow-y-auto">
                       {employeesFetching ? (
-                        <p className="px-3 py-5 text-center text-sm text-slate-500">Searching employees…</p>
+                        <p className="px-3 py-5 text-center text-sm text-slate-500">Searching employees and admins…</p>
                       ) : employees.length === 0 ? (
                         <p className="px-3 py-5 text-center text-sm text-slate-500">
-                          No employees match this search.
+                          No employees or admins match this search.
                         </p>
                       ) : (
                         employees.map((employee) => (
@@ -499,7 +499,20 @@ export default function AssetManagement() {
                               setEmployeePickerOpen(false);
                             }}
                           >
-                            <span className="block truncate text-sm font-medium">{employee.full_name}</span>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="block truncate text-sm font-medium">{employee.full_name}</span>
+                              <span
+                                className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                                  employee.role === "admin"
+                                    ? "bg-purple-100 text-purple-700"
+                                    : employee.role === "user"
+                                    ? "bg-blue-100 text-blue-700"
+                                    : "bg-slate-100 text-slate-600"
+                                }`}
+                              >
+                                {employee.role === "admin" ? "Admin" : employee.role === "user" ? "Manager" : "Employee"}
+                              </span>
+                            </div>
                             <span className="block truncate text-xs text-slate-500">{employee.email}</span>
                           </button>
                         ))
@@ -508,7 +521,7 @@ export default function AssetManagement() {
                     {(employeesResponse?.data?.pagination?.totalPages || 1) > 1 && (
                       <div className="mt-2 flex items-center justify-between border-t pt-2 text-xs text-slate-500">
                         <span>
-                          {employeesResponse?.data?.pagination.total} employees · page{" "}
+                          {employeesResponse?.data?.pagination.total} staff & admins · page{" "}
                           {employeesResponse?.data?.pagination.page}/
                           {employeesResponse?.data?.pagination.totalPages}
                         </span>
@@ -550,7 +563,7 @@ export default function AssetManagement() {
                     className="font-medium text-maroon hover:underline"
                     onClick={() => setEmployeePickerOpen(true)}
                   >
-                    Change employee
+                    Change person
                   </button>
                 </div>
               )}
@@ -734,7 +747,7 @@ export default function AssetManagement() {
                             <div key={idx} className="rounded-lg border bg-white p-3 shadow-xs">
                               <div className="flex items-center justify-between">
                                 <span className="font-semibold text-slate-900 text-sm">
-                                  {formatDocName(doc.id_document_type)}
+                                  {formatDocName(doc.id_document_type, doc.id_document_name)}
                                 </span>
                                 {doc.id_document_url && (
                                   <a
@@ -761,7 +774,7 @@ export default function AssetManagement() {
                         <div className="rounded-lg border bg-white p-3 shadow-xs">
                           <div className="flex items-center justify-between">
                             <span className="font-semibold text-slate-900 text-sm">
-                              {formatDocName(viewAsset.id_document_type)}
+                              {formatDocName(viewAsset.id_document_type, viewAsset.id_document_name)}
                             </span>
                             {viewAsset.id_document_url && (
                               <a
@@ -879,15 +892,15 @@ export default function AssetManagement() {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2">
                 <Pencil className="h-5 w-5 text-maroon" />
-                Edit employee asset
+                Edit employee / admin asset
               </DialogTitle>
               <DialogDescription>
-                Update specifications or reassign this device to another employee.
+                Update specifications or reassign this device to another employee or administrator.
               </DialogDescription>
             </DialogHeader>
             <form onSubmit={(e) => { e.preventDefault(); handleSaveEdit(); }} className="space-y-4">
               <div className="space-y-1">
-                <label className="block text-sm font-medium">Assigned Employee *</label>
+                <label className="block text-sm font-medium">Assigned Employee or Admin *</label>
                 <div className="flex items-center justify-between rounded-lg bg-slate-50 border px-3 py-2 text-xs">
                   <div>
                     <span className="font-semibold text-slate-900 block">{editEmployee?.name}</span>
@@ -904,13 +917,13 @@ export default function AssetManagement() {
                         autoFocus
                         value={employeeSearch}
                         onChange={(event) => setEmployeeSearch(event.target.value)}
-                        placeholder="Search employee name or email"
+                        placeholder="Search employee or admin name or email"
                       />
                       <div className="mt-2 max-h-56 overflow-y-auto">
                         {employeesFetching ? (
-                          <p className="px-3 py-5 text-center text-sm text-slate-500">Searching employees…</p>
+                          <p className="px-3 py-5 text-center text-sm text-slate-500">Searching employees and admins…</p>
                         ) : employees.length === 0 ? (
-                          <p className="px-3 py-5 text-center text-sm text-slate-500">No employees match this search.</p>
+                          <p className="px-3 py-5 text-center text-sm text-slate-500">No employees or admins match this search.</p>
                         ) : (
                           employees.map((employee) => (
                             <button
@@ -928,7 +941,20 @@ export default function AssetManagement() {
                                 setEditPickerOpen(false);
                               }}
                             >
-                              <span className="block truncate text-sm font-medium">{employee.full_name}</span>
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="block truncate text-sm font-medium">{employee.full_name}</span>
+                                <span
+                                  className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                                    employee.role === "admin"
+                                      ? "bg-purple-100 text-purple-700"
+                                      : employee.role === "user"
+                                      ? "bg-blue-100 text-blue-700"
+                                      : "bg-slate-100 text-slate-600"
+                                  }`}
+                                >
+                                  {employee.role === "admin" ? "Admin" : employee.role === "user" ? "Manager" : "Employee"}
+                                </span>
+                              </div>
                               <span className="block truncate text-xs text-slate-500">{employee.email}</span>
                             </button>
                           ))
@@ -1283,7 +1309,7 @@ function EmployeeAssetResults({
   );
 }
 
-function formatDocName(type?: string | null) {
+function formatDocName(type?: string | null, name?: string | null) {
   switch (String(type || "").toLowerCase()) {
     case "aadhaar":
       return "Aadhaar Card";
@@ -1293,8 +1319,10 @@ function formatDocName(type?: string | null) {
       return "Passport";
     case "driving_license":
       return "Driving License";
+    case "other":
+      return name ? String(name).trim() : "Other ID";
     default:
-      return type ? String(type).toUpperCase() : "ID Document";
+      return name ? String(name).trim() : (type ? String(type).toUpperCase() : "ID Document");
   }
 }
 
@@ -1350,7 +1378,7 @@ function VisitorAssetResults({
                         title={doc.id_document_number || "Document on file"}
                       >
                         <FileText className="h-3 w-3" />
-                        <span>{formatDocName(doc.id_document_type)}</span>
+                        <span>{formatDocName(doc.id_document_type, doc.id_document_name)}</span>
                         {doc.id_document_number && (
                           <span className="font-mono text-[10px]">({doc.id_document_number})</span>
                         )}
@@ -1379,7 +1407,7 @@ function VisitorAssetResults({
                       ) : item.id_document_type && item.id_document_type !== "none" ? (
                         <span className="inline-flex items-center gap-1 rounded bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 border border-blue-200">
                           <FileText className="h-3 w-3" />
-                          <span>{formatDocName(item.id_document_type)}: {item.id_document_number || "on file"}</span>
+                          <span>{formatDocName(item.id_document_type, item.id_document_name)}: {item.id_document_number || "on file"}</span>
                         </span>
                       ) : (
                         <span className="text-xs text-slate-400">—</span>

@@ -132,7 +132,7 @@ export default function VehicleManagement() {
           {isAdmin && (tab === "employees" || globalSearch) && (
             <Button onClick={openAddDialog} className="bg-maroon hover:bg-maroon-dark">
               <Plus className="mr-2 h-4 w-4" />
-              Add employee vehicle
+              Add employee / admin vehicle
             </Button>
           )}
         </div>
@@ -165,24 +165,50 @@ export default function VehicleManagement() {
 
     <Dialog open={dialogOpen} onOpenChange={handleVehicleDialogOpenChange}>
       <DialogContent className="sm:max-w-lg">
-        <DialogHeader><DialogTitle>Add employee vehicle</DialogTitle><DialogDescription>Employee fleet information stays separate from visitor visit records.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Add employee / admin vehicle</DialogTitle><DialogDescription>Fleet information for employees and administrators remains separate from visitor records.</DialogDescription></DialogHeader>
         <form onSubmit={(event) => { event.preventDefault(); void submitVehicle(); }} className="space-y-4">
-          <div className="space-y-1 text-sm font-medium">Employee *
+          <div className="space-y-1 text-sm font-medium">Employee or Admin *
             <Popover open={employeePickerOpen} onOpenChange={setEmployeePickerOpen}>
               <PopoverTrigger asChild><Button type="button" variant="outline" role="combobox" aria-expanded={employeePickerOpen} className="h-10 w-full justify-between font-normal">
-                {selectedEmployee ? <span className="truncate">{selectedEmployee.name} · {selectedEmployee.email}</span> : "Search and select an employee"}
+                {selectedEmployee ? <span className="truncate">{selectedEmployee.name} · {selectedEmployee.email}</span> : "Search and select an employee or admin"}
                 <Search className="ml-2 h-4 w-4 shrink-0 text-slate-400" />
               </Button></PopoverTrigger>
               <PopoverContent align="start" className="z-[80] w-[var(--radix-popover-trigger-width)] p-2">
-                <Input autoFocus value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="Search employee name or email" />
+                <Input autoFocus value={employeeSearch} onChange={(event) => setEmployeeSearch(event.target.value)} placeholder="Search employee or admin name or email" />
                 <div className="mt-2 max-h-56 overflow-y-auto">
-                  {employeesFetching ? <p className="px-3 py-5 text-center text-sm text-slate-500">Searching employees…</p> : employees.length === 0 ? <p className="px-3 py-5 text-center text-sm text-slate-500">No employees match this search.</p> : employees.map((employee) => <button key={employee.id} type="button" className={`block w-full rounded-md px-3 py-2 text-left hover:bg-slate-100 ${selectedEmployee?.id === employee.id ? "bg-slate-100" : ""}`} onClick={() => { setSelectedEmployee({ id: employee.id, name: employee.full_name, email: employee.email }); setEmployeePickerOpen(false); }}><span className="block truncate text-sm font-medium">{employee.full_name}</span><span className="block truncate text-xs text-slate-500">{employee.email}</span></button>)}
+                  {employeesFetching ? <p className="px-3 py-5 text-center text-sm text-slate-500">Searching employees and admins…</p> : employees.length === 0 ? <p className="px-3 py-5 text-center text-sm text-slate-500">No employees or admins match this search.</p> : employees.map((employee) => (
+                    <button
+                      key={employee.id}
+                      type="button"
+                      className={`block w-full rounded-md px-3 py-2 text-left hover:bg-slate-100 ${selectedEmployee?.id === employee.id ? "bg-slate-100" : ""}`}
+                      onClick={() => {
+                        setSelectedEmployee({ id: employee.id, name: employee.full_name, email: employee.email });
+                        setEmployeePickerOpen(false);
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="block truncate text-sm font-medium">{employee.full_name}</span>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                            employee.role === "admin"
+                              ? "bg-purple-100 text-purple-700"
+                              : employee.role === "user"
+                              ? "bg-blue-100 text-blue-700"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {employee.role === "admin" ? "Admin" : employee.role === "user" ? "Manager" : "Employee"}
+                        </span>
+                      </div>
+                      <span className="block truncate text-xs text-slate-500">{employee.email}</span>
+                    </button>
+                  ))}
                 </div>
-                {(employeesResponse?.data?.pagination?.totalPages || 1) > 1 && <div className="mt-2 flex items-center justify-between border-t pt-2 text-xs text-slate-500"><span>{employeesResponse?.data?.pagination.total} employees · page {employeesResponse?.data?.pagination.page}/{employeesResponse?.data?.pagination.totalPages}</span><div className="flex gap-1"><Button type="button" size="sm" variant="outline" disabled={employeeSearchPage <= 1} onClick={() => setEmployeeSearchPage((current) => current - 1)}>Prev</Button><Button type="button" size="sm" variant="outline" disabled={employeeSearchPage >= (employeesResponse?.data?.pagination.totalPages || 1)} onClick={() => setEmployeeSearchPage((current) => current + 1)}>Next</Button></div></div>}
+                {(employeesResponse?.data?.pagination?.totalPages || 1) > 1 && <div className="mt-2 flex items-center justify-between border-t pt-2 text-xs text-slate-500"><span>{employeesResponse?.data?.pagination.total} staff & admins · page {employeesResponse?.data?.pagination.page}/{employeesResponse?.data?.pagination.totalPages}</span><div className="flex gap-1"><Button type="button" size="sm" variant="outline" disabled={employeeSearchPage <= 1} onClick={() => setEmployeeSearchPage((current) => current - 1)}>Prev</Button><Button type="button" size="sm" variant="outline" disabled={employeeSearchPage >= (employeesResponse?.data?.pagination.totalPages || 1)} onClick={() => setEmployeeSearchPage((current) => current + 1)}>Next</Button></div></div>}
               </PopoverContent>
             </Popover>
           </div>
-          {selectedEmployee && <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs"><span className="text-slate-600">Adding for <strong className="text-slate-900">{selectedEmployee.name}</strong></span><button type="button" className="font-medium text-maroon hover:underline" onClick={() => setEmployeePickerOpen(true)}>Change employee</button></div>}
+          {selectedEmployee && <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs"><span className="text-slate-600">Adding for <strong className="text-slate-900">{selectedEmployee.name}</strong></span><button type="button" className="font-medium text-maroon hover:underline" onClick={() => setEmployeePickerOpen(true)}>Change person</button></div>}
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block space-y-1 text-sm font-medium">Type<select className="h-10 w-full rounded-md border bg-white px-3 font-normal" value={vehicle.vehicle_type} onChange={(event) => setVehicle((item) => ({ ...item, vehicle_type: event.target.value }))}>{["car", "motorcycle", "scooter", "van", "truck", "other"].map((type) => <option key={type} value={type}>{type[0].toUpperCase() + type.slice(1)}</option>)}</select></label>
             <label className="block space-y-1 text-sm font-medium">Vehicle registration number *<Input required maxLength={64} aria-invalid={Boolean(vehicleError)} className={`h-10 rounded-md border border-input bg-white px-3 font-normal uppercase ${vehicleError ? "border-red-500" : ""}`} value={vehicle.vehicle_number} onChange={(event) => { setVehicleError(""); setVehicle((item) => ({ ...item, vehicle_number: event.target.value.toUpperCase() })); }} />{vehicleError && <span role="alert" className="block text-xs font-normal text-red-600">{vehicleError}</span>}</label>

@@ -8,6 +8,8 @@ let uploadRoot;
 let previousUploadRoot;
 let loadVisitorPhotoAttachment;
 let sendCheckInApprovalNotification;
+let buildAppointmentDecisionCard;
+let sendAppointmentDecisionEmails;
 let database;
 
 before(async () => {
@@ -22,6 +24,10 @@ before(async () => {
     loadVisitorPhotoAttachment,
     sendCheckInApprovalNotification,
   } = await import("../services/visitorService.js"));
+  ({
+    buildAppointmentDecisionCard,
+    sendAppointmentDecisionEmails,
+  } = await import("../services/appointmentDecisionEmail.service.js"));
   database = (await import("../db/database.js")).default;
 });
 
@@ -52,6 +58,7 @@ test("loadVisitorPhotoAttachment successfully loads JPEG and returns CID attachm
   assert.equal(attachment.filename, testFileName);
   assert.equal(attachment.cid, "visitor-photo");
   assert.equal(attachment.contentType, "image/jpeg");
+  assert.equal(attachment.contentDisposition, "inline");
   assert.deepEqual(attachment.content, dummyJpgBytes);
 });
 
@@ -181,4 +188,51 @@ test("sendCheckInApprovalNotification omits image and attachment when visitor ha
   } finally {
     database.begin = originalBegin;
   }
+});
+
+test("loadVisitorPhotoAttachment supports base64 data URI", async () => {
+  const dummyBase64 = "data:image/jpeg;base64," + Buffer.from([0xff, 0xd8, 0xff, 0xe0]).toString("base64");
+  const attachment = await loadVisitorPhotoAttachment(dummyBase64);
+  assert.ok(attachment);
+  assert.equal(attachment.contentType, "image/jpeg");
+  assert.equal(attachment.contentDisposition, "inline");
+  assert.equal(attachment.cid, "visitor-photo");
+});
+
+test("buildAppointmentDecisionCard renders visitor photo and pass QR code when provided", () => {
+  const htmlWithBoth = buildAppointmentDecisionCard({
+    title: "Your visit is approved",
+    subtitle: "Confirmed",
+    status: "APPROVED",
+    accent: "green",
+    visitor: { full_name: "Jane Jo", company: "Acme", email: "jane@example.com" },
+    hostName: "Host User",
+    organizationName: "Visit MI",
+    appointment: { pass_id: "VIS-ABCDEF123456", date_time: new Date().toISOString() },
+    forHost: false,
+    approved: true,
+    qrCid: "visitmi-visitor-pass-qr",
+    photoCid: "visitor-photo",
+  });
+
+  assert.ok(htmlWithBoth.includes('src="cid:visitor-photo"'), "Visitor photo must be rendered");
+  assert.ok(htmlWithBoth.includes('src="cid:visitmi-visitor-pass-qr"'), "Visitor pass QR code must be rendered");
+  assert.ok(htmlWithBoth.includes("VIS-ABCDEF123456"), "Pass ID must be present in pass card");
+
+  const htmlWithoutPhoto = buildAppointmentDecisionCard({
+    title: "Your visit is approved",
+    subtitle: "Confirmed",
+    status: "APPROVED",
+    accent: "green",
+    visitor: { full_name: "Jane Jo", company: "Acme", email: "jane@example.com" },
+    hostName: "Host User",
+    organizationName: "Visit MI",
+    appointment: { pass_id: "VIS-ABCDEF123456", date_time: new Date().toISOString() },
+    forHost: false,
+    approved: true,
+    qrCid: "visitmi-visitor-pass-qr",
+  });
+
+  assert.equal(htmlWithoutPhoto.includes('src="cid:visitor-photo"'), false);
+  assert.ok(htmlWithoutPhoto.includes('src="cid:visitmi-visitor-pass-qr"'));
 });

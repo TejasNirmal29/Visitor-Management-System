@@ -426,14 +426,20 @@ export default function CheckInForm({
                       const checked = e.target.checked;
                       if (checked) {
                         const preferred = (savedProfile?.id_document_type && savedProfile.id_document_type !== "none")
-                          ? (savedProfile.id_document_type as "passport" | "aadhaar" | "pan" | "driving_license")
+                          ? (savedProfile.id_document_type as "passport" | "aadhaar" | "pan" | "driving_license" | "other")
                           : "aadhaar";
                         setValue("id_document_type", preferred, { shouldValidate: true });
-                        if (savedProfile?.id_document_type === preferred && savedProfile.id_document_number) {
-                          setValue("id_document_number", savedProfile.id_document_number, { shouldValidate: true });
+                        if (savedProfile?.id_document_type === preferred) {
+                          if (savedProfile.id_document_name) {
+                            setValue("id_document_name", savedProfile.id_document_name, { shouldValidate: true });
+                          }
+                          if (savedProfile.id_document_number) {
+                            setValue("id_document_number", savedProfile.id_document_number, { shouldValidate: true });
+                          }
                         }
                       } else {
                         setValue("id_document_type", "none", { shouldValidate: true });
+                        setValue("id_document_name", "");
                         setValue("id_document_number", "");
                         onRemoveDocFile?.();
                       }
@@ -455,7 +461,7 @@ export default function CheckInForm({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-gray-500">Aadhaar, PAN, DL, or Passport</p>
+                      <p className="text-xs text-gray-500">Aadhaar, PAN, DL, Passport, or other ID proof</p>
                     </div>
                   </div>
                 </div>
@@ -463,7 +469,7 @@ export default function CheckInForm({
 
               {hasIdDoc && (
                 <div className="border-t bg-emerald-50/40 p-4 space-y-3">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className={`grid grid-cols-1 gap-3 ${idDocType === "other" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-gray-700">
                       Select Document Type {checkinConfig?.require_id_document && <span className="text-rose-500">*</span>}
@@ -471,17 +477,22 @@ export default function CheckInForm({
                     <select
                       {...register("id_document_type")}
                       onChange={(e) => {
-                        const val = e.target.value as "none" | "passport" | "aadhaar" | "pan" | "driving_license";
+                        const val = e.target.value as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other";
                         setValue("id_document_type", val, { shouldValidate: true });
                         if (val === "none") {
+                          setValue("id_document_name", "");
                           setValue("id_document_number", "");
                           onRemoveDocFile?.();
                         } else if (savedProfile?.id_document_type && val === savedProfile.id_document_type) {
+                          if (savedProfile.id_document_name) {
+                            setValue("id_document_name", savedProfile.id_document_name, { shouldValidate: true });
+                          }
                           if (savedProfile.id_document_number) {
                             setValue("id_document_number", savedProfile.id_document_number, { shouldValidate: true });
                           }
                           onRemoveDocFile?.();
                         } else {
+                          setValue("id_document_name", "");
                           setValue("id_document_number", "");
                           onRemoveDocFile?.();
                         }
@@ -495,8 +506,23 @@ export default function CheckInForm({
                       <option value="pan">PAN Card</option>
                       <option value="driving_license">Driving License</option>
                       <option value="passport">Passport</option>
+                      <option value="other">Other</option>
                     </select>
                   </div>
+
+                  {idDocType === "other" && (
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-gray-700">
+                        Which Document <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        {...register("id_document_name")}
+                        type="text"
+                        placeholder="e.g. Voter ID, Student ID"
+                        className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                    </div>
+                  )}
 
                   {idDocType && idDocType !== "none" ? (
                     <div>
@@ -522,7 +548,9 @@ export default function CheckInForm({
                             ? "e.g. ABCDE1234F"
                             : idDocType === "driving_license"
                             ? "DL number"
-                            : "Passport number"
+                            : idDocType === "passport"
+                            ? "Passport number"
+                            : "Enter document number"
                         }
                         className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                       />

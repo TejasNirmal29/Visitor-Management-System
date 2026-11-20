@@ -145,6 +145,7 @@ export interface ExistingVisitorProfile {
   is_vehicle: boolean;
   vehicle_no: string | null;
   id_document_type?: string | null;
+  id_document_name?: string | null;
   id_document_number?: string | null;
   id_document_url?: string | null;
 }

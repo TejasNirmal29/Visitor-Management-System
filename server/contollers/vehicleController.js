@@ -30,7 +30,7 @@ export const getEmployeeVehiclesForUser = asyncHandler(async (req, res) => {
     WHERE u.id = ${userId}
       AND v.organization_id = ${req.user.organization_id}
       AND v.is_active = true
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
       ))
@@ -49,7 +49,7 @@ export const getEmployeeVehicles = asyncHandler(async (req, res) => {
     LEFT JOIN "Employee" e ON e.id = v.employee_id AND e.organization_id = v.organization_id
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = v.organization_id
     WHERE v.organization_id = ${req.user.organization_id} AND v.is_active = true
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
       ))
@@ -70,7 +70,7 @@ export const getEmployeeVehicles = asyncHandler(async (req, res) => {
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = v.organization_id
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = v.organization_id
     WHERE v.organization_id = ${req.user.organization_id} AND v.is_active = true
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
       ))
@@ -127,22 +127,37 @@ export const addEmployeeVehicle = asyncHandler(async (req, res) => {
   }
   const { vehicle_number: vehicleNumber, vehicle_type: vehicleType, ...details } = normalizeEmployeeVehicle(req.body);
   const vehicle = await sql.begin(async (tx) => {
-    const [employee] = await tx`
-      SELECT e.id, e.organization_id, u.first_name, u.last_name, u.email
-      FROM "Employee" e JOIN "Users" u ON u.id = e.user_id
-      WHERE e.user_id = ${userId}
+    const [userRow] = await tx`
+      SELECT u.id, u.organization_id, u.first_name, u.last_name, u.email, u.role
+      FROM "Users" u
+      WHERE u.id = ${userId}
         AND u.organization_id = ${req.user.organization_id}
-        AND (e.organization_id = ${req.user.organization_id} OR e.organization_id IS NULL)
-      FOR UPDATE OF e
+        AND u.role IN ('employee', 'admin', 'user')
+        AND u.is_active = true
+      FOR UPDATE
     `;
-    if (!employee) throw new ApiError(404, "Employee not found in this organization");
+    if (!userRow) throw new ApiError(404, "Employee or admin not found in this organization");
 
-    // Older employee creation/import paths did not fill this tenant column.
-    // Repair only a NULL value after confirming ownership from Users.
-    if (!employee.organization_id) {
+    let [employee] = await tx`
+      SELECT e.id, e.organization_id
+      FROM "Employee" e
+      WHERE e.user_id = ${userId}
+        AND (e.organization_id = ${req.user.organization_id} OR e.organization_id IS NULL)
+      FOR UPDATE
+    `;
+
+    let employeeId = employee?.id;
+    if (!employeeId) {
+      const [newEmp] = await tx`
+        INSERT INTO "Employee" (user_id, organization_id, position)
+        VALUES (${userId}, ${req.user.organization_id}, ${userRow.role === "admin" ? "Administrator" : null})
+        RETURNING id, organization_id
+      `;
+      employeeId = newEmp.id;
+    } else if (!employee.organization_id) {
       await tx`
         UPDATE "Employee" SET organization_id = ${req.user.organization_id}
-        WHERE id = ${employee.id} AND organization_id IS NULL
+        WHERE id = ${employeeId} AND organization_id IS NULL
       `;
     }
 
@@ -151,7 +166,7 @@ export const addEmployeeVehicle = asyncHandler(async (req, res) => {
         INSERT INTO "EmployeeVehicles"
           (employee_id, employee_name, employee_email, organization_id, vehicle_type, vehicle_number, make, model, color, notes, created_by)
         VALUES
-          (${employee.id}, ${`${employee.first_name} ${employee.last_name}`.trim()}, ${employee.email}, ${req.user.organization_id}, ${vehicleType}, ${vehicleNumber},
+          (${employeeId}, ${`${userRow.first_name} ${userRow.last_name}`.trim()}, ${userRow.email}, ${req.user.organization_id}, ${vehicleType}, ${vehicleNumber},
            ${details.make || null}, ${details.model || null},
            ${details.color || null}, ${details.notes || null}, ${req.user.id})
         RETURNING id, vehicle_type, vehicle_number, make, model, color, notes, created_at
@@ -200,7 +215,7 @@ export const exportEmployeeVehicles = asyncHandler(async (req, res) => {
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = v.organization_id
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = v.organization_id
     WHERE v.organization_id = ${req.user.organization_id} AND v.is_active = true
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR EXISTS (
+      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
         WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
       ))

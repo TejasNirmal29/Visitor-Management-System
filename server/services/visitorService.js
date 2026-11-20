@@ -21,10 +21,25 @@ const PHOTO_MIME_TYPES = Object.freeze({
   ".webp": "image/webp",
 });
 
-export const loadVisitorPhotoAttachment = async (photoRef) => {
+export const loadVisitorPhotoAttachment = async (photoRef, cid = "visitor-photo") => {
   if (!photoRef || typeof photoRef !== "string") return null;
   const trimmed = photoRef.trim();
-  const filename = path.basename(trimmed);
+
+  if (trimmed.startsWith("data:image/")) {
+    const match = trimmed.match(/^data:(image\/(jpeg|png|webp));base64,(.+)$/i);
+    if (match) {
+      return {
+        filename: `visitor-photo.${match[2].toLowerCase() === "jpeg" ? "jpg" : match[2].toLowerCase()}`,
+        content: Buffer.from(match[3], "base64"),
+        contentType: match[1],
+        contentDisposition: "inline",
+        cid,
+      };
+    }
+  }
+
+  const cleanRef = trimmed.split("?")[0].split("#")[0];
+  const filename = path.basename(cleanRef);
   if (!/^[a-zA-Z0-9_.-]+\.(jpg|jpeg|png|webp)$/i.test(filename)) {
     return null;
   }
@@ -38,8 +53,8 @@ export const loadVisitorPhotoAttachment = async (photoRef) => {
   ];
 
   const candidates = [];
-  if (path.isAbsolute(trimmed)) {
-    candidates.push(trimmed);
+  if (path.isAbsolute(cleanRef)) {
+    candidates.push(cleanRef);
   }
   for (const dir of searchDirs) {
     const fullPath = path.resolve(dir, filename);
@@ -56,7 +71,8 @@ export const loadVisitorPhotoAttachment = async (photoRef) => {
           filename,
           content,
           contentType,
-          cid: "visitor-photo",
+          contentDisposition: "inline",
+          cid,
         };
       }
     } catch {
@@ -138,7 +154,7 @@ export const sendCheckInApprovalNotification = async ({
     const photoAttachment = await loadVisitorPhotoAttachment(photoRef);
     const visitorFullName = `${input.first_name || ""} ${input.last_name || ""}`.trim() || "Visitor";
     const photoHtml = photoAttachment
-      ? `<div style="margin:0 0 20px;text-align:center;"><img src="cid:visitor-photo" alt="${escapeHtml(visitorFullName)}" width="120" height="120" style="display:inline-block;width:120px;height:120px;border-radius:12px;object-fit:cover;border:2px solid #eadde1;box-shadow:0 4px 12px rgba(0,0,0,0.08);" /></div>`
+      ? `<div style="margin:0 0 20px;text-align:center;"><img src="cid:${escapeHtml(photoAttachment.cid)}" alt="${escapeHtml(visitorFullName)}" width="120" height="120" style="display:inline-block;width:120px;height:120px;border-radius:12px;object-fit:cover;border:2px solid #eadde1;box-shadow:0 4px 12px rgba(0,0,0,0.08);" /></div>`
       : "";
 
     const approvalRows = [
@@ -225,7 +241,7 @@ export const sendPreScheduleApprovalNotification = async ({ appointment, visitor
     const photoRef = resolvedVisitor?.photo || appointment?.visitor_img;
     const photoAttachment = await loadVisitorPhotoAttachment(photoRef);
     const photoHtml = photoAttachment
-      ? `<div style="margin:0 0 20px;text-align:center;"><img src="cid:visitor-photo" alt="${escapeHtml(visitorName)}" width="120" height="120" style="display:inline-block;width:120px;height:120px;border-radius:12px;object-fit:cover;border:2px solid #eadde1;box-shadow:0 4px 12px rgba(0,0,0,0.08);" /></div>`
+      ? `<div style="margin:0 0 20px;text-align:center;"><img src="cid:${escapeHtml(photoAttachment.cid)}" alt="${escapeHtml(visitorName)}" width="120" height="120" style="display:inline-block;width:120px;height:120px;border-radius:12px;object-fit:cover;border:2px solid #eadde1;box-shadow:0 4px 12px rgba(0,0,0,0.08);" /></div>`
       : "";
     const details = [
       ["Visitor", visitorName], ["Company", resolvedVisitor.company], ["Email", resolvedVisitor.email],
@@ -283,13 +299,14 @@ const updateStorageUsedSize = async (file_size, organizationId, db = sql) => {
   if (!organization) throw new ApiError(400, "Storage limit exceeded");
 }
 
-const formatDocTypeName = (type) => {
+const formatDocTypeName = (type, customName) => {
   switch (String(type || "").toLowerCase()) {
     case "aadhaar": return "Aadhaar Card";
     case "pan": return "PAN Card";
     case "passport": return "Passport";
     case "driving_license": return "Driving License";
-    default: return "Government ID";
+    case "other": return customName ? String(customName).trim() : "Other ID";
+    default: return customName ? String(customName).trim() : "Government ID";
   }
 };
 
@@ -321,6 +338,7 @@ const checkInService = async (
     gate_id = null,
     purpose = null,
     id_document_type = null,
+    id_document_name = null,
     id_document_number = null,
     id_document_url = null,
     loggedin_user,
@@ -351,19 +369,24 @@ const checkInService = async (
     photo_url = `/uploads/visitor_photos/${path.basename(file.path)}`;
   }
 
-  const validDocTypes = ["passport", "aadhaar", "pan", "driving_license"];
+  const validDocTypes = ["passport", "aadhaar", "pan", "driving_license", "other"];
   const normalizedDocType = id_document_type ? String(id_document_type).trim().toLowerCase() : null;
+  const normalizedDocName = id_document_name ? String(id_document_name).trim().slice(0, 100) : null;
   const normalizedDocNumber = id_document_number ? String(id_document_number).trim() : null;
 
   if (normalizedDocType && !validDocTypes.includes(normalizedDocType)) {
-    throw new ApiError(400, "Invalid ID document type selected. Choose Passport, Aadhaar, PAN, or Driving License.");
+    throw new ApiError(400, "Invalid ID document type selected. Choose Passport, Aadhaar, PAN, Driving License, or Other.");
   }
 
   const checkinConfig = org_plan.checkin_form_config || {};
   if (checkinConfig.require_id_document) {
-    if (!normalizedDocType || !normalizedDocNumber) {
-      throw new ApiError(400, "Government ID document type and number are required by organization policy");
+    if (!normalizedDocType || !normalizedDocNumber || (normalizedDocType === "other" && !normalizedDocName)) {
+      throw new ApiError(400, "Government ID document type, name, and number are required by organization policy");
     }
+  }
+
+  if (normalizedDocType === "other" && !normalizedDocName) {
+    throw new ApiError(400, "Enter the document name for the other ID proof");
   }
 
   if (normalizedDocType && !normalizedDocNumber) {
@@ -509,7 +532,7 @@ const checkInService = async (
 
     if (visitorexist?.id_document_type && normalizedDocType && visitorexist.id_document_type === normalizedDocType) {
       if (visitorexist.id_document_number && normalizedDocNumber && visitorexist.id_document_number !== normalizedDocNumber) {
-        throw new ApiError(400, `A different ${formatDocTypeName(normalizedDocType)} number is already registered for this visitor profile. If carrying an alternate ID today, select a different document type.`);
+        throw new ApiError(400, `A different ${formatDocTypeName(normalizedDocType, visitorexist.id_document_name)} number is already registered for this visitor profile. If carrying an alternate ID today, select a different document type.`);
       }
     }
 
@@ -544,12 +567,12 @@ const checkInService = async (
         first_name, last_name, email, phone, organization_id,
         "is_laptop", "laptop_make", "laptop_model", "laptop_serial_no",
         "is_vehicle", "vehicle_no", "position", "company", "photo",
-        "id_document_type", "id_document_number", "id_document_url"
+        "id_document_type", "id_document_name", "id_document_number", "id_document_url"
       ) VALUES (
         ${first_name}, ${last_name}, ${normalizedEmail}, ${normalizedVisitorPhone}, ${org_plan.organization_id},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
         ${is_vehicle}, ${vehicle_no}, ${position}, ${company}, ${photo_url},
-        ${normalizedDocType}, ${normalizedDocNumber}, ${effectiveDocUrl || null}
+        ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null}
       )
       RETURNING *
       `;
@@ -562,6 +585,7 @@ const checkInService = async (
         SET first_name = ${first_name}, last_name = ${last_name}, phone = ${normalizedVisitorPhone},
             "position" = ${position}, "company" = ${company},
             id_document_type = COALESCE(${normalizedDocType}, id_document_type),
+            id_document_name = COALESCE(${normalizedDocName}, id_document_name),
             id_document_number = COALESCE(${normalizedDocNumber}, id_document_number),
             id_document_url = COALESCE(${effectiveDocUrl || null}, id_document_url)
         WHERE id = ${visitor.id}
@@ -604,7 +628,7 @@ const checkInService = async (
         "visitor_img", "purpose", "schedule_by", "organization_id",
         "other_person_name", "other_department", "other_person_phone", "other_person_email",
         "branch_id", "gate_id",
-        "id_document_type", "id_document_number", "id_document_url"
+        "id_document_type", "id_document_name", "id_document_number", "id_document_url"
       ) VALUES (
         ${employee.employee_id}, ${visitor.id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
@@ -613,7 +637,7 @@ const checkInService = async (
         ${isOtherPerson ? normalizedOtherPersonName : isUserOnlyHost ? `${employee.first_name} ${employee.last_name}`.trim() : null}, ${null},
         ${isOtherPerson ? normalizedOtherPersonPhone : isUserOnlyHost ? String(employee.phone ?? "") : null}, ${isOtherPerson ? (other_person_email?.trim() || null) : isUserOnlyHost ? employee.email : null},
         ${branch.id}, ${gate_id || null},
-        ${normalizedDocType}, ${normalizedDocNumber}, ${effectiveDocUrl || null}
+        ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null}
       )
       RETURNING *
     `;
@@ -802,6 +826,7 @@ const visitorInfoService = async (appointment_id, login_user) => {
 
 export {
   checkInService,
+  formatDocTypeName,
   getOrganizationDepartmentsService,
   getEmployeesService,
   getPublicBranchHostsService,
