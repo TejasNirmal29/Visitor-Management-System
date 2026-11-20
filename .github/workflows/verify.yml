@@ -151,6 +151,8 @@ jobs:
             043-employee-assets-v1
             044-employee-asset-lifecycle-v1
             045-mfa-and-session-audit-actions-v1
+            046-id-document-other-name-v1
+            047-canonical-seven-plans-and-uniqueness-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"
@@ -165,6 +167,8 @@ jobs:
           test "$ledger_entries" = "$expected_migration_count"
           mfa_columns="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='Users' AND column_name = ANY(ARRAY['session_version','totp_pending_secret_enc','totp_pending_expires_at'])")"
           test "$mfa_columns" = 3
+          id_document_name_columns="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('Appointments','Visitors') AND column_name='id_document_name'")"
+          test "$id_document_name_columns" = 2
           challenge_columns="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='TotpLoginChallenges' AND column_name = ANY(ARRAY['challenge_hash','user_id','purpose','session_version','expires_at','consumed_at'])")"
           test "$challenge_columns" = 6
           idempotency_table="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT to_regclass('public.\"VisitorCheckInIdempotency\"') IS NOT NULL")"
