@@ -52,6 +52,8 @@ function OtpPanel({
   verified,
   sent,
   emailProvided,
+  targetEmail,
+  mode,
 }: {
   otp: string[];
   setOtp: React.Dispatch<React.SetStateAction<string[]>>;
@@ -62,6 +64,8 @@ function OtpPanel({
   verified: boolean;
   sent: boolean;
   emailProvided?: boolean;
+  targetEmail?: string;
+  mode?: Mode;
 }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -82,7 +86,21 @@ function OtpPanel({
           Visitor email verification
         </h3>
         <p className="text-sm text-muted-foreground">
-          Send a one-time code to the visitor’s {emailProvided ? "current email address" : "saved email"}. The code is required to finish check-in.
+          {targetEmail ? (
+            <>
+              Send a one-time code to the updated email (
+              <span className="font-medium text-foreground">{targetEmail}</span>
+              ). Because the email was edited, the verification code will be sent to this new address instead of the already existing saved email. The code is required to finish check-in.
+            </>
+          ) : mode === "returning" ? (
+            <>
+              Send a one-time code to the visitor’s saved email. If not edited, the verification code goes to the already existing saved email; if edited (using the <strong>Edit</strong> button above), the code goes to that updated email. The code is required to finish check-in.
+            </>
+          ) : (
+            <>
+              Send a one-time code to the visitor’s {emailProvided ? "current email address" : "saved email"}. The code is required to finish check-in.
+            </>
+          )}
         </p>
       </div>
       {!verified && !sent && (
@@ -99,7 +117,15 @@ function OtpPanel({
       )}
       {!verified && sent && (
         <p role="status" className="text-sm text-muted-foreground">
-          A code was sent to the {emailProvided ? "current email address" : "saved email address"}. The address is not shown here.
+          {targetEmail ? (
+            <>
+              A code was sent to the updated email address (
+              <span className="font-medium text-foreground">{targetEmail}</span>
+              ).
+            </>
+          ) : (
+            "A code was sent to the saved email address. The address is not shown here."
+          )}
         </p>
       )}
       {!verified && sent && (
@@ -555,8 +581,8 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
       setOtp(["", "", "", "", "", ""]);
       setVerified(false);
       notify.success(currentVisitorEmail.trim()
-        ? "Verification code sent to the visitor’s new email. It will replace the saved email after check-in."
-        : "Verification code sent to the visitor’s saved email.");
+        ? `Verification code sent to ${currentVisitorEmail.trim()}. It will replace the saved email after check-in.`
+        : "Verification code sent to the visitor’s already existing saved email.");
     } catch (error) {
       notify.error(
         errorMessage(error, "Could not send the verification code."),
@@ -933,7 +959,7 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                     </>
                   ) : (
                     <span className="text-xs text-muted-foreground">
-                      Email: Using saved email
+                      Email: Using already existing saved email
                     </span>
                   )}
                 </div>
@@ -1031,6 +1057,8 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
               verified={verified}
               sent={otpSent}
               emailProvided={Boolean(currentVisitorEmail.trim())}
+              targetEmail={currentVisitorEmail.trim()}
+              mode={mode}
             />
           )}
           {appointmentEligible && identityConfirmed && (
@@ -1201,7 +1229,7 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                 autoFocus
               />
               <p className="text-xs text-muted-foreground">
-                If entered, the verification code goes to this address. It replaces the saved email after check-in succeeds.
+                If not edited (left blank), the verification code goes to the already existing saved email. If edited, the code goes to this new email and replaces the saved email after check-in succeeds.
               </p>
             </div>
             <DialogFooter className="flex gap-2 sm:justify-end">
