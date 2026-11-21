@@ -209,7 +209,24 @@ const run = async () => {
     await client.query(saasSubscriptionCheckoutMigrationSql);
     await client.query(razorpaySubscriptionLifecycleMigrationSql);
     await client.query(subscriptionRenewalCheckoutMigrationSql);
-    await client.query(flatMonthlyPlanTiersMigrationSql);
+    // Migration 027 normalizes the original monthly catalog by setting every
+    // standard tier row to the monthly interval. Migration 047 later adds
+    // annual rows and a unique active public (type, interval) index. Replaying
+    // 027 after that point would try to turn each annual row into a second
+    // monthly row and violate plans_public_type_interval_unique. The migration
+    // ledger is authoritative: execute this one-time data migration only once.
+    const flatMonthlyPlanTiersApplied = await client.query(
+      `SELECT EXISTS (
+         SELECT 1 FROM public."SchemaMigrations"
+         WHERE id = $1
+       ) AS applied`,
+      ["027-flat-monthly-plan-tiers-v1"],
+    );
+    if (flatMonthlyPlanTiersApplied.rows[0]?.applied) {
+      console.log("Skipping already-applied migration 027-flat-monthly-plan-tiers-v1.");
+    } else {
+      await client.query(flatMonthlyPlanTiersMigrationSql);
+    }
     await client.query(enterpriseQuoteRequestsMigrationSql);
     await client.query(organizationSubscriptionStartMigrationSql);
     await client.query(upgradeProrationReferencesMigrationSql);

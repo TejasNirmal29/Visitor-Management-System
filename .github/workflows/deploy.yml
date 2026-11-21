@@ -642,7 +642,19 @@ jobs:
             cat server/db/migrations/024_saas_subscription_checkout.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/025_razorpay_subscription_lifecycle.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/026_subscription_renewal_checkout.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
-            cat server/db/migrations/027_flat_monthly_plan_tiers.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+            MIGRATION_027_ALREADY_APPLIED="$(docker compose -f compose.yaml --env-file .env.production exec -T database psql -XAt -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}" -c "SELECT EXISTS (SELECT 1 FROM public.\"SchemaMigrations\" WHERE id = '027-flat-monthly-plan-tiers-v1')")"
+            case "${MIGRATION_027_ALREADY_APPLIED}" in
+              t)
+                echo "Skipping already-applied migration 027-flat-monthly-plan-tiers-v1."
+                ;;
+              f)
+                cat server/db/migrations/027_flat_monthly_plan_tiers.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+                ;;
+              *)
+                echo "Unexpected migration 027 ledger result: ${MIGRATION_027_ALREADY_APPLIED}" >&2
+                exit 1
+                ;;
+            esac
             cat server/db/migrations/028_enterprise_quote_requests.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/029_organization_subscription_start.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/030_upgrade_proration_references.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
