@@ -319,6 +319,14 @@ const preScheduleService = async (
   }
   const locationDescription = `Branch: ${branch.name}\nGate: ${appointmentGateName || "No gate assigned"}`;
 
+  const isSelfSchedule = Boolean(
+    login_user && (
+      (employee_email && login_user.email?.trim().toLowerCase() === employee_email.trim().toLowerCase()) ||
+      (other_host?.email && login_user.email?.trim().toLowerCase() === other_host.email.trim().toLowerCase())
+    )
+  );
+  const isApproved = Boolean(is_preapproved || isSelfSchedule);
+
   const { amp, vs } = await sql.begin(async (tx) => {
     const amp = [];
     const vs = [];
@@ -343,7 +351,13 @@ const preScheduleService = async (
           SELECT p.no_of_visitors,
                  (SELECT COUNT(*)::int FROM "Visitors" v
                   WHERE v.organization_id = o.id
-                    AND v.created_at >= date_trunc('month', CURRENT_DATE)) AS used
+                    AND v.created_at >= COALESCE(
+                      (SELECT GREATEST(date_trunc('month', CURRENT_DATE), os.current_start)
+                       FROM "OrganizationSubscriptions" os
+                       WHERE os.organization_id = o.id AND os.status = 'active'
+                       ORDER BY os.created_at DESC LIMIT 1),
+                      date_trunc('month', CURRENT_DATE)
+                    )) AS used
           FROM "Organizations" o
           JOIN "Plans" p ON p.id = o.plan_id
           WHERE o.id = ${plan.organization_id}
@@ -375,7 +389,23 @@ const preScheduleService = async (
         `;
       }
 
-      const isApproved = Boolean(login_user || is_preapproved);
+      const [existingAppointment] = await tx`
+        SELECT id, pass_id FROM "Appointments"
+        WHERE organization_id = ${plan.organization_id}
+          AND visitor_id = ${visitor.id}
+          AND date_time = ${date_time}::timestamptz
+          AND is_preschedule IS TRUE
+          AND COALESCE(is_rejected, false) IS FALSE
+          AND check_out IS NULL
+        LIMIT 1
+      `;
+      if (existingAppointment) {
+        throw new ApiError(
+          409,
+          `An appointment for ${visitorInput.first_name} ${visitorInput.last_name} at this scheduled date and time already exists.`
+        );
+      }
+
       const generatedPassId = isApproved ? `VIS-${crypto.randomUUID().replace(/-/g, "").slice(0, 16).toUpperCase()}` : null;
       const [appointment] = await tx`
         INSERT INTO "Appointments"
@@ -443,7 +473,7 @@ const preScheduleService = async (
   // portal user, then an active org admin; fall back to email + .ics invite.
   const invitationRecipients = [...new Set([...(hostEmail ? [hostEmail] : []), ...visitors.map((visitor) => visitor.email)])];
   let invitation_delivery;
-  if (!login_user) {
+  if (!isApproved) {
     invitation_delivery = { channel: "approval", total: 0, sent: 0, failed: 0 };
   } else {
     const calendarResult = await scheduleEventWithFallback({
@@ -511,6 +541,7 @@ const preScheduleService = async (
     vs,
     invitation_delivery,
     host_invitation: other_host && !hostEmail ? "missing_email" : "included",
+    approval_required: !isApproved,
   };
 };
 

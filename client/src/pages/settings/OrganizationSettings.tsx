@@ -189,7 +189,7 @@ export default function OrganizationSettings() {
                 name="phone"
                 label="Organization phone"
                 control={control}
-                placeholder="10-digit phone"
+                placeholder="Phone number"
               />
               <CustomInputField
                 name="gstin"
@@ -235,36 +235,6 @@ export default function OrganizationSettings() {
               </Button>
             </div>
           </form>
-        </CardContent>
-      </Card>
-
-      <Card className="border-0 shadow-sm max-w-3xl">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Building2 size={18} className="text-maroon" />
-            Departments
-          </CardTitle>
-          <CardDescription>
-            Manage organizational departments for employee accounts and visitor check-ins.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <p className="text-sm text-muted-foreground">
-            Add or delete departments used across all branches.
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            className="text-maroon border-maroon hover:bg-maroon hover:text-white shrink-0"
-            onClick={() => {
-              const url = new URL(window.location.href);
-              url.searchParams.set("section", "departments");
-              window.history.pushState({}, "", url.toString());
-              window.dispatchEvent(new PopStateEvent("popstate"));
-            }}
-          >
-            Manage Departments
-          </Button>
         </CardContent>
       </Card>
     </div>

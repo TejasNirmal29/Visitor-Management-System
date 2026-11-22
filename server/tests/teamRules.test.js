@@ -13,10 +13,13 @@ test("staff names accept human names and reject digits or punctuation-only value
   }
 });
 
-test("Indian staff phone numbers normalize consistently and reject invalid values", () => {
+test("staff phone numbers normalize both Indian and international formats and reject invalid values", () => {
   assert.equal(normalizeIndianPhone("+91 98765-43210"), "9876543210");
   assert.equal(normalizeIndianPhone("9876543210"), "9876543210");
-  for (const invalid of ["1234567890", "98765", "98765abc10"]) {
+  assert.equal(normalizeIndianPhone("+1 (202) 555-0123"), "12025550123");
+  assert.equal(normalizeIndianPhone("+44 7911 123456"), "447911123456");
+  assert.equal(normalizeIndianPhone("+971 50 123 4567"), "971501234567");
+  for (const invalid of ["98765", "123456", "98765abc10", "1234567890123456", ""]) {
     assert.throws(() => normalizeIndianPhone(invalid), { statusCode: 400 });
   }
 });

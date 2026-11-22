@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Laptop,
   Search,
@@ -49,12 +50,31 @@ function isVisitorAsset(asset: EmployeeAsset | VisitorAsset): asset is VisitorAs
 export default function AssetManagement() {
   const user = useSelector(selectUser);
   const isAdmin = user?.role === "admin";
-  const [tab, setTab] = useState("employees");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const initialTab = tabParam === "visitors" ? "visitors" : "employees";
+  const [tab, setTab] = useState(initialTab);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [page, setPage] = useState(1);
   const [employeeAssetPage, setEmployeeAssetPage] = useState(1);
   const [visitorAssetPage, setVisitorAssetPage] = useState(1);
+
+  useEffect(() => {
+    if (tabParam === "employees" || tabParam === "visitors") {
+      setTab(tabParam);
+    }
+  }, [tabParam]);
+
+  const handleTabChange = (value: string) => {
+    setTab(value);
+    setPage(1);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("tab", value);
+      return next;
+    }, { replace: true });
+  };
   const [dialogOpen, setDialogOpen] = useState(false);
   const [viewAsset, setViewAsset] = useState<EmployeeAsset | VisitorAsset | null>(null);
   const [employeePickerOpen, setEmployeePickerOpen] = useState(false);
@@ -374,10 +394,7 @@ export default function AssetManagement() {
           ) : (
             <Tabs
               value={tab}
-              onValueChange={(value) => {
-                setTab(value);
-                setPage(1);
-              }}
+              onValueChange={handleTabChange}
             >
               <TabsList className="w-full justify-start sm:w-auto">
                 <TabsTrigger

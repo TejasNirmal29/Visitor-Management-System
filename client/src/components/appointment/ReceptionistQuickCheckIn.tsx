@@ -19,8 +19,10 @@ import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi
 import { notify } from "@/lib/utils/toasts";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { useSelector } from "react-redux";
-import { Car, Laptop, Pencil, Search, UserRoundCheck } from "lucide-react";
+import { Check, Car, Laptop, Pencil, Search, UserRoundCheck, FileText, Trash2, Upload } from "lucide-react";
 import { resolveImageUrl } from "@/lib/utils/urlConfig";
+import { compressImageFile } from "@/lib/utils/imageCompressor";
+import { useGetMyOrganizationQuery, type CheckInFormConfig } from "@/lib/features/platform/platformApi";
 import {
   Dialog,
   DialogContent,
@@ -53,6 +55,7 @@ function OtpPanel({
   sent,
   emailProvided,
   targetEmail,
+  isEmailEdited,
   mode,
 }: {
   otp: string[];
@@ -65,6 +68,7 @@ function OtpPanel({
   sent: boolean;
   emailProvided?: boolean;
   targetEmail?: string;
+  isEmailEdited?: boolean;
   mode?: Mode;
 }) {
   const [seconds, setSeconds] = useState(0);
@@ -86,19 +90,37 @@ function OtpPanel({
           Visitor email verification
         </h3>
         <p className="text-sm text-muted-foreground">
-          {targetEmail ? (
+          {isEmailEdited && targetEmail ? (
             <>
               Send a one-time code to the updated email (
               <span className="font-medium text-foreground">{targetEmail}</span>
               ). Because the email was edited, the verification code will be sent to this new address instead of the already existing saved email. The code is required to finish check-in.
             </>
           ) : mode === "returning" ? (
-            <>
-              Send a one-time code to the visitor’s saved email. If not edited, the verification code goes to the already existing saved email; if edited (using the <strong>Edit</strong> button above), the code goes to that updated email. The code is required to finish check-in.
-            </>
+            targetEmail ? (
+              <>
+                Send a one-time code to the visitor’s saved email (
+                <span className="font-medium text-foreground">{targetEmail}</span>
+                ). The code is required to finish check-in.
+              </>
+            ) : (
+              <>
+                Send a one-time code to the visitor’s saved email. If not edited, the verification code goes to the already existing saved email; if edited (using the <strong>Edit</strong> button above), the code goes to that updated email. The code is required to finish check-in.
+              </>
+            )
           ) : (
             <>
-              Send a one-time code to the visitor’s {emailProvided ? "current email address" : "saved email"}. The code is required to finish check-in.
+              Send a one-time code to the visitor’s {targetEmail ? (
+                <>
+                  registered email (
+                  <span className="font-medium text-foreground">{targetEmail}</span>
+                  )
+                </>
+              ) : emailProvided ? (
+                "current email address"
+              ) : (
+                "saved email"
+              )}. The code is required to finish check-in.
             </>
           )}
         </p>
@@ -117,11 +139,16 @@ function OtpPanel({
       )}
       {!verified && sent && (
         <p role="status" className="text-sm text-muted-foreground">
-          {targetEmail ? (
+          {isEmailEdited && targetEmail ? (
             <>
               A code was sent to the updated email address (
               <span className="font-medium text-foreground">{targetEmail}</span>
               ).
+            </>
+          ) : targetEmail ? (
+            <>
+              A code was sent to{" "}
+              <span className="font-medium text-foreground">{targetEmail}</span>.
             </>
           ) : (
             "A code was sent to the saved email address. The address is not shown here."
@@ -166,12 +193,473 @@ type CurrentVisitValues = {
   vehicle_no: string;
 };
 
+interface DeclarationsSectionProps {
+  isLaptop: boolean;
+  setIsLaptop: (val: boolean) => void;
+  make: string;
+  setMake: (val: string) => void;
+  model: string;
+  setModel: (val: string) => void;
+  serial: string;
+  setSerial: (val: string) => void;
+  isVehicle: boolean;
+  setIsVehicle: (val: boolean) => void;
+  vehicleNo: string;
+  setVehicleNo: (val: string) => void;
+  hasIdDoc: boolean;
+  setHasIdDoc: (val: boolean) => void;
+  idDocType: "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other";
+  setIdDocType: (val: "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other") => void;
+  idDocName: string;
+  setIdDocName: (val: string) => void;
+  idDocNumber: string;
+  setIdDocNumber: (val: string) => void;
+  docFile: File | null;
+  docPreview: string | null;
+  docInputRef: React.RefObject<HTMLInputElement | null>;
+  onDocFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onRemoveDocFile: () => void;
+  savedDocUrl?: string | null;
+  savedDocType?: string | null;
+  savedDocNumber?: string | null;
+  checkinConfig?: CheckInFormConfig | null;
+  onFieldChange?: () => void;
+}
+
+function DeclarationsSection({
+  isLaptop,
+  setIsLaptop,
+  make,
+  setMake,
+  model,
+  setModel,
+  serial,
+  setSerial,
+  isVehicle,
+  setIsVehicle,
+  vehicleNo,
+  setVehicleNo,
+  hasIdDoc,
+  setHasIdDoc,
+  idDocType,
+  setIdDocType,
+  idDocName,
+  setIdDocName,
+  idDocNumber,
+  setIdDocNumber,
+  docFile,
+  docPreview,
+  docInputRef,
+  onDocFileChange,
+  onRemoveDocFile,
+  savedDocUrl,
+  savedDocType,
+  savedDocNumber,
+  checkinConfig,
+  onFieldChange,
+}: DeclarationsSectionProps) {
+  const isIdDocRequired = Boolean(checkinConfig?.require_id_document || checkinConfig?.require_id_document_upload);
+  const isDocUploadRequired = Boolean(checkinConfig?.require_id_document_upload);
+  const hasSavedDocOnFile = Boolean(savedDocUrl && idDocType && idDocType === savedDocType && !docFile);
+
+  return (
+    <div className="space-y-3">
+      <fieldset className="grid gap-3 sm:grid-cols-3">
+        <legend className="mb-2 text-sm font-medium">
+          Current visit declarations
+        </legend>
+        <label className="flex items-center gap-2 rounded-md border p-3 text-sm cursor-pointer hover:border-primary/50 transition-colors">
+          <input
+            type="checkbox"
+            checked={isLaptop}
+            disabled={Boolean(checkinConfig?.require_laptop)}
+            onChange={(e) => {
+              if (checkinConfig?.require_laptop) return;
+              setIsLaptop(e.target.checked);
+              onFieldChange?.();
+            }}
+            className="bg-slate-50 border border-slate-150 rounded-md"
+          />
+          <Laptop className="size-4" aria-hidden="true" /> Laptop
+          {checkinConfig?.require_laptop ? (
+            <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700 ml-auto">
+              Required
+            </span>
+          ) : (
+            <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500 ml-auto">
+              Optional
+            </span>
+          )}
+        </label>
+        <label className="flex items-center gap-2 rounded-md border p-3 text-sm cursor-pointer hover:border-primary/50 transition-colors">
+          <input
+            type="checkbox"
+            checked={isVehicle}
+            disabled={Boolean(checkinConfig?.require_vehicle)}
+            onChange={(e) => {
+              if (checkinConfig?.require_vehicle) return;
+              setIsVehicle(e.target.checked);
+              onFieldChange?.();
+            }}
+            className="bg-slate-50 border border-slate-150 rounded-md"
+          />
+          <Car className="size-4" aria-hidden="true" /> Vehicle
+          {checkinConfig?.require_vehicle ? (
+            <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700 ml-auto">
+              Required
+            </span>
+          ) : (
+            <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500 ml-auto">
+              Optional
+            </span>
+          )}
+        </label>
+        <label className="flex items-center gap-2 rounded-md border p-3 text-sm cursor-pointer hover:border-primary/50 transition-colors">
+          <input
+            type="checkbox"
+            checked={hasIdDoc}
+            disabled={isIdDocRequired}
+            onChange={(e) => {
+              if (isIdDocRequired) return;
+              const checked = e.target.checked;
+              setHasIdDoc(checked);
+              onFieldChange?.();
+              if (checked) {
+                const preferred = (savedDocType && savedDocType !== "none")
+                  ? (savedDocType as any)
+                  : "aadhaar";
+                setIdDocType(preferred);
+                if (savedDocType === preferred) {
+                  if (savedDocNumber) setIdDocNumber(savedDocNumber);
+                }
+              } else {
+                setIdDocType("none");
+                setIdDocName("");
+                setIdDocNumber("");
+                onRemoveDocFile();
+              }
+            }}
+            className="bg-slate-50 border border-slate-150 rounded-md"
+          />
+          <FileText className="size-4 text-emerald-700" aria-hidden="true" /> Government ID Proof
+          {isIdDocRequired ? (
+            <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700 ml-auto">
+              Required
+            </span>
+          ) : (
+            <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500 ml-auto">
+              Optional
+            </span>
+          )}
+        </label>
+      </fieldset>
+
+      {isLaptop && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="space-y-1 text-sm">
+            Make
+            <Input
+              value={make}
+              onChange={(e) => {
+                setMake(e.target.value);
+                onFieldChange?.();
+              }}
+              placeholder="Make (e.g. Dell, Apple)"
+              className="bg-slate-50 border border-slate-150 rounded-md"
+            />
+          </label>
+          <label className="space-y-1 text-sm">
+            Model
+            <Input
+              value={model}
+              onChange={(e) => {
+                setModel(e.target.value);
+                onFieldChange?.();
+              }}
+              placeholder="Model (e.g. Inspiron 15, Pro)"
+              className="bg-slate-50 border border-slate-150 rounded-md"
+            />
+          </label>
+          <label className="space-y-1 text-sm">
+            Serial number
+            <Input
+              value={serial}
+              onChange={(e) => {
+                setSerial(e.target.value);
+                onFieldChange?.();
+              }}
+              placeholder="Serial number (e.g. SN123456789)"
+              required={Boolean(checkinConfig?.require_laptop)}
+              className="bg-slate-50 border border-slate-150 rounded-md"
+            />
+          </label>
+        </div>
+      )}
+
+      {isVehicle && (
+        <label className="block space-y-1 text-sm">
+          Vehicle registration
+          <Input
+            value={vehicleNo}
+            onChange={(e) => {
+              setVehicleNo(e.target.value);
+              onFieldChange?.();
+            }}
+            placeholder="Vehicle registration (e.g. MH12AB1234)"
+            required={Boolean(checkinConfig?.require_vehicle)}
+            className="bg-slate-50 border border-slate-150 rounded-md"
+          />
+        </label>
+      )}
+
+      {hasIdDoc && (
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+          <div className={`grid grid-cols-1 gap-3 ${idDocType === "other" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-gray-700">
+                Select Document Type {isIdDocRequired && <span className="text-rose-500">*</span>}
+              </label>
+              <select
+                value={idDocType}
+                onChange={(e) => {
+                  const val = e.target.value as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other";
+                  setIdDocType(val);
+                  onFieldChange?.();
+                  if (val === "none") {
+                    setIdDocName("");
+                    setIdDocNumber("");
+                    onRemoveDocFile();
+                  } else if (savedDocType && val === savedDocType) {
+                    if (savedDocNumber) setIdDocNumber(savedDocNumber);
+                    onRemoveDocFile();
+                  } else {
+                    setIdDocName("");
+                    setIdDocNumber("");
+                    onRemoveDocFile();
+                  }
+                }}
+                className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+              >
+                {!isIdDocRequired && (
+                  <option value="none">No Document (Skip)</option>
+                )}
+                <option value="aadhaar">Aadhaar Card</option>
+                <option value="pan">PAN Card</option>
+                <option value="driving_license">Driving License</option>
+                <option value="passport">Passport</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+
+            {idDocType === "other" && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-700">
+                  Which Document <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  value={idDocName}
+                  onChange={(e) => {
+                    setIdDocName(e.target.value);
+                    onFieldChange?.();
+                  }}
+                  type="text"
+                  placeholder="e.g. Voter ID, Student ID"
+                  className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+              </div>
+            )}
+
+            {idDocType && idDocType !== "none" ? (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-gray-700">
+                  {idDocType === "aadhaar"
+                    ? "Aadhaar Number"
+                    : idDocType === "pan"
+                    ? "PAN Number"
+                    : idDocType === "driving_license"
+                    ? "Driving License No."
+                    : idDocType === "passport"
+                    ? "Passport Number"
+                    : "Document Number"}{" "}
+                  {isIdDocRequired && <span className="text-rose-500">*</span>}
+                </label>
+                <Input
+                  value={idDocNumber}
+                  onChange={(e) => {
+                    setIdDocNumber(e.target.value);
+                    onFieldChange?.();
+                  }}
+                  type="text"
+                  placeholder={
+                    idDocType === "aadhaar"
+                      ? "12-digit Aadhaar number"
+                      : idDocType === "pan"
+                      ? "e.g. ABCDE1234F"
+                      : idDocType === "driving_license"
+                      ? "DL number"
+                      : idDocType === "passport"
+                      ? "Passport number"
+                      : "Enter document number"
+                  }
+                  className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+                {savedDocType &&
+                  idDocType === savedDocType &&
+                  savedDocNumber && (
+                    <p className="mt-1 text-[11px] text-emerald-700">
+                      Verified ID registered for this visitor profile. To use another ID today, change the document type above.
+                    </p>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center text-xs text-gray-400 italic pt-6 sm:pt-4">
+                Select an ID type to enter document details
+              </div>
+            )}
+          </div>
+
+          {idDocType && idDocType !== "none" && (
+            <div className="pt-1">
+              <input
+                ref={docInputRef}
+                type="file"
+                accept="image/*,application/pdf"
+                capture="environment"
+                className="hidden"
+                onChange={onDocFileChange}
+              />
+
+              {hasSavedDocOnFile ? (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50/70 p-2.5">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-emerald-600 text-white">
+                      <Check className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-emerald-950">
+                        Previously verified document on file
+                      </p>
+                      <p className="text-[10px] text-emerald-800">
+                        No upload required. You can replace the file if needed.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => docInputRef.current?.click()}
+                    className="h-7 text-xs border-emerald-400 text-emerald-900 hover:bg-emerald-100 shrink-0"
+                  >
+                    <Upload className="mr-1.5 h-3 w-3" />
+                    Replace file
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-dashed border-gray-300 bg-slate-50/60 p-2.5 hover:border-emerald-400 transition">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-emerald-100 text-emerald-700">
+                      <Upload className="h-3.5 w-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-gray-800">
+                        Document Photo or PDF {isDocUploadRequired ? (
+                          <span className="text-rose-500">*</span>
+                        ) : (
+                          <span className="text-gray-400 font-normal text-[10px]">(Optional)</span>
+                        )}
+                      </p>
+                      <p className="text-[10px] text-gray-500">PNG, JPG, PDF up to 5 MB</p>
+                    </div>
+                  </div>
+
+                  {!docFile ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => docInputRef.current?.click()}
+                      className="h-8 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50 shrink-0"
+                    >
+                      <Upload className="mr-1.5 h-3.5 w-3.5" />
+                      Choose file
+                    </Button>
+                  ) : (
+                    <div className="flex items-center gap-2 shrink-0">
+                      {docPreview ? (
+                        <img
+                          src={docPreview}
+                          alt="Document preview"
+                          className="h-8 w-12 rounded object-cover border border-emerald-300"
+                        />
+                      ) : (
+                        <span className="text-[11px] font-medium text-emerald-800 max-w-[120px] truncate">
+                          {docFile.name}
+                        </span>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={onRemoveDocFile}
+                        className="h-7 w-7 p-0 text-red-500 hover:bg-red-50 hover:text-red-700"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function CurrentVisitFields({
   values,
   onChange,
+  hasIdDoc,
+  setHasIdDoc,
+  idDocType,
+  setIdDocType,
+  idDocName,
+  setIdDocName,
+  idDocNumber,
+  setIdDocNumber,
+  docFile,
+  docPreview,
+  docInputRef,
+  onDocFileChange,
+  onRemoveDocFile,
+  savedDocUrl,
+  savedDocType,
+  savedDocNumber,
+  checkinConfig,
+  onFieldChange,
 }: {
   values: CurrentVisitValues;
   onChange: (values: CurrentVisitValues) => void;
+  hasIdDoc: boolean;
+  setHasIdDoc: (val: boolean) => void;
+  idDocType: "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other";
+  setIdDocType: (val: "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other") => void;
+  idDocName: string;
+  setIdDocName: (val: string) => void;
+  idDocNumber: string;
+  setIdDocNumber: (val: string) => void;
+  docFile: File | null;
+  docPreview: string | null;
+  docInputRef: React.RefObject<HTMLInputElement | null>;
+  onDocFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onRemoveDocFile: () => void;
+  savedDocUrl?: string | null;
+  savedDocType?: string | null;
+  savedDocNumber?: string | null;
+  checkinConfig?: CheckInFormConfig | null;
+  onFieldChange?: () => void;
 }) {
   const user = useSelector(selectUser);
   const [hostSearch, setHostSearch] = useState("");
@@ -314,84 +802,65 @@ function CurrentVisitFields({
           <span className="font-normal text-muted-foreground">
             (saved visitor profile)
           </span>
-        ) : (
+        ) : checkinConfig?.require_company !== false ? (
           <span className="text-red-700">(required)</span>
+        ) : (
+          <span className="font-normal text-muted-foreground">(optional)</span>
         )}
         <Input
           value={values.company}
           onChange={(e) => update("company", e.target.value)}
-          required
+          required={checkinConfig?.require_company !== false}
           maxLength={120}
           className="bg-slate-50 border border-slate-150 rounded-md"
         />
       </label>
-      <fieldset className="grid gap-3 sm:grid-cols-2">
-        <legend className="mb-2 text-sm font-medium">
-          Current visit declarations
-        </legend>
-        <label className="flex items-center gap-2 rounded-md border p-3 text-sm">
-          <input
-            type="checkbox"
-            checked={values.is_laptop}
-            onChange={(e) => update("is_laptop", e.target.checked)}
-            className="bg-slate-50 border border-slate-150 rounded-md"
-          />
-          <Laptop className="size-4" aria-hidden="true" /> Laptop
-        </label>
-        <label className="flex items-center gap-2 rounded-md border p-3 text-sm">
-          <input
-            type="checkbox"
-            checked={values.is_vehicle}
-            onChange={(e) => update("is_vehicle", e.target.checked)}
-            className="bg-slate-50 border border-slate-150 rounded-md"
-          />
-          <Car className="size-4" aria-hidden="true" /> Vehicle
-        </label>
-      </fieldset>
-      {values.is_laptop && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="space-y-1 text-sm">
-            Make
-            <Input
-              value={values.make}
-              onChange={(e) => update("make", e.target.value)}
-              className="bg-slate-50 border border-slate-150 rounded-md"
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            Model
-            <Input
-              value={values.model}
-              onChange={(e) => update("model", e.target.value)}
-              className="bg-slate-50 border border-slate-150 rounded-md"
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            Serial number
-            <Input
-              value={values.serial_no}
-              onChange={(e) => update("serial_no", e.target.value)}
-              className="bg-slate-50 border border-slate-150 rounded-md"
-            />
-          </label>
-        </div>
-      )}
-      {values.is_vehicle && (
-        <label className="block space-y-1 text-sm">
-          Vehicle registration
-          <Input
-            value={values.vehicle_no}
-            onChange={(e) => update("vehicle_no", e.target.value)}
-            className="bg-slate-50 border border-slate-150 rounded-md"
-            required
-          />
-        </label>
-      )}
+
+      <DeclarationsSection
+        isLaptop={values.is_laptop}
+        setIsLaptop={(val) => update("is_laptop", val)}
+        make={values.make}
+        setMake={(val) => update("make", val)}
+        model={values.model}
+        setModel={(val) => update("model", val)}
+        serial={values.serial_no}
+        setSerial={(val) => update("serial_no", val)}
+        isVehicle={values.is_vehicle}
+        setIsVehicle={(val) => update("is_vehicle", val)}
+        vehicleNo={values.vehicle_no}
+        setVehicleNo={(val) => update("vehicle_no", val)}
+        hasIdDoc={hasIdDoc}
+        setHasIdDoc={setHasIdDoc}
+        idDocType={idDocType}
+        setIdDocType={setIdDocType}
+        idDocName={idDocName}
+        setIdDocName={setIdDocName}
+        idDocNumber={idDocNumber}
+        setIdDocNumber={setIdDocNumber}
+        docFile={docFile}
+        docPreview={docPreview}
+        docInputRef={docInputRef}
+        onDocFileChange={onDocFileChange}
+        onRemoveDocFile={onRemoveDocFile}
+        savedDocUrl={savedDocUrl}
+        savedDocType={savedDocType}
+        savedDocNumber={savedDocNumber}
+        checkinConfig={checkinConfig}
+        onFieldChange={onFieldChange}
+      />
     </div>
   );
 }
 
-export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
+export default function ReceptionistQuickCheckIn({
+  mode,
+  checkinConfig,
+}: {
+  mode: Mode;
+  checkinConfig?: CheckInFormConfig | null;
+}) {
+  const { data: myOrg } = useGetMyOrganizationQuery(undefined, { skip: Boolean(checkinConfig) });
+  const effectiveConfig = checkinConfig ?? myOrg?.checkin_form_config ?? null;
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedVisitor, setSelectedVisitor] =
@@ -422,6 +891,63 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
   const [serial, setSerial] = useState("");
   const [isVehicle, setIsVehicle] = useState(false);
   const [vehicleNo, setVehicleNo] = useState("");
+  const [hasIdDoc, setHasIdDoc] = useState(false);
+  const [idDocType, setIdDocType] = useState<"none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other">("none");
+  const [idDocName, setIdDocName] = useState("");
+  const [idDocNumber, setIdDocNumber] = useState("");
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [docPreview, setDocPreview] = useState<string | null>(null);
+  const docInputRef = useRef<HTMLInputElement>(null);
+
+  const handleDocFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+
+    let file = rawFile;
+    if (rawFile.type.startsWith("image/")) {
+      file = await compressImageFile(rawFile);
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      notify.error("Document file size must be less than 5 MB");
+      return;
+    }
+    setDocFile(file);
+    if (file.type.startsWith("image/")) {
+      setDocPreview(URL.createObjectURL(file));
+    } else {
+      setDocPreview(null);
+    }
+    idempotencyKey.current = crypto.randomUUID();
+  };
+
+  const handleRemoveDocFile = () => {
+    setDocFile(null);
+    setDocPreview(null);
+    if (docInputRef.current) docInputRef.current.value = "";
+    idempotencyKey.current = crypto.randomUUID();
+  };
+
+  useEffect(() => {
+    if (effectiveConfig?.require_id_document || effectiveConfig?.require_id_document_upload) {
+      setHasIdDoc(true);
+      setIdDocType((prev) => (prev && prev !== "none" ? prev : "aadhaar"));
+    }
+    if (effectiveConfig?.require_laptop) {
+      if (mode === "returning") {
+        setVisitFields((prev) => ({ ...prev, is_laptop: true }));
+      } else {
+        setIsLaptop(true);
+      }
+    }
+    if (effectiveConfig?.require_vehicle) {
+      if (mode === "returning") {
+        setVisitFields((prev) => ({ ...prev, is_vehicle: true }));
+      } else {
+        setIsVehicle(true);
+      }
+    }
+  }, [effectiveConfig, mode]);
   const [visitFields, setVisitFields] = useState<CurrentVisitValues>({
     employee_id: "",
     purpose: "",
@@ -519,20 +1045,38 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
     setCurrentVisitorEmail("");
     setOtp(["", "", "", "", "", ""]);
     setSearch("");
+    setCapturedFile(null);
+    setCapturedImage(null);
+    setDocFile(null);
+    setDocPreview(null);
+    if (docInputRef.current) docInputRef.current.value = "";
+
+    const isIdDocRequired = Boolean(effectiveConfig?.require_id_document || effectiveConfig?.require_id_document_upload);
+    const savedDocType = visitor.id_document_type && visitor.id_document_type !== "none" ? (visitor.id_document_type as any) : null;
+    if (savedDocType || isIdDocRequired) {
+      setHasIdDoc(true);
+      setIdDocType(savedDocType || "aadhaar");
+      setIdDocName(visitor.id_document_name || "");
+      setIdDocNumber(visitor.id_document_number || "");
+    } else {
+      setHasIdDoc(false);
+      setIdDocType("none");
+      setIdDocName("");
+      setIdDocNumber("");
+    }
+
     setVisitFields((values) => ({
       ...values,
       company: visitor.company ?? "",
       employee_id: "",
       purpose: "",
-      is_laptop: false,
-      is_vehicle: false,
+      is_laptop: Boolean(effectiveConfig?.require_laptop),
+      is_vehicle: Boolean(effectiveConfig?.require_vehicle),
       make: "",
       model: "",
       serial_no: "",
       vehicle_no: "",
     }));
-    setCapturedFile(null);
-    setCapturedImage(null);
   };
   const lookupPrescheduled = async () => {
     try {
@@ -540,8 +1084,9 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
         reference: appointmentRef.trim(),
       }).unwrap();
       idempotencyKey.current = crypto.randomUUID();
-      setAppointment(result.data);
-      if (result.data.branch_id) setBranchId(result.data.branch_id);
+      const appt = result.data;
+      setAppointment(appt);
+      if (appt.branch_id) setBranchId(appt.branch_id);
       setGateId("");
       setIdentityConfirmed(false);
       setVerified(false);
@@ -549,11 +1094,29 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
       setOtp(["", "", "", "", "", ""]);
       setCapturedFile(null);
       setCapturedImage(null);
-      setIsLaptop(false);
+      setDocFile(null);
+      setDocPreview(null);
+      if (docInputRef.current) docInputRef.current.value = "";
+
+      const isIdDocRequired = Boolean(effectiveConfig?.require_id_document || effectiveConfig?.require_id_document_upload);
+      const savedDocType = appt.id_document_type && appt.id_document_type !== "none" ? (appt.id_document_type as any) : null;
+      if (savedDocType || isIdDocRequired) {
+        setHasIdDoc(true);
+        setIdDocType(savedDocType || "aadhaar");
+        setIdDocName(appt.id_document_name || "");
+        setIdDocNumber(appt.id_document_number || "");
+      } else {
+        setHasIdDoc(false);
+        setIdDocType("none");
+        setIdDocName("");
+        setIdDocNumber("");
+      }
+
+      setIsLaptop(Boolean(effectiveConfig?.require_laptop));
       setMake("");
       setModel("");
       setSerial("");
-      setIsVehicle(false);
+      setIsVehicle(Boolean(effectiveConfig?.require_vehicle));
       setVehicleNo("");
     } catch (error) {
       setAppointment(null);
@@ -580,9 +1143,12 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
       setOtpSent(true);
       setOtp(["", "", "", "", "", ""]);
       setVerified(false);
+      const activeEmail = currentVisitorEmail.trim() || (mode === "returning" ? selectedVisitor?.email : (appointment?.visitor_email || appointment?.email));
       notify.success(currentVisitorEmail.trim()
         ? `Verification code sent to ${currentVisitorEmail.trim()}. It will replace the saved email after check-in.`
-        : "Verification code sent to the visitor’s already existing saved email.");
+        : activeEmail
+          ? `Verification code sent to ${activeEmail}.`
+          : "Verification code sent to the visitor’s already existing saved email.");
     } catch (error) {
       notify.error(
         errorMessage(error, "Could not send the verification code."),
@@ -616,10 +1182,15 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
   };
   const submit = async () => {
     if (lock.current || busy) return;
-    if (!identityConfirmed || !verified || !capturedFile) {
+    if (!identityConfirmed || !verified) {
       notify.error(
-        "Confirm the visitor, verify their email, and capture a current photo before check-in.",
+        "Confirm the visitor and verify their email before check-in.",
       );
+      return;
+    }
+    const isPhotoRequired = effectiveConfig?.require_visitor_photo !== false;
+    if (isPhotoRequired && !capturedFile) {
+      notify.error("A visitor photo is required. Please capture a current photo before check-in.");
       return;
     }
     if (mode === "returning" && !branchId) {
@@ -634,16 +1205,63 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
             visitFields.other_person_name.trim() &&
             visitFields.other_person_phone.trim()
           )) ||
-        !visitFields.company.trim() ||
         !visitFields.purpose.trim())
     ) {
       notify.error("Choose a host and enter required host details.");
       return;
     }
+    const isCompanyRequired = effectiveConfig?.require_company !== false;
+    if (mode === "returning" && isCompanyRequired && !visitFields.company.trim()) {
+      notify.error("Company name is required by organization policy.");
+      return;
+    }
+    if (effectiveConfig?.require_laptop) {
+      const laptopProvided = mode === "returning"
+        ? (visitFields.is_laptop && Boolean(visitFields.serial_no?.trim()))
+        : (isLaptop && Boolean(serial.trim()));
+      if (!laptopProvided) {
+        notify.error("Laptop registration and serial number are required by organization policy.");
+        return;
+      }
+    }
+    if (effectiveConfig?.require_vehicle) {
+      const vehicleProvided = mode === "returning"
+        ? (visitFields.is_vehicle && Boolean(visitFields.vehicle_no?.trim()))
+        : (isVehicle && Boolean(vehicleNo.trim()));
+      if (!vehicleProvided) {
+        notify.error("Vehicle registration number is required by organization policy.");
+        return;
+      }
+    }
+    const savedDocOnFile = Boolean(
+      (mode === "returning" ? selectedVisitor?.id_document_url : appointment?.id_document_url) &&
+      idDocType &&
+      idDocType === (mode === "returning" ? selectedVisitor?.id_document_type : appointment?.id_document_type)
+    );
+    const isIdDocRequired = Boolean(effectiveConfig?.require_id_document || effectiveConfig?.require_id_document_upload);
+    const isDocUploadRequired = Boolean(effectiveConfig?.require_id_document_upload);
+    if (isIdDocRequired) {
+      if (!idDocType || idDocType === "none" || !idDocNumber.trim() || (idDocType === "other" && !idDocName.trim())) {
+        notify.error("An ID document (type, name, and number) is required by organization policy.");
+        return;
+      }
+    }
+    if (isDocUploadRequired) {
+      if (!docFile && !savedDocOnFile) {
+        notify.error("Please upload or take a photo of the ID document.");
+        return;
+      }
+    }
+    if (idDocType === "other" && !idDocName.trim()) {
+      notify.error("Enter the document name for the other ID proof.");
+      return;
+    }
     lock.current = true;
     const formData = new FormData();
     if (mode !== "returning") formData.append("visitor_otp", otp.join(""));
-    formData.append("visitor_photo", capturedFile);
+    if (capturedFile) {
+      formData.append("visitor_photo", capturedFile);
+    }
     if (mode === "returning" && branchId) formData.append("branch_id", branchId);
     if (gateId) formData.append("gate_id", gateId);
     if (mode === "returning") {
@@ -663,6 +1281,18 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
         is_vehicle: isVehicle,
         vehicle_no: vehicleNo,
       }).forEach(([key, value]) => formData.append(key, String(value)));
+    }
+    if (idDocType && idDocType !== "none") {
+      formData.append("id_document_type", idDocType);
+      if (idDocType === "other" && idDocName.trim()) {
+        formData.append("id_document_name", idDocName.trim());
+      }
+      if (idDocNumber.trim()) {
+        formData.append("id_document_number", idDocNumber.trim());
+      }
+      if (docFile) {
+        formData.append("id_document_photo", docFile);
+      }
     }
     try {
       if (mode === "returning" && selectedVisitor)
@@ -696,6 +1326,19 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
       setIdentityConfirmed(false);
       setCapturedFile(null);
       setCapturedImage(null);
+      setDocFile(null);
+      setDocPreview(null);
+      if (docInputRef.current) docInputRef.current.value = "";
+      setHasIdDoc(false);
+      setIdDocType("none");
+      setIdDocName("");
+      setIdDocNumber("");
+      setIsLaptop(false);
+      setMake("");
+      setModel("");
+      setSerial("");
+      setIsVehicle(false);
+      setVehicleNo("");
       setOtp(["", "", "", "", "", ""]);
       idempotencyKey.current = crypto.randomUUID();
     } catch (error) {
@@ -807,7 +1450,7 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                         {visitor.first_name} {visitor.last_name}
                       </strong>
                       <span className="block break-words text-sm text-muted-foreground">
-                        Phone {visitor.phone_masked} · {visitor.last_appointment_status.replaceAll("_", " ")}
+                        Phone {visitor.phone_masked || visitor.phone}{visitor.email ? ` · ${visitor.email}` : ""} · {visitor.last_appointment_status.replaceAll("_", " ")}
                       </span>
                       {visitor.last_visit_at && (
                         <span className="block break-words text-xs text-muted-foreground">
@@ -919,23 +1562,8 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                 {identity?.phone_masked ??
                   scheduledIdentity?.visitor_phone_masked}
               </p>
-              {identity?.last_visit_at && (
-                <p className="text-sm text-muted-foreground">
-                  Last visit:{" "}
-                  {new Date(identity.last_visit_at).toLocaleString()} ·{" "}
-                  {identity.last_appointment_status.replaceAll("_", " ")}
-                </p>
-              )}
-              {scheduledIdentity && (
-                <p className="text-sm text-muted-foreground">
-                  Appointment:{" "}
-                  {new Date(scheduledIdentity.date_time).toLocaleString()} ·{" "}
-                  {scheduledIdentity.status.replaceAll("_", " ")} · Pass{" "}
-                  {scheduledIdentity.pass_id || "not assigned"}
-                </p>
-              )}
               {mode === "returning" && identity && (
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-sm">
                   {currentVisitorEmail.trim() ? (
                     <>
                       <span className="text-muted-foreground">Email:</span>
@@ -957,12 +1585,40 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                         Reset to saved
                       </button>
                     </>
+                  ) : identity.email ? (
+                    <p className="text-sm text-muted-foreground">
+                      Email{" "}
+                      <span className="font-medium text-foreground">{identity.email}</span>
+                    </p>
                   ) : (
                     <span className="text-xs text-muted-foreground">
                       Email: Using already existing saved email
                     </span>
                   )}
                 </div>
+              )}
+              {mode === "prescheduled" && scheduledIdentity && (
+                <p className="text-sm text-muted-foreground">
+                  Email{" "}
+                  <span className="font-medium text-foreground">
+                    {scheduledIdentity.visitor_email || scheduledIdentity.email || "No email registered"}
+                  </span>
+                </p>
+              )}
+              {identity?.last_visit_at && (
+                <p className="text-sm text-muted-foreground">
+                  Last visit:{" "}
+                  {new Date(identity.last_visit_at).toLocaleString()} ·{" "}
+                  {identity.last_appointment_status.replaceAll("_", " ")}
+                </p>
+              )}
+              {scheduledIdentity && (
+                <p className="text-sm text-muted-foreground">
+                  Appointment:{" "}
+                  {new Date(scheduledIdentity.date_time).toLocaleString()} ·{" "}
+                  {scheduledIdentity.status.replaceAll("_", " ")} · Pass{" "}
+                  {scheduledIdentity.pass_id || "not assigned"}
+                </p>
               )}
             </div>
             {identity && (
@@ -1056,15 +1712,20 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
               }
               verified={verified}
               sent={otpSent}
-              emailProvided={Boolean(currentVisitorEmail.trim())}
-              targetEmail={currentVisitorEmail.trim()}
+              emailProvided={Boolean(currentVisitorEmail.trim() || identity?.email || scheduledIdentity?.visitor_email || scheduledIdentity?.email)}
+              targetEmail={currentVisitorEmail.trim() || (mode === "returning" ? identity?.email : (scheduledIdentity?.visitor_email || scheduledIdentity?.email))}
+              isEmailEdited={Boolean(
+                mode === "returning" &&
+                currentVisitorEmail.trim() &&
+                (!identity?.email || currentVisitorEmail.trim().toLowerCase() !== identity.email.trim().toLowerCase())
+              )}
               mode={mode}
             />
           )}
           {appointmentEligible && identityConfirmed && (
             <section className="space-y-3 rounded-xl border bg-white p-4">
               <h3 className="font-semibold">
-                Current visitor photo (required)
+                Current visitor photo {effectiveConfig?.require_visitor_photo !== false ? "(required)" : "(optional)"}
               </h3>
               {capturedImage && (
                 <img
@@ -1093,6 +1754,26 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                 setVisitFields(values);
                 idempotencyKey.current = crypto.randomUUID();
               }}
+              hasIdDoc={hasIdDoc}
+              setHasIdDoc={setHasIdDoc}
+              idDocType={idDocType}
+              setIdDocType={setIdDocType}
+              idDocName={idDocName}
+              setIdDocName={setIdDocName}
+              idDocNumber={idDocNumber}
+              setIdDocNumber={setIdDocNumber}
+              docFile={docFile}
+              docPreview={docPreview}
+              docInputRef={docInputRef}
+              onDocFileChange={handleDocFileChange}
+              onRemoveDocFile={handleRemoveDocFile}
+              savedDocUrl={selectedVisitor?.id_document_url}
+              savedDocType={selectedVisitor?.id_document_type}
+              savedDocNumber={selectedVisitor?.id_document_number}
+              checkinConfig={effectiveConfig}
+              onFieldChange={() => {
+                idempotencyKey.current = crypto.randomUUID();
+              }}
             />
           )}
           {mode === "prescheduled" &&
@@ -1100,71 +1781,40 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
             identityConfirmed &&
             verified && (
               <section className="space-y-3 rounded-xl border bg-white p-4">
-                <h3 className="font-semibold">Current visit declarations</h3>
-                <label className="flex gap-2">
-                  <input
-                    type="checkbox"
-                    checked={isLaptop}
-                    onChange={(e) => {
-                      setIsLaptop(e.target.checked);
-                      idempotencyKey.current = crypto.randomUUID();
-                    }}
-                  />
-                  <Laptop aria-hidden="true" /> Laptop
-                </label>
-                {isLaptop && (
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    <Input
-                      aria-label="Laptop make"
-                      placeholder="Make"
-                      value={make}
-                      onChange={(e) => {
-                        setMake(e.target.value);
-                        idempotencyKey.current = crypto.randomUUID();
-                      }}
-                    />
-                    <Input
-                      aria-label="Laptop model"
-                      placeholder="Model"
-                      value={model}
-                      onChange={(e) => {
-                        setModel(e.target.value);
-                        idempotencyKey.current = crypto.randomUUID();
-                      }}
-                    />
-                    <Input
-                      aria-label="Laptop serial number"
-                      placeholder="Serial number"
-                      value={serial}
-                      onChange={(e) => {
-                        setSerial(e.target.value);
-                        idempotencyKey.current = crypto.randomUUID();
-                      }}
-                    />
-                  </div>
-                )}
-                <label className="flex gap-2">
-                  <input
-                    type="checkbox"
-                    checked={isVehicle}
-                    onChange={(e) => {
-                      setIsVehicle(e.target.checked);
-                      idempotencyKey.current = crypto.randomUUID();
-                    }}
-                  />
-                  <Car aria-hidden="true" /> Vehicle
-                </label>
-                {isVehicle && (
-                  <Input
-                    aria-label="Vehicle registration number"
-                    placeholder="Vehicle registration"
-                    value={vehicleNo}
-                    onChange={(e) => {
-                      setVehicleNo(e.target.value);
-                      idempotencyKey.current = crypto.randomUUID();
-                    }}
-                  />
-                )}
+                <DeclarationsSection
+                  isLaptop={isLaptop}
+                  setIsLaptop={setIsLaptop}
+                  make={make}
+                  setMake={setMake}
+                  model={model}
+                  setModel={setModel}
+                  serial={serial}
+                  setSerial={setSerial}
+                  isVehicle={isVehicle}
+                  setIsVehicle={setIsVehicle}
+                  vehicleNo={vehicleNo}
+                  setVehicleNo={setVehicleNo}
+                  hasIdDoc={hasIdDoc}
+                  setHasIdDoc={setHasIdDoc}
+                  idDocType={idDocType}
+                  setIdDocType={setIdDocType}
+                  idDocName={idDocName}
+                  setIdDocName={setIdDocName}
+                  idDocNumber={idDocNumber}
+                  setIdDocNumber={setIdDocNumber}
+                  docFile={docFile}
+                  docPreview={docPreview}
+                  docInputRef={docInputRef}
+                  onDocFileChange={handleDocFileChange}
+                  onRemoveDocFile={handleRemoveDocFile}
+                  savedDocUrl={appointment?.id_document_url}
+                  savedDocType={appointment?.id_document_type}
+                  savedDocNumber={appointment?.id_document_number}
+                  checkinConfig={effectiveConfig}
+                  onFieldChange={() => {
+                    idempotencyKey.current = crypto.randomUUID();
+                  }}
+                />
               </section>
             )}
           <Button
@@ -1174,7 +1824,7 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
               busy ||
               !identityConfirmed ||
               !verified ||
-              !capturedFile ||
+              (effectiveConfig?.require_visitor_photo !== false && !capturedFile) ||
               (mode === "prescheduled" && !appointment?.check_in_eligible)
             }
           >
@@ -1225,11 +1875,15 @@ export default function ReceptionistQuickCheckIn({ mode }: { mode: Mode }) {
                 autoComplete="email"
                 value={tempEmail}
                 onChange={(e) => setTempEmail(e.target.value)}
-                placeholder="Leave blank to use the saved email"
+                placeholder={identity?.email ? `Saved: ${identity.email}` : "Leave blank to use the saved email"}
                 autoFocus
               />
               <p className="text-xs text-muted-foreground">
-                If not edited (left blank), the verification code goes to the already existing saved email. If edited, the code goes to this new email and replaces the saved email after check-in succeeds.
+                {identity?.email ? (
+                  <>Currently saved email: <strong className="text-foreground">{identity.email}</strong>. Entering a new email here sends the verification code to the new address and updates the saved profile upon check-in.</>
+                ) : (
+                  <>If not edited (left blank), the verification code goes to the already existing saved email. If edited, the code goes to this new email and replaces the saved email after check-in succeeds.</>
+                )}
               </p>
             </div>
             <DialogFooter className="flex gap-2 sm:justify-end">

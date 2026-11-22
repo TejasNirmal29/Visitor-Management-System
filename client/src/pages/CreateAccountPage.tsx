@@ -16,11 +16,11 @@ import {
   Eye,
   EyeOff,
   HardDrive,
-  KeyRound,
   Loader2,
   LockKeyhole,
   Mail,
   ShieldCheck,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -28,11 +28,12 @@ import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
-  useCreateSignupCheckoutMutation,
+  useCreateTrialSignupMutation,
   useGetSignupPlansQuery,
   useVerifySignupPaymentMutation,
   useSubmitEnterpriseQuoteRequestMutation,
   type CheckoutPlan,
+  type SignupTrialResponse,
 } from "@/lib/features/auth/authApi";
 import {
   createOrganizationSchema,
@@ -41,7 +42,6 @@ import {
 } from "@/schema/createOrganizationSchema";
 import { PLAN_FEATURE_OPTIONS } from "@/data/saasModels";
 import { notify } from "@/lib/utils/toasts";
-import { loadRazorpayCheckout } from "@/lib/utils/razorpay";
 
 type SignupVerificationAttempt = {
   signup_id: string;
@@ -212,7 +212,6 @@ export default function CreateAccountPage() {
   const [currency, setCurrency] = useState<SignupCurrency>("INR");
   const [selectedPlanId, setSelectedPlanId] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [isOpeningCheckout, setIsOpeningCheckout] = useState(false);
   const [signupComplete, setSignupComplete] = useState(false);
   const [quoteSubmitted, setQuoteSubmitted] = useState(false);
   const [isSubmittingQuote, setIsSubmittingQuote] = useState(false);
@@ -225,8 +224,10 @@ export default function CreateAccountPage() {
     isLoading: plansLoading,
     isError: plansError,
   } = useGetSignupPlansQuery();
-  const [createCheckout, { isLoading: isCreatingCheckout }] =
-    useCreateSignupCheckoutMutation();
+  const [createTrialSignup, { isLoading: isCreatingTrialSignup }] =
+    useCreateTrialSignupMutation();
+  const [trialResult, setTrialResult] =
+    useState<SignupTrialResponse | null>(null);
   const [verifyPayment, { isLoading: isVerifyingPayment }] =
     useVerifySignupPaymentMutation();
   const [submitQuote] = useSubmitEnterpriseQuoteRequestMutation();
@@ -246,7 +247,7 @@ export default function CreateAccountPage() {
     ? Number(selectedPlan.currency_prices[currency] ?? 0)
     : 0;
   const selectedPriceCurrency = currency;
-  const busy = isCreatingCheckout || isOpeningCheckout || isVerifyingPayment || isFinishingSignup;
+  const busy = isCreatingTrialSignup || isVerifyingPayment || isFinishingSignup || isSubmittingQuote;
 
   const finishSignup = async (attempt: SignupVerificationAttempt) => {
     setIsFinishingSignup(true);
@@ -296,81 +297,25 @@ export default function CreateAccountPage() {
     if (!selectedPlan || selectedPlan.requires_quote) return;
     setCheckoutFailure("");
     try {
-      setIsOpeningCheckout(true);
-      const checkout = await createCheckout({
+      setIsFinishingSignup(true);
+      const result = await createTrialSignup({
         ...validated,
+        planId: selectedPlan.id,
         tier: selectedPlan.tier,
         currency,
       }).unwrap();
-      const scriptReady = await loadRazorpayCheckout();
-      if (!scriptReady || !window.Razorpay)
-        throw new Error(
-          "Razorpay Checkout could not load. Check your connection and try again.",
-        );
-
-      if (checkout.trial_previously_used) {
-        notify.warning(
-          "Free trial already used",
-          `This admin email has already used a Visit MI trial. No trial is available, so ${money(checkout.gross_amount, checkout.currency)} is due today and will recur ${checkout.billing_interval === "year" ? "yearly" : "monthly"}.`,
-          { duration: 8000 },
-        );
-      }
-
-      const intervalLabel = checkout.billing_interval === "year" ? "year" : "month";
-      const recurringPrice = money(checkout.gross_amount, checkout.currency);
-      const recurringBreakdown = checkout.tax_rate_bps
-        ? `Base ${money(checkout.taxable_amount, checkout.currency)} + GST ${checkout.tax_rate_bps / 100}% ${money(checkout.tax_amount, checkout.currency)} = total ${recurringPrice}`
-        : `Base ${money(checkout.taxable_amount, checkout.currency)} · GST not applicable · total ${recurringPrice}`;
-      const checkoutDescription = checkout.trial_days > 0
-        ? `${checkout.plan_name} · ${recurringBreakdown} per ${intervalLabel} · no subscription charge today · recurring billing starts after ${checkout.trial_days}-day trial`
-        : `${checkout.plan_name} · ${recurringBreakdown} per ${intervalLabel} · due today`;
-      const modal = new window.Razorpay({
-        key: checkout.key_id,
-        subscription_id: checkout.subscription_id,
-        name: "Iravya",
-        description: checkoutDescription,
-        prefill: checkout.prefill,
-        theme: { color: "#800d3d" },
-        handler: async (response) => {
-          setIsOpeningCheckout(false);
-          const returnedSubscriptionId =
-            response.razorpay_subscription_id || checkout.subscription_id;
-          if (
-            !response.razorpay_payment_id ||
-            !response.razorpay_signature ||
-            returnedSubscriptionId !== checkout.subscription_id
-          ) {
-            notify.error(
-              "Razorpay did not return a valid authorization reference",
-              "Your subscription was not submitted for verification. Please contact support before starting another checkout.",
-            );
-            return;
-          }
-          await finishSignup({
-            signup_id: checkout.signup_id,
-            razorpay_payment_id: response.razorpay_payment_id,
-            razorpay_subscription_id: returnedSubscriptionId,
-            razorpay_signature: response.razorpay_signature,
-          });
-        },
-        modal: { ondismiss: () => setIsOpeningCheckout(false) },
-      });
-      modal.on?.("payment.failed", (response) => {
-        const failure = response as { error?: { description?: string } };
-        notify.error(
-          "Subscription authorization failed",
-          failure?.error?.description ||
-            "No subscription was activated. You can try again.",
-        );
-        setIsOpeningCheckout(false);
-      });
-      modal.open();
-    } catch (error) {
-      setIsOpeningCheckout(false);
-      notify.error(
-        "Could not start checkout",
-        error instanceof Error ? error.message : errorMessage(error),
+      setTrialResult(result);
+      setSignupComplete(true);
+      notify.success(
+        "30-Day Free Trial Activated!",
+        `Welcome to Visit MI! Your organization on the ${result.plan_name} plan is ready.`,
       );
+    } catch (error) {
+      const message = errorMessage(error);
+      setCheckoutFailure(message);
+      notify.error("Could not start trial", message);
+    } finally {
+      setIsFinishingSignup(false);
     }
   });
 
@@ -405,7 +350,7 @@ export default function CreateAccountPage() {
     <main className="min-h-screen w-full bg-[radial-gradient(circle_at_50%_0%,var(--color-maroon),var(--color-maroon-dark))] px-4 py-6 sm:py-8">
       <section className="mx-auto w-full max-w-7xl rounded-2xl bg-white p-5 shadow-xl sm:p-8 lg:p-10">
         <div className="mb-4 text-center">
-          <div className="flex justify-start">
+          <div className="flex items-center justify-between">
             <Link
               to="/"
               aria-label="Iravya sign in"
@@ -419,42 +364,44 @@ export default function CreateAccountPage() {
                 className="h-16 w-28 object-contain object-left"
               />
             </Link>
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1 text-sm font-medium text-maroon hover:underline"
+            >
+              ← Back to Sign In
+            </Link>
           </div>
           {/* <h1 className="mt-3 text-2xl font-semibold text-[#1a1a2e] sm:text-3xl">
             Create your organization account
           </h1> */}
           {!signupComplete && !verificationAttempt && <p className="mt-2 text-sm text-[#7a7a8a]">
             {signupStep === "plan"
-              ? ""
+              ? "Choose the plan that fits your organization. All self-serve plans start with a 30-day free trial."
               : selectedPlan?.requires_quote
                 ? "Share your requirements to receive a tailored Enterprise quote."
-                : "Add your organization and admin details, then authorize your subscription securely with Razorpay."}
+                : "Enter your organization and admin details to activate your 30-day free trial. No credit card required."}
           </p>}
-          {/* <p className="mt-3 text-sm text-gray-600">
-            Already have an account?{" "}
-            <Link to="/" className="font-semibold text-maroon hover:underline">
-              Sign in
-            </Link>
-          </p> */}
         </div>
 
         {signupComplete ? (
-          <div className="mx-auto max-w-xl rounded-xl border border-green-200 bg-green-50 p-6 text-center">
-            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-green-100 text-green-700">
-              <Check />
+          <div className="mx-auto max-w-xl rounded-2xl border border-emerald-200 bg-emerald-50/80 p-8 text-center shadow-lg animate-in fade-in-50 zoom-in-95 duration-200">
+            <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 shadow-sm">
+              <Check className="h-7 w-7" strokeWidth={2.5} />
             </span>
-            <h2 className="mt-4 text-xl font-semibold text-green-950">
-              Your organization account is ready
+            <h2 className="mt-4 text-2xl font-bold text-emerald-950">
+              Your 30-Day Free Trial is Active! 🎉
             </h2>
-            <p className="mt-2 text-sm text-green-900">
-              Subscription authorization was verified. Sign in using the admin
-              email and password you entered.
+            <p className="mt-3 text-sm text-emerald-900 leading-relaxed">
+              Welcome to Visit MI! Your organization account on the <strong>{trialResult?.plan_name ?? selectedPlan?.name}</strong> plan is ready with full access until <strong>{trialResult?.trial_ends_on}</strong>. No credit card was charged.
+            </p>
+            <p className="mt-2 text-xs text-emerald-800">
+              Sign in with your admin email (<strong>{trialResult?.admin_email}</strong>) and the password you entered.
             </p>
             <Button
               asChild
-              className="mt-5 bg-maroon text-white hover:bg-maroon-dark"
+              className="mt-6 bg-maroon text-white hover:bg-maroon-dark px-8 h-11 text-base font-semibold shadow-md"
             >
-              <Link to="/">Go to sign in</Link>
+              <Link to="/">Sign In to Your Dashboard</Link>
             </Button>
           </div>
         ) : (
@@ -709,13 +656,13 @@ export default function CreateAccountPage() {
                             ))}
                           </span>
                         </span>
-                        {plan.trial_days > 0 && (
-                          <span className="mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
-                            <KeyRound
-                              className="h-2.5 w-2.5"
+                        {!plan.requires_quote && (
+                          <span className="mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">
+                            <Sparkles
+                              className="h-2.5 w-2.5 text-emerald-600"
                               aria-hidden="true"
                             />
-                            Up to {plan.trial_days}-day free trial for eligible new accounts
+                            30-Day Free Trial · No card required
                           </span>
                         )}
                         <span
@@ -792,7 +739,7 @@ export default function CreateAccountPage() {
                       <Field id="quote-organization" name="organization_name" label="Organization name" placeholder="Acme Corp" autoComplete="organization" />
                       <Field id="quote-contact" name="contact_name" label="Contact name" placeholder="Your name" autoComplete="name" />
                       <Field id="quote-email" name="contact_email" label="Work email" placeholder="you@company.com" type="email" autoComplete="email" />
-                      <Field id="quote-phone" name="phone" label="Phone" placeholder="10-digit phone" type="tel" autoComplete="tel" />
+                      <Field id="quote-phone" name="phone" label="Phone" placeholder="Phone number (e.g. +1 202 555 0123)" type="tel" autoComplete="tel" />
                       <Field id="quote-users" name="requested_users" label="Users needed" placeholder="e.g. 100" type="number" min={1} max={100000} />
                       <Field id="quote-admins" name="requested_admins" label="Super admins needed" placeholder="e.g. 10" type="number" min={1} max={10000} />
                       <Field id="quote-visitors" name="expected_visitors_per_month" label="Expected visitors per month" placeholder="e.g. 25000" type="number" min={1} max={100000000} />
@@ -902,11 +849,10 @@ export default function CreateAccountPage() {
                       register={register}
                       error={errors.phone?.message}
                       label="Organization phone"
-                      placeholder="10-digit Indian mobile or +91 number"
+                      placeholder="Phone number (e.g. +1 202 555 0123)"
                       type="tel"
                       autoComplete="tel"
-                      pattern="(?:[6-9][0-9]{9}|\\+91[6-9][0-9]{9})"
-                      maxLength={13}
+                      maxLength={20}
                     />
                     <Field
                       id="gstin"
@@ -997,11 +943,10 @@ export default function CreateAccountPage() {
                       register={register}
                       error={errors.admin_phone?.message}
                       label="Admin phone"
-                      placeholder="10-digit Indian mobile or +91 number"
+                      placeholder="Phone number (e.g. +1 202 555 0123)"
                       type="tel"
                       autoComplete="tel"
-                      pattern="(?:[6-9][0-9]{9}|\\+91[6-9][0-9]{9})"
-                      maxLength={13}
+                      maxLength={20}
                     />
                     <Field
                       id="admin-password"
@@ -1040,65 +985,69 @@ export default function CreateAccountPage() {
                   </div>
                 </section>
 
-                <div className="flex flex-col gap-3 rounded-xl border border-maroon/15 bg-maroon/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex flex-col gap-3 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <p className="text-sm font-semibold text-[#1a1a2e]">
-                      {selectedPlan.name} · Organization subscription
+                    <p className="text-sm font-semibold text-[#1a1a2e] flex items-center gap-1.5">
+                      <Sparkles className="size-4 text-emerald-600" />
+                      {selectedPlan.name} · 30-Day Full Access Free Trial
                     </p>
                     {(() => {
                       const breakdown = subscriptionTax(selectedPrice, selectedPriceCurrency, billingCountry);
-                      const trialDays = selectedPlan.trial_days;
-                      const firstCharge = new Date(Date.now() + trialDays * 86_400_000);
                       const interval = selectedPlan.billing_interval === "year" ? "year" : "month";
-                      return <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
-                        <p>Base price: {money(breakdown.taxableAmount, selectedPriceCurrency)} / {interval}</p>
-                        <p>{breakdown.taxRateBps ? `GST (${breakdown.taxRateBps / 100}%): ${money(breakdown.taxAmount, selectedPriceCurrency)}` : "GST: not applicable under the India GST rule for this billing country"}</p>
-                        <p className="font-semibold text-foreground">Total recurring charge: {money(breakdown.grossAmount, selectedPriceCurrency)} / {interval}</p>
-                        {trialDays > 0 ? <>
-                          <p className="font-semibold text-foreground">Due today if eligible for the trial: {money(0, selectedPriceCurrency)} subscription charge.</p>
-                          <p>Razorpay may collect a temporary ₹5 card verification amount; it is automatically refunded. The first recurring charge is on or around {firstCharge.toLocaleDateString()}.</p>
-                          <p>Trial eligibility is checked before checkout. If this admin email has used a trial before, the recurring total is due today instead.</p>
-                        </> : <p>Billing begins after authorization. The recurring total is due today.</p>}
-                      </div>;
+                      return (
+                        <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+                          <p className="font-semibold text-emerald-800">
+                            Due today: {money(0, selectedPriceCurrency)} · No credit card required
+                          </p>
+                          <p>
+                            Enjoy full access to all {selectedPlan.name} features for 30 days. No recurring charges are started today.
+                          </p>
+                          <p>
+                            After your 30-day trial ends, you can activate your subscription for {money(breakdown.grossAmount, selectedPriceCurrency)} / {interval} inside Settings &gt; Billing.
+                          </p>
+                        </div>
+                      );
                     })()}
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      User, super admin, visitor and storage limits follow the selected plan. Razorpay will ask you to authorize the organization subscription billed {selectedPlan.billing_interval === "year" ? "yearly" : "monthly"}.
-                      Your account is created after that authorization is
-                      verified.
+                    <p className="mt-2 text-[11px] text-muted-foreground">
+                      User, super admin, visitor and storage limits follow the {selectedPlan.name} plan. Instant account setup with zero payment details needed.
                     </p>
                   </div>
-                  <p className="text-xl font-bold text-maroon">
-                    {selectedPlan.trial_days > 0
-                      ? money(0, selectedPriceCurrency)
-                      : money(subscriptionTax(selectedPrice, selectedPriceCurrency, billingCountry).grossAmount, selectedPriceCurrency)}
-                    <span className="text-xs font-normal text-muted-foreground">
-                      {" "}/ {selectedPlan.trial_days > 0 ? "today if trial eligible" : selectedPlan.billing_interval === "year" ? "year" : "month"}
+                  <div className="text-right sm:shrink-0">
+                    <p className="text-2xl font-bold text-emerald-700">
+                      {money(0, selectedPriceCurrency)}
+                    </p>
+                    <span className="text-xs font-semibold text-emerald-800 block">
+                      for 30 days
                     </span>
-                  </p>
+                  </div>
                 </div>
 
-                <div className="flex justify-end gap-2">
-                  <Button asChild variant="outline" disabled={busy}>
-                    <Link to="/">Cancel</Link>
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={busy || Boolean(verificationAttempt)}
-                    className="bg-maroon text-white hover:bg-maroon-dark"
-                  >
-                    {busy ? (
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    ) : (
-                      <ArrowRight className="mr-2 h-4 w-4" />
-                    )}
-                    {isVerifyingPayment
-                      ? "Verifying authorization…"
-                      : isCreatingCheckout || isOpeningCheckout
-                        ? "Opening Razorpay…"
-                        : selectedPlan.trial_days > 0
-                          ? "Continue to Razorpay · ₹0 subscription charge today"
-                          : `Continue to Razorpay · ${money(subscriptionTax(selectedPrice, selectedPriceCurrency, billingCountry).grossAmount, selectedPriceCurrency)}`}
-                  </Button>
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <p className="text-xs text-muted-foreground">
+                    ✓ 30 days of full access · No credit card required · Instant setup
+                  </p>
+                  <div className="flex justify-end gap-2">
+                    <Button asChild variant="outline" disabled={busy}>
+                      <Link to="/">Cancel</Link>
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={busy}
+                      className="bg-maroon text-white hover:bg-maroon-dark px-6 h-11 text-sm font-semibold shadow-md"
+                    >
+                      {busy ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Creating trial account…
+                        </>
+                      ) : (
+                        <>
+                          <ArrowRight className="mr-2 h-4 w-4" />
+                          Start 30-Day Free Trial
+                        </>
+                      )}
+                    </Button>
+                  </div>
                 </div>
                 <div className="flex flex-col gap-2 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <Link

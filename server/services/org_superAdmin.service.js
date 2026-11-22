@@ -824,6 +824,7 @@ const updateCheckInConfigService = async (config, user) => {
   }
   const cleanConfig = {
     require_id_document: Boolean(config?.require_id_document),
+    require_id_document_upload: Boolean(config?.require_id_document_upload),
     require_visitor_photo: config?.require_visitor_photo !== false,
     require_company: config?.require_company !== false,
     require_laptop: Boolean(config?.require_laptop),

@@ -51,7 +51,7 @@ const addOrganization = asyncHandler(async (req, res) => {
         org = await addOrganizationService(req.body);
     } catch (error) {
         if (error?.code === "23505" && error?.constraint === "Organizations_slug_lower_key") {
-            throw new ApiError(409, "This organization URL is already in use");
+            throw new ApiError(409, "This organization slug is already in use");
         }
         throw error;
     }

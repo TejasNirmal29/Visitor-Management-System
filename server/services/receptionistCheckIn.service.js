@@ -110,8 +110,9 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
       )
   `;
   const rows = await sql`
-    SELECT v.id AS visitor_id, v.first_name, v.last_name, v.phone, v.photo,
+    SELECT v.id AS visitor_id, v.first_name, v.last_name, v.phone, v.email, v.photo,
            v.company, v.position,
+           v.id_document_type, v.id_document_name, v.id_document_number, v.id_document_url,
            recent.created_at AS last_visit_at,
            CASE
              WHEN recent.check_out IS NOT NULL THEN 'checked_out'
@@ -166,10 +167,16 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
     visitor_id: row.visitor_id,
     first_name: row.first_name,
     last_name: row.last_name,
+    email: row.email,
+    phone: row.phone,
     phone_masked: maskPhone(row.phone),
     company: row.company,
     position: row.position,
     photo: row.photo,
+    id_document_type: row.id_document_type,
+    id_document_name: row.id_document_name,
+    id_document_number: row.id_document_number,
+    id_document_url: row.id_document_url,
     last_visit_at: row.last_visit_at,
     last_appointment_status: row.last_appointment_status,
   }));
@@ -182,7 +189,8 @@ export const getReceptionistVisitorService = async (visitorId, organizationId, u
     throw new ApiError(400, "A valid visitor reference is required");
   }
   const [visitor] = await sql`
-    SELECT id, lower(btrim(email)) AS email, first_name, last_name, phone, company, position
+    SELECT id, lower(btrim(email)) AS email, first_name, last_name, phone, company, position, photo,
+           id_document_type, id_document_name, id_document_number, id_document_url
     FROM "Visitors"
     WHERE id = ${visitorId} AND organization_id = ${organizationId}
       AND (
@@ -209,7 +217,11 @@ export const getReceptionistAppointmentService = async (reference, organizationI
            a.check_in, a.check_out, a.is_approve, a.is_rejected, a.is_preschedule,
            a.pass_id, COALESCE(a.visitor_img, v.photo) AS visitor_photo, a.is_laptop, a.make, a.model, a.serial_no,
            a.is_vehicle, a.vehicle_no, a.branch_id, a.gate_id,
-           v.first_name, v.last_name, v.phone, v.photo, v.company, v.position
+           COALESCE(a.id_document_type, v.id_document_type) AS id_document_type,
+           COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
+           COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
+           COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
+           v.first_name, v.last_name, v.phone, v.photo, v.company, v.position, v.email
     FROM "Appointments" a
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
     JOIN "Branches" b ON b.id = a.branch_id AND b.organization_id = a.organization_id AND b.is_active IS TRUE
@@ -241,19 +253,24 @@ export const getReceptionistAppointmentService = async (reference, organizationI
     if (appointment.check_out) throw new ApiError(409, "This appointment has already been checked out");
     throw new ApiError(409, "This appointment has already been checked in");
   }
-  const { phone, ...safeAppointment } = appointment;
+  const { phone, email, ...safeAppointment } = appointment;
   return {
     ...safeAppointment,
+    visitor_first_name: appointment.first_name,
+    visitor_last_name: appointment.last_name,
+    visitor_phone: appointment.phone,
     visitor_phone_masked: maskPhone(appointment.phone),
+    visitor_email: appointment.email,
+    email: appointment.email,
     status,
     check_in_eligible: eligible,
   };
 };
 
-export const checkInPrescheduledAppointmentService = async (tx, { appointmentId, organizationId, photoUrl, equipment, fileSizeMb, idempotencyKey, requestFingerprint, user, gateId = null }) => {
+export const checkInPrescheduledAppointmentService = async (tx, { appointmentId, organizationId, photoUrl, equipment, idDocument = null, fileSizeBytes, fileSizeMb, idempotencyKey, requestFingerprint, user, gateId = null }) => {
   await reserveCheckInIdempotency(tx, { organizationId, key: idempotencyKey, fingerprint: requestFingerprint });
   const [appointment] = await tx`
-    SELECT a.id, a.branch_id FROM "Appointments" a
+    SELECT a.id, a.branch_id, a.visitor_id FROM "Appointments" a
     JOIN "Branches" b ON b.id = a.branch_id AND b.organization_id = a.organization_id AND b.is_active IS TRUE
     WHERE a.id = ${appointmentId} AND a.organization_id = ${organizationId} AND a.is_preschedule IS TRUE
     FOR UPDATE
@@ -284,7 +301,11 @@ export const checkInPrescheduledAppointmentService = async (tx, { appointmentId,
         model = ${equipment.model || null},
         serial_no = ${equipment.serial_no || null},
         is_vehicle = ${equipment.is_vehicle},
-        vehicle_no = ${equipment.vehicle_no || null}
+        vehicle_no = ${equipment.vehicle_no || null},
+        id_document_type = COALESCE(${idDocument?.type || null}, id_document_type),
+        id_document_name = COALESCE(${idDocument?.name || null}, id_document_name),
+        id_document_number = COALESCE(${idDocument?.number || null}, id_document_number),
+        id_document_url = COALESCE(${idDocument?.url || null}, id_document_url)
     WHERE id = ${appointmentId}
       AND organization_id = ${organizationId}
       AND is_preschedule IS TRUE
@@ -306,19 +327,33 @@ export const checkInPrescheduledAppointmentService = async (tx, { appointmentId,
     if (current.check_out) throw new ApiError(409, "This appointment has already been checked out");
     throw new ApiError(409, "This appointment has already been checked in");
   }
-  const [organization] = await tx`
-    UPDATE "Organizations"
-    SET storage_used = storage_used + ${fileSizeMb}
-    WHERE id = ${organizationId}
-      AND (
-        (SELECT p.storage_gb FROM "Plans" p WHERE p.id = "Organizations".plan_id) IS NULL
-        OR storage_used + ${fileSizeMb} <= (
-          SELECT p.storage_gb * 1024 FROM "Plans" p WHERE p.id = "Organizations".plan_id
+  if (updated.visitor_id && idDocument) {
+    await tx`
+      UPDATE "Visitors"
+      SET
+        id_document_type = COALESCE(${idDocument.type || null}, id_document_type),
+        id_document_name = COALESCE(${idDocument.name || null}, id_document_name),
+        id_document_number = COALESCE(${idDocument.number || null}, id_document_number),
+        id_document_url = COALESCE(${idDocument.url || null}, id_document_url)
+      WHERE id = ${updated.visitor_id} AND organization_id = ${organizationId}
+    `;
+  }
+  const bytes = Math.round(Number(fileSizeBytes ?? (fileSizeMb ? fileSizeMb * 1024 * 1024 : 0))) || 0;
+  if (bytes > 0) {
+    const [organization] = await tx`
+      UPDATE "Organizations"
+      SET storage_used = COALESCE(storage_used, 0) + ${bytes}::bigint
+      WHERE id = ${organizationId}
+        AND (
+          (SELECT p.storage_gb FROM "Plans" p WHERE p.id = "Organizations".plan_id) IS NULL
+          OR (COALESCE(storage_used, 0) + ${bytes}::bigint) <= (
+            SELECT (p.storage_gb::numeric * 1073741824)::bigint FROM "Plans" p WHERE p.id = "Organizations".plan_id
+          )
         )
-      )
-    RETURNING id
-  `;
-  if (!organization) throw new ApiError(400, "Storage limit exceeded");
+      RETURNING id
+    `;
+    if (!organization) throw new ApiError(400, "Storage limit exceeded");
+  }
   await completeCheckInIdempotency(tx, {
     organizationId,
     key: idempotencyKey,

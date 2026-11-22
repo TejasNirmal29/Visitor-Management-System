@@ -105,5 +105,25 @@ describe("Visitor Government ID Other Document Type Validation", () => {
         message: /Government ID document type, name, and number are required/,
       },
     );
+
+    // 5. Policy requires id document upload -> also enforces id document details
+    const uploadStrictOrgPlan = {
+      ...orgPlan,
+      checkin_form_config: {
+        require_id_document_upload: true,
+      },
+    };
+    await assert.rejects(
+      () =>
+        checkInService(
+          { ...basePayload, id_document_type: null },
+          validPhoto,
+          "127.0.0.1",
+          uploadStrictOrgPlan,
+        ),
+      {
+        message: /Government ID document type, name, and number are required/,
+      },
+    );
   });
 });

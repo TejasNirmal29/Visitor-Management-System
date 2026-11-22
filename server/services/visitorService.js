@@ -195,7 +195,7 @@ export const sendCheckInApprovalNotification = async ({
   }
 };
 
-export const sendPreScheduleApprovalNotification = async ({ appointment, visitor, host, orgPlan }) => {
+export const sendPreScheduleApprovalNotification = async ({ appointment, visitor, host, orgPlan, scheduledBy = null }) => {
   let resolvedVisitor = visitor;
   if (!resolvedVisitor?.email && (appointment?.visitor_id || visitor?.id)) {
     try {
@@ -248,12 +248,32 @@ export const sendPreScheduleApprovalNotification = async ({ appointment, visitor
       ["Phone", resolvedVisitor.phone], ["Date and time", visitDate],
       ["Branch", location?.branch_name], ["Gate", location?.gate_name || (location?.branch_name ? "No gate assigned" : null)],
     ].filter(([, value]) => value);
-    const text = `Hi ${hostName}, ${visitorName} requested a scheduled visit with you.\n\n${details.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\nApprove: ${approveUrl}\nDecline: ${rejectUrl}`;
+
+    const requesterLabel = scheduledBy?.role || "Front desk";
+    const requesterName = scheduledBy?.name ? `${scheduledBy.name} (${requesterLabel})` : requesterLabel;
+
+    const introText = scheduledBy
+      ? `Hi ${escapeHtml(hostName)}, ${escapeHtml(requesterName)} has requested a scheduled visit for you with <strong>${escapeHtml(visitorName)}</strong>. Review the details and approve or decline the appointment.`
+      : `Hi ${escapeHtml(hostName)}, <strong>${escapeHtml(visitorName)}</strong> requested a visit with you. Review the details and approve or decline the request.`;
+
+    const preheader = scheduledBy
+      ? `${requesterLabel} requested a scheduled visit with ${visitorName} for you.`
+      : `${visitorName} requested a scheduled visit with you.`;
+
+    const footerText = scheduledBy
+      ? `This visit was scheduled from the dashboard by ${escapeHtml(requesterName)} at ${escapeHtml(orgPlan.organization_name || "your organization")}.`
+      : `This request was submitted through ${escapeHtml(orgPlan.organization_name || "your organization")}’s public appointment form.`;
+
+    const subject = scheduledBy
+      ? `${orgPlan.organization_name || "Visit MI"} | Visit with ${visitorName} requested by ${requesterLabel} – Approval required`
+      : `${orgPlan.organization_name || "Visit MI"} | Visitor appointment approval required`;
+
+    const text = `Hi ${hostName}, ${scheduledBy ? `${requesterName} requested a scheduled visit for you with ${visitorName}` : `${visitorName} requested a scheduled visit with you`}.\n\n${details.map(([label, value]) => `${label}: ${value}`).join("\n")}\n\nApprove: ${approveUrl}\nDecline: ${rejectUrl}`;
     const html = buildBrandedEmail({
       title: "Visitor appointment approval required",
-      preheader: `${visitorName} requested a scheduled visit with you.`,
-      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Hi ${escapeHtml(hostName)}, <strong>${escapeHtml(visitorName)}</strong> requested a visit with you. Review the details and approve or decline the request.</p>${photoHtml}${emailDetailsTable(details)}<div style="margin-top:24px;"><a href="${escapeHtml(approveUrl)}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 20px;border-radius:8px;background:#147d55;color:#fff;text-decoration:none;font-size:14px;font-weight:700;">Approve appointment</a><a href="${escapeHtml(rejectUrl)}" style="display:inline-block;margin:0 0 8px;padding:12px 20px;border-radius:8px;background:#a62a35;color:#fff;text-decoration:none;font-size:14px;font-weight:700;">Decline</a></div><p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#7b7174;">For security, opening a button asks you to confirm your decision.</p>`,
-      footer: `This request was submitted through ${escapeHtml(orgPlan.organization_name || "your organization")}’s public appointment form.`,
+      preheader,
+      content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">${introText}</p>${photoHtml}${emailDetailsTable(details)}<div style="margin-top:24px;"><a href="${escapeHtml(approveUrl)}" style="display:inline-block;margin:0 8px 8px 0;padding:12px 20px;border-radius:8px;background:#147d55;color:#fff;text-decoration:none;font-size:14px;font-weight:700;">Approve appointment</a><a href="${escapeHtml(rejectUrl)}" style="display:inline-block;margin:0 0 8px;padding:12px 20px;border-radius:8px;background:#a62a35;color:#fff;text-decoration:none;font-size:14px;font-weight:700;">Decline</a></div><p style="margin:12px 0 0;font-size:12px;line-height:1.5;color:#7b7174;">For security, opening a button asks you to confirm your decision.</p>`,
+      footer: footerText,
     });
     await notifyApprovalRecipient({
       email: hostEmail,
@@ -264,7 +284,7 @@ export const sendPreScheduleApprovalNotification = async ({ appointment, visitor
     }).catch(() => {});
     const result = await sendEmail({
       to: hostEmail,
-      subject: `${orgPlan.organization_name || "Visit MI"} | Visitor appointment approval required`,
+      subject,
       text,
       html,
       attachments: photoAttachment ? [photoAttachment] : undefined,
@@ -278,26 +298,26 @@ export const sendPreScheduleApprovalNotification = async ({ appointment, visitor
 
 
 const updateStorageUsedSize = async (file_size, organizationId, db = sql) => {
-  // if (organization.storage_used + fileSizeMB > org_plan.storage_mb) {
-  //   throw new ApiError(400, "Storage limit exceeded");
-  // }
+  const bytes = Math.round(Number(file_size)) || 0;
+  if (bytes <= 0) return;
 
+  // storage_gb in Plans is in gigabytes. 1 GB = 1024 * 1024 * 1024 = 1,073,741,824 bytes
   const [organization] = await db`
     UPDATE "Organizations"
-    SET storage_used = storage_used + ${file_size}
+    SET storage_used = COALESCE(storage_used, 0) + ${bytes}::bigint
     WHERE id = ${organizationId}
       AND (
         (SELECT p.storage_gb FROM "Plans" p WHERE p.id = "Organizations".plan_id) IS NULL
-        OR storage_used + ${file_size} <= (
-        SELECT p.storage_gb * 1024
-        FROM "Plans" p
-        WHERE p.id = "Organizations".plan_id
+        OR (COALESCE(storage_used, 0) + ${bytes}::bigint) <= (
+          SELECT (p.storage_gb::numeric * 1073741824)::bigint
+          FROM "Plans" p
+          WHERE p.id = "Organizations".plan_id
         )
       )
     RETURNING id;
   `;
   if (!organization) throw new ApiError(400, "Storage limit exceeded");
-}
+};
 
 const formatDocTypeName = (type, customName) => {
   switch (String(type || "").toLowerCase()) {
@@ -362,7 +382,7 @@ const checkInService = async (
 
 
   let photo_url = null;
-  const fileSizeMB = file ? file.size / (1024 * 1024) : 0;
+  const fileSizeBytes = file?.size && Number.isFinite(file.size) ? Math.round(file.size) : 0;
 
 
   if (file) {
@@ -379,7 +399,18 @@ const checkInService = async (
   }
 
   const checkinConfig = org_plan.checkin_form_config || {};
-  if (checkinConfig.require_id_document) {
+  if (checkinConfig.require_company !== false && !company?.trim()) {
+    throw new ApiError(400, "Company name is required by organization policy");
+  }
+  if (checkinConfig.require_laptop && (!equipment?.is_laptop || !equipment?.serial_no?.trim())) {
+    throw new ApiError(400, "Laptop serial number is required by organization policy");
+  }
+  if (checkinConfig.require_vehicle && (!equipment?.is_vehicle || !equipment?.vehicle_no?.trim())) {
+    throw new ApiError(400, "Vehicle number is required by organization policy");
+  }
+  const isIdDocRequired = Boolean(checkinConfig.require_id_document || checkinConfig.require_id_document_upload);
+  const isIdDocUploadRequired = Boolean(checkinConfig.require_id_document_upload);
+  if (isIdDocRequired) {
     if (!normalizedDocType || !normalizedDocNumber || (normalizedDocType === "other" && !normalizedDocName)) {
       throw new ApiError(400, "Government ID document type, name, and number are required by organization policy");
     }
@@ -530,13 +561,13 @@ const checkInService = async (
 
     const effectiveDocUrl = id_document_url || (visitorexist?.id_document_url && normalizedDocType === visitorexist.id_document_type ? visitorexist.id_document_url : null);
 
-    if (visitorexist?.id_document_type && normalizedDocType && visitorexist.id_document_type === normalizedDocType) {
+    if (visitor_profile_id && visitorexist?.id_document_type && normalizedDocType && visitorexist.id_document_type === normalizedDocType) {
       if (visitorexist.id_document_number && normalizedDocNumber && visitorexist.id_document_number !== normalizedDocNumber) {
         throw new ApiError(400, `A different ${formatDocTypeName(normalizedDocType, visitorexist.id_document_name)} number is already registered for this visitor profile. If carrying an alternate ID today, select a different document type.`);
       }
     }
 
-    if (checkinConfig.require_id_document && !effectiveDocUrl) {
+    if (isDocUploadRequired && normalizedDocType && normalizedDocType !== "none" && !effectiveDocUrl) {
       throw new ApiError(400, "Government ID document photo or file upload is required by organization policy");
     }
 
@@ -550,7 +581,13 @@ const checkInService = async (
         SELECT p.no_of_visitors,
                (SELECT COUNT(*)::int FROM "Visitors" v
                 WHERE v.organization_id = o.id
-                  AND v.created_at >= date_trunc('month', CURRENT_DATE)) AS used
+                  AND v.created_at >= COALESCE(
+                    (SELECT GREATEST(date_trunc('month', CURRENT_DATE), os.current_start)
+                     FROM "OrganizationSubscriptions" os
+                     WHERE os.organization_id = o.id AND os.status = 'active'
+                     ORDER BY os.created_at DESC LIMIT 1),
+                    date_trunc('month', CURRENT_DATE)
+                  )) AS used
         FROM "Organizations" o
         JOIN "Plans" p ON p.id = o.plan_id
         WHERE o.id = ${org_plan.organization_id}
@@ -584,6 +621,7 @@ const checkInService = async (
         UPDATE "Visitors"
         SET first_name = ${first_name}, last_name = ${last_name}, phone = ${normalizedVisitorPhone},
             "position" = ${position}, "company" = ${company},
+            photo = COALESCE(${photo_url}, photo),
             id_document_type = COALESCE(${normalizedDocType}, id_document_type),
             id_document_name = COALESCE(${normalizedDocName}, id_document_name),
             id_document_number = COALESCE(${normalizedDocNumber}, id_document_number),
@@ -591,11 +629,11 @@ const checkInService = async (
         WHERE id = ${visitor.id}
           AND organization_id = ${org_plan.organization_id}
           AND LOWER(email) = ${normalizedEmail}
-        RETURNING id
+        RETURNING *
       `;
       visitorProfileUpdated = Boolean(updatedProfile);
       if (!visitorProfileUpdated) throw new ApiError(409, "Visitor profile changed. Verify your email and try again.");
-      visitor = { ...visitor, first_name, last_name, phone: normalizedVisitorPhone, position, company };
+      visitor = updatedProfile;
     }
 
     if (visitorexist && String(update_visitor_email).toLowerCase() === "true" && visitor.email?.trim().toLowerCase() !== normalizedEmail) {
@@ -649,8 +687,8 @@ const checkInService = async (
       appointmentId: appointment.id,
     });
 
-    if (fileSizeMB) {
-      await updateStorageUsedSize(fileSizeMB, org_plan.organization_id, tx);
+    if (fileSizeBytes > 0) {
+      await updateStorageUsedSize(fileSizeBytes, org_plan.organization_id, tx);
     }
 
     return {

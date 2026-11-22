@@ -11,6 +11,8 @@ export const globalErrorHandler = (err, req, res, next) => {
       status: err.status,
       error: err,
       message: err.message,
+      ...(Array.isArray(err.violations) && err.violations.length > 0 ? { violations: err.violations } : {}),
+      ...(Array.isArray(err.errors) && err.errors.length > 0 ? { errors: err.errors } : {}),
       stack: err.stack
     });
   } else {
@@ -18,7 +20,9 @@ export const globalErrorHandler = (err, req, res, next) => {
     if (err.isOperational) {
       res.status(err.statusCode).json({
         status: err.status,
-        message: err.message
+        message: err.message,
+        ...(Array.isArray(err.violations) && err.violations.length > 0 ? { violations: err.violations } : {}),
+        ...(Array.isArray(err.errors) && err.errors.length > 0 ? { errors: err.errors } : {})
       });
     } else {
       // Non-operational: Don't leak implementation details

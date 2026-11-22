@@ -154,10 +154,16 @@ export interface ReceptionistVisitorMatch {
   visitor_id: string;
   first_name: string;
   last_name: string;
+  email?: string;
+  phone?: string;
   phone_masked: string;
   company: string | null;
   position: string | null;
   photo: string | null;
+  id_document_type?: string | null;
+  id_document_name?: string | null;
+  id_document_number?: string | null;
+  id_document_url?: string | null;
   last_visit_at: string | null;
   last_appointment_status: "checked_out" | "checked_in" | "rejected" | "approved" | "pending" | "no_visits";
 }
@@ -180,9 +186,16 @@ export interface PrescheduledCheckInMatch {
   check_in_eligible: boolean;
   visitor_first_name: string;
   visitor_last_name: string;
+  visitor_phone?: string;
   visitor_phone_masked: string;
+  visitor_email?: string;
+  email?: string;
   visitor_photo: string | null;
   company: string | null;
+  id_document_type?: string | null;
+  id_document_name?: string | null;
+  id_document_number?: string | null;
+  id_document_url?: string | null;
 }
 
 export interface VisitorVerifyOtpResponse {
@@ -224,6 +237,7 @@ export type CheckSlugOrganization = {
   is_active: boolean;
   checkin_form_config?: {
     require_id_document?: boolean;
+    require_id_document_upload?: boolean;
     require_visitor_photo?: boolean;
     require_company?: boolean;
     require_laptop?: boolean;

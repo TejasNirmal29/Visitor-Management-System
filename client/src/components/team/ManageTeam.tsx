@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
+import { Link } from "react-router-dom";
+import { AlertTriangle } from "lucide-react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import TeamTable from "./TeamTable";
 import { useGetAllEmployeesQuery, type Employee } from "@/lib/features/employee/employeeApi";
@@ -104,16 +106,37 @@ export default function ManageTeam() {
     <section className="mb-10">
       <AdminSubHeader
         showBack={true}
-        to={homePathForRole(user?.role)}
+        to={user?.billing_only ? "/org/settings?section=billing" : homePathForRole(user?.role)}
         heading="Manage Team"
         subh="View all employees — their department, position, and last active"
       />
+
+      {user?.billing_only && (
+        <div className="mx-4 mt-4 lg:mx-10 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-600" aria-hidden="true" />
+          <div className="text-xs leading-relaxed">
+            <p className="font-semibold text-sm text-amber-900">Subscription Inactive — Prune Seats to Match Plan</p>
+            <p className="mt-0.5 text-amber-800">
+              Your subscription is currently paused. You can delete or deactivate excess team members below to fit within lower plan limits (e.g. Basic allows up to 5 staff and 1 admin) before completing checkout.
+            </p>
+            <div className="mt-2">
+              <Link
+                to="/org/settings?section=billing"
+                className="inline-flex items-center gap-1 font-semibold text-maroon hover:underline"
+              >
+                Return to Billing &rarr;
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
 
       <TeamFilters
         searchInput={searchInput}
         setSearchInput={setSearchInput}
         handleClear={handleClear}
         onCreate={handleAddEmployee}
+        isBillingOnly={Boolean(user?.billing_only)}
       />
 
       <TeamTable

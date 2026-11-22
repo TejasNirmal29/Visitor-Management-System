@@ -140,11 +140,19 @@ export const prepareProfileCheckIn = asyncHandler(async (req, res, next) => {
     req.body.phone = visitor.phone;
     req.body.company = req.body.company || visitor.company || "";
     req.body.position = req.body.position || visitor.position || "";
-    req.body.update_visitor_profile = "false";
+    const idDocType = req.body.id_document_type ? String(req.body.id_document_type).trim().toLowerCase() : (visitor.id_document_type || "none");
+    const idDocName = req.body.id_document_name ? String(req.body.id_document_name).trim() : (visitor.id_document_name || "");
+    const idDocNumber = req.body.id_document_number ? String(req.body.id_document_number).trim() : (visitor.id_document_number || "");
+    req.body.id_document_type = idDocType;
+    req.body.id_document_name = idDocName;
+    req.body.id_document_number = idDocNumber;
+    const hasDocUpdates = Boolean(req.idDocumentFile || (idDocType && idDocType !== "none" && idDocType !== visitor.id_document_type));
+    req.body.update_visitor_profile = hasDocUpdates ? "true" : "false";
     req.body.update_visitor_email = requestedEmail && requestedEmail !== visitor.email ? "true" : "false";
     next();
   } catch (error) {
     if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
+    if (req.idDocumentFile?.path) await fs.unlink(req.idDocumentFile.path).catch(() => {});
     throw error;
   }
 });
@@ -155,11 +163,58 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
   let appointment;
   let requestIdentity;
   try {
-    await getEnabledOrgPlan(organizationId, "pre_schedule_check_in");
+    const plan = await getEnabledOrgPlan(organizationId, "pre_schedule_check_in");
+    const checkinConfig = plan?.checkin_form_config || {};
+
+    const isLaptop = req.body.is_laptop === true || req.body.is_laptop === "true";
+    const isVehicle = req.body.is_vehicle === true || req.body.is_vehicle === "true";
+    const serialNo = String(req.body.serial_no ?? "").trim();
+    const vehicleNo = String(req.body.vehicle_no ?? "").trim();
+
+    if (checkinConfig.require_laptop && (!isLaptop || !serialNo)) {
+      throw new ApiError(400, "Laptop serial number is required by organization policy");
+    }
+    if (checkinConfig.require_vehicle && (!isVehicle || !vehicleNo)) {
+      throw new ApiError(400, "Vehicle number is required by organization policy");
+    }
+
+    const idDocType = req.body.id_document_type ? String(req.body.id_document_type).trim().toLowerCase() : null;
+    const idDocName = req.body.id_document_name ? String(req.body.id_document_name).trim() : null;
+    const idDocNumber = req.body.id_document_number ? String(req.body.id_document_number).trim() : null;
+    const idDocUrl = req.idDocumentFile ? `/uploads/visitor_documents/${req.idDocumentFile.filename}` : null;
+
+    const isIdDocRequired = Boolean(checkinConfig.require_id_document || checkinConfig.require_id_document_upload);
+    const isIdDocUploadRequired = Boolean(checkinConfig.require_id_document_upload);
+
+    if (isIdDocRequired) {
+      if (!idDocType || idDocType === "none" || !idDocNumber || (idDocType === "other" && !idDocName)) {
+        throw new ApiError(400, "Government ID document type, name, and number are required by organization policy");
+      }
+    }
+    if (isIdDocUploadRequired && idDocType && idDocType !== "none" && !idDocUrl) {
+      const [existingDoc] = await sql`
+        SELECT COALESCE(a.id_document_url, v.id_document_url) AS doc_url
+        FROM "Appointments" a
+        JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+        WHERE a.id = ${appointmentId} AND a.organization_id = ${organizationId}
+      `;
+      if (!existingDoc?.doc_url) {
+        throw new ApiError(400, "Government ID document photo or file upload is required by organization policy");
+      }
+    }
+
+    if (idDocType === "other" && !idDocName) {
+      throw new ApiError(400, "Enter the document name for the other ID proof");
+    }
+    if (idDocType && idDocType !== "none" && !idDocNumber) {
+      throw new ApiError(400, "Enter the document number for the selected ID proof");
+    }
+
     requestIdentity = await getCheckInRequestIdentity(req, { kind: "prescheduled", appointmentId });
     const replayAppointmentId = await lookupCheckInIdempotencyService(organizationId, requestIdentity.key, requestIdentity.fingerprint);
     if (replayAppointmentId) {
       await fs.unlink(req.file.path).catch(() => {});
+      if (req.idDocumentFile?.path) await fs.unlink(req.idDocumentFile.path).catch(() => {});
       const [replayedAppointment] = await sql`
         SELECT * FROM "Appointments" a
         WHERE a.id = ${replayAppointmentId} AND a.organization_id = ${organizationId}
@@ -178,15 +233,22 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
     }
     const email = await getTargetEmail("appointment", appointmentId, organizationId, "", req.user);
     const photoUrl = `/uploads/visitor_photos/${req.file.filename}`;
-    const fileSizeMb = req.file.size / (1024 * 1024);
+    const fileSizeBytes = (req.file?.size && Number.isFinite(req.file.size) ? Math.round(req.file.size) : 0) +
+      (req.idDocumentFile?.size && Number.isFinite(req.idDocumentFile.size) ? Math.round(req.idDocumentFile.size) : 0);
     const equipment = {
-      is_laptop: req.body.is_laptop === true || req.body.is_laptop === "true" || Boolean(req.body.serial_no && String(req.body.serial_no).trim()),
+      is_laptop: isLaptop || Boolean(serialNo),
       make: String(req.body.make ?? "").trim(),
       model: String(req.body.model ?? "").trim(),
-      serial_no: String(req.body.serial_no ?? "").trim(),
-      is_vehicle: req.body.is_vehicle === true || req.body.is_vehicle === "true" || Boolean(req.body.vehicle_no && String(req.body.vehicle_no).trim()),
-      vehicle_no: String(req.body.vehicle_no ?? "").trim(),
+      serial_no: serialNo,
+      is_vehicle: isVehicle || Boolean(vehicleNo),
+      vehicle_no: vehicleNo,
     };
+    const idDocument = idDocType && idDocType !== "none" ? {
+      type: idDocType,
+      name: idDocName,
+      number: idDocNumber,
+      url: idDocUrl,
+    } : null;
     const consumed = await consumeEmailOtp(
       email,
       req.body.visitor_otp,
@@ -197,7 +259,8 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
         organizationId,
         photoUrl,
         equipment,
-        fileSizeMb,
+        idDocument,
+        fileSizeBytes,
         idempotencyKey: requestIdentity.key,
         requestFingerprint: requestIdentity.fingerprint,
         user: req.user,
@@ -207,7 +270,8 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
     if (!consumed) throw new ApiError(401, "Verification code is invalid or expired");
     appointment = consumed.value;
   } catch (error) {
-    await fs.unlink(req.file.path).catch(() => {});
+    if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
+    if (req.idDocumentFile?.path) await fs.unlink(req.idDocumentFile.path).catch(() => {});
     if (requestIdentity) {
       const replayId = await lookupCheckInIdempotencyService(organizationId, requestIdentity.key, requestIdentity.fingerprint).catch(() => null);
       if (replayId) {

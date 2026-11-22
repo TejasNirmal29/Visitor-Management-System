@@ -175,6 +175,16 @@ export type SignupCheckoutPayload = {
   admin_password: string;
 };
 
+export type SignupTrialPayload = SignupCheckoutPayload;
+
+export type SignupTrialResponse = {
+  organization_id: string;
+  slug: string;
+  admin_email: string;
+  trial_ends_on: string;
+  plan_name: string;
+};
+
 export type SignupCheckoutResponse = {
   signup_id: string;
   subscription_id: string;
@@ -212,6 +222,12 @@ export const authApi = api.injectEndpoints({
         submitEnterpriseQuoteRequest: builder.mutation<{ request_id: string }, EnterpriseQuoteRequestPayload>({
             query: (body) => ({ url: "/api/v1/auth/signup/enterprise-quote", method: "POST", body }),
             transformResponse: (response: AuthApiResponse<{ request_id: string }>) => response.data,
+            extraOptions: { skipToast: true },
+        }),
+
+        createTrialSignup: builder.mutation<SignupTrialResponse, SignupTrialPayload>({
+            query: (body) => ({ url: "/api/v1/auth/signup/trial", method: "POST", body }),
+            transformResponse: (response: AuthApiResponse<SignupTrialResponse>) => response.data,
             extraOptions: { skipToast: true },
         }),
 
@@ -462,6 +478,7 @@ export const authApi = api.injectEndpoints({
 export const {
     useGetSignupPlansQuery,
     useSubmitEnterpriseQuoteRequestMutation,
+    useCreateTrialSignupMutation,
     useCreateSignupCheckoutMutation,
     useVerifySignupPaymentMutation,
     useSignInMutation,

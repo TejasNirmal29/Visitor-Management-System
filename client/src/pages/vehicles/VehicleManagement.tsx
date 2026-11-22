@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { CarFront, Search, Plus, Archive, UserRound, CalendarClock, X } from "lucide-react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import { Button } from "@/components/ui/button";
@@ -29,10 +30,29 @@ const dateLabel = (value?: string | null) => value ? new Date(value).toLocaleStr
 export default function VehicleManagement() {
   const user = useSelector(selectUser);
   const isAdmin = user?.role === "admin";
-  const [tab, setTab] = useState("employees");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const initialTab = tabParam === "visitors" ? "visitors" : "employees";
+  const [tab, setTab] = useState(initialTab);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [employeeVehiclePage, setEmployeeVehiclePage] = useState(1);
+
+  useEffect(() => {
+    if (tabParam === "employees" || tabParam === "visitors") {
+      setTab(tabParam);
+    }
+  }, [tabParam]);
+
+  const handleTabChange = (value: string) => {
+    setTab(value);
+    setPage(1);
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("tab", value);
+      return next;
+    }, { replace: true });
+  };
   const [visitorVehiclePage, setVisitorVehiclePage] = useState(1);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [viewVehicle, setViewVehicle] = useState<EmployeeVehicle | VisitorVehicle | null>(null);
@@ -149,7 +169,7 @@ export default function VehicleManagement() {
       {globalSearch ? <div className="space-y-8">
         <section><h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900"><CarFront className="h-4 w-4 text-maroon" />Employee vehicles</h3><EmployeeVehicleResults vehicles={employeeVehicles} loading={employeeVehiclesLoading} isAdmin={isAdmin} page={employeeVehiclePage} totalPages={employeeVehicleResponse?.data?.pagination.totalPages || 1} total={employeeVehicleResponse?.data?.pagination.total || 0} onPageChange={setEmployeeVehiclePage} onView={setViewVehicle} onArchive={(id) => archiveVehicle(id)} /></section>
         <section><h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900"><UserRound className="h-4 w-4 text-maroon" />Visitor vehicles</h3><VisitorVehicleResults vehicles={visitorVehicles} loading={visitorVehiclesLoading} page={visitorVehiclePage} totalPages={visitorVehicleResponse?.data?.pagination.totalPages || 1} total={visitorVehicleResponse?.data?.pagination.total || 0} onPageChange={setVisitorVehiclePage} onView={setViewVehicle} /></section>
-      </div> : <Tabs value={tab} onValueChange={(value) => { setTab(value); setPage(1); }}>
+      </div> : <Tabs value={tab} onValueChange={handleTabChange}>
         <TabsList className="w-full justify-start sm:w-auto">
           <TabsTrigger value="employees" className="text-primary data-[state=active]:bg-maroon data-[state=active]:text-white data-[state=active]:shadow-none"><CarFront className="mr-2 h-4 w-4" />Employee vehicles</TabsTrigger>
           <TabsTrigger value="visitors" className="text-primary data-[state=active]:bg-maroon data-[state=active]:text-white data-[state=active]:shadow-none"><UserRound className="mr-2 h-4 w-4" />Visitor vehicles</TabsTrigger>

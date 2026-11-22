@@ -19,6 +19,7 @@ interface TeamFilterProps {
   >;
   handleClear: () => void;
   onCreate?: () => void;
+  isBillingOnly?: boolean;
 }
 
 export default function TeamFilters({
@@ -26,6 +27,7 @@ export default function TeamFilters({
   setSearchInput,
   handleClear,
   onCreate,
+  isBillingOnly = false,
 }: TeamFilterProps) {
   // const [
   //   importSummary,
@@ -67,24 +69,30 @@ export default function TeamFilters({
           )}
         </div>
 
-        <div className="flex flex-wrap gap-3">
-          <Button
-            type="button"
-            className="bg-maroon hover:bg-maroon-dark cursor-pointer"
-            onClick={() => setImportDialogOpen(true)}
-          >
-            <Upload className="w-4 h-4" />
-            Import Employees
-          </Button>
+        {!isBillingOnly ? (
+          <div className="flex flex-wrap gap-3">
+            <Button
+              type="button"
+              className="bg-maroon hover:bg-maroon-dark cursor-pointer"
+              onClick={() => setImportDialogOpen(true)}
+            >
+              <Upload className="w-4 h-4" />
+              Import Employees
+            </Button>
 
-          <Button
-            className="bg-maroon hover:bg-maroon-dark"
-            onClick={onCreate}
-          >
-            <Plus className="w-4 h-4" />
-            Add Employee
-          </Button>
-        </div>
+            <Button
+              className="bg-maroon hover:bg-maroon-dark"
+              onClick={onCreate}
+            >
+              <Plus className="w-4 h-4" />
+              Add Employee
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center text-xs text-muted-foreground italic">
+            Adding team members is disabled while subscription is paused.
+          </div>
+        )}
 
       </div>
       <ImportEmployeesDialog

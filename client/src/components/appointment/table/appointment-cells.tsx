@@ -22,16 +22,26 @@ export function ApproveBadge({
   is_approve,
   is_rejected,
   check_out,
+  check_in,
 }: {
   is_approve: boolean;
   is_rejected: boolean;
   check_out: string | null;
+  check_in?: string | null;
 }) {
 
   if (check_out) {
     return (
       <Badge className="bg-gray-100 text-gray-500 border-0 text-xs">
         Checked out
+      </Badge>
+    );
+  }
+
+  if (check_in) {
+    return (
+      <Badge className="bg-blue-100 text-blue-700 border-0 text-xs">
+        Checked in
       </Badge>
     );
   }
@@ -142,9 +152,15 @@ export function ActionsCell({
                 variant="secondary"
                 className="h-8 text-xs"
                 onClick={(event) => onRequestAction?.("checkout", appt, event.currentTarget)}
-                disabled={!hasPassId}
+                disabled={!hasPassId || !appt.check_in}
                 aria-label={`Check out ${visitorName}`}
-                title={!hasPassId ? "Assign a visit pass ID before checkout" : "Check out visitor"}
+                title={
+                  !hasPassId
+                    ? "Assign a visit pass ID before checkout"
+                    : !appt.check_in
+                      ? "Visitor has not checked in yet"
+                      : "Check out visitor"
+                }
               >
                 <LogOut size={12} />
                 Check Out

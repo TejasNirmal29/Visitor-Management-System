@@ -187,7 +187,7 @@ export default function CreateOrganizationPage() {
               name="phone"
               label="Organization phone"
               control={control}
-              placeholder="10-digit phone"
+              placeholder="Phone number"
             />
             <CustomInputField
               name="gstin"
@@ -245,7 +245,7 @@ export default function CreateOrganizationPage() {
               name="admin_phone"
               label="Phone"
               control={control}
-              placeholder="10-digit phone"
+              placeholder="Phone number"
             />
             <CustomInputField
               name="admin_password"

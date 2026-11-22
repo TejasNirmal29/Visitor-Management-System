@@ -60,7 +60,7 @@ const updateMeValidation = [
             } catch {
                 return false;
             }
-        }).withMessage("Enter a valid 10-digit Indian mobile number"),
+        }).withMessage("Enter a valid phone number (7–15 digits with optional country code)"),
 
     body("birth_date")
         .optional({ nullable: true })
@@ -137,7 +137,7 @@ const registerValidation = [
             try { req.body.phone = normalizeIndianPhone(value); return true; }
             catch { return false; }
         })
-        .withMessage("Enter a valid 10-digit Indian mobile number"),
+        .withMessage("Enter a valid phone number (7–15 digits with optional country code)"),
 
     body("birth_date")
         .optional({ checkFalsy: true })

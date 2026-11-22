@@ -793,6 +793,7 @@
 
 import AdminSubHeader from "@/components/AdminSubHeader";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 const FaceCapture = lazy(() => import("@/components/visitor/FaceCapture"))
 import CheckInForm from "@/components/appointment/CheckInForm";
 import {
@@ -845,8 +846,30 @@ export default function CheckIn() {
 
     const showModeTabs = true;
     const isSuperAdmin = user?.role === "super_admin" || user?.role === "admin";
-    const [activeTab, setActiveTab] = useState<"walkin" | "returning" | "preschedule">("walkin");
+    const [searchParams, setSearchParams] = useSearchParams();
+    const tabParam = searchParams.get("tab");
+    const initialTab: "walkin" | "returning" | "preschedule" =
+        tabParam === "returning" || tabParam === "preschedule" ? tabParam : "walkin";
+    const [activeTab, setActiveTab] = useState<"walkin" | "returning" | "preschedule">(initialTab);
     const [showPreScheduleCreateForm, setShowPreScheduleCreateForm] = useState(false);
+
+    useEffect(() => {
+        if (tabParam === "returning" || tabParam === "preschedule" || tabParam === "walkin") {
+            setActiveTab(tabParam);
+        }
+    }, [tabParam]);
+
+    const handleTabChange = (nextTab: "walkin" | "returning" | "preschedule") => {
+        setActiveTab(nextTab);
+        if (nextTab === "preschedule") {
+            setShowPreScheduleCreateForm(false);
+        }
+        setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            next.set("tab", nextTab);
+            return next;
+        }, { replace: true });
+    };
     
     // Walk-in states ONLY
     const [capturedImage, setCapturedImage] = useState<string | null>(null);
@@ -862,7 +885,6 @@ export default function CheckIn() {
     const [visitorOtpSent, setVisitorOtpSent] = useState(false);
     const [visitorEmailVerified, setVisitorEmailVerified] = useState(false);
     const [visitorOtpError, setVisitorOtpError] = useState("");
-    const [returningVisitorFound, setReturningVisitorFound] = useState(false);
     const [visitorResendLoading, setVisitorResendLoading] = useState(false);
     const [visitorResendTimer, setVisitorResendTimer] = useState(30);
     const [branchId, setBranchId] = useState("");
@@ -948,7 +970,7 @@ export default function CheckIn() {
     const hasVehicle = useWatch({ control, name: "is_vehicle" }) ?? false;
 
     useEffect(() => {
-        if (checkinConfig?.require_id_document) {
+        if (checkinConfig?.require_id_document || checkinConfig?.require_id_document_upload) {
             setValue("id_document_type", "aadhaar");
         }
         if (checkinConfig?.require_laptop) {
@@ -1034,7 +1056,7 @@ export default function CheckIn() {
         }
         const isPhotoRequired = checkinConfig?.require_visitor_photo !== false;
         if (isPhotoRequired && !capturedFile) {
-            toast.error("A visitor photo is required. Capture or choose a photo to continue.");
+            toast.error("A visitor photo is required. Please capture a live photo to continue.");
             setWalkinStep("camera");
             return;
         }
@@ -1049,11 +1071,16 @@ export default function CheckIn() {
             data.id_document_type === savedProfile.id_document_type
         );
 
-        if (checkinConfig?.require_id_document) {
+        const isIdDocRequired = Boolean(checkinConfig?.require_id_document || checkinConfig?.require_id_document_upload);
+        const isDocUploadRequired = Boolean(checkinConfig?.require_id_document_upload);
+
+        if (isIdDocRequired) {
             if (!data.id_document_type || data.id_document_type === "none" || !data.id_document_number?.trim() || (data.id_document_type === "other" && !data.id_document_name?.trim())) {
                 toast.error("An ID document (type, name, and number) is required by organization policy.");
                 return;
             }
+        }
+        if (isDocUploadRequired) {
             if (!docFile && !hasSavedDocOnFile) {
                 toast.error("Please upload or take a photo of the ID document.");
                 return;
@@ -1155,12 +1182,13 @@ export default function CheckIn() {
                 formData.append("vehicle_no", "");
             }
 
+            formData.append("update_visitor_profile", "true");
+
             await createAppointment({ slug: user?.slug ?? null, formData }).unwrap();
             resetForm();
             setVisitorOtp(["", "", "", "", "", ""]);
             setVisitorOtpSent(false);
             setVisitorEmailVerified(false);
-            setReturningVisitorFound(false);
             toast.success("Visitor check-in completed.");
         } catch (err) {
             const error = err as { status?: unknown; data?: { message?: string } } | undefined;
@@ -1197,35 +1225,11 @@ export default function CheckIn() {
 
     const handleVerifyVisitorOtp = async () => {
         try {
-            const result = await verifyVisitorOtp({ email: getValues("email"), otp: visitorOtp.join(""), slug: user?.slug ?? "" }).unwrap();
-            const saved = result.data?.existingVisitor;
-            setSavedProfile(saved || null);
-            if (saved) {
-                setValue("first_name", saved.first_name, { shouldValidate: true });
-                setValue("last_name", saved.last_name, { shouldValidate: true });
-                setValue("phone", saved.phone, { shouldValidate: true });
-                setValue("position", saved.position || "", { shouldValidate: true });
-                setValue("company", saved.company || "", { shouldValidate: true });
-                setValue("is_laptop", saved.is_laptop, { shouldValidate: true });
-                setValue("make", saved.laptop_make || "", { shouldValidate: true });
-                setValue("model", saved.laptop_model || "", { shouldValidate: true });
-                setValue("serial_no", saved.laptop_serial_no || "", { shouldValidate: true });
-                setValue("is_vehicle", saved.is_vehicle, { shouldValidate: true });
-                setValue("vehicle_no", saved.vehicle_no || "", { shouldValidate: true });
-                if (saved.id_document_type) {
-                    setValue("id_document_type", saved.id_document_type as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other", { shouldValidate: true });
-                }
-                if (saved.id_document_name) {
-                    setValue("id_document_name", saved.id_document_name, { shouldValidate: true });
-                }
-                if (saved.id_document_number) {
-                    setValue("id_document_number", saved.id_document_number, { shouldValidate: true });
-                }
-            }
-            setReturningVisitorFound(Boolean(saved));
+            await verifyVisitorOtp({ email: getValues("email"), otp: visitorOtp.join(""), slug: user?.slug ?? "", lookup_existing_profile: false }).unwrap();
+            setSavedProfile(null);
             setVisitorEmailVerified(true);
             setVisitorOtpError("");
-            toast.success(saved ? "Email verified. Saved visitor details have been filled in." : "Visitor email verified.");
+            toast.success("Visitor email verified.");
         } catch (error) {
             const data = (error as { data?: { message?: string; error?: string } })?.data;
             const message = data?.message || data?.error || "The verification code could not be accepted.";
@@ -1286,7 +1290,7 @@ export default function CheckIn() {
                         <div className="sticky top-20 z-8999 flex flex-col gap-2 rounded-xl border bg-white p-3 shadow-sm h-fit" role="tablist" aria-label="Visitor check-in type">
                             <button
                                 type="button"
-                                onClick={() => setActiveTab("walkin")}
+                                onClick={() => handleTabChange("walkin")}
                                 role="tab"
                                 aria-selected={visibleActiveTab === "walkin"}
                                 className={`w-full flex items-center justify-start rounded-md h-9 px-4 text-sm font-medium transition-all ${visibleActiveTab === "walkin"
@@ -1299,7 +1303,7 @@ export default function CheckIn() {
 
                             <button
                                 type="button"
-                                onClick={() => setActiveTab("returning")}
+                                onClick={() => handleTabChange("returning")}
                                 role="tab"
                                 aria-selected={visibleActiveTab === "returning"}
                                 className={`w-full flex items-center justify-start rounded-md px-4 h-9 text-sm font-medium transition-all ${visibleActiveTab === "returning"
@@ -1312,7 +1316,7 @@ export default function CheckIn() {
 
                             <button
                                 type="button"
-                                onClick={() => { setActiveTab("preschedule"); setShowPreScheduleCreateForm(false); }}
+                                onClick={() => handleTabChange("preschedule")}
                                 disabled={!canPreschedule}
                                 role="tab"
                                 aria-selected={visibleActiveTab === "preschedule"}
@@ -1404,7 +1408,6 @@ export default function CheckIn() {
                                             visitorOtpSent={visitorOtpSent}
                                             visitorEmailVerified={visitorEmailVerified}
                                             visitorOtpError={visitorOtpError}
-                                            returningVisitorFound={returningVisitorFound}
                                             handleSendVisitorOtp={handleSendVisitorOtp}
                                             sendVisitorOtpLoading={sendVisitorOtpLoading}
                                             visitorOtp={visitorOtp}
@@ -1419,7 +1422,6 @@ export default function CheckIn() {
                                                 setVisitorOtpSent(false);
                                                 setVisitorOtp(["", "", "", "", "", ""]);
                                                 setVisitorOtpError("");
-                                                setReturningVisitorFound(false);
                                                 setSavedProfile(null);
                                             }}
                                             watch={watch}
@@ -1462,7 +1464,7 @@ export default function CheckIn() {
                     )}
 
                     {visibleActiveTab === "returning" && (
-                        <ReceptionistQuickCheckIn mode="returning" />
+                        <ReceptionistQuickCheckIn mode="returning" checkinConfig={checkinConfig} />
                     )}
 
                     {/* Arrival flow reuses the appointment; scheduling remains available as a secondary action. */}
@@ -1476,7 +1478,7 @@ export default function CheckIn() {
                             </div>
                             {showPreScheduleCreateForm
                                 ? <PreScheduleForm />
-                                : <ReceptionistQuickCheckIn mode="prescheduled" />}
+                                : <ReceptionistQuickCheckIn mode="prescheduled" checkinConfig={checkinConfig} />}
                         </div>
                     )}
                 </div>

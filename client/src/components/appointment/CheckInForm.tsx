@@ -10,6 +10,7 @@ import type {
 // zod not used in this component (using WalkinFormValues instead)
 
 import { FieldGroup, FieldSet } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 
 import { Laptop, Car, FileText, Upload, Trash2, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -52,7 +53,6 @@ type CheckInFormProps = {
   visitorOtpSent?: boolean;
   visitorEmailVerified?: boolean;
   visitorOtpError?: string;
-  returningVisitorFound?: boolean;
   handleSendVisitorOtp?: () => void;
   sendVisitorOtpLoading?: boolean;
   visitorOtp?: string[];
@@ -89,7 +89,6 @@ export default function CheckInForm({
   visitorOtpSent,
   visitorEmailVerified,
   visitorOtpError,
-  returningVisitorFound,
   handleSendVisitorOtp,
   sendVisitorOtpLoading,
   visitorOtp,
@@ -107,15 +106,17 @@ export default function CheckInForm({
   const [debounced, setDebounced] = useState("");
   const [isOtherHost, setIsOtherHost] = useState(false);
   const idDocType = watch("id_document_type");
-  const hasIdDoc = Boolean(checkinConfig?.require_id_document || (idDocType && idDocType !== "none"));
+  const isIdDocRequired = Boolean(checkinConfig?.require_id_document || checkinConfig?.require_id_document_upload);
+  const isDocUploadRequired = Boolean(checkinConfig?.require_id_document_upload);
+  const hasIdDoc = Boolean(isIdDocRequired || (idDocType && idDocType !== "none"));
 
   useEffect(() => {
-    if (checkinConfig?.require_id_document) {
+    if (isIdDocRequired) {
       if (!idDocType || idDocType === "none") {
         setValue("id_document_type", "aadhaar");
       }
     }
-  }, [checkinConfig?.require_id_document, idDocType, setValue]);
+  }, [isIdDocRequired, idDocType, setValue]);
 
   useEffect(() => {
     if (selectedEmployee) return;
@@ -256,7 +257,7 @@ export default function CheckInForm({
                       {sendVisitorOtpLoading ? "Sending OTP..." : "Verify Email"}
                     </Button>
                   ) : visitorEmailVerified ? (
-                    <div role="status" className="text-sm font-medium text-green-800">Email verified{returningVisitorFound ? " · Saved visitor details filled in" : ""}</div>
+                    <div role="status" className="text-sm font-medium text-green-800">Email verified</div>
                   ) : null}
                 </div>
               )}
@@ -312,117 +313,54 @@ export default function CheckInForm({
             </div>
           </div>
 
-          {/* Laptop (Walk-in only) */}
+          {/* Current visit declarations (Walk-in) */}
           {isWalkIn && (
-            <div className="my-2 rounded-md border border-gray-200 overflow-hidden">
-              <label className="flex items-center justify-between p-3 cursor-pointer">
-                <div className="flex items-center gap-3">
-                  <input type="checkbox" {...register("is_laptop")} />
-                  <div className="flex items-center gap-2">
-                    <Laptop className="text-purple-700 size-5" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium text-sm">Carrying a laptop?</p>
-                        {checkinConfig?.require_laptop ? (
-                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
-                            Required
-                          </span>
-                        ) : (
-                          <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500">
-                            Optional
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-gray-500">Add laptop details</p>
-                    </div>
-                  </div>
-                </div>
-              </label>
-
-              {hasLaptop && (
-                <div className="border-t bg-purple-50 p-4 space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <CustomInputField<WalkinFormValues>
-                      name="make"
-                      label="Laptop Make"
-                      placeholder="Dell"
-                      control={control}
-                      required={false}
-                    />
-
-                    <CustomInputField<WalkinFormValues>
-                      name="model"
-                      label="Laptop Model"
-                      placeholder="Inspiron 15"
-                      control={control}
-                      required={false}
-                    />
-                  </div>
-
-                  <CustomInputField<WalkinFormValues>
-                    name="serial_no"
-                    label="Serial Number"
-                    placeholder="SN123456789"
-                    control={control}
-                    required={Boolean(checkinConfig?.require_laptop)}
+            <div className="border border-gray-200 p-4 rounded-xl space-y-3 bg-white">
+              <fieldset className="grid gap-3 sm:grid-cols-3">
+                <legend className="mb-2 text-sm font-medium">
+                  Current visit declarations
+                </legend>
+                <label className="flex items-center gap-2 rounded-md border p-3 text-sm cursor-pointer hover:border-primary/50 transition-colors">
+                  <input
+                    type="checkbox"
+                    {...register("is_laptop")}
+                    className="bg-slate-50 border border-slate-150 rounded-md"
                   />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Vehicle (Walk-in only) */}
-          {isWalkIn && (
-            <div className="rounded-md border border-gray-200 overflow-hidden">
-              <label className="flex items-center justify-between p-3 cursor-pointer">
-                <div className="flex items-center gap-3">
-                  <input type="checkbox" {...register("is_vehicle")} />
-                  <div className="flex items-center gap-2">
-                    <Car className="text-blue-700 size-5" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium text-sm">Bringing a vehicle?</p>
-                        {checkinConfig?.require_vehicle ? (
-                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
-                            Required
-                          </span>
-                        ) : (
-                          <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500">
-                            Optional
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-gray-500">Add vehicle number</p>
-                    </div>
-                  </div>
-                </div>
-              </label>
-
-              {hasVehicle && (
-                <div className="border-t bg-blue-50 p-4">
-                  <CustomInputField<WalkinFormValues>
-                    name="vehicle_no"
-                    label="Vehicle Registration Number"
-                    placeholder="MH12AB1234"
-                    control={control}
-                    required={Boolean(checkinConfig?.require_vehicle)}
+                  <Laptop className="size-4" aria-hidden="true" /> Laptop
+                  {checkinConfig?.require_laptop ? (
+                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700 ml-auto">
+                      Required
+                    </span>
+                  ) : (
+                    <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500 ml-auto">
+                      Optional
+                    </span>
+                  )}
+                </label>
+                <label className="flex items-center gap-2 rounded-md border p-3 text-sm cursor-pointer hover:border-primary/50 transition-colors">
+                  <input
+                    type="checkbox"
+                    {...register("is_vehicle")}
+                    className="bg-slate-50 border border-slate-150 rounded-md"
                   />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Government ID Proof (Walk-in only) */}
-          {isWalkIn && (
-            <div className="my-2 rounded-md border border-gray-200 overflow-hidden bg-white">
-              <label className="flex items-center justify-between p-3 cursor-pointer">
-                <div className="flex items-center gap-3">
+                  <Car className="size-4" aria-hidden="true" /> Vehicle
+                  {checkinConfig?.require_vehicle ? (
+                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700 ml-auto">
+                      Required
+                    </span>
+                  ) : (
+                    <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500 ml-auto">
+                      Optional
+                    </span>
+                  )}
+                </label>
+                <label className="flex items-center gap-2 rounded-md border p-3 text-sm cursor-pointer hover:border-primary/50 transition-colors">
                   <input
                     type="checkbox"
                     checked={hasIdDoc}
-                    disabled={Boolean(checkinConfig?.require_id_document)}
+                    disabled={isIdDocRequired}
                     onChange={(e) => {
-                      if (checkinConfig?.require_id_document) return;
+                      if (isIdDocRequired) return;
                       const checked = e.target.checked;
                       if (checked) {
                         const preferred = (savedProfile?.id_document_type && savedProfile.id_document_type !== "none")
@@ -444,227 +382,265 @@ export default function CheckInForm({
                         onRemoveDocFile?.();
                       }
                     }}
-                    className="size-4 rounded border-gray-300 accent-primary"
+                    className="bg-slate-50 border border-slate-150 rounded-md"
                   />
-                  <div className="flex items-center gap-2">
-                    <FileText className="text-emerald-700 size-5" />
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <p className="font-medium text-sm">Providing Government ID Proof?</p>
-                        {checkinConfig?.require_id_document ? (
-                          <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
-                            Required
-                          </span>
-                        ) : (
-                          <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500">
-                            Optional
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-gray-500">Aadhaar, PAN, DL, Passport, or other ID proof</p>
-                    </div>
-                  </div>
+                  <FileText className="size-4 text-emerald-700" aria-hidden="true" /> Government ID Proof
+                  {isIdDocRequired ? (
+                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700 ml-auto">
+                      Required
+                    </span>
+                  ) : (
+                    <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-medium text-gray-500 ml-auto">
+                      Optional
+                    </span>
+                  )}
+                </label>
+              </fieldset>
+
+              {hasLaptop && (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="space-y-1 text-sm">
+                    Make
+                    <Input
+                      {...register("make")}
+                      placeholder="Make (e.g. Dell, Apple)"
+                      className="bg-slate-50 border border-slate-150 rounded-md"
+                    />
+                  </label>
+                  <label className="space-y-1 text-sm">
+                    Model
+                    <Input
+                      {...register("model")}
+                      placeholder="Model (e.g. Inspiron 15, Pro)"
+                      className="bg-slate-50 border border-slate-150 rounded-md"
+                    />
+                  </label>
+                  <label className="space-y-1 text-sm">
+                    Serial number
+                    <Input
+                      {...register("serial_no")}
+                      placeholder="Serial number (e.g. SN123456789)"
+                      required={Boolean(checkinConfig?.require_laptop)}
+                      className="bg-slate-50 border border-slate-150 rounded-md"
+                    />
+                  </label>
                 </div>
-              </label>
+              )}
+
+              {hasVehicle && (
+                <label className="block space-y-1 text-sm">
+                  Vehicle registration
+                  <Input
+                    {...register("vehicle_no")}
+                    placeholder="Vehicle registration (e.g. MH12AB1234)"
+                    required={Boolean(checkinConfig?.require_vehicle)}
+                    className="bg-slate-50 border border-slate-150 rounded-md"
+                  />
+                </label>
+              )}
 
               {hasIdDoc && (
-                <div className="border-t bg-emerald-50/40 p-4 space-y-3">
-                <div className={`grid grid-cols-1 gap-3 ${idDocType === "other" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-gray-700">
-                      Select Document Type {checkinConfig?.require_id_document && <span className="text-rose-500">*</span>}
-                    </label>
-                    <select
-                      {...register("id_document_type")}
-                      onChange={(e) => {
-                        const val = e.target.value as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other";
-                        setValue("id_document_type", val, { shouldValidate: true });
-                        if (val === "none") {
-                          setValue("id_document_name", "");
-                          setValue("id_document_number", "");
-                          onRemoveDocFile?.();
-                        } else if (savedProfile?.id_document_type && val === savedProfile.id_document_type) {
-                          if (savedProfile.id_document_name) {
-                            setValue("id_document_name", savedProfile.id_document_name, { shouldValidate: true });
-                          }
-                          if (savedProfile.id_document_number) {
-                            setValue("id_document_number", savedProfile.id_document_number, { shouldValidate: true });
-                          }
-                          onRemoveDocFile?.();
-                        } else {
-                          setValue("id_document_name", "");
-                          setValue("id_document_number", "");
-                          onRemoveDocFile?.();
-                        }
-                      }}
-                      className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                    >
-                      {!checkinConfig?.require_id_document && (
-                        <option value="none">No Document (Skip)</option>
-                      )}
-                      <option value="aadhaar">Aadhaar Card</option>
-                      <option value="pan">PAN Card</option>
-                      <option value="driving_license">Driving License</option>
-                      <option value="passport">Passport</option>
-                      <option value="other">Other</option>
-                    </select>
-                  </div>
-
-                  {idDocType === "other" && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+                  <div className={`grid grid-cols-1 gap-3 ${idDocType === "other" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-gray-700">
-                        Which Document <span className="text-rose-500">*</span>
+                        Select Document Type {isIdDocRequired && <span className="text-rose-500">*</span>}
                       </label>
-                      <input
-                        {...register("id_document_name")}
-                        type="text"
-                        placeholder="e.g. Voter ID, Student ID"
-                        className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                      />
+                      <select
+                        {...register("id_document_type")}
+                        onChange={(e) => {
+                          const val = e.target.value as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other";
+                          setValue("id_document_type", val, { shouldValidate: true });
+                          if (val === "none") {
+                            setValue("id_document_name", "");
+                            setValue("id_document_number", "");
+                            onRemoveDocFile?.();
+                          } else if (savedProfile?.id_document_type && val === savedProfile.id_document_type) {
+                            if (savedProfile.id_document_name) {
+                              setValue("id_document_name", savedProfile.id_document_name, { shouldValidate: true });
+                            }
+                            if (savedProfile.id_document_number) {
+                              setValue("id_document_number", savedProfile.id_document_number, { shouldValidate: true });
+                            }
+                            onRemoveDocFile?.();
+                          } else {
+                            setValue("id_document_name", "");
+                            setValue("id_document_number", "");
+                            onRemoveDocFile?.();
+                          }
+                        }}
+                        className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                      >
+                        {!isIdDocRequired && (
+                          <option value="none">No Document (Skip)</option>
+                        )}
+                        <option value="aadhaar">Aadhaar Card</option>
+                        <option value="pan">PAN Card</option>
+                        <option value="driving_license">Driving License</option>
+                        <option value="passport">Passport</option>
+                        <option value="other">Other</option>
+                      </select>
                     </div>
-                  )}
 
-                  {idDocType && idDocType !== "none" ? (
-                    <div>
-                      <label className="mb-1 block text-xs font-semibold text-gray-700">
-                        {idDocType === "aadhaar"
-                          ? "Aadhaar Number"
-                          : idDocType === "pan"
-                          ? "PAN Number"
-                          : idDocType === "driving_license"
-                          ? "Driving License No."
-                          : idDocType === "passport"
-                          ? "Passport Number"
-                          : "Document Number"}{" "}
-                        {checkinConfig?.require_id_document && <span className="text-rose-500">*</span>}
-                      </label>
-                      <input
-                        {...register("id_document_number")}
-                        type="text"
-                        placeholder={
-                          idDocType === "aadhaar"
-                            ? "12-digit Aadhaar number"
+                    {idDocType === "other" && (
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-gray-700">
+                          Which Document <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          {...register("id_document_name")}
+                          type="text"
+                          placeholder="e.g. Voter ID, Student ID"
+                          className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                      </div>
+                    )}
+
+                    {idDocType && idDocType !== "none" ? (
+                      <div>
+                        <label className="mb-1 block text-xs font-semibold text-gray-700">
+                          {idDocType === "aadhaar"
+                            ? "Aadhaar Number"
                             : idDocType === "pan"
-                            ? "e.g. ABCDE1234F"
+                            ? "PAN Number"
                             : idDocType === "driving_license"
-                            ? "DL number"
+                            ? "Driving License No."
                             : idDocType === "passport"
-                            ? "Passport number"
-                            : "Enter document number"
-                        }
-                        className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                      />
-                      {savedProfile?.id_document_type &&
-                        idDocType === savedProfile.id_document_type &&
-                        savedProfile.id_document_number && (
-                          <p className="mt-1 text-[11px] text-emerald-700">
-                            Verified ID registered for this visitor profile. To use another ID today, change the document type above.
-                          </p>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex items-center text-xs text-gray-400 italic pt-6 sm:pt-4">
-                      Select an ID type to enter document details
-                    </div>
-                  )}
-                </div>
-
-                {idDocType && idDocType !== "none" && (
-                  <div className="pt-1">
-                    <input
-                      ref={docInputRef}
-                      type="file"
-                      accept="image/*,application/pdf"
-                      capture="environment"
-                      className="hidden"
-                      onChange={onDocFileChange}
-                    />
-
-                    {savedProfile?.id_document_url &&
-                    idDocType === savedProfile.id_document_type &&
-                    !docFile ? (
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50/70 p-2.5">
-                        <div className="flex items-center gap-2">
-                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-emerald-600 text-white">
-                            <Check className="h-4 w-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-emerald-950">
-                              Previously verified document on file
+                            ? "Passport Number"
+                            : "Document Number"}{" "}
+                          {isIdDocRequired && <span className="text-rose-500">*</span>}
+                        </label>
+                        <input
+                          {...register("id_document_number")}
+                          type="text"
+                          placeholder={
+                            idDocType === "aadhaar"
+                              ? "12-digit Aadhaar number"
+                              : idDocType === "pan"
+                              ? "e.g. ABCDE1234F"
+                              : idDocType === "driving_license"
+                              ? "DL number"
+                              : idDocType === "passport"
+                              ? "Passport number"
+                              : "Enter document number"
+                          }
+                          className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                        {savedProfile?.id_document_type &&
+                          idDocType === savedProfile.id_document_type &&
+                          savedProfile.id_document_number && (
+                            <p className="mt-1 text-[11px] text-emerald-700">
+                              Verified ID registered for this visitor profile. To use another ID today, change the document type above.
                             </p>
-                            <p className="text-[10px] text-emerald-800">
-                              No upload required. You can replace the file if needed.
-                            </p>
-                          </div>
-                        </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => docInputRef?.current?.click()}
-                          className="h-7 text-xs border-emerald-400 text-emerald-900 hover:bg-emerald-100 shrink-0"
-                        >
-                          <Upload className="mr-1.5 h-3 w-3" />
-                          Replace file
-                        </Button>
+                        )}
                       </div>
                     ) : (
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-dashed border-gray-300 bg-slate-50/60 p-2.5 hover:border-emerald-400 transition">
-                        <div className="flex items-center gap-2">
-                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-emerald-100 text-emerald-700">
-                            <Upload className="h-3.5 w-3.5" />
-                          </div>
-                          <div className="min-w-0">
-                            <p className="text-xs font-medium text-gray-800">
-                              Document Photo or PDF {checkinConfig?.require_id_document && <span className="text-rose-500">*</span>}
-                            </p>
-                            <p className="text-[10px] text-gray-500">PNG, JPG, PDF up to 5 MB</p>
-                          </div>
-                        </div>
+                      <div className="flex items-center text-xs text-gray-400 italic pt-6 sm:pt-4">
+                        Select an ID type to enter document details
+                      </div>
+                    )}
+                  </div>
 
-                        {!docFile ? (
+                  {idDocType && idDocType !== "none" && (
+                    <div className="pt-1">
+                      <input
+                        ref={docInputRef}
+                        type="file"
+                        accept="image/*,application/pdf"
+                        capture="environment"
+                        className="hidden"
+                        onChange={onDocFileChange}
+                      />
+
+                      {savedProfile?.id_document_url &&
+                      idDocType === savedProfile.id_document_type &&
+                      !docFile ? (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-emerald-300 bg-emerald-50/70 p-2.5">
+                          <div className="flex items-center gap-2">
+                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-emerald-600 text-white">
+                              <Check className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-emerald-950">
+                                Previously verified document on file
+                              </p>
+                              <p className="text-[10px] text-emerald-800">
+                                No upload required. You can replace the file if needed.
+                              </p>
+                            </div>
+                          </div>
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
                             onClick={() => docInputRef?.current?.click()}
-                            className="h-8 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50 shrink-0"
+                            className="h-7 text-xs border-emerald-400 text-emerald-900 hover:bg-emerald-100 shrink-0"
                           >
-                            <Upload className="mr-1.5 h-3.5 w-3.5" />
-                            Choose file
+                            <Upload className="mr-1.5 h-3 w-3" />
+                            Replace file
                           </Button>
-                        ) : (
-                          <div className="flex items-center gap-2 shrink-0">
-                            {docPreview ? (
-                              <img
-                                src={docPreview}
-                                alt="Document preview"
-                                className="h-8 w-12 rounded object-cover border border-emerald-300"
-                              />
-                            ) : (
-                              <span className="text-[11px] font-medium text-emerald-800 max-w-[120px] truncate">
-                                {docFile.name}
-                              </span>
-                            )}
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-dashed border-gray-300 bg-slate-50/60 p-2.5 hover:border-emerald-400 transition">
+                          <div className="flex items-center gap-2">
+                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-emerald-100 text-emerald-700">
+                              <Upload className="h-3.5 w-3.5" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-xs font-medium text-gray-800">
+                                Document Photo or PDF {isDocUploadRequired ? (
+                                  <span className="text-rose-500">*</span>
+                                ) : (
+                                  <span className="text-gray-400 font-normal text-[10px]">(Optional)</span>
+                                )}
+                              </p>
+                              <p className="text-[10px] text-gray-500">PNG, JPG, PDF up to 5 MB</p>
+                            </div>
+                          </div>
+
+                          {!docFile ? (
                             <Button
                               type="button"
                               size="sm"
-                              variant="ghost"
-                              onClick={onRemoveDocFile}
-                              className="h-7 w-7 p-0 text-red-500 hover:bg-red-50 hover:text-red-700"
+                              variant="outline"
+                              onClick={() => docInputRef?.current?.click()}
+                              className="h-8 text-xs border-emerald-300 text-emerald-800 hover:bg-emerald-50 shrink-0"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
+                              <Upload className="mr-1.5 h-3.5 w-3.5" />
+                              Choose file
                             </Button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+                          ) : (
+                            <div className="flex items-center gap-2 shrink-0">
+                              {docPreview ? (
+                                <img
+                                  src={docPreview}
+                                  alt="Document preview"
+                                  className="h-8 w-12 rounded object-cover border border-emerald-300"
+                                />
+                              ) : (
+                                <span className="text-[11px] font-medium text-emerald-800 max-w-[120px] truncate">
+                                  {docFile.name}
+                                </span>
+                              )}
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={onRemoveDocFile}
+                                className="h-7 w-7 p-0 text-red-500 hover:bg-red-50 hover:text-red-700"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </FieldGroup>
       </FieldSet>
     </FieldGroup>

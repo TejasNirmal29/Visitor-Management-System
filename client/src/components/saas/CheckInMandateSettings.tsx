@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import {
   FileText,
+  FileUp,
   Camera,
   Building2,
   Laptop,
@@ -68,10 +69,17 @@ const MANDATE_ITEMS: MandateItem[] = [
   },
   {
     key: "require_id_document",
-    title: "Government ID Proof & Photo",
+    title: "Government ID Number & Details",
     description:
-      "Require visitors to select an ID type (Aadhaar, PAN, Passport, Driving License), enter their ID number, and upload or snap a photo of the card.",
+      "Require visitors to select an ID type (Aadhaar, PAN, Passport, Driving License, or other) and enter their document number.",
     icon: FileText,
+  },
+  {
+    key: "require_id_document_upload",
+    title: "Government ID Document Upload / Photo",
+    description:
+      "Require visitors to upload or capture a photo/PDF of their physical government ID card.",
+    icon: FileUp,
   },
   {
     key: "require_laptop",
@@ -94,6 +102,7 @@ export default function CheckInMandateSettings({
 }: CheckInMandateSettingsProps) {
   const currentConfig: CheckInFormConfig = {
     require_id_document: Boolean(organization.checkin_form_config?.require_id_document),
+    require_id_document_upload: Boolean(organization.checkin_form_config?.require_id_document_upload),
     require_visitor_photo: organization.checkin_form_config?.require_visitor_photo !== false,
     require_company: organization.checkin_form_config?.require_company !== false,
     require_laptop: Boolean(organization.checkin_form_config?.require_laptop),
@@ -110,6 +119,7 @@ export default function CheckInMandateSettings({
     if (organization.checkin_form_config) {
       setConfig({
         require_id_document: Boolean(organization.checkin_form_config.require_id_document),
+        require_id_document_upload: Boolean(organization.checkin_form_config.require_id_document_upload),
         require_visitor_photo: organization.checkin_form_config.require_visitor_photo !== false,
         require_company: organization.checkin_form_config.require_company !== false,
         require_laptop: Boolean(organization.checkin_form_config.require_laptop),
@@ -121,14 +131,25 @@ export default function CheckInMandateSettings({
   }, [organization.checkin_form_config]);
 
   const toggleKey = (key: keyof CheckInFormConfig) => {
-    setConfig((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
+    setConfig((prev) => {
+      const nextVal = !prev[key];
+      const updated = {
+        ...prev,
+        [key]: nextVal,
+      };
+      if (key === "require_id_document_upload" && nextVal) {
+        updated.require_id_document = true;
+      }
+      if (key === "require_id_document" && !nextVal) {
+        updated.require_id_document_upload = false;
+      }
+      return updated;
+    });
   };
 
   const hasChanges =
     config.require_id_document !== currentConfig.require_id_document ||
+    config.require_id_document_upload !== currentConfig.require_id_document_upload ||
     config.require_visitor_photo !== currentConfig.require_visitor_photo ||
     config.require_company !== currentConfig.require_company ||
     config.require_laptop !== currentConfig.require_laptop ||
@@ -160,7 +181,7 @@ export default function CheckInMandateSettings({
         </div>
         <CardDescription>
           Configure which information is strictly mandatory (required) vs. optional
-          when visitors check in at reception or via the self-service kiosk.
+          across all check-ins (walk-in, returning visitors, prescheduled arrivals, and public kiosk).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

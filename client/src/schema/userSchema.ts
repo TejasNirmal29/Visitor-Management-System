@@ -14,7 +14,7 @@ export const userSchema = z.object({
 
   phone: z
     .string()
-    .min(10, "Phone number is required"),
+    .min(7, "Phone number is required"),
 
   role: z.enum([
     "super_admin",

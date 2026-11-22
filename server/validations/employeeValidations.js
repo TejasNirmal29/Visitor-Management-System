@@ -36,7 +36,7 @@ const preScheduleValidations = [
       } catch {
         return false;
       }
-    }).withMessage("Enter a valid 10-digit Indian mobile number")
+    }).withMessage("Enter a valid phone number (7–15 digits with optional country code)")
     .customSanitizer(normalizeIndianPhone),
 
   body("visitors.*.email")
@@ -114,7 +114,7 @@ const preScheduleValidations = [
       } catch {
         return false;
       }
-    }).withMessage("Enter a valid 10-digit Indian mobile number for the other host"),
+    }).withMessage("Enter a valid phone number (7–15 digits with optional country code) for the other host"),
 
   body("other_host.email")
     .if(body("other_host").exists())

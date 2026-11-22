@@ -44,7 +44,7 @@ const validIndianPhone = (field = "phone") => body(field)
     .custom((value, { req }) => {
       try { req.body[field] = normalizeIndianPhone(value); return true; } catch { return false; }
     })
-    .withMessage("Enter a valid 10-digit Indian mobile number");
+    .withMessage("Enter a valid phone number (7–15 digits with optional country code)");
 
 export const addEmployeeValidator = [
     
@@ -155,10 +155,10 @@ export const addOrganizationValidator = [
     .trim()
     .toLowerCase()
     .notEmpty()
-    .withMessage("Organization URL is required")
+    .withMessage("Organization slug is required")
     .isLength({ min: 2, max: 200 })
     .matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
-    .withMessage("Organization URL must contain lowercase letters, numbers, and hyphens only"),
+    .withMessage("Organization slug must scontain lowercase letters, numbers, and hyphens only"),
 
   body("gstin")
     .optional({ nullable: true, checkFalsy: true })
@@ -710,7 +710,7 @@ export const updateOrgAdminValidator = [
 
   body("phone").optional().custom((value, { req }) => {
     try { req.body.phone = normalizeIndianPhone(value); return true; } catch { return false; }
-  }).withMessage("Enter a valid 10-digit Indian mobile number"),
+  }).withMessage("Enter a valid phone number (7–15 digits with optional country code)"),
 
   body("organization_id")
     .optional()

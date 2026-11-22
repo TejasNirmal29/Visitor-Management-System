@@ -64,6 +64,7 @@ const checkOutService = async (appointment_id, user, ip) => {
         WHERE id = ${appointment_id}
           AND organization_id = ${user.organization_id}
           AND ${access}
+          AND check_in IS NOT NULL
           AND check_out IS NULL
           AND is_approve IS TRUE
           AND NULLIF(BTRIM(pass_id), '') IS NOT NULL
@@ -72,7 +73,7 @@ const checkOutService = async (appointment_id, user, ip) => {
 
   if (!amp) {
     const [current] = await sql`
-      SELECT a.id, a.is_approve, a.pass_id, a.check_out
+      SELECT a.id, a.is_approve, a.pass_id, a.check_in, a.check_out
       FROM "Appointments" a
       WHERE a.id = ${appointment_id}
         AND a.organization_id = ${user.organization_id}
@@ -81,11 +82,13 @@ const checkOutService = async (appointment_id, user, ip) => {
     if (!current) throw new ApiError(404, "Appointment not found");
     const failureMessage = current.check_out
       ? "This visitor has already been checked out."
-      : !current.is_approve
-        ? "Only approved appointments can be checked out."
-        : !current.pass_id?.trim()
-          ? "Assign a visit pass ID before checkout."
-          : "Could not check out this visitor. Refresh the appointment list and try again.";
+      : !current.pass_id?.trim()
+        ? "Assign a visit pass ID before checkout."
+        : !current.is_approve
+          ? "Only approved appointments can be checked out."
+          : !current.check_in
+            ? "This visitor has not checked in yet. Visitors must check in before checking out."
+            : "Could not check out this visitor. Refresh the appointment list and try again.";
 
     const audit_data = {
       ip: ip,

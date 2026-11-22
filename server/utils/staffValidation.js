@@ -1,7 +1,7 @@
 import ApiError from "./ApiError.js";
 
 const PERSON_NAME_PATTERN = /^[\p{L}][\p{L}\p{M}]*(?:[ '\u2019.-][\p{L}\p{M}]+)*$/u;
-const INDIAN_PHONE_PATTERN = /^[6-9]\d{9}$/;
+const PHONE_PATTERN = /^\d{7,15}$/;
 
 export const normalizePersonName = (value, label) => {
   const normalized = String(value ?? "").trim().replace(/\s+/g, " ");
@@ -15,11 +15,15 @@ export const normalizeIndianPhone = (value) => {
   let digits = String(value ?? "").trim().replace(/[\s().-]/g, "");
   if (digits.startsWith("+91")) digits = digits.slice(3);
   else if (digits.startsWith("91") && digits.length === 12) digits = digits.slice(2);
-  if (!INDIAN_PHONE_PATTERN.test(digits)) {
-    throw new ApiError(400, "Enter a valid 10-digit Indian mobile number");
+  else if (digits.startsWith("+")) digits = digits.slice(1);
+  if (!PHONE_PATTERN.test(digits)) {
+    throw new ApiError(400, "Enter a valid phone number (7–15 digits with optional country code)");
   }
   return digits;
 };
+
+export const normalizePhone = normalizeIndianPhone;
+export const phonePattern = PHONE_PATTERN;
 
 export const personNamePattern = PERSON_NAME_PATTERN;
 

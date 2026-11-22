@@ -74,20 +74,25 @@ const verifyOtp = asyncHandler(async (req, res) => {
 
   if (!verifiedOtp) throw new ApiError(401, "OTP is invalid or expired");
   
-  const [existingVisitor] = await sql`
-    SELECT id, first_name, last_name, phone, position, company,
-           COALESCE(is_laptop, false) AS is_laptop,
-           laptop_make, laptop_model, laptop_serial_no,
-           COALESCE(is_vehicle, false) AS is_vehicle, vehicle_no,
-           id_document_type, id_document_name, id_document_number, id_document_url
-    FROM "Visitors"
-    WHERE organization_id = ${orgPlan.organization_id}
-      AND lower(email) = ${email}
-    ORDER BY created_at, id
-    LIMIT 1
-  `;
+  const lookupExisting = req.body.lookup_existing_profile === true || req.body.lookup_existing_profile === "true";
+  let existingVisitor = null;
+  if (lookupExisting) {
+    const [row] = await sql`
+      SELECT id, first_name, last_name, phone, position, company,
+             COALESCE(is_laptop, false) AS is_laptop,
+             laptop_make, laptop_model, laptop_serial_no,
+             COALESCE(is_vehicle, false) AS is_vehicle, vehicle_no,
+             id_document_type, id_document_name, id_document_number, id_document_url
+      FROM "Visitors"
+      WHERE organization_id = ${orgPlan.organization_id}
+        AND lower(email) = ${email}
+      ORDER BY created_at, id
+      LIMIT 1
+    `;
+    existingVisitor = row || null;
+  }
 
-  sendResponse(res, 200, { otpVerified: true, existingVisitor: existingVisitor || null }, "OTP is verified");
+  sendResponse(res, 200, { otpVerified: true, existingVisitor }, "OTP is verified");
 });
 
 const checkIn = asyncHandler(async (req, res) => {

@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Bell, CheckCheck, Circle, LogOut, Settings as SettingsIcon } from "lucide-react";
+import { Bell, CheckCheck, Circle, Clock, LogOut, Settings as SettingsIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -90,6 +90,17 @@ export default function Header() {
         </div>
 
         <div className="flex items-center gap-3">
+          {user?.role === "admin" && user?.is_trial && user?.trial_days_remaining != null && (
+            <Link
+              to="/org/settings?section=billing"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 hover:bg-amber-400/30 border border-amber-300/40 px-3 py-1 text-xs font-semibold text-amber-100 transition-colors shadow-2xs"
+            >
+              <Clock className="size-3.5 text-amber-300" />
+              <span>Trial: {user.trial_days_remaining} {user.trial_days_remaining === 1 ? "day" : "days"} left</span>
+              <span className="text-[10px] text-white font-medium underline ml-0.5">Upgrade</span>
+            </Link>
+          )}
+
           <Popover>
             <PopoverTrigger asChild>
               <Button
@@ -160,6 +171,9 @@ export default function Header() {
                   <span className="max-w-48 truncate text-sm font-semibold tracking-wide">
                     {user ? `${user.first_name} ${user.last_name}` : "Admin Manager"}
                   </span>
+                  <span className="max-w-48 truncate text-xs text-white/75">
+                      {user?.email ? `${user.email}` : ''}
+                    </span>
                   {organizationName && (
                     <span className="max-w-48 truncate text-xs text-white/75">
                       {user?.branch_name ? `${organizationName} · ${user.branch_name}` : organizationName}
@@ -167,7 +181,7 @@ export default function Header() {
                   )}
                 </span>
                 <Avatar className="size-9">
-                  <AvatarFallback className="border-2 border-orange-200 bg-amber-500 font-bold text-maroon">
+                  <AvatarFallback className="border-2 border-orange-200 bg-amber-500 font-bold text-maroon uppercase">
                     {user?.first_name.charAt(0) || "A"}
                     {user?.last_name.charAt(0) || "M"}
                   </AvatarFallback>
