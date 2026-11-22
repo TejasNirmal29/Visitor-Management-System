@@ -274,7 +274,7 @@ const checkSignupAvailability = async ({ slug, admin_email, planId }) => {
     SELECT id FROM "Organizations" WHERE LOWER(BTRIM(slug)) = ${normalizedSlug} LIMIT 1
   `;
   if (organization)
-    throw new ApiError(409, "This organization URL is already in use.");
+    throw new ApiError(409, "This organization slug is already in use.");
   const [existingUser] = await sql`
     SELECT id FROM "Users" WHERE LOWER(email) = ${normalizedAdminEmail} LIMIT 1
   `;
@@ -435,6 +435,98 @@ const getTaxCurrencyPlan = async ({ plan, tier, currency, country, basePlan }) =
   }
   return { ...tax, razorpayPlanId: providerPlan.id };
   });
+};
+
+export const startOrganizationTrial = async (data) => {
+  const { plan, normalizedSlug, normalizedAdminEmail, trialPreviouslyUsed } =
+    await checkSignupAvailability(data);
+
+  if (trialPreviouslyUsed) {
+    throw new ApiError(
+      409,
+      "This admin email has already used a Visit MI trial. Please sign in or contact sales.",
+    );
+  }
+
+  if (plan.no_of_admins != null && Number(plan.no_of_admins) < 1) {
+    throw new ApiError(
+      400,
+      "This plan does not include an organization admin account.",
+    );
+  }
+
+  const trialDays = 30;
+  const [dateRow] = await sql`
+    SELECT to_char((CURRENT_DATE + ${trialDays}::int)::date, 'YYYY-MM-DD') AS trial_end_date
+  `;
+  const subscriptionEndsOn = dateRow?.trial_end_date;
+
+  const adminPasswordHash = await bcrypt.hash(data.admin_password, 12);
+  const currency = normalizeRazorpayCurrency(data.currency || "INR");
+
+  const orgData = {
+    name: String(data.name).trim(),
+    slug: normalizedSlug,
+    email: String(data.email).trim().toLowerCase(),
+    phone: data.phone,
+    gstin: data.gstin || null,
+    address: data.address || null,
+    city: data.city || null,
+    state: data.state || null,
+    country: data.country || "India",
+    pincode: data.pincode || null,
+    planId: plan.id,
+    subscriptionEndsOn,
+    admin_first_name: String(data.admin_first_name).trim(),
+    admin_last_name: String(data.admin_last_name).trim(),
+    admin_email: normalizedAdminEmail,
+    admin_phone: data.admin_phone,
+    admin_password_hash: adminPasswordHash,
+  };
+
+  const result = await addOrganizationService(orgData, null);
+
+  try {
+    await sql`
+      INSERT INTO "PendingOrganizationSignups" (
+        organization_id, plan_id, quantity, details, admin_password_hash,
+        currency, status, expires_at
+      ) VALUES (
+        ${result.organization.id}, ${plan.id}, 1,
+        ${sql.json({
+          ...orgData,
+          trial_days_for_checkout: trialDays,
+          trial_claimed_at: new Date().toISOString(),
+          is_free_trial: true,
+        })},
+        ${adminPasswordHash},
+        ${currency},
+        'completed',
+        now() + interval '30 days'
+      )
+    `;
+  } catch (auditErr) {
+    logSafeError("pending_signup_trial_audit_record", auditErr);
+  }
+
+  try {
+    await enqueueSubscriptionEmail({
+      dedupeKey: `trial_activated:${result.organization.id}`,
+      organizationId: result.organization.id,
+      emailType: "subscription_activated",
+      metadata: { trialEndsOn: subscriptionEndsOn, planName: plan.name },
+    });
+  } catch (emailErr) {
+    logSafeError("trial_welcome_email_failed", emailErr);
+  }
+
+  return {
+    organization_id: result.organization.id,
+    slug: result.organization.slug,
+    admin_email: normalizedAdminEmail,
+    trial_ends_on: subscriptionEndsOn,
+    plan_name: plan.name,
+  };
 };
 
 export const startOrganizationCheckout = async (data) => {
@@ -931,6 +1023,7 @@ export const verifySignupCheckout = async ({
 };
 
 const finalizeOrganizationSubscriptionStart = async ({ startId, subscription, paymentId = null, authorizedAt = Date.now() }) => {
+  let supersededSubscriptionId = null;
   const [pending] = await sql`
     SELECT id, organization_id, plan_id, currency, razorpay_subscription_id, status, expires_at
     FROM "PendingOrganizationSubscriptionStarts"
@@ -971,6 +1064,24 @@ const finalizeOrganizationSubscriptionStart = async ({ startId, subscription, pa
       RETURNING id
     `;
     if (!claimed) return;
+
+    // Prevent double-billing: Find and cancel any superseded active subscription
+    const [previousActive] = await tx`
+      SELECT id, razorpay_subscription_id FROM "OrganizationSubscriptions"
+      WHERE organization_id = ${pending.organization_id}
+        AND razorpay_subscription_id <> ${subscription.id}
+        AND status IN ('authenticated', 'active', 'pending')
+      ORDER BY created_at DESC LIMIT 1
+    `;
+    if (previousActive?.razorpay_subscription_id) {
+      supersededSubscriptionId = previousActive.razorpay_subscription_id;
+      await tx`
+        UPDATE "OrganizationSubscriptions"
+        SET status = 'cancelled', cancel_at_cycle_end = true, updated_at = now()
+        WHERE id = ${previousActive.id}
+      `;
+    }
+
     await tx`
       INSERT INTO "OrganizationSubscriptions" (
         organization_id, plan_id, razorpay_plan_id, razorpay_subscription_id,
@@ -1005,12 +1116,23 @@ const finalizeOrganizationSubscriptionStart = async ({ startId, subscription, pa
       WHERE id = ${pending.organization_id}
     `;
   });
+
+  if (supersededSubscriptionId) {
+    try {
+      await cancelRazorpaySubscription(supersededSubscriptionId, { atCycleEnd: false, operation: "cancel_superseded_subscription" });
+    } catch (err) {
+      logSafeError("cancel_superseded_subscription_failed", err, { previousSubscriptionId: supersededSubscriptionId });
+    }
+  }
+
   return { completed: true };
 };
 
 export const startOrganizationSubscription = async (organizationId, requestedPlanId = null, requestedCurrency = null) => {
   const [org] = await sql`
     SELECT o.id, o.name, o.country, o.plan_id AS current_plan_id,
+           to_char(o.subscription_ends_on, 'YYYY-MM-DD') AS subscription_ends_on,
+           (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on > CURRENT_DATE) AS is_trial_active,
            COALESCE((
              SELECT os.currency FROM "OrganizationSubscriptions" os
              WHERE os.organization_id = o.id
@@ -1025,7 +1147,8 @@ export const startOrganizationSubscription = async (organizationId, requestedPla
   const selectedPlanId = requestedPlanId || org.current_plan_id;
   if (!selectedPlanId) throw new ApiError(409, "Assign an active package before starting a subscription.");
   const [plan] = await sql`
-    SELECT id, name, type, price, billing_interval, trial_days, razorpay_plan_id, is_public, description
+    SELECT id, name, type, price, billing_interval, trial_days, razorpay_plan_id, is_public, description,
+           no_of_users, no_of_admins, no_of_branches, features
     FROM "Plans" WHERE id = ${selectedPlanId}::uuid AND is_active IS TRUE
   `;
   if (!plan) throw new ApiError(404, "The selected package is no longer available.");
@@ -1033,6 +1156,54 @@ export const startOrganizationSubscription = async (organizationId, requestedPla
   const canStartPackage = isAssignedPackage || (plan.is_public && ["basic", "business", "enterprise"].includes(String(plan.type).toLowerCase()));
   if (!canStartPackage) {
     throw new ApiError(400, "Choose an available Basic, Business, or Enterprise plan. Private enterprise packages require a custom quote.");
+  }
+
+  // Generic Pre-Flight Quota Guardrail: compare current active usage against targetPlan limits
+  const [currentUsage] = await sql`
+    SELECT
+      COUNT(DISTINCT u.id) FILTER (
+        WHERE u.role IN ('user', 'employee', 'receptionist') AND u.is_active IS TRUE
+          AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
+      )::INT AS active_users,
+      COUNT(DISTINCT u.id) FILTER (
+        WHERE u.is_active IS TRUE AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'))
+      )::INT AS active_admins,
+      COUNT(DISTINCT b.id) FILTER (WHERE b.is_active IS TRUE)::INT AS active_branches
+    FROM "Organizations" o
+    LEFT JOIN "Users" u ON u.organization_id = o.id
+    LEFT JOIN "Branches" b ON b.organization_id = o.id
+    WHERE o.id = ${organizationId}
+    GROUP BY o.id
+  `;
+
+  const violations = [];
+  if (plan.no_of_users != null && (currentUsage?.active_users ?? 0) > plan.no_of_users) {
+    violations.push({
+      resource: "users",
+      label: "staff accounts",
+      current: currentUsage.active_users,
+      limit: plan.no_of_users,
+    });
+  }
+  if (plan.no_of_admins != null && (currentUsage?.active_admins ?? 0) > plan.no_of_admins) {
+    violations.push({
+      resource: "admins",
+      label: "admin accounts",
+      current: currentUsage.active_admins,
+      limit: plan.no_of_admins,
+    });
+  }
+  if (plan.no_of_branches != null && (currentUsage?.active_branches ?? 0) > plan.no_of_branches) {
+    violations.push({
+      resource: "branches",
+      label: "branches",
+      current: currentUsage.active_branches,
+      limit: plan.no_of_branches,
+    });
+  }
+
+  if (violations.length > 0) {
+    throw new ApiError(400, "Organization usage exceeds target plan limits", [], "", violations);
   }
   const subscriptionCurrency = String(requestedCurrency ?? org.current_currency ?? "INR").trim().toUpperCase();
   if (!["INR", "EUR", "USD", "JPY", "GBP"].includes(subscriptionCurrency)) {
@@ -1069,7 +1240,10 @@ export const startOrganizationSubscription = async (organizationId, requestedPla
       os.created_at DESC
     LIMIT 1
   `;
-  if (activeSubscription) throw new ApiError(409, "Your current subscription is still active. Plan changes are available after its billing period ends.");
+  // Prevent duplicate subscription if already on this exact plan; allow if switching plans or intervals
+  if (activeSubscription && (!requestedPlanId || String(requestedPlanId) === String(org.current_plan_id))) {
+    throw new ApiError(409, "Your current subscription for this plan is already active. Choose a different plan or billing interval to switch.");
+  }
 
   const [pending] = await sql`
     SELECT id, plan_id, currency, razorpay_subscription_id, expires_at FROM "PendingOrganizationSubscriptionStarts"
@@ -1126,12 +1300,22 @@ export const startOrganizationSubscription = async (organizationId, requestedPla
     `;
     startId = created.id;
     try {
+      // Early trial activation: if org is in active trial with no paid subscription,
+      // schedule recurring debit to start on trial end date, preserving remaining free days.
+      let startAtEpoch = undefined;
+      if (org.is_trial_active && !activeSubscription && org.subscription_ends_on) {
+        const trialEndEpoch = Math.floor(new Date(`${org.subscription_ends_on}T23:59:59+05:30`).getTime() / 1000);
+        const minBuffer = Math.floor(Date.now() / 1000) + 120;
+        if (trialEndEpoch > minBuffer) {
+          startAtEpoch = trialEndEpoch;
+        }
+      }
+
       checkoutSubscription = await createRazorpaySubscription({
         planId: razorpayPlanId,
         quantity: 1,
-        // Existing organizations have already received any package trial.
-        // Do not grant a fresh trial on restart or plan change.
         trialDays: 0,
+        startAtEpoch,
         billingInterval: plan.billing_interval,
         expiresInSeconds: 30 * 60,
         notes: { visitmi_subscription_start_id: startId },
@@ -1565,6 +1749,7 @@ export const startOrganizationPlanUpgrade = async (
            os.plan_id AS source_plan_id, source_plan.name AS source_plan_name, source_plan.type AS source_plan_type,
            source_plan.price AS source_plan_price,
            source_plan.billing_interval AS source_billing_interval,
+           source_plan.trial_days AS trial_days,
            paid_replacement.period_start AS paid_replacement_period_start,
            paid_replacement.period_end AS paid_replacement_period_end,
            paid_replacement.proration_payment_id AS paid_replacement_proration_payment_id,
@@ -1572,6 +1757,7 @@ export const startOrganizationPlanUpgrade = async (
            paid_replacement.prior_subscription_current_start AS paid_replacement_prior_current_start,
            paid_replacement.prior_subscription_current_end AS paid_replacement_prior_current_end,
            o.name AS organization_name, o.country AS billing_country, o.plan_id AS assigned_plan_id,
+           o.subscription_ends_on,
            u.first_name, u.last_name, u.email AS admin_email, u.phone AS admin_phone
     FROM "OrganizationSubscriptions" os
     JOIN "Plans" source_plan ON source_plan.id = os.plan_id
@@ -1748,6 +1934,15 @@ export const startOrganizationPlanUpgrade = async (
     (source.local_current_end ? Math.floor(new Date(source.local_current_end).getTime() / 1000) : null) ??
     (hasPaidReplacementForCurrentPeriod && paidReplacementPeriodEnd > now ? paidReplacementPeriodEnd : null) ??
     (authenticatedTrialStartAt > now ? authenticatedTrialStartAt : null) ??
+    (current.status === "authenticated" && Number(current.start_at ?? current.charge_at ?? 0) > now
+      ? Number(current.start_at ?? current.charge_at)
+      : null) ??
+    (source.local_start_at && Math.floor(new Date(source.local_start_at).getTime() / 1000) > now
+      ? Math.floor(new Date(source.local_start_at).getTime() / 1000)
+      : null) ??
+    (source.subscription_ends_on && Math.floor(new Date(source.subscription_ends_on).getTime() / 1000) > now
+      ? Math.floor(new Date(source.subscription_ends_on).getTime() / 1000)
+      : null) ??
     0,
   );
   const effectiveAt = currentPeriodEndAt;
@@ -2383,7 +2578,9 @@ const completeScheduledPlanChange = async ({ pending, paymentId }) => {
     throw new ApiError(409, "This checkout is not a plan change.");
   }
   const effectiveAt = Math.floor(new Date(pending.start_at).getTime() / 1000);
-  await scheduleSourceSubscriptionEnd(pending.organization_id, pending.source_subscription_id, effectiveAt);
+  // Renewal plan changes take effect at cycle end. Do not cancel the active source
+  // subscription prematurely so that if the scheduled change is cancelled later,
+  // the source subscription continues renewing without interruption.
   if (pending.razorpay_subscription_id) {
     await sql`
       UPDATE "OrganizationSubscriptions"
@@ -3127,8 +3324,8 @@ export const getOrganizationBillingService = async (organizationId) => {
            change.taxable_amount, change.tax_rate_bps, change.tax_amount, change.gross_amount,
            target.billing_interval, change.start_at, source_plan.name AS source_plan_name,
            true AS can_cancel,
-           (change.razorpay_subscription_id IS NOT NULL) AS requires_current_plan_reauthorization,
-           (change.razorpay_subscription_id IS NOT NULL AND lower(source_plan.type) = 'basic' AND lower(target.type) = 'business') AS requires_basic_reauthorization
+           false AS requires_current_plan_reauthorization,
+           false AS requires_basic_reauthorization
     FROM "PendingOrganizationSubscriptionRenewals" change
     JOIN "Plans" target ON target.id = change.plan_id
     LEFT JOIN "RazorpayPlanCurrencyMappings" target_mapping
@@ -3147,51 +3344,55 @@ export const getOrganizationBillingService = async (organizationId) => {
     ORDER BY change.created_at DESC LIMIT 1
   `;
   const [cancelledScheduledPlanChange] = await sql`
-    SELECT EXISTS (
-      SELECT 1
-      FROM "PendingOrganizationSubscriptionRenewals" change
-      WHERE change.organization_id = ${organizationId}
-        AND change.source_subscription_id = ${record.razorpay_subscription_id}
-        AND change.plan_id <> ${record.plan_id}::uuid
-        AND change.status = 'cancelled'
-        AND change.razorpay_subscription_id IS NOT NULL
-        AND change.start_at > now()
-        AND change.updated_at > ${record.subscription_updated_at}
-        AND NOT EXISTS (
-          SELECT 1
-          FROM "PendingOrganizationSubscriptionRenewals" basic_renewal
-          WHERE basic_renewal.organization_id = change.organization_id
-            AND basic_renewal.source_subscription_id = change.source_subscription_id
-            AND basic_renewal.plan_id = ${record.plan_id}::uuid
-            AND basic_renewal.status = 'completed'
-            AND basic_renewal.start_at > now()
-            AND basic_renewal.created_at > change.updated_at
-        )
+    SELECT (
+      ${Boolean(record.cancel_at_cycle_end)} AND EXISTS (
+        SELECT 1
+        FROM "PendingOrganizationSubscriptionRenewals" change
+        WHERE change.organization_id = ${organizationId}
+          AND change.source_subscription_id = ${record.razorpay_subscription_id}
+          AND change.plan_id <> ${record.plan_id}::uuid
+          AND change.status = 'cancelled'
+          AND change.razorpay_subscription_id IS NOT NULL
+          AND change.start_at > now()
+          AND change.updated_at > ${record.subscription_updated_at}
+          AND NOT EXISTS (
+            SELECT 1
+            FROM "PendingOrganizationSubscriptionRenewals" basic_renewal
+            WHERE basic_renewal.organization_id = change.organization_id
+              AND basic_renewal.source_subscription_id = change.source_subscription_id
+              AND basic_renewal.plan_id = ${record.plan_id}::uuid
+              AND basic_renewal.status = 'completed'
+              AND basic_renewal.start_at > now()
+              AND basic_renewal.created_at > change.updated_at
+          )
+      )
     ) AS requires_current_plan_reauthorization,
-    EXISTS (
-      SELECT 1
-      FROM "PendingOrganizationSubscriptionRenewals" change
-      JOIN "Plans" source_plan ON source_plan.id = ${record.plan_id}::uuid
-      JOIN "Plans" target_plan ON target_plan.id = change.plan_id
-      WHERE change.organization_id = ${organizationId}
-        AND change.source_subscription_id = ${record.razorpay_subscription_id}
-        AND change.plan_id <> ${record.plan_id}::uuid
-        AND change.status = 'cancelled'
-        AND change.razorpay_subscription_id IS NOT NULL
-        AND lower(source_plan.type) = 'basic'
-        AND lower(target_plan.type) = 'business'
-        AND change.start_at > now()
-        AND change.updated_at > ${record.subscription_updated_at}
-        AND NOT EXISTS (
-          SELECT 1
-          FROM "PendingOrganizationSubscriptionRenewals" basic_renewal
-          WHERE basic_renewal.organization_id = change.organization_id
-            AND basic_renewal.source_subscription_id = change.source_subscription_id
-            AND basic_renewal.plan_id = ${record.plan_id}::uuid
-            AND basic_renewal.status = 'completed'
-            AND basic_renewal.start_at > now()
-            AND basic_renewal.created_at > change.updated_at
-        )
+    (
+      ${Boolean(record.cancel_at_cycle_end)} AND EXISTS (
+        SELECT 1
+        FROM "PendingOrganizationSubscriptionRenewals" change
+        JOIN "Plans" source_plan ON source_plan.id = ${record.plan_id}::uuid
+        JOIN "Plans" target_plan ON target_plan.id = change.plan_id
+        WHERE change.organization_id = ${organizationId}
+          AND change.source_subscription_id = ${record.razorpay_subscription_id}
+          AND change.plan_id <> ${record.plan_id}::uuid
+          AND change.status = 'cancelled'
+          AND change.razorpay_subscription_id IS NOT NULL
+          AND lower(source_plan.type) = 'basic'
+          AND lower(target_plan.type) = 'business'
+          AND change.start_at > now()
+          AND change.updated_at > ${record.subscription_updated_at}
+          AND NOT EXISTS (
+            SELECT 1
+            FROM "PendingOrganizationSubscriptionRenewals" basic_renewal
+            WHERE basic_renewal.organization_id = change.organization_id
+              AND basic_renewal.source_subscription_id = change.source_subscription_id
+              AND basic_renewal.plan_id = ${record.plan_id}::uuid
+              AND basic_renewal.status = 'completed'
+              AND basic_renewal.start_at > now()
+              AND basic_renewal.created_at > change.updated_at
+          )
+      )
     ) AS requires_basic_reauthorization
   `;
   const [enterpriseUpgradeOffer] = await sql`
@@ -3397,6 +3598,15 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
       SET status = 'cancelled', updated_at = now()
       WHERE id = ${change.id}::uuid AND status = 'completed'
     `;
+
+    // Ensure the original active subscription retains normal auto-renewal
+    await sql`
+      UPDATE "OrganizationSubscriptions"
+      SET cancel_at_cycle_end = false, updated_at = now()
+      WHERE organization_id = ${organizationId}
+        AND razorpay_subscription_id = ${change.source_subscription_id}
+    `;
+
     const sourceTrialBillingStart = change.source_start_at
       ? new Date(change.source_start_at).getTime()
       : 0;
@@ -3411,14 +3621,20 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
         )
         WHERE id = ${organizationId}
       `;
+    } else {
+      await sql`
+        UPDATE "Organizations"
+        SET subscription_ends_on = NULL
+        WHERE id = ${organizationId}
+          AND plan_id = ${change.source_plan_id}
+      `;
     }
     return {
       cancelled: true,
       plan_name: change.plan_name,
       current_plan_name: change.source_plan_name,
-      requires_basic_reauthorization: String(change.source_plan_type).toLowerCase() === "basic" &&
-        String(change.target_plan_type).toLowerCase() === "business",
-      requires_current_plan_reauthorization: true,
+      requires_basic_reauthorization: false,
+      requires_current_plan_reauthorization: false,
       effective_at: Math.floor(new Date(change.start_at).getTime() / 1000),
     };
   }
@@ -3679,7 +3895,7 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
   }
 
   if (
-    ["subscription.authenticated", "subscription.activated"].includes(event.event) &&
+    ["subscription.authenticated", "subscription.activated", "subscription.charged"].includes(event.event) &&
     subscription.notes?.visitmi_subscription_start_id
   ) {
     const startId = subscription.notes.visitmi_subscription_start_id;
@@ -3903,10 +4119,17 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
 
       if (isPlanChange && isVerifiedProration) {
         const effectiveAt = Math.floor(new Date(pendingChange.start_at).getTime() / 1000);
-        await scheduleSourceSubscriptionEnd(pendingChange.organization_id, pendingChange.source_subscription_id, effectiveAt);
+        if (mode === "now") {
+          await scheduleSourceSubscriptionEnd(pendingChange.organization_id, pendingChange.source_subscription_id, effectiveAt);
+        }
         if (event.event === "subscription.authenticated" && mode === "renewal") {
           await sql.begin((tx) => insertAuthorizedSubscription(tx, { applyPlanChange: false }));
         } else if (event.event !== "subscription.authenticated" || mode === "now") {
+          if (mode === "renewal" && pendingChange.source_subscription_id) {
+            // Renewal cycle has arrived and charged: cancel the old source subscription now
+            await cancelRazorpaySubscription(pendingChange.source_subscription_id, { atCycleEnd: false })
+              .catch(() => null);
+          }
           await sql.begin((tx) => insertAuthorizedSubscription(tx, { applyPlanChange: true }));
         }
       } else if (!isPlanChange && !mode && ["subscription.authenticated", "subscription.activated"].includes(event.event)) {
@@ -3976,13 +4199,17 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
         SET subscription_ends_on = ((${record.current_end}::timestamptz AT TIME ZONE 'Asia/Kolkata')::date)
         WHERE id = ${record.organization_id}
       `;
+    } else if (status === "pending") {
+      // 3-day grace period for payment retries before paywall locks kiosks
+      await tx`
+        UPDATE "Organizations"
+        SET subscription_ends_on = GREATEST(COALESCE(subscription_ends_on, CURRENT_DATE), CURRENT_DATE + 3)
+        WHERE id = ${record.organization_id}
+      `;
     } else if (isTerminalRazorpaySubscriptionStatus(status)) {
       await tx`
         UPDATE "Organizations"
-        SET subscription_ends_on = CASE
-          WHEN subscription_ends_on >= CURRENT_DATE THEN subscription_ends_on
-          ELSE CURRENT_DATE - 1
-        END
+        SET subscription_ends_on = CURRENT_DATE - 1
         WHERE id = ${record.organization_id}
       `;
     }

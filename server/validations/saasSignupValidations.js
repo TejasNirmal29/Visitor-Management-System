@@ -5,7 +5,7 @@ import { EMAIL_NORMALIZE_OPTIONS, normalizeIndianPhone } from "../utils/staffVal
 const personName = (field, label) => body(field).trim().isLength({ min: 2, max: 100 }).withMessage(`${label} must be between 2 and 100 characters`);
 const phone = (field) => body(field).trim().custom((value, { req }) => {
   try { req.body[field] = normalizeIndianPhone(value); return true; } catch { return false; }
-}).withMessage("Enter a valid 10-digit Indian mobile number");
+}).withMessage("Enter a valid phone number (7–15 digits with optional country code)");
 
 export const startSignupCheckoutValidation = [
   body("currency").customSanitizer((value) => {
@@ -35,6 +35,8 @@ export const startSignupCheckoutValidation = [
     return true;
   }).withMessage(PASSWORD_POLICY_MESSAGE),
 ];
+
+export const startSignupTrialValidation = [...startSignupCheckoutValidation];
 
 export const verifySignupPaymentValidation = [
   body("signup_id").isUUID().withMessage("Invalid signup reference"),

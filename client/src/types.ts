@@ -96,6 +96,9 @@ export interface User {
     is_2fa_enabled?: boolean;
     is_otp_authentication_email?: boolean;
     billing_only?: boolean;
+    subscription_ends_on?: string | null;
+    trial_days_remaining?: number | null;
+    is_trial?: boolean;
 }
 
 export interface AuthInitialState {

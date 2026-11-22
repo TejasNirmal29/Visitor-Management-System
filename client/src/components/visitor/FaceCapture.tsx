@@ -2,7 +2,6 @@ import Webcam from "react-webcam";
 import type * as FaceApi from "@vladmandic/face-api";
 // import * as faceapi from "face-api.js";
 import { useEffect, useRef, useState } from "react";
-import { compressImageFile } from "@/lib/utils/imageCompressor";
 import { Button } from "../ui/button";
 import {
     Camera,
@@ -57,7 +56,7 @@ export default function FaceCapture({
 
                 setModelsLoaded(true);
             } catch {
-                setModelError("Photo guidance could not load. You can retry or choose a photo file instead.");
+                setModelError("Photo guidance could not load. Please retry.");
             }
         };
 
@@ -114,7 +113,7 @@ export default function FaceCapture({
 
                 setFaceInside(inside);
             } catch {
-                setCameraError("The camera could not read the video. Choose a photo file or try the camera again.");
+                setCameraError("The camera could not read the video. Please check your camera permissions and try again.");
             } finally {
                 setIsDetecting(false);
             }
@@ -149,37 +148,8 @@ export default function FaceCapture({
             setCapturedFile(file);
 
         } catch {
-            setCameraError("The photo could not be prepared. Please try again or choose a photo file.");
+            setCameraError("The photo could not be prepared. Please try capturing again.");
         }
-    };
-
-    const handlePhotoFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
-        const rawFile = event.currentTarget.files?.[0];
-        event.currentTarget.value = "";
-        if (!rawFile) return;
-        if (!["image/jpeg", "image/png", "image/webp"].includes(rawFile.type)) {
-            setCameraError("Choose a JPG, PNG or WebP photo.");
-            return;
-        }
-        let file = rawFile;
-        try {
-            file = await compressImageFile(rawFile, 1200, 0.85);
-        } catch {
-            file = rawFile;
-        }
-        if (file.size > 5 * 1024 * 1024) {
-            setCameraError("Choose a photo smaller than 5 MB.");
-            return;
-        }
-        const reader = new FileReader();
-        reader.onerror = () => setCameraError("The selected photo could not be opened. Choose another file.");
-        reader.onload = () => {
-            if (typeof reader.result !== "string") return;
-            setCapturedFile(file);
-            setCapturedImage(reader.result);
-            setCameraError(null);
-        };
-        reader.readAsDataURL(file);
     };
 
     const recapture = () => {
@@ -268,7 +238,7 @@ export default function FaceCapture({
                                 facingMode: "user",
                             }}
                             onUserMedia={() => setCameraError(null)}
-                            onUserMediaError={() => setCameraError("Camera access was blocked or is unavailable. Allow camera access, try again, or choose a photo file.")}
+                            onUserMediaError={() => setCameraError("Camera access was blocked or is unavailable. Please allow camera access and try again.")}
                         />
 
                         {/* Dark overlay */}
@@ -360,12 +330,8 @@ export default function FaceCapture({
                         <Button type="button" variant="outline" onClick={() => { setCameraError(null); setCameraAttempt((value) => value + 1); }}>
                             Try camera again
                         </Button>
-                        <label className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-lg border bg-white px-4 text-sm font-medium text-foreground hover:bg-muted focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
-                            Choose a photo
-                            <input type="file" accept="image/jpeg,image/png,image/webp" capture="user" onChange={handlePhotoFile} className="sr-only" aria-label="Choose a visitor photo" />
-                        </label>
                     </div>
-                    <p className="max-w-md text-xs text-muted-foreground">A visitor photo is required. If the camera is unavailable, choose a clear JPG, PNG or WebP photo (up to 5 MB).</p>
+                    <p className="max-w-md text-xs text-muted-foreground">A live visitor photo is required. Align your face inside the guide and click Capture.</p>
                 </div>
             ) : (
                 <div className="space-y-4">

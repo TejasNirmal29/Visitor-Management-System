@@ -204,6 +204,7 @@ export type ApiOrganizationUsageBucket = {
 
 export type CheckInFormConfig = {
   require_id_document: boolean;
+  require_id_document_upload?: boolean;
   require_visitor_photo: boolean;
   require_company: boolean;
   require_laptop: boolean;
@@ -737,7 +738,10 @@ function buildOrganizationsQueryParams({
 export function mapApiOrganizationToFrontend(
   row: ApiOrganizationRow,
 ): Organization {
-  const storageUsedMb = Number(row.storage_used ?? 0);
+  const rawStorage = Number(row.storage_used ?? 0);
+  // Storage is tracked in discrete bytes (bigint). Convert bytes to GB with 2 decimal precision.
+  const storageGbUsed =
+    rawStorage > 0 ? Math.round((rawStorage / (1024 * 1024 * 1024)) * 100) / 100 : 0;
 
   return {
     id: row.id,
@@ -770,8 +774,7 @@ export function mapApiOrganizationToFrontend(
     users_used: Number(row.total_users ?? 0),
     org_admins_used: Number(row.total_admins ?? 0),
     visitors_used: Number(row.total_visitors ?? 0),
-    storage_gb_used:
-      storageUsedMb > 0 ? Math.round((storageUsedMb / 1024) * 100) / 100 : 0,
+    storage_gb_used: storageGbUsed,
     created_at: row.created_at,
   };
 }

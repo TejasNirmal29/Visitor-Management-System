@@ -31,11 +31,12 @@ const errorText = (error: unknown, fallback: string) =>
 const validPersonName = (value: string) =>
   /^[\p{L}][\p{L}\p{M}]*(?:[ '\u2019.-][\p{L}\p{M}]+)*$/u.test(value.trim().replace(/\s+/g, " "));
 
-const validIndianMobile = (value: string) => {
+const validPhone = (value: string) => {
   let digits = value.trim().replace(/[\s().-]/g, "");
   if (digits.startsWith("+91")) digits = digits.slice(3);
   else if (digits.startsWith("91") && digits.length === 12) digits = digits.slice(2);
-  return /^[6-9]\d{9}$/.test(digits);
+  else if (digits.startsWith("+")) digits = digits.slice(1);
+  return /^\d{7,15}$/.test(digits);
 };
 
 const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
@@ -211,7 +212,7 @@ export default function BranchManagement() {
     if (managerMode === "new" && (managerDraft.first_name.trim().length < 2 || managerDraft.first_name.trim().length > 100 || !validPersonName(managerDraft.first_name))) nextErrors.first_name = "Enter a valid first name (2–100 characters).";
     if (managerMode === "new" && (managerDraft.last_name.trim().length < 2 || managerDraft.last_name.trim().length > 100 || !validPersonName(managerDraft.last_name))) nextErrors.last_name = "Enter a valid last name (2–100 characters).";
     if (managerMode === "new" && (!validEmail(managerDraft.email) || managerDraft.email.trim().length > 254)) nextErrors.email = "Enter a valid email address (254 characters or fewer).";
-    if (managerMode === "new" && !validIndianMobile(managerDraft.phone)) nextErrors.phone = "Enter a valid 10-digit Indian mobile number.";
+    if (managerMode === "new" && !validPhone(managerDraft.phone)) nextErrors.phone = "Enter a valid phone number (7–15 digits with optional country code).";
     setManagerErrors(nextErrors);
     if (Object.keys(nextErrors).length) return;
     try {
@@ -266,7 +267,7 @@ export default function BranchManagement() {
           <label htmlFor="manager-first-name" className="space-y-1 text-sm font-medium">First name <span className="text-red-600">*</span><Input className={formControlClass} id="manager-first-name" autoComplete="given-name" maxLength={100} aria-invalid={Boolean(managerErrors.first_name)} aria-describedby={managerErrors.first_name ? "manager-first-name-error" : undefined} value={managerDraft.first_name} onChange={(event) => { setManagerDraft((current) => ({ ...current, first_name: event.target.value })); setManagerErrors((current) => ({ ...current, first_name: "" })); }} />{managerErrors.first_name && <span id="manager-first-name-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.first_name}</span>}</label>
           <label htmlFor="manager-last-name" className="space-y-1 text-sm font-medium">Last name <span className="text-red-600">*</span><Input className={formControlClass} id="manager-last-name" autoComplete="family-name" maxLength={100} aria-invalid={Boolean(managerErrors.last_name)} aria-describedby={managerErrors.last_name ? "manager-last-name-error" : undefined} value={managerDraft.last_name} onChange={(event) => { setManagerDraft((current) => ({ ...current, last_name: event.target.value })); setManagerErrors((current) => ({ ...current, last_name: "" })); }} />{managerErrors.last_name && <span id="manager-last-name-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.last_name}</span>}</label>
           <label htmlFor="manager-email" className="space-y-1 text-sm font-medium">Email <span className="text-red-600">*</span><Input className={formControlClass} id="manager-email" type="email" autoComplete="email" maxLength={254} aria-invalid={Boolean(managerErrors.email)} aria-describedby={managerErrors.email ? "manager-email-error" : undefined} value={managerDraft.email} onChange={(event) => { setManagerDraft((current) => ({ ...current, email: event.target.value })); setManagerErrors((current) => ({ ...current, email: "" })); }} placeholder="name@example.com" />{managerErrors.email && <span id="manager-email-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.email}</span>}</label>
-          <label htmlFor="manager-phone" className="space-y-1 text-sm font-medium">Phone <span className="text-red-600">*</span><Input className={formControlClass} id="manager-phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={18} aria-invalid={Boolean(managerErrors.phone)} aria-describedby={managerErrors.phone ? "manager-phone-error" : undefined} value={managerDraft.phone} onChange={(event) => { setManagerDraft((current) => ({ ...current, phone: event.target.value })); setManagerErrors((current) => ({ ...current, phone: "" })); }} placeholder="10-digit phone" />{managerErrors.phone && <span id="manager-phone-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.phone}</span>}</label>
+          <label htmlFor="manager-phone" className="space-y-1 text-sm font-medium">Phone <span className="text-red-600">*</span><Input className={formControlClass} id="manager-phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={18} aria-invalid={Boolean(managerErrors.phone)} aria-describedby={managerErrors.phone ? "manager-phone-error" : undefined} value={managerDraft.phone} onChange={(event) => { setManagerDraft((current) => ({ ...current, phone: event.target.value })); setManagerErrors((current) => ({ ...current, phone: "" })); }} placeholder="Phone number" />{managerErrors.phone && <span id="manager-phone-error" role="alert" className="block text-xs font-normal text-red-600">{managerErrors.phone}</span>}</label>
           <p className="text-xs text-muted-foreground sm:col-span-2">This creates a new login limited to the selected branch. It uses one plan admin account. The temporary password is shown once and emailed.</p>
         </>}
         <div className="flex justify-end gap-2 sm:col-span-2"><Button type="button" variant="ghost" onClick={() => setShowCreateManager(false)}>Cancel</Button><Button type="submit" disabled={!activeBranches.length || createManagerState.isLoading || assignExistingManagerState.isLoading || (managerMode === "existing" && candidatesLoading)} className="bg-maroon text-white hover:bg-maroon-dark">{createManagerState.isLoading || assignExistingManagerState.isLoading ? "Saving…" : managerMode === "existing" ? "Assign manager" : "Create manager"}</Button></div>

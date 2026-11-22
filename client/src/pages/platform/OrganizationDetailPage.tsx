@@ -73,10 +73,12 @@ export default function OrganizationDetailPage() {
   const visitorsUsed = org.usage?.visitors.used ?? org.total_visitors ?? 0;
   const visitorsLimit = org.usage?.visitors.limit ?? org.no_of_visitors ?? null;
 
-  const storageUsedMb = Number(org.usage?.storage.used ?? org.storage_used ?? 0);
+  const rawStorageBytes = Number(org.usage?.storage.used ?? org.storage_used ?? 0);
   const storageLimitGb = org.usage?.storage.limit ?? org.storage_gb ?? null;
   const storageUsedGb =
-    storageUsedMb > 0 ? Math.round((storageUsedMb / 1024) * 100) / 100 : 0;
+    rawStorageBytes > 0
+      ? Math.round((rawStorageBytes / (1024 * 1024 * 1024)) * 100) / 100
+      : 0;
 
   const contactPerson = org.contact_person as
     | string

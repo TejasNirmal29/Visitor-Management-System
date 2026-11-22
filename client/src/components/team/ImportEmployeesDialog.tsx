@@ -236,7 +236,7 @@ export default function ImportEmployeesDialog({
             </p>
             <p className="text-amber-800">
               Use the downloaded template. For phone values, keep the column as
-              Text in Excel so digits are not converted to scientific notation.
+              Text in Excel so digits are not converted to scientific notation. International numbers with country code (e.g. +12025550123) are accepted.
             </p>
           </div>
 

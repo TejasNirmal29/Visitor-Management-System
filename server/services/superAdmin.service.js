@@ -180,7 +180,7 @@ const addOrganizationService = async (data, paidSubscription = null) => {
       WHERE LOWER(BTRIM(slug)) = ${normalizedSlug}
       LIMIT 1
     `;
-    if (existingOrganization) throw new ApiError(409, "This organization URL is already in use");
+    if (existingOrganization) throw new ApiError(409, "This organization slug is already in use");
 
     const existingEmail = await tx `
       SELECT id FROM "Users"
@@ -817,7 +817,21 @@ const editPlanService = async (data, id) => {
   // feature object is always serialized as a JSON value for the jsonb column.
   if (features !== undefined) updateData.features = sql.json(features ?? {});
   if (is_public !== undefined) updateData.is_public = is_public;
-  if (is_active !== undefined) updateData.is_active = is_active;
+  if (is_active !== undefined) {
+    if (is_active === false) {
+      const [activeSubscribers] = await sql`
+        SELECT COUNT(*)::int AS count
+        FROM "OrganizationSubscriptions" os
+        WHERE os.plan_id = ${id}
+          AND os.status IN ('authenticated', 'active')
+          AND (os.current_end IS NULL OR os.current_end > now())
+      `;
+      if (activeSubscribers && activeSubscribers.count > 0) {
+        throw new ApiError(409, `Cannot deactivate this plan because ${activeSubscribers.count} organization(s) currently have an active subscription under it.`);
+      }
+    }
+    updateData.is_active = is_active;
+  }
   if (no_of_admins !== undefined) updateData.no_of_admins = no_of_admins;
   if (support !== undefined) updateData.support = support;
   if (description !== undefined) updateData.description = description;
@@ -1664,7 +1678,13 @@ const getAllOrganizationsService = async ({
 
       COUNT(DISTINCT v.id) FILTER (
         WHERE (v.email IS NOT NULL OR v.user_id IS NOT NULL)
-          AND v.created_at >= date_trunc('month', CURRENT_DATE)
+          AND v.created_at >= COALESCE(
+            (SELECT GREATEST(date_trunc('month', CURRENT_DATE), os.current_start)
+             FROM "OrganizationSubscriptions" os
+             WHERE os.organization_id = o.id AND os.status = 'active'
+             ORDER BY os.created_at DESC LIMIT 1),
+            date_trunc('month', CURRENT_DATE)
+          )
       )::INT AS total_visitors,
       COUNT(DISTINCT u.id) FILTER (WHERE u.is_active = true AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')))::INT AS total_admins,
       COUNT(DISTINCT u.id) FILTER (
@@ -1889,15 +1909,16 @@ const getOrganizationsService = async (id) => {
         )
       : 0;
 
+  const storageUsedBytes = Number(organization.storage_used || 0);
   const storagePercentage =
-  organization.storage_gb > 0
-    ? Math.min(
-        100,
-        Math.round(
-          (organization.storage_used / (organization.storage_gb * 1024)) * 100
+    organization.storage_gb > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (storageUsedBytes / (organization.storage_gb * 1073741824)) * 100
+          )
         )
-      )
-    : 0;
+      : 0;
   const links = [
     `${getPublicAppUrl()}/visitor-check-in/${organization.slug}`,
   ];
@@ -1932,6 +1953,9 @@ const getOrganizationsService = async (id) => {
       },
       storage: {
         used: organization.storage_used,
+        used_bytes: storageUsedBytes,
+        used_mb: Math.round((storageUsedBytes / (1024 * 1024)) * 100) / 100,
+        used_gb: Math.round((storageUsedBytes / 1073741824) * 100) / 100,
         limit: organization.storage_gb,
         percentage: storagePercentage,
       },

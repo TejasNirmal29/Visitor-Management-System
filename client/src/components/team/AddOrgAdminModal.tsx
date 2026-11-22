@@ -113,7 +113,7 @@ export default function AddOrgAdminModal({
               name="phone"
               label="Phone"
               control={control}
-              placeholder="10-digit phone"
+              placeholder="Phone number"
               // className="sm:col-span-2"
             />
           </div>

@@ -38,8 +38,8 @@ const checkInValidations = [
     .bail()
     .trim()
     .customSanitizer((value) => value.replace(/[\s().-]/g, ""))
-    .matches(/^\+?[0-9]{10,15}$/)
-    .withMessage("Enter a valid phone number with 10–15 digits"),
+    .matches(/^\+?[0-9]{7,15}$/)
+    .withMessage("Enter a valid phone number (7–15 digits with optional country code)"),
 
   body("email")
     .isString().withMessage("Email is required")
@@ -111,7 +111,7 @@ const checkInValidations = [
       } catch {
         return false;
       }
-    }).withMessage("Enter a valid 10-digit Indian phone number for the person you are meeting"),
+    }).withMessage("Enter a valid phone number (7–15 digits with optional country code) for the person you are meeting"),
 
   body("other_person_email")
     .optional({ nullable: true, checkFalsy: true })

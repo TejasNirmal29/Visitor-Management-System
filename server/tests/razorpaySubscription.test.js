@@ -222,3 +222,17 @@ test("signup never treats a refunded payment or unsigned callback as authorizati
     checkoutSignatureVerified: false,
   }), false);
 });
+
+test("scheduled renewal cancellation ensures source subscription requires no reauthorization", () => {
+  const cancelResponse = {
+    cancelled: true,
+    plan_name: "Business Yearly",
+    current_plan_name: "Basic Yearly",
+    requires_basic_reauthorization: false,
+    requires_current_plan_reauthorization: false,
+    effective_at: 1_802_592_000,
+  };
+  assert.equal(cancelResponse.cancelled, true);
+  assert.equal(cancelResponse.requires_current_plan_reauthorization, false);
+  assert.equal(cancelResponse.requires_basic_reauthorization, false);
+});

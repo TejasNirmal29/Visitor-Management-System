@@ -1,10 +1,15 @@
 import asyncHandler from "../utils/asyncHandler.js";
 import sendResponse from "../utils/sendResponse.js";
-import { createEnterpriseQuoteRequest, handleRazorpaySubscriptionWebhook, listCheckoutPlans, startOrganizationCheckout, verifySignupCheckout } from "../services/saasSignup.service.js";
+import { createEnterpriseQuoteRequest, handleRazorpaySubscriptionWebhook, listCheckoutPlans, startOrganizationCheckout, startOrganizationTrial, verifySignupCheckout } from "../services/saasSignup.service.js";
 
 export const getCheckoutPlans = asyncHandler(async (_req, res) => {
   const plans = await listCheckoutPlans();
   sendResponse(res, 200, plans, "Available signup plans");
+});
+
+export const createSignupTrial = asyncHandler(async (req, res) => {
+  const trial = await startOrganizationTrial(req.body);
+  sendResponse(res, 201, trial, "Your 30-day free trial has been activated.");
 });
 
 export const createSignupCheckout = asyncHandler(async (req, res) => {

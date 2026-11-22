@@ -105,7 +105,20 @@ const protect = asyncHandler(async (req, res, next) => {
     (req.baseUrl === "/api/v1/admin" && req.method === "GET" && [
       "/my-organization",
       "/my-organization/billing",
+      "/employees",
+      "/branches",
     ].includes(req.path)) ||
+    (req.baseUrl === "/api/v1/visitors" && req.method === "GET" && req.path === "/admin/departments") ||
+    (req.baseUrl === "/api/v1/admin" && req.method === "DELETE" && (
+      /^\/delete-emp\/[0-9a-f-]+$/i.test(req.path) ||
+      /^\/organization-admins\/[0-9a-f-]+$/i.test(req.path)
+    )) ||
+    (req.baseUrl === "/api/v1/admin" && req.method === "PATCH" && (
+      /^\/organization-admins\/[0-9a-f-]+\/status$/i.test(req.path)
+    )) ||
+    (req.baseUrl === "/api/v1/admin" && req.method === "PUT" && (
+      /^\/branches\/[0-9a-f-]+$/i.test(req.path)
+    )) ||
     (req.baseUrl === "/api/v1/admin" && req.method === "POST" && [
       "/my-organization/subscription/cancel",
       "/my-organization/subscription/renew",

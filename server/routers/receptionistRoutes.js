@@ -42,6 +42,9 @@ const prescheduledCheckInBody = [
   body("vehicle_no")
     .optional({ checkFalsy: true })
     .isString().trim().isLength({ max: 32 }).withMessage("Vehicle number must be 32 characters or fewer"),
+  body("id_document_type").optional({ checkFalsy: true }).isString().trim(),
+  body("id_document_name").optional({ checkFalsy: true }).isString().trim().isLength({ max: 255 }).withMessage("Document name must be 255 characters or fewer"),
+  body("id_document_number").optional({ checkFalsy: true }).isString().trim().isLength({ max: 255 }).withMessage("Document number must be 255 characters or fewer"),
 ];
 
 router.get("/visitors/search", protect, staffCheckInRoles, searchReceptionistVisitors);

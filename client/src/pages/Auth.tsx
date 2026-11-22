@@ -362,7 +362,7 @@ export default function Auth() {
               </h3>
 
               <p
-                className={`text-center ext-sm text-muted-foreground leading-5`}
+                className={`text-center text-sm text-muted-foreground leading-5`}
               >
                 Enter the 6 digit OTP sent to {email}
               </p>
@@ -391,6 +391,18 @@ export default function Auth() {
                             text-center
                         "
             />
+
+            <button
+              type="button"
+              onClick={() => {
+                setStep("login");
+                setOtp(["", "", "", "", "", ""]);
+                setLoginToken("");
+              }}
+              className="block mx-auto text-xs font-medium text-maroon hover:underline"
+            >
+              Back to sign in
+            </button>
           </div>
         )}
 

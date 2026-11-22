@@ -3,12 +3,17 @@ class ApiError extends Error {
         statusCode,
         message= "Something went wrong",
         errors = [],
-        stack = ""
+        stack = "",
+        violations = []
     ){
         super(message)
         this.statusCode = statusCode
         this.status = `${statusCode}`.startsWith("4") ? "fail" : "error"
         this.isOperational = true
+        this.errors = errors
+        if (Array.isArray(violations) && violations.length > 0) {
+            this.violations = violations
+        }
 
         if (stack) {
             this.stack = stack

@@ -120,7 +120,32 @@ export const ORG_ADMIN_TASKS = [
 /** @deprecated use ORG_ADMIN_TASKS — kept for any lingering imports */
 export const SUPER_ADMIN_TASKS = ORG_ADMIN_TASKS;
 
+export const TASK_ORDER_MAP: Record<string, number> = {
+  visitor: 1,
+  visitors: 1,
+  "check-in": 2,
+  team: 3,
+  vehicles: 4,
+  assets: 5,
+  analytics: 6,
+  audit: 7,
+};
+
 export const RECEPTIONIST_TASKS = [
+  {
+    key: "visitor",
+    label: "Visitors",
+    icon: UserRound,
+    bg: "bg-violet-600 shadow-lg shadow-violet-600/40",
+    path: "/user/visitors",
+  },
+  {
+    key: "check-in",
+    label: "Check In",
+    icon: CalendarClock,
+    bg: "bg-cyan-700 shadow-lg shadow-cyan-700/40",
+    path: "/user/check-in",
+  },
   {
     key: "vehicles",
     label: "Vehicles",
@@ -135,25 +160,4 @@ export const RECEPTIONIST_TASKS = [
     bg: "bg-indigo-700 shadow-lg shadow-indigo-700/40",
     path: "/user/assets",
   },
-  {
-    key: "visitors",
-    label: "Visitors",
-    icon: UserRound,
-    bg: "bg-amber-700 shadow-lg shadow-amber-700/40",
-    path: "/user/visitors",
-  },
-  {
-    key: "check-in",
-    label: "Check In",
-    icon: CalendarClock,
-    bg: "bg-cyan-700 shadow-lg shadow-cyan-700/40",
-    path: "/user/check-in",
-  },
-  // {
-  //   key: "settings",
-  //   label: "Settings",
-  //   icon: Settings,
-  //   bg: "bg-green-500 shadow-lg shadow-green-500/40",
-  //   path: "/user/settings",
-  // },
 ] as const;

@@ -88,7 +88,7 @@ CREATE TABLE public."Organizations" (
     is_active boolean DEFAULT true,
     org_admin_id uuid,
     slug character varying(200),
-    storage_used double precision DEFAULT 0 NOT NULL
+    storage_used bigint DEFAULT 0 NOT NULL
 );
 CREATE UNIQUE INDEX "Organizations_slug_lower_key"
     ON public."Organizations" (LOWER(BTRIM(slug)))
@@ -436,7 +436,7 @@ INSERT INTO public."Plans" (
     2499.00,
     NULL,
     'month',
-    0,
+    30,
     '2026-07-15 13:08:16.417675+05:30',
     true
 ),
@@ -454,7 +454,7 @@ INSERT INTO public."Plans" (
     4999.00,
     NULL,
     'month',
-    0,
+    30,
     now(),
     true
 )

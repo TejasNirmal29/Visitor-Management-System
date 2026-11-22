@@ -199,9 +199,10 @@ export default function PreSchedule() {
       setOtpVerified(false);
 
       setResendTimer(30);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      toast.error("Could not schedule the visit. Please review the form and try again.");
+      const serverMessage = err?.data?.message || err?.error || err?.message;
+      toast.error(serverMessage || "Could not schedule the visit. Please review the form and try again.");
     }
   };
 

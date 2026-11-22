@@ -7,7 +7,7 @@ export const createOrganizationSchema = z.object({
     .string()
     .trim()
     .min(2, "Slug is required")
-    .max(200, "Organization URL is too long")
+    .max(200, "Organization slug is too long")
     .regex(
       /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
       "Slug must be lowercase letters, numbers, and hyphens only",
@@ -22,7 +22,7 @@ export const createOrganizationSchema = z.object({
     .optional()
     .or(z.literal("")),
   email: z.string().email("Enter a valid organization email"),
-  phone: z.string().regex(/^(?:[6-9][0-9]{9}|\+91[6-9][0-9]{9})$/, "Enter a valid 10-digit Indian mobile number"),
+  phone: z.string().trim().regex(/^\+?[0-9\s().-]{7,20}$/, "Enter a valid phone number (7–15 digits with optional country code)"),
   gstin: z.string().trim().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/, "Enter a valid GSTIN").or(z.literal("")),
   address: z.string().max(1000, "Address is too long").optional().or(z.literal("")),
   city: z.string().trim().min(1, "City is required").max(100),
@@ -33,7 +33,7 @@ export const createOrganizationSchema = z.object({
   admin_first_name: z.string().trim().min(2, "First name must be at least 2 characters").max(100),
   admin_last_name: z.string().trim().min(2, "Last name must be at least 2 characters").max(100),
   admin_email: z.string().trim().email("Enter a valid email"),
-  admin_phone: z.string().regex(/^(?:[6-9][0-9]{9}|\+91[6-9][0-9]{9})$/, "Enter a valid 10-digit Indian mobile number"),
+  admin_phone: z.string().trim().regex(/^\+?[0-9\s().-]{7,20}$/, "Enter a valid phone number (7–15 digits with optional country code)"),
   admin_password: strongPasswordSchema,
 });
 
@@ -50,8 +50,8 @@ export const editOrganizationSchema = z.object({
   email: z.string().email("Enter a valid organization email"),
   phone: z
     .string()
-    .min(10, "Phone must be at least 10 digits")
-    .max(15, "Phone number is too long"),
+    .trim()
+    .regex(/^\+?[0-9\s().-]{7,20}$/, "Enter a valid phone number (7–15 digits with optional country code)"),
   address: z.string().optional().or(z.literal("")),
   city: z.string().min(1, "City is required"),
   state: z.string().min(1, "State is required"),
@@ -82,8 +82,8 @@ export const orgSelfSettingsSchema = z.object({
   email: z.string().email("Enter a valid organization email"),
   phone: z
     .string()
-    .min(10, "Phone must be at least 10 digits")
-    .max(15, "Phone number is too long"),
+    .trim()
+    .regex(/^\+?[0-9\s().-]{7,20}$/, "Enter a valid phone number (7–15 digits with optional country code)"),
   address: z.string().optional().or(z.literal("")),
   city: z.string().min(1, "City is required"),
   state: z.string().min(1, "State is required"),

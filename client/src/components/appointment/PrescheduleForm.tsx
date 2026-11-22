@@ -249,7 +249,9 @@ export default function PreScheduleForm() {
             }).unwrap();
 
             const delivery = result.data?.invitation_delivery;
-            if (delivery?.failed) {
+            if (result.data?.approval_required) {
+                toast.success("Appointment request submitted and sent to host for approval.");
+            } else if (delivery?.failed) {
                 toast.error(
                     `${delivery.failed} of ${delivery.total} meeting invitations could not be sent. The appointment was saved; please check email settings and resend the invitations.`,
                 );
@@ -266,9 +268,10 @@ export default function PreScheduleForm() {
             setIsOtherHost(false);
             setOtherHost({ name: "", phone: "", email: "" });
             reset();
-        } catch (err) {
-            console.log(err);
-            toast.error("Could not schedule the appointment. Please try again.");
+        } catch (err: any) {
+            console.error(err);
+            const serverMessage = err?.data?.message || err?.error || err?.message;
+            toast.error(serverMessage || "Could not schedule the appointment. Please try again.");
         }
     };
 

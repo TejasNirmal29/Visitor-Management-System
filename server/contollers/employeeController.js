@@ -293,13 +293,57 @@ const preScheduleFromPortal = asyncHandler(async (req, res) => {
   const appointment = await preScheduleService(authenticatedScheduleData, req.ip, plan);
   if (!appointment) throw new ApiError(400, "Failed to schedule");
 
+  if (appointment.approval_required) {
+    const scheduledBy = {
+      name: `${req.user.first_name || ""} ${req.user.last_name || ""}`.trim() || req.user.email,
+      role: req.user.role === "admin"
+        ? "Admin"
+        : (req.user.branch_access_role === "branch_admin" ? "Branch Manager" : "Front Desk / Reception"),
+      email: req.user.email,
+    };
+
+    const approvalResults = await Promise.all(
+      appointment.amp.map((ampItem, index) =>
+        sendPreScheduleApprovalNotification({
+          appointment: ampItem,
+          visitor: appointment.vs[index],
+          host: appointment.employee ? {
+            first_name: appointment.employee.first_name,
+            last_name: appointment.employee.last_name,
+            email: appointment.employee.email,
+            phone: appointment.employee.phone,
+          } : scheduleData.other_host,
+          orgPlan: plan,
+          scheduledBy,
+        })
+      )
+    );
+    appointment.approval_notification_sent = approvalResults.every((r) => r?.success !== false);
+  } else {
+    const emailResults = await Promise.all(
+      appointment.amp.map((appointmentItem, index) =>
+        sendAppointmentDecisionEmails({
+          appointment: appointmentItem,
+          visitor: appointment.vs[index],
+          organizationId: plan.organization_id,
+          approved: true,
+          calendarInviteSent: true,
+        })
+      )
+    );
+    appointment.approval_notification_sent = emailResults.every((result) => result?.success !== false);
+  }
+
   await auditService({
     ip: req.ip,
     action: "preschedule",
     audit_record: {
       updated_by: { email: req.user.email },
       ...auditScheduleData,
-      message: "Appointment schedule successfully",
+      approval_required: appointment.approval_required,
+      message: appointment.approval_required
+        ? "Appointment prescheduled; host approval required"
+        : "Appointment scheduled successfully",
     },
   }, plan.organization_id);
 
@@ -311,7 +355,14 @@ const preScheduleFromPortal = asyncHandler(async (req, res) => {
   emitToOrganization(plan.organization_id, "appointment_updated", {
     type: "preschedule_created",
   });
-  return sendResponse(res, 200, appointment, "Appointment schedule successfully");
+  return sendResponse(
+    res,
+    200,
+    appointment,
+    appointment.approval_required
+      ? "Appointment scheduled and sent to host for approval"
+      : "Appointment scheduled successfully"
+  );
 });
 
 export const getGoogleCalendarStatus = async (req, res) => {

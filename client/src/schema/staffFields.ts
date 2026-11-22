@@ -13,13 +13,16 @@ export const normalizePhoneInput = (value: string) => {
   let digits = value.trim().replace(/[\s().-]/g, "");
   if (digits.startsWith("+91")) digits = digits.slice(3);
   else if (digits.startsWith("91") && digits.length === 12) digits = digits.slice(2);
+  else if (digits.startsWith("+")) digits = digits.slice(1);
   return digits;
 };
 
 export const indianPhoneSchema = z.string()
   .trim()
-  .refine((value) => /^[6-9]\d{9}$/.test(normalizePhoneInput(value)), "Enter a valid 10-digit Indian mobile number")
+  .refine((value) => /^\d{7,15}$/.test(normalizePhoneInput(value)), "Enter a valid phone number (7–15 digits with optional country code)")
   .transform(normalizePhoneInput);
+
+export const phoneSchema = indianPhoneSchema;
 
 export const employeeVehicleNumberSchema = z.string()
   .trim()

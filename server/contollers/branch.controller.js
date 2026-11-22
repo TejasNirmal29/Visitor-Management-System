@@ -72,7 +72,7 @@ export const createBranchManagerValidators = [
   body("email").isString().withMessage("Email is required.").bail().trim().isLength({ max: 254 }).isEmail().withMessage("Enter a valid email address.").normalizeEmail(EMAIL_NORMALIZE_OPTIONS),
   body("phone").isString().withMessage("Phone is required.").bail().custom((value) => {
     try { normalizeIndianPhone(value); return true; } catch { return false; }
-  }).withMessage("Enter a valid 10-digit Indian mobile number.").customSanitizer(normalizeIndianPhone),
+  }).withMessage("Enter a valid phone number (7–15 digits with optional country code).").customSanitizer(normalizeIndianPhone),
 ];
 export const assignBranchManagerValidators = [
   branchIdParam,

@@ -258,6 +258,8 @@ export const preScheduleColumns: ColumnDef<AppointmentRow>[] = [
         { value: "all", label: "All statuses" },
         { value: "true", label: "Approved" },
         { value: "false", label: "Not approved" },
+        { value: "checked_in", label: "Checked in" },
+        { value: "checked_out", label: "Checked out" },
       ]} onValueChange={(value) => column.setFilterValue(value === "all" ? undefined : value)} contentClassName="w-44" />;
     },
     cell: ({ row }) => (
@@ -265,6 +267,7 @@ export const preScheduleColumns: ColumnDef<AppointmentRow>[] = [
         is_approve={row.original.is_approve}
         is_rejected={row.original.is_rejected}
         check_out={row.original.check_out}
+        check_in={row.original.check_in}
       />
     ),
     filterFn: (row, _, value) => {
@@ -278,8 +281,12 @@ export const preScheduleColumns: ColumnDef<AppointmentRow>[] = [
         return !!a.check_out;
       }
 
+      if (value === "checked_in") {
+        return !!a.check_in && !a.check_out;
+      }
+
       if (value === "approved") {
-        return a.is_approve && !a.check_out;
+        return a.is_approve && !a.check_out && !a.check_in;
       }
 
       if (value === "rejected") {

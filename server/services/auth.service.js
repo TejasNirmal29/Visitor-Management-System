@@ -65,6 +65,18 @@ const getMeService = async (id) => {
                   )
               )
             ) AS billing_only,
+            to_char(o.subscription_ends_on, 'YYYY-MM-DD') AS subscription_ends_on,
+            GREATEST(0, (o.subscription_ends_on - CURRENT_DATE)::int) AS trial_days_remaining,
+            (
+              u.organization_id IS NOT NULL
+              AND o.subscription_ends_on IS NOT NULL
+              AND o.subscription_ends_on >= CURRENT_DATE
+              AND NOT EXISTS (
+                SELECT 1 FROM "OrganizationSubscriptions" os
+                WHERE os.organization_id = o.id
+                  AND os.status IN ('active', 'authenticated')
+              )
+            ) AS is_trial,
             o.slug,
             e.position,
             e.company,
@@ -130,6 +142,18 @@ const loginUserService = async (email, password, ip) => {
   const users = await sql`
         SELECT 
             u.*,
+            to_char(o.subscription_ends_on, 'YYYY-MM-DD') AS subscription_ends_on,
+            GREATEST(0, (o.subscription_ends_on - CURRENT_DATE)::int) AS trial_days_remaining,
+            (
+              u.organization_id IS NOT NULL
+              AND o.subscription_ends_on IS NOT NULL
+              AND o.subscription_ends_on >= CURRENT_DATE
+              AND NOT EXISTS (
+                SELECT 1 FROM "OrganizationSubscriptions" os
+                WHERE os.organization_id = o.id
+                  AND os.status IN ('active', 'authenticated')
+              )
+            ) AS is_trial,
             o.slug,
             o.is_active AS organization_is_active,
             (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,

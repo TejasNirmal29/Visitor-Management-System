@@ -100,12 +100,23 @@ export const notifyOrganizationPlanAlerts = async () => {
     SELECT o.id, o.name, o.plan_id, o.subscription_ends_on::text AS subscription_ends_on,
            (o.subscription_ends_on - CURRENT_DATE)::int AS subscription_days_remaining,
            p.name AS plan_name, p.trial_days, p.no_of_users, p.no_of_admins,
-           EXISTS (
-             SELECT 1 FROM "OrganizationSubscriptions" os
-             WHERE os.organization_id = o.id
-               AND os.status IN ('authenticated', 'active')
-               AND os.start_at > now()
-               AND p.trial_days > 0
+           (
+             (
+               o.subscription_ends_on IS NOT NULL
+               AND o.subscription_ends_on >= CURRENT_DATE
+               AND NOT EXISTS (
+                 SELECT 1 FROM "OrganizationSubscriptions" os
+                 WHERE os.organization_id = o.id
+                   AND os.status = 'active'
+               )
+             )
+             OR EXISTS (
+               SELECT 1 FROM "OrganizationSubscriptions" os
+               WHERE os.organization_id = o.id
+                 AND os.status IN ('authenticated', 'active')
+                 AND os.start_at > now()
+                 AND p.trial_days > 0
+             )
            ) AS is_trialing,
            EXISTS (
              SELECT 1 FROM "OrganizationSubscriptions" os
@@ -130,7 +141,13 @@ export const notifyOrganizationPlanAlerts = async () => {
             WHERE b.organization_id = o.id AND b.is_active IS TRUE) AS branches_used,
            (SELECT COUNT(*)::int FROM "Visitors" v
             WHERE v.organization_id = o.id
-              AND v.created_at >= date_trunc('month', CURRENT_DATE)) AS visitors_used
+              AND v.created_at >= COALESCE(
+                (SELECT GREATEST(date_trunc('month', CURRENT_DATE), os.current_start)
+                 FROM "OrganizationSubscriptions" os
+                 WHERE os.organization_id = o.id AND os.status = 'active'
+                 ORDER BY os.created_at DESC LIMIT 1),
+                date_trunc('month', CURRENT_DATE)
+              )) AS visitors_used
     FROM "Organizations" o
     JOIN "Plans" p ON p.id = o.plan_id
     WHERE o.is_active IS TRUE AND p.is_active IS TRUE
@@ -158,13 +175,13 @@ export const notifyOrganizationPlanAlerts = async () => {
         }
         continue;
       }
-      const usedForLimit = metric.storage ? used / 1024 : used;
+      const usedForLimit = metric.storage ? used / (1024 * 1024 * 1024) : used;
       const percentage = Math.floor((usedForLimit / limit) * 100);
 
       for (const threshold of [80, 100]) {
         const active = percentage >= threshold;
         const usedText = metric.storage
-          ? `${usedForLimit.toFixed(1)} GB`
+          ? `${usedForLimit.toFixed(2)} GB`
           : String(used);
         const title = threshold >= 100 ? "Plan limit reached" : "Plan usage nearing limit";
         await setOrganizationAlertActive({
@@ -187,11 +204,13 @@ export const notifyOrganizationPlanAlerts = async () => {
         ? "expired"
         : daysRemaining <= 1
           ? "1_day"
-          : daysRemaining <= 7
-            ? "7_day"
-            : daysRemaining <= 30
-              ? "30_day"
-              : null;
+          : daysRemaining <= 3
+            ? "3_day"
+            : daysRemaining <= 7
+              ? "7_day"
+              : daysRemaining <= 30
+                ? "30_day"
+                : null;
       if (reminderStage) {
         const date = new Intl.DateTimeFormat("en-IN", {
           dateStyle: "medium",
@@ -209,19 +228,19 @@ export const notifyOrganizationPlanAlerts = async () => {
           active: true,
           notification: {
             title,
-            message: `${organization.name}'s ${organization.plan_name || "current"} plan ${timing}. Contact Iravya to renew and avoid interruption.`,
+            message: `${organization.name}'s ${organization.plan_name || "current"} plan ${timing}. Activate your subscription in Settings > Billing to avoid interruption.`,
             type: "subscription_expiry",
-            link: "/org/subscription",
+            link: "/org/settings?section=billing",
           },
         });
 
-        if ((organization.is_trialing || organization.is_scheduled_to_end) && ["7_day", "1_day"].includes(reminderStage)) {
+        if ((organization.is_trialing || organization.is_scheduled_to_end) && ["7_day", "3_day", "1_day"].includes(reminderStage)) {
           await enqueueSubscriptionEmail({
             dedupeKey: `subscription-reminder:${organization.id}:${organization.subscription_ends_on}:${reminderStage}`,
             organizationId: organization.id,
             emailType: organization.is_trialing ? "trial_ending" : "subscription_ending",
             metadata: {
-              daysRemaining: reminderStage === "1_day" ? daysRemaining : 7,
+              daysRemaining: reminderStage === "1_day" ? daysRemaining : reminderStage === "3_day" ? 3 : 7,
               trialEndDate: date,
               planName: organization.plan_name,
             },

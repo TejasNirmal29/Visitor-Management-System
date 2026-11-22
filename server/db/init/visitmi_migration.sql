@@ -182,7 +182,7 @@ CREATE TABLE IF NOT EXISTS public."Organizations" (
     is_active boolean DEFAULT true,
     org_admin_id uuid,
     slug character varying(200),
-    storage_used double precision DEFAULT 0 NOT NULL
+    storage_used bigint DEFAULT 0 NOT NULL
 );
 ALTER TABLE public."Organizations" ADD COLUMN IF NOT EXISTS created_at timestamp with time zone DEFAULT now();
 ALTER TABLE public."Organizations" ADD COLUMN IF NOT EXISTS updated_at timestamp with time zone DEFAULT now();
@@ -200,7 +200,7 @@ ALTER TABLE public."Organizations" ADD COLUMN IF NOT EXISTS pincode character va
 ALTER TABLE public."Organizations" ADD COLUMN IF NOT EXISTS is_active boolean DEFAULT true;
 ALTER TABLE public."Organizations" ADD COLUMN IF NOT EXISTS org_admin_id uuid;
 ALTER TABLE public."Organizations" ADD COLUMN IF NOT EXISTS slug character varying(200);
-ALTER TABLE public."Organizations" ADD COLUMN IF NOT EXISTS storage_used double precision DEFAULT 0 NOT NULL;
+ALTER TABLE public."Organizations" ADD COLUMN IF NOT EXISTS storage_used bigint DEFAULT 0 NOT NULL;
 
 -- Every tenant needs a stable, unambiguous public URL key.
 UPDATE public."Organizations"
@@ -688,7 +688,7 @@ INSERT INTO public."Plans" (
     'Business', 'business', 25, 5, 5000, NULL,
     '{"walk_in_check_in": true, "pre_schedule_check_in": true, "email_notifications": true, "basic_visitor_reports": true, "audit_logs": true, "role_based_access": true, "mfa_security": true, "smart_reports": true, "live_chat": true}'::jsonb,
     'Advanced modules for growing organizations that need enhanced security, automation, and operational control.',
-    '24/hrs Support', 2499.00, NULL, 'month', 0,
+    '24/hrs Support', 2499.00, NULL, 'month', 30,
     '2026-07-15 13:08:16.417675+05:30', true
 ),
 (
@@ -696,7 +696,7 @@ INSERT INTO public."Plans" (
     'Enterprise', 'enterprise', NULL, NULL, NULL, NULL,
     '{"walk_in_check_in": true, "pre_schedule_check_in": true, "email_notifications": true, "audit_logs": true, "role_based_access": true, "mfa_security": true, "smart_reports": true, "live_chat": true}'::jsonb,
     'A comprehensive, enterprise-grade solution with advanced integrations, analytics, customization, and maximum scalability.',
-    '8/5 Dedicated Support', 4999.00, NULL, 'month', 0, now(), true
+    '8/5 Dedicated Support', 4999.00, NULL, 'month', 30, now(), true
 )
 ON CONFLICT (id) DO NOTHING;
 

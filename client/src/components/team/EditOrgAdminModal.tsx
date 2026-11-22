@@ -130,7 +130,7 @@ export default function EditOrgAdminModal({
               name="phone"
               label="Phone"
               control={control}
-              placeholder="10-digit phone"
+              placeholder="Phone number"
             />
             <CustomInputField
               name="birth_date"
