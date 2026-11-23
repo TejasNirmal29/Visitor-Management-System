@@ -572,14 +572,14 @@ export default function EmployeeForm({
                 : "Choose whether this person needs their own dashboard login."}
             </p>
 
-            {selectedAccountType !== "admin" && activeBranches.length > 0 && (
+            {activeBranches.length > 0 && (
               <div className="space-y-3 rounded-xl border border-gray-200 bg-slate-50/70 p-4">
                 <div className="flex items-start sm:items-center justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
                     <div className="flex items-center gap-1.5">
                       <Building2 className="h-4 w-4 text-maroon shrink-0" />
                       <span className="text-sm font-semibold text-gray-900">
-                        Assigned Branches {!isEdit && <span className="text-red-600">*</span>}
+                        Assigned Branches {selectedAccountType !== "admin" && !isEdit && <span className="text-red-600">*</span>}
                       </span>
                     </div>
                     <p className="text-xs text-muted-foreground">
@@ -641,8 +641,8 @@ export default function EmployeeForm({
                           </div>
                         </label>
 
-                        {/* If branch is selected and user account type is "user", allow selecting check-in gates for this branch */}
-                        {isSelected && selectedAccountType === "user" && branchGates.length > 0 && (
+                        {/* If branch is selected and user account type is "user" or "admin", allow selecting check-in gates for this branch */}
+                        {isSelected && (selectedAccountType === "user" || selectedAccountType === "admin") && branchGates.length > 0 && (
                           <div className="mt-3 border-t border-gray-100 pt-2.5 pl-7">
                             <div className="flex items-center justify-between mb-2">
                               <span className="text-xs font-semibold text-gray-700">

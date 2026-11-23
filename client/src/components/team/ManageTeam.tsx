@@ -7,11 +7,12 @@ import { useGetAllEmployeesQuery, type Employee } from "@/lib/features/employee/
 import { useGetOrganizationDepartmentsQuery } from "@/lib/features/visitor-check-in/visitorApi";
 import TeamFilters from "./TeamFilter";
 import EmployeeForm from "./EmployeeForm";
-import EditOrgAdminModal from "./EditOrgAdminModal";
+import AdminEditSheet from "@/components/settings/AdminEditSheet";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { homePathForRole } from "@/contants";
 import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
+import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
 
 type ColumnFilter = {
   id: string;
@@ -74,6 +75,7 @@ export default function ManageTeam() {
 
   const { data: departments } = useGetOrganizationDepartmentsQuery();
   const { data: branchResponse } = useGetOrganizationBranchesQuery();
+  const { data: orgData } = useGetMyOrganizationQuery();
   const branches = branchResponse?.data?.branches ?? [];
 
   const employees = useMemo(() => data?.data?.data || [], [data]);
@@ -165,11 +167,17 @@ export default function ManageTeam() {
         departments={departments || []}
         mode={sheetMode}
       />}
-      <EditOrgAdminModal
-        open={editAdminModalOpen}
-        onOpenChange={setEditAdminModalOpen}
-        admin={selectedAdmin}
-      />
+      {editAdminModalOpen && (
+        <AdminEditSheet
+          open={editAdminModalOpen}
+          onOpenChange={setEditAdminModalOpen}
+          admin={selectedAdmin}
+          isMainAdmin={
+            selectedAdmin?.id === orgData?.org_admin_id ||
+            selectedAdmin?.user_id === orgData?.org_admin_id
+          }
+        />
+      )}
     </section>
   );
 }

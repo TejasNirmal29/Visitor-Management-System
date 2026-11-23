@@ -22,6 +22,12 @@ export interface OrganizationAdminPayload {
   email: string;
   phone: string;
   birth_date?: string | null;
+  department?: string | null;
+  position?: string | null;
+  company?: string | null;
+  branch_ids?: string[];
+  branch_assignments?: { branch_id: string; access_role?: "branch_admin" | "staff"; gate_ids: string[] }[];
+  gate_ids?: string[];
 }
 export interface VehicleListResponse<T> {
   data: {

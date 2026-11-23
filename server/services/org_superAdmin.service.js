@@ -580,10 +580,13 @@ const addOrganizationAdminService = async (data, user, ip) => {
     ...data,
     email,
     birth_date: data.birth_date || null,
-    company: user.company || "Organization",
-    department: null,
-    position: null,
+    company: data.company || user.company || "Organization",
+    department: data.department || null,
+    position: data.position || "Administrator",
     role: "admin",
+    branch_ids: data.branch_ids,
+    branch_assignments: data.branch_assignments,
+    gate_ids: data.gate_ids,
   }, user, ip, true);
   return created.user_;
 };
@@ -698,12 +701,12 @@ const updateEmployeeService = async (
       }
     }
 
-    const [updatedEmployee] = await tx`
+    let [updatedEmployee] = await tx`
         UPDATE "Employee"
         SET
-            "company" = ${company},
-            "department" = ${department},
-            "position" = ${position}
+            "company" = ${company ?? null},
+            "department" = ${department ?? null},
+            "position" = ${position ?? (role === "admin" ? "Administrator" : null)}
           
         WHERE "user_id" = ${id}
           AND EXISTS (
@@ -714,6 +717,14 @@ const updateEmployeeService = async (
         RETURNING *
     `;
 
+    if (!updatedEmployee) {
+      [updatedEmployee] = await tx`
+        INSERT INTO "Employee" ("user_id", "organization_id", "company", "department", "position")
+        VALUES (${id}, ${user.organization_id}, ${company ?? null}, ${department ?? null}, ${position ?? (role === "admin" ? "Administrator" : null)})
+        RETURNING *
+      `;
+    }
+
     const [updatedUser] = await tx`
         UPDATE "Users"
         SET
@@ -722,7 +733,7 @@ const updateEmployeeService = async (
             "email" = ${email},
             "phone" = ${phone},
             "role" = ${role},
-            "birth_date" = ${birth_date}
+            "birth_date" = ${birth_date ?? null}
         WHERE "id" = ${id}
           AND "organization_id" = ${user.organization_id}
         RETURNING
@@ -735,14 +746,11 @@ const updateEmployeeService = async (
     `;
 
     if (!updatedUser) throw new ApiError(404, "Employee not found");
-    if (role !== "user") {
+    if (role === "employee") {
       await tx`DELETE FROM "GateAssignments" WHERE user_id = ${id} AND organization_id = ${user.organization_id}`;
     }
-    if (role === "admin") {
-      await tx`DELETE FROM "BranchMemberships" WHERE user_id = ${id} AND organization_id = ${user.organization_id}`;
-    } else {
-      const hasBranchUpdates = branch_assignments !== undefined || branch_ids !== undefined || branch_id !== undefined;
-      if (hasBranchUpdates) {
+    const hasBranchUpdates = branch_assignments !== undefined || branch_ids !== undefined || branch_id !== undefined;
+    if (hasBranchUpdates) {
         let normalizedBranchAssignments = [];
         if (Array.isArray(branch_assignments)) {
           normalizedBranchAssignments = branch_assignments
@@ -809,7 +817,6 @@ const updateEmployeeService = async (
           }
         }
       }
-    }
     if (currentUser.role === "admin" && role !== "admin") {
       await tx`
         UPDATE "Organizations" o
@@ -853,41 +860,26 @@ const updateEmployeeService = async (
   return { user: updated.user, employee: updated.employee };
 };
 
-const updateOrganizationAdminService = async (id, data, user) => {
-  const firstName = normalizePersonName(data.first_name, "First name");
-  const lastName = normalizePersonName(data.last_name, "Last name");
-  const phone = normalizeIndianPhone(data.phone);
-  const email = String(data.email ?? "").trim().toLowerCase();
-  try {
-    const admin = await sql.begin(async (tx) => {
-      const [currentAdmin] = await tx`
-        SELECT id FROM "Users"
-        WHERE id = ${id} AND organization_id = ${user.organization_id} AND role = 'admin'
-        FOR UPDATE
-      `;
-      if (!currentAdmin) throw new ApiError(404, "Organization admin not found");
-      const [emailOwner] = await tx`
-        SELECT id FROM "Users"
-        WHERE LOWER(BTRIM(email)) = ${email} AND id <> ${id}
-        LIMIT 1
-      `;
-      if (emailOwner) throw new ApiError(409, "This email is already registered. Use another email address.");
-      const [updatedAdmin] = await tx`
-      UPDATE "Users"
-      SET first_name = ${firstName}, last_name = ${lastName}, email = ${email},
-          phone = ${phone}, birth_date = ${data.birth_date || null}
-      WHERE id = ${id} AND organization_id = ${user.organization_id} AND role = 'admin'
-      RETURNING id, first_name, last_name, email, phone, role, organization_id,
-                birth_date, is_active, created_at, last_login
-      `;
-      if (!updatedAdmin) throw new ApiError(404, "Organization admin not found");
-      return updatedAdmin;
-    });
-    return admin;
-  } catch (error) {
-    if (error?.code === "23505") throw mapStaffUniqueConflict(error);
-    throw error;
-  }
+const updateOrganizationAdminService = async (id, data, user, ip) => {
+  const result = await updateEmployeeService(
+    id,
+    {
+      ...data,
+      role: "admin",
+      department: data.department || null,
+      position: data.position || "Administrator",
+      company: data.company || user.company || "Organization",
+    },
+    user,
+    ip,
+  );
+  return {
+    ...result.user,
+    department: result.employee?.department || null,
+    position: result.employee?.position || null,
+    company: result.employee?.company || null,
+    employee: result.employee,
+  };
 };
 
 const updateMyOrganizationService = async (data, user) => {
