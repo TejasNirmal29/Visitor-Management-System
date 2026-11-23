@@ -21,6 +21,7 @@ import {
     deleteEmployeeService,
     deleteOrganizationAdminService,
     setOrganizationAdminStatusService,
+    transferOrganizationOwnershipService,
     updateMyOrganizationService,
     updateCheckInConfigService,
     getEmpbySearchService,
@@ -832,6 +833,11 @@ const setOrganizationAdminStatus = asyncHandler(async (req, res) => {
     sendResponse(res, 200, admin, `Organization admin ${statusLabel} successfully`);
 });
 
+const makeOrganizationMainAdmin = asyncHandler(async (req, res) => {
+    const result = await transferOrganizationOwnershipService(req.params.id, req.user, req.ip);
+    sendResponse(res, 200, result, "Account ownership successfully transferred");
+});
+
 const updateUser = asyncHandler(async (req, res) => {
     const { id } = req.params;
     const user = await updateUserService(id, req.body, req.user);
@@ -925,6 +931,7 @@ export {
     updateOrganizationAdmin,
     deleteOrganizationAdmin,
     setOrganizationAdminStatus,
+    makeOrganizationMainAdmin,
     updateUser,
     deleteDeparment,
     deleteEmployee,

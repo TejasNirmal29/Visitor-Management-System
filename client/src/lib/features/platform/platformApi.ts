@@ -218,6 +218,7 @@ export type ApiOrganization = {
   id: string;
   name: string;
   slug: string;
+  org_admin_id?: string | null;
   checkin_form_config?: CheckInFormConfig | null;
   phone: string;
   email: string;

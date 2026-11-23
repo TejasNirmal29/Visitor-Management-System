@@ -66,7 +66,7 @@ import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import type { Department } from "@/lib/features/visitor-check-in/visitorApi";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
-import { useAssignBranchMemberMutation, useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
+import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
 import { employeeVehicleNumberSchema } from "@/schema/staffFields";
 import { notify as toast } from "@/lib/utils/toasts";
 
@@ -107,31 +107,79 @@ export default function EmployeeForm({
   const organizationName = organization?.name?.trim() || user?.company || "";
   const { data: branchResponse } = useGetOrganizationBranchesQuery();
   const activeBranches = (branchResponse?.data?.branches ?? []).filter((branch) => branch.is_active);
-  const [branchId, setBranchId] = useState(user?.branch_id ?? "");
-  const [usualGateId, setUsualGateId] = useState("");
-  const [editGateIds, setEditGateIds] = useState<string[]>([]);
+  const [selectedBranchIds, setSelectedBranchIds] = useState<string[]>([]);
+  const [branchGateMap, setBranchGateMap] = useState<Record<string, string[]>>({});
   const existingAssignments = employee?.branch_assignments ?? [];
-  const existingManagerAssignment = existingAssignments.find((assignment) => assignment.access_role === "branch_admin") ?? null;
-  const existingPrimaryAssignment = existingAssignments.find((assignment) => assignment.access_role === "staff") ?? null;
-  const existingPrimaryGateIdKey = (existingPrimaryAssignment?.gate_ids ?? []).join(",");
-  const selectedBranch = activeBranches.find((branch) => branch.id === branchId);
-  const activeBranchGates = (selectedBranch?.gates ?? []).filter((gate) => gate.is_active);
+
   useEffect(() => {
     if (!open) return;
-    if (isEdit && existingManagerAssignment) {
-      setBranchId(existingManagerAssignment.branch_id);
-      setEditGateIds([]);
-    } else if (isEdit && existingPrimaryAssignment) {
-      const primaryBranchIsActive = activeBranches.some((branch) => branch.id === existingPrimaryAssignment.branch_id);
-      setBranchId(primaryBranchIsActive ? existingPrimaryAssignment.branch_id : "");
-      setEditGateIds(primaryBranchIsActive ? existingPrimaryAssignment.gate_ids ?? [] : []);
-    } else if (isEdit) {
-      setBranchId("");
-      setEditGateIds([]);
-    } else if (user?.branch_id) setBranchId(user.branch_id);
-    else if (activeBranches.length === 1) setBranchId(activeBranches[0].id);
-    else setBranchId("");
-  }, [open, activeBranches.length, activeBranches[0]?.id, user?.branch_id, isEdit, employee?.id, existingManagerAssignment?.branch_id, existingPrimaryAssignment?.branch_id, existingPrimaryGateIdKey]);
+
+    if (user?.branch_id) {
+      setSelectedBranchIds([user.branch_id]);
+      const branchGates = existingAssignments.find((a) => a.branch_id === user.branch_id)?.gate_ids ?? [];
+      setBranchGateMap({ [user.branch_id]: branchGates });
+      return;
+    }
+
+    if (isEdit) {
+      const currentAssignedBranchIds = existingAssignments
+        .map((a) => a.branch_id)
+        .filter((bId) => activeBranches.some((b) => b.id === bId));
+
+      if (currentAssignedBranchIds.length > 0) {
+        setSelectedBranchIds(currentAssignedBranchIds);
+      } else if (activeBranches.length === 1) {
+        setSelectedBranchIds([activeBranches[0].id]);
+      } else {
+        setSelectedBranchIds([]);
+      }
+
+      const initialGateMap: Record<string, string[]> = {};
+      for (const assignment of existingAssignments) {
+        if (assignment.gate_ids && assignment.gate_ids.length > 0) {
+          initialGateMap[assignment.branch_id] = assignment.gate_ids;
+        }
+      }
+      setBranchGateMap(initialGateMap);
+    } else {
+      if (activeBranches.length === 1) {
+        setSelectedBranchIds([activeBranches[0].id]);
+      } else {
+        setSelectedBranchIds([]);
+      }
+      setBranchGateMap({});
+    }
+  }, [open, isEdit, employee?.id, user?.branch_id, activeBranches.length]);
+
+  const toggleBranch = (bId: string) => {
+    if (user?.branch_id) return;
+    const isManager = existingAssignments.some((a) => a.branch_id === bId && a.access_role === "branch_admin");
+    if (isManager) return;
+
+    setSelectedBranchIds((prev) => {
+      if (prev.includes(bId)) {
+        const next = prev.filter((id) => id !== bId);
+        setBranchGateMap((current) => {
+          const updated = { ...current };
+          delete updated[bId];
+          return updated;
+        });
+        return next;
+      } else {
+        return [...prev, bId];
+      }
+    });
+  };
+
+  const toggleGate = (bId: string, gId: string) => {
+    setBranchGateMap((current) => {
+      const existing = current[bId] || [];
+      const updated = existing.includes(gId)
+        ? existing.filter((id) => id !== gId)
+        : [...existing, gId];
+      return { ...current, [bId]: updated };
+    });
+  };
   const employeeNameParts = employee?.full_name?.trim().split(/\s+/) || [];
 
   const {
@@ -167,7 +215,6 @@ export default function EmployeeForm({
     updateEmployee,
     { isLoading: isUpdating },
   ] = useUpdateEmployeeMutation();
-  const [assignBranchMember] = useAssignBranchMemberMutation();
   const [addEmployeeVehicle, { isLoading: isAddingVehicle }] = useAddEmployeeVehicleMutation();
   const [addDepartment, { isLoading: isAddingQuickDept }] = useAddDepartmentMutation();
   const [showQuickAddDept, setShowQuickAddDept] = useState(false);
@@ -192,6 +239,20 @@ export default function EmployeeForm({
   const onSubmit = async (
     values: EmployeeFormValues
   ) => {
+    if (selectedAccountType !== "admin" && activeBranches.length > 0 && selectedBranchIds.length === 0) {
+      toast.error("Choose at least one branch for this team member.");
+      return;
+    }
+
+    const branchAssignmentsPayload = selectedBranchIds.map((bId) => {
+      const existing = existingAssignments.find((a) => a.branch_id === bId);
+      return {
+        branch_id: bId,
+        access_role: existing?.access_role || "staff",
+        gate_ids: selectedAccountType === "user" ? (branchGateMap[bId] || []) : [],
+      };
+    });
+
     const payload = {
       ...values,
       birth_date: values.birth_date
@@ -202,14 +263,15 @@ export default function EmployeeForm({
       role: values.role || "employee",
       company: organizationName || "Organization",
       ...(!isEdit && { vehicles: pendingVehicles }),
-      ...(!isEdit && selectedAccountType !== "admin" && branchId && { branch_id: branchId }),
-      ...(!isEdit && selectedAccountType === "user" && usualGateId && { gate_ids: [usualGateId] }),
+      ...(selectedAccountType !== "admin" && {
+        branch_ids: selectedBranchIds,
+        branch_assignments: branchAssignmentsPayload,
+        branch_id: selectedBranchIds[0] || null,
+        gate_ids: selectedAccountType === "user" && selectedBranchIds[0] ? (branchGateMap[selectedBranchIds[0]] || []) : [],
+      }),
     };
+
     try {
-      if (!isEdit && selectedAccountType !== "admin" && activeBranches.length > 1 && !branchId) {
-        toast.error("Choose a branch for this team member.");
-        return;
-      }
       let employeeUserId = employee?.id;
       if (
         isEdit &&
@@ -221,10 +283,6 @@ export default function EmployeeForm({
           ...payload,
         }).unwrap();
         employeeUserId = employee.id;
-        if (branchId && activeBranches.some((branch) => branch.id === branchId) && selectedAccountType !== "admin" && !existingAssignments.some((assignment) => assignment.access_role === "branch_admin")) {
-          const gateIds = selectedAccountType === "user" ? editGateIds : [];
-          await assignBranchMember({ branchId, user_id: employee.id, access_role: "staff", gate_ids: gateIds }).unwrap();
-        }
       } else {
         const created = await addEmployee(
           payload
@@ -344,7 +402,7 @@ export default function EmployeeForm({
       open={open}
       onOpenChange={handleEmployeeOpenChange}
     >
-      <SheetContent className="w-full overflow-hidden bg-white p-0 sm:max-w-4xl lg:max-w-5xl">
+      <SheetContent className="w-full overflow-hidden bg-white p-0 sm:!max-w-2xl md:!max-w-3xl lg:!max-w-4xl">
         <form
           onSubmit={handleSubmit(onSubmit)}
           className="h-full flex flex-col"
@@ -514,50 +572,118 @@ export default function EmployeeForm({
                 : "Choose whether this person needs their own dashboard login."}
             </p>
 
-            {selectedAccountType !== "admin" && activeBranches.length > 0 && (isEdit || activeBranches.length > 1) && (
-              <label className="block space-y-1 text-sm font-medium">
-                Branch {!isEdit && <span className="text-red-600">*</span>}
-                <select
-                  aria-label="Employee branch"
-                  className="h-10 w-full rounded-md border bg-white px-3 text-sm font-normal"
-                  value={branchId}
-                  disabled={Boolean(user?.branch_id) || (isEdit && existingAssignments.some((assignment) => assignment.access_role === "branch_admin"))}
-                  onChange={(event) => {
-                    const nextBranchId = event.target.value;
-                    setBranchId(nextBranchId);
-                    setUsualGateId("");
-                    setEditGateIds(existingAssignments.find((assignment) => assignment.branch_id === nextBranchId)?.gate_ids ?? []);
-                  }}
-                  required={!isEdit || existingAssignments.length === 0}
-                >
-                  {!user?.branch_id && (!isEdit || existingAssignments.length === 0 || !activeBranches.some((branch) => branch.id === branchId)) && <option value="">Choose a branch</option>}
-                  {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                </select>
-                <span className="block text-xs font-normal text-muted-foreground">{isEdit ? existingAssignments.some((assignment) => assignment.access_role === "branch_admin") ? "Branch manager access is managed by the organization admin in Branch settings." : existingAssignments.length === 0 ? "Assign this employee to a branch." : "Each person can belong to one branch. Changing the branch moves them and clears their usual gate assignments at the previous branch." : "This person will be added to this branch automatically."}</span>
-              </label>
-            )}
+            {activeBranches.length > 0 && (
+              <div className="space-y-3 rounded-xl border border-gray-200 bg-slate-50/70 p-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-1">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Building2 className="h-4 w-4 text-maroon shrink-0" />
+                      <span className="text-sm font-semibold text-gray-900">
+                        Assigned Branches {selectedAccountType !== "admin" && !isEdit && <span className="text-red-600">*</span>}
+                      </span>
+                      {selectedBranchIds.length > 0 && (
+                        <span className="inline-flex items-center whitespace-nowrap rounded-full bg-maroon/10 px-2.5 py-0.5 text-xs font-semibold text-maroon border border-maroon/20">
+                          {selectedBranchIds.length} {selectedBranchIds.length === 1 ? "branch" : "branches"} selected
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {user?.branch_id
+                        ? "Assigned to your branch."
+                        : "Select all branches this team member belongs to (e.g. cross-branch staff like HR can belong to multiple branches)."}
+                    </p>
+                  </div>
+                </div>
 
-            {!isEdit && selectedAccountType === "user" && activeBranchGates.length > 0 && (
-              <label className="block space-y-1 text-sm font-medium">
-                Usual check-in gate (optional)
-                <select
-                  aria-label="Usual check-in gate"
-                  className="h-10 w-full rounded-md border bg-white px-3 text-sm font-normal"
-                  value={usualGateId}
-                  onChange={(event) => setUsualGateId(event.target.value)}
-                >
-                  <option value="">No usual gate</option>
-                  {activeBranchGates.map((gate) => <option key={gate.id} value={gate.id}>{gate.name}</option>)}
-                </select>
-                <span className="block text-xs font-normal text-muted-foreground">This sets their usual gate; they can still check in visitors at other branch gates.</span>
-              </label>
-            )}
-            {isEdit && selectedAccountType === "user" && !existingManagerAssignment && activeBranchGates.length > 0 && (
-              <fieldset className="space-y-2">
-                <legend className="text-sm font-medium">Usual check-in gates</legend>
-                <p className="text-xs text-muted-foreground">Select one or more gates for this employee in the selected branch.</p>
-                <div className="grid gap-2 sm:grid-cols-2">{activeBranchGates.map((gate) => <label key={gate.id} className="flex items-center gap-2 rounded-md border bg-white px-3 py-2 text-sm font-normal"><input type="checkbox" checked={editGateIds.includes(gate.id)} onChange={(event) => setEditGateIds((current) => event.target.checked ? [...new Set([...current, gate.id])] : current.filter((id) => id !== gate.id))} />{gate.name}</label>)}</div>
-              </fieldset>
+                <div className="space-y-2.5">
+                  {activeBranches.map((branch) => {
+                    const isSelected = selectedBranchIds.includes(branch.id);
+                    const isManager = existingAssignments.some(
+                      (a) => a.branch_id === branch.id && a.access_role === "branch_admin"
+                    );
+                    const branchGates = (branch.gates ?? []).filter((g) => g.is_active);
+                    const selectedGatesForBranch = branchGateMap[branch.id] || [];
+
+                    return (
+                      <div
+                        key={branch.id}
+                        className={`rounded-lg border p-3.5 transition-all ${
+                          isSelected
+                            ? "border-maroon/40 bg-white shadow-xs ring-1 ring-maroon/10"
+                            : "border-gray-200 bg-white/70 hover:bg-white hover:border-gray-300"
+                        }`}
+                      >
+                        <label className="flex items-start gap-3 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            disabled={Boolean(user?.branch_id) || isManager}
+                            onChange={() => toggleBranch(branch.id)}
+                            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-maroon focus:ring-maroon cursor-pointer"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-gray-900">{branch.name}</span>
+                              {isManager && (
+                                <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300">
+                                  Branch Manager
+                                </span>
+                              )}
+                              {branch.city && (
+                                <span className="text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded">
+                                  {branch.city}
+                                </span>
+                              )}
+                            </div>
+                            {branch.address && (
+                              <p className="mt-0.5 text-xs text-muted-foreground truncate">{branch.address}</p>
+                            )}
+                          </div>
+                        </label>
+
+                        {/* If branch is selected and user account type is "user" or "admin", allow selecting check-in gates for this branch */}
+                        {isSelected && (selectedAccountType === "user" || selectedAccountType === "admin") && branchGates.length > 0 && (
+                          <div className="mt-3 border-t border-gray-100 pt-2.5 pl-7">
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="text-xs font-semibold text-gray-700">
+                                Usual check-in gates at {branch.name} (optional):
+                              </span>
+                              {selectedGatesForBranch.length > 0 && (
+                                <span className="text-[11px] text-muted-foreground font-medium">
+                                  {selectedGatesForBranch.length} of {branchGates.length} selected
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {branchGates.map((gate) => {
+                                const isGateChecked = selectedGatesForBranch.includes(gate.id);
+                                return (
+                                  <label
+                                    key={gate.id}
+                                    className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium cursor-pointer transition-all ${
+                                      isGateChecked
+                                        ? "border-maroon bg-maroon/5 text-maroon shadow-2xs font-semibold ring-1 ring-maroon/20"
+                                        : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50"
+                                    }`}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={isGateChecked}
+                                      onChange={() => toggleGate(branch.id, gate.id)}
+                                      className="h-3.5 w-3.5 rounded border-gray-300 text-maroon focus:ring-maroon cursor-pointer"
+                                    />
+                                    <span className="select-none">{gate.name}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
 
             <section className="rounded-xl border border-slate-200 bg-slate-50 p-4">

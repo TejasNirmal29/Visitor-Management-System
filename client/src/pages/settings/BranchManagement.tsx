@@ -321,9 +321,7 @@ export default function BranchManagement() {
           </div>
           {branches.filter((branch) => branch.id === expandedBranchId).map((branch) => {
             const canManage = isOrganizationAdmin || branch.members.some((member) => member.user_id === user?.id && member.access_role === "branch_admin");
-            const peopleAtBranch = branch.members.filter((member) =>
-              member.access_role === "branch_admin" || member.gate_ids.length > 0,
-            );
+            const peopleAtBranch = branch.members;
             const branchUserAccounts = branch.members.filter((member) => member.account_role === "user");
             const branchManagers = branch.members.filter((member) => member.access_role === "branch_admin");
             return (
@@ -354,8 +352,8 @@ export default function BranchManagement() {
                 <div className="space-y-2 border-t pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h4 className="flex items-center gap-2 text-sm font-semibold"><Shield className="size-4 text-maroon" />Branch managers and gate users</h4>
-                      <p className="mt-0.5 text-xs text-muted-foreground">Add people to a branch from Teams. This list shows everyone assigned to a usual gate and the branch manager, if assigned.</p>
+                      <h4 className="flex items-center gap-2 text-sm font-semibold"><Shield className="size-4 text-maroon" />Branch team members</h4>
+                      <p className="mt-0.5 text-xs text-muted-foreground">All team members assigned to this branch, their access role, and usual check-in gates.</p>
                     </div>
                   </div>
                   {isOrganizationAdmin && <p className="text-xs text-muted-foreground">{branchManagers.length ? `Branch manager: ${branchManagers.map((member) => `${member.first_name} ${member.last_name}`).join(", ")}` : "No branch manager assigned."}</p>}
@@ -366,7 +364,7 @@ export default function BranchManagement() {
                     const gateNamesForMember = branch.gates.filter((gate) => member.gate_ids.includes(gate.id)).map((gate) => gate.name);
                     const accessSummary = [
                       member.access_role === "branch_admin" ? "Branch manager" : "Team member",
-                      ...(gateNamesForMember.length ? [`Usual gate: ${gateNamesForMember.join(", ")}`] : []),
+                      gateNamesForMember.length ? `Usual gate: ${gateNamesForMember.join(", ")}` : "No specific gate (Desk / Mobile)",
                     ].join(" · ");
                     return <TableRow key={member.user_id}>
                       <TableCell className="font-medium">{member.first_name} {member.last_name}</TableCell>

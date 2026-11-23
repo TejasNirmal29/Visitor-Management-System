@@ -33,6 +33,7 @@ import { getALLEmployees,
     updateOrganizationAdmin,
     deleteOrganizationAdmin,
     setOrganizationAdminStatus,
+    makeOrganizationMainAdmin,
     updateUser,
     deleteDeparment,
     deleteEmployee,
@@ -43,7 +44,7 @@ import { getALLEmployees,
     sendMyOrganizationMonthlyVisitorReport
  } from "../contollers/org_superAdmin.controller.js";
 
-import { addEmployeeValidator, updateEmployeeValidator, organizationAdminValidators, updateOrganizationAdminValidators, setOrganizationAdminStatusValidators, updateMyOrganizationValidators, updateMyOrganizationPaymentMethodValidators, startOrganizationSubscriptionValidators, verifyOrganizationRenewalValidators, verifyOrganizationSubscriptionStartValidators, startOrganizationPlanUpgradeValidators, verifyOrganizationPlanUpgradePaymentValidators, abortOrganizationPlanUpgradeValidators, reconcileOrganizationPlanUpgradeValidators } from "../validations/superAdminValidations.js";
+import { addEmployeeValidator, updateEmployeeValidator, organizationAdminValidators, updateOrganizationAdminValidators, setOrganizationAdminStatusValidators, makeMainAdminValidators, updateMyOrganizationValidators, updateMyOrganizationPaymentMethodValidators, startOrganizationSubscriptionValidators, verifyOrganizationRenewalValidators, verifyOrganizationSubscriptionStartValidators, startOrganizationPlanUpgradeValidators, verifyOrganizationPlanUpgradePaymentValidators, abortOrganizationPlanUpgradeValidators, reconcileOrganizationPlanUpgradeValidators } from "../validations/superAdminValidations.js";
 import { addEmployeeVehicle, archiveEmployeeVehicle, exportEmployeeVehicles, exportVisitorVehicles, getEmployeeVehicles, getEmployeeVehiclesForUser, getVisitorVehicles } from "../contollers/vehicleController.js";
 import { addEmployeeAsset, updateEmployeeAsset, returnEmployeeAsset, deleteEmployeeAsset, archiveEmployeeAsset, exportEmployeeAssets, exportVisitorAssets, getEmployeeAssets, getEmployeeAssetsForUser, getVisitorAssets } from "../contollers/assetController.js";
 import {
@@ -114,6 +115,7 @@ router.post('/organization-admins', protect, organizationAdminOnly, organization
 router.put('/organization-admins/:id', protect, organizationAdminOnly, updateOrganizationAdminValidators, validate, updateOrganizationAdmin)
 router.delete('/organization-admins/:id', protect, organizationAdminOnly, deleteOrganizationAdmin)
 router.patch('/organization-admins/:id/status', protect, organizationAdminOnly, setOrganizationAdminStatusValidators, validate, setOrganizationAdminStatus)
+router.patch('/organization-admins/:id/make-main-admin', protect, organizationAdminOnly, makeMainAdminValidators, validate, makeOrganizationMainAdmin)
 router.post('/add-employees', protect, authorize('admin', 'user'), branchManagerOrOrganizationAdmin, memoryUpload.single('file'), addEmployees)
 router.post('/add-departmemt', protect, authorize('admin', 'user'), branchManagerOrOrganizationAdmin, addDepartment)
 router.put('/update-employee/:id', protect, authorize('admin', 'user'), branchManagerOrOrganizationAdmin, updateEmployeeValidator, validate, updateEmployee)

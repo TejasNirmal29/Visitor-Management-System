@@ -47,7 +47,13 @@ export default function EmployeeSearchSelect<T extends FieldValues>({
     ...listedEmployees.map((employee) => ({
       value: String(employee.employee_id),
       label: `${employee.first_name} ${employee.last_name}`.trim(),
-      description: [employee.email, employee.phone, employee.position, employee.department_name]
+      description: [
+        employee.department_name,
+        employee.position,
+        employee.branch_names && employee.branch_names.length ? employee.branch_names.join(", ") : null,
+        employee.email,
+        employee.phone,
+      ]
         .filter(Boolean)
         .join(" · "),
     })),

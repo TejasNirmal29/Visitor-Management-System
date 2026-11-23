@@ -449,9 +449,7 @@ const addOrgAdminService = async (data) => {
       SELECT COUNT(*)::int AS used
       FROM "Users" u
       WHERE u.organization_id = ${organization_id} AND u.is_active = true
-        AND (u.role = 'admin' OR EXISTS (
-          SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
-        ))
+        AND u.role = 'admin'
     `;
     if (organization.no_of_admins != null && quota.used >= organization.no_of_admins) {
       throw new ApiError(403, `Admin limit reached. This plan allows ${organization.no_of_admins} organization admins.`);
@@ -1450,9 +1448,7 @@ const updateSuperAdminService = async (data, id, actor) => {
         SELECT COUNT(*)::int AS used FROM "Users" u
         WHERE u.organization_id = ${destinationOrganizationId}
           AND u.is_active = true AND u.id <> ${id}
-          AND (u.role = 'admin' OR EXISTS (
-            SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
-          ))
+          AND u.role = 'admin'
       `;
       if (destination.no_of_admins != null && quota.used >= destination.no_of_admins) {
         throw new ApiError(403, "Destination organization has reached its admin limit");
@@ -1686,10 +1682,9 @@ const getAllOrganizationsService = async ({
             date_trunc('month', CURRENT_DATE)
           )
       )::INT AS total_visitors,
-      COUNT(DISTINCT u.id) FILTER (WHERE u.is_active = true AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')))::INT AS total_admins,
+      COUNT(DISTINCT u.id) FILTER (WHERE u.is_active = true AND u.role = 'admin')::INT AS total_admins,
       COUNT(DISTINCT u.id) FILTER (
         WHERE u.role IN ('user', 'employee', 'receptionist') AND u.is_active = true
-          AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
       )::INT AS total_users,
       COUNT(DISTINCT b.id) FILTER (WHERE b.is_active IS TRUE)::INT AS total_branches
 
@@ -1825,10 +1820,9 @@ const getOrganizationsService = async (id) => {
       p.features,
       p.support,
 
-      COUNT(DISTINCT u.id) FILTER (WHERE u.is_active = true AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')))::INT AS total_admins,
+      COUNT(DISTINCT u.id) FILTER (WHERE u.is_active = true AND u.role = 'admin')::INT AS total_admins,
       COUNT(DISTINCT u.id) FILTER (
         WHERE u.role IN ('user', 'employee', 'receptionist') AND u.is_active = true
-          AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
       )::INT AS total_users,
       COUNT(DISTINCT v.id) FILTER (
         WHERE (v.email IS NOT NULL OR v.user_id IS NOT NULL)
@@ -2055,13 +2049,11 @@ export const getPlatformOverviewService = async () => {
       o.name,
       COUNT(DISTINCT u.id) FILTER (
         WHERE u.is_active = true AND u.role IN ('user', 'employee', 'receptionist')
-          AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
       )::int AS users_used,
       p.no_of_users AS user_limit,
       ROUND(
         100.0 * COUNT(DISTINCT u.id) FILTER (
           WHERE u.is_active = true AND u.role IN ('user', 'employee', 'receptionist')
-            AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
         ) / NULLIF(p.no_of_users, 0)
       )::int AS usage_percentage
     FROM "Organizations" o
@@ -2071,7 +2063,6 @@ export const getPlatformOverviewService = async () => {
     GROUP BY o.id, p.no_of_users
     HAVING 100.0 * COUNT(DISTINCT u.id) FILTER (
       WHERE u.is_active = true AND u.role IN ('user', 'employee', 'receptionist')
-        AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
     ) >= p.no_of_users * 80
     ORDER BY usage_percentage DESC, o.name ASC
     LIMIT 10

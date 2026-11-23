@@ -84,7 +84,7 @@ before(async () => {
   )`;
   await db`CREATE TABLE "OrganizationSubscriptions" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL,
-    status text, current_end timestamptz, start_at timestamptz, created_at timestamptz DEFAULT now()
+    status text, current_start timestamptz, current_end timestamptz, start_at timestamptz, created_at timestamptz DEFAULT now()
   )`;
   await db`CREATE TABLE "Users" (
     id uuid PRIMARY KEY, organization_id uuid NOT NULL REFERENCES "Organizations"(id),

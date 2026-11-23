@@ -698,7 +698,7 @@ INSERT INTO public."Plans" (
     'A comprehensive, enterprise-grade solution with advanced integrations, analytics, customization, and maximum scalability.',
     '8/5 Dedicated Support', 4999.00, NULL, 'month', 30, now(), true
 )
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Add the default departments while preserving existing/custom department rows.
 INSERT INTO public."Departments" (name, organization_id)

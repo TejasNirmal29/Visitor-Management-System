@@ -222,24 +222,6 @@ export const assignBranchMemberService = async (organizationId, branchId, { user
     `;
     if (validGates.length !== new Set(gateIds).size) throw new ApiError(400, "One or more selected gates are not active in this branch.");
   }
-  const [existingMembership] = await tx`
-    SELECT bm.branch_id, bm.access_role, b.name AS branch_name
-    FROM "BranchMemberships" bm
-    JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
-    WHERE bm.organization_id = ${organizationId} AND bm.user_id = ${userId}
-      AND bm.branch_id <> ${branchId}
-    FOR UPDATE OF bm
-  `;
-  if (existingMembership?.access_role === "branch_admin") {
-    throw new ApiError(409, `Remove this person as branch manager for ${existingMembership.branch_name} before assigning them to another branch.`);
-  }
-  if (existingMembership) {
-    await tx`
-      DELETE FROM "BranchMemberships"
-      WHERE organization_id = ${organizationId} AND user_id = ${userId}
-        AND branch_id <> ${branchId}
-    `;
-  }
   await tx`
     INSERT INTO "BranchMemberships" (user_id, organization_id, branch_id, access_role)
     VALUES (${userId}, ${organizationId}, ${branchId}, 'staff')
@@ -257,8 +239,8 @@ export const assignBranchMemberService = async (organizationId, branchId, { user
     branch_id: branchId,
     access_role: "staff",
     gate_ids: gateIds,
-    moved_from_branch_id: existingMembership?.branch_id ?? null,
-    moved_from_branch_name: existingMembership?.branch_name ?? null,
+    moved_from_branch_id: null,
+    moved_from_branch_name: null,
   };
 });
 
@@ -328,40 +310,16 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
     FOR UPDATE OF bm
   `;
   const [quota] = await tx`
-    SELECT p.no_of_admins, p.no_of_users,
-      (SELECT count(*)::int FROM "Users" u
-       WHERE u.organization_id = o.id AND u.is_active IS TRUE
-         AND (u.role = 'admin' OR EXISTS (
-           SELECT 1 FROM "BranchMemberships" bm
-           WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
-         ))) AS used_admin_accounts,
+    SELECT p.no_of_users,
       (SELECT count(*)::int FROM "Users" u
         WHERE u.organization_id = o.id AND u.is_active IS TRUE
           AND u.role IN ('user', 'employee', 'receptionist')
-          AND NOT EXISTS (
-            SELECT 1 FROM "BranchMemberships" bm
-            WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
-          )) AS used_user_accounts
+      ) AS used_user_accounts
     FROM "Organizations" o JOIN "Plans" p ON p.id = o.plan_id
     WHERE o.id = ${organizationId} AND o.is_active IS TRUE AND p.is_active IS TRUE
   `;
   if (!quota) throw new ApiError(403, "Organization plan is unavailable");
   const alreadyManagerHere = currentManager?.user_id === userId;
-  if (!alreadyManagerHere && !currentManager && quota.no_of_admins != null && quota.used_admin_accounts >= quota.no_of_admins) {
-    throw new ApiError(403, "Admin account limit reached. Upgrade your plan to assign another branch manager.");
-  }
-  if (currentManager && !alreadyManagerHere && quota.no_of_users != null &&
-      quota.used_user_accounts >= quota.no_of_users) {
-    const [managerHasOtherBranchAdminAccess] = await tx`
-      SELECT 1 FROM "BranchMemberships"
-      WHERE user_id = ${currentManager.user_id} AND access_role = 'branch_admin'
-        AND branch_id <> ${branchId}
-      LIMIT 1
-    `;
-    if (!managerHasOtherBranchAdminAccess) {
-      throw new ApiError(403, "The current branch manager would use a user account after replacement, but the user limit is full. Increase the plan user limit or remove another user account first.");
-    }
-  }
   if (currentManager && !alreadyManagerHere) {
     await tx`
       UPDATE "BranchMemberships" SET access_role = 'staff', updated_at = now()
@@ -369,13 +327,6 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
         AND user_id = ${currentManager.user_id}
     `;
     await tx`DELETE FROM "GateAssignments" WHERE user_id = ${currentManager.user_id} AND branch_id = ${branchId}`;
-  }
-  if (previousMembership) {
-    await tx`
-      DELETE FROM "BranchMemberships"
-      WHERE organization_id = ${organizationId} AND user_id = ${userId}
-        AND branch_id <> ${branchId}
-    `;
   }
   await tx`UPDATE "Users" SET role = 'user' WHERE id = ${userId} AND organization_id = ${organizationId}`;
   await tx`

@@ -167,8 +167,6 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
     visitor_id: row.visitor_id,
     first_name: row.first_name,
     last_name: row.last_name,
-    email: row.email,
-    phone: row.phone,
     phone_masked: maskPhone(row.phone),
     company: row.company,
     position: row.position,

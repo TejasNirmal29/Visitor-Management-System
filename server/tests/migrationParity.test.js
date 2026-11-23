@@ -56,6 +56,7 @@ test("local initialization and deployment apply the same transactional migration
     "046_id_document_other_name.sql",
     "047_canonical_seven_plans_and_uniqueness.sql",
     "048_all_plans_thirty_day_trial.sql",
+    "049_multi_branch_memberships.sql",
   ];
 
   let lastInitIndex = -1;
@@ -92,7 +93,7 @@ test("PostgreSQL verification derives all ledger assertions from one canonical m
   const listMatch = workflow.match(/EXPECTED_MIGRATIONS=\(([\s\S]*?)\n\s*\)/);
   assert.ok(listMatch, "verify workflow must declare its canonical expected migration IDs");
   const expectedIds = listMatch[1].match(/[A-Za-z0-9][A-Za-z0-9-]*-v1/g) ?? [];
-  assert.equal(expectedIds.length, 48, "the baseline and migration ledger through 047 must be verified");
+  assert.equal(expectedIds.length, 50, "the baseline and migration ledger through 049 must be verified");
   assert.equal(new Set(expectedIds).size, expectedIds.length, "expected migration IDs must be unique");
   assert.match(workflow, /expected_migration_count="\$\{#EXPECTED_MIGRATIONS\[@\]\}"/,
     "expected ledger count must be derived from the canonical list");
@@ -100,7 +101,7 @@ test("PostgreSQL verification derives all ledger assertions from one canonical m
     "applied migration assertion must use the canonical IDs");
   assert.match(workflow, /test "\$ledger_entries" = "\$expected_migration_count"/,
     "total ledger assertion must use the derived count");
-  for (const id of ["010-totp-login-challenges-v1", "011-organization-admin-audit-actions-v1", "012-checkin-idempotency-v1", "024-saas-subscription-checkout-v1", "025-razorpay-subscription-lifecycle-v1", "026-subscription-renewal-checkout-v1", "027-flat-monthly-plan-tiers-v1", "028-enterprise-quote-requests-v1", "029-organization-subscription-start-v1", "030-upgrade-proration-references-v1", "031-annual-standard-plan-pricing-v1", "032-razorpay-currency-plan-mapping-v1", "033-plan-currency-mappings-v1", "034-scheduled-plan-change-cancellation-v1", "035-subscription-email-outbox-v1", "036-subscription-gst-pricing-v1", "037-enterprise-upgrade-offers-v1", "038-feedback-submissions-v1", "039-basic-annual-no-trial-v1", "040-restore-basic-trial-after-cancelled-upgrade-v1", "041-enterprise-offers-v1", "042-checkin-form-config-and-documents-v1", "043-employee-assets-v1", "044-employee-asset-lifecycle-v1", "045-mfa-and-session-audit-actions-v1", "046-id-document-other-name-v1", "047-canonical-seven-plans-and-uniqueness-v1"]) {
+  for (const id of ["010-totp-login-challenges-v1", "011-organization-admin-audit-actions-v1", "012-checkin-idempotency-v1", "024-saas-subscription-checkout-v1", "025-razorpay-subscription-lifecycle-v1", "026-subscription-renewal-checkout-v1", "027-flat-monthly-plan-tiers-v1", "028-enterprise-quote-requests-v1", "029-organization-subscription-start-v1", "030-upgrade-proration-references-v1", "031-annual-standard-plan-pricing-v1", "032-razorpay-currency-plan-mapping-v1", "033-plan-currency-mappings-v1", "034-scheduled-plan-change-cancellation-v1", "035-subscription-email-outbox-v1", "036-subscription-gst-pricing-v1", "037-enterprise-upgrade-offers-v1", "038-feedback-submissions-v1", "039-basic-annual-no-trial-v1", "040-restore-basic-trial-after-cancelled-upgrade-v1", "041-enterprise-offers-v1", "042-checkin-form-config-and-documents-v1", "043-employee-assets-v1", "044-employee-asset-lifecycle-v1", "045-mfa-and-session-audit-actions-v1", "046-id-document-other-name-v1", "047-canonical-seven-plans-and-uniqueness-v1", "048-all-plans-thirty-day-trial-v1", "049-multi-branch-memberships-v1"]) {
     assert.ok(expectedIds.includes(id), `${id} must be covered by the fresh database migration check`);
   }
 });

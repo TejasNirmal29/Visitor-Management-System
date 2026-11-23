@@ -567,7 +567,7 @@ const checkInService = async (
       }
     }
 
-    if (isDocUploadRequired && normalizedDocType && normalizedDocType !== "none" && !effectiveDocUrl) {
+    if (isIdDocUploadRequired && normalizedDocType && normalizedDocType !== "none" && !effectiveDocUrl) {
       throw new ApiError(400, "Government ID document photo or file upload is required by organization policy");
     }
 
@@ -803,7 +803,13 @@ const getPublicBranchHostsService = async (branchId, organizationId, search) => 
       u.phone::text AS phone,
       COALESCE(e.position, '') AS position,
       e.department AS department_id,
-      d.name AS department_name
+      d.name AS department_name,
+      COALESCE((
+        SELECT array_agg(b.name ORDER BY lower(b.name))
+        FROM "BranchMemberships" bm2
+        JOIN "Branches" b ON b.id = bm2.branch_id AND b.organization_id = bm2.organization_id
+        WHERE bm2.user_id = u.id AND bm2.organization_id = u.organization_id AND b.is_active IS TRUE
+      ), ARRAY[]::text[]) AS branch_names
     FROM "Users" u
     LEFT JOIN "Employee" e ON e.user_id = u.id
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = ${organizationId}
