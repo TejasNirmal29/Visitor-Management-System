@@ -1000,6 +1000,81 @@ const setOrganizationAdminStatusService = async (id, isActive, user) => sql.begi
 const deleteOrganizationAdminService = async (id, user) =>
   setOrganizationAdminStatusService(id, false, user);
 
+const transferOrganizationOwnershipService = async (targetAdminId, user, ip) => {
+  return sql.begin(async (tx) => {
+    const [lockedOrganization] = await tx`
+      SELECT id, name, org_admin_id
+      FROM "Organizations"
+      WHERE id = ${user.organization_id} AND is_active = true
+      FOR UPDATE
+    `;
+    if (!lockedOrganization) throw new ApiError(404, "Organization not found");
+
+    const [targetAdmin] = await tx`
+      SELECT id, first_name, last_name, email, role, is_active
+      FROM "Users"
+      WHERE id = ${targetAdminId} AND organization_id = ${user.organization_id}
+      FOR UPDATE
+    `;
+
+    if (!targetAdmin) {
+      throw new ApiError(404, "Administrator not found in this organization");
+    }
+
+    if (targetAdmin.role !== "admin") {
+      throw new ApiError(400, "Only organization administrators can become the Main Admin");
+    }
+
+    if (!targetAdmin.is_active) {
+      throw new ApiError(400, "Inactive administrators cannot become the Main Admin. Activate the administrator first.");
+    }
+
+    if (lockedOrganization.org_admin_id === targetAdmin.id) {
+      throw new ApiError(400, "This administrator is already the Main Admin");
+    }
+
+    const previousAdminId = lockedOrganization.org_admin_id;
+
+    const [updatedOrg] = await tx`
+      UPDATE "Organizations"
+      SET org_admin_id = ${targetAdmin.id}, updated_at = now()
+      WHERE id = ${user.organization_id}
+      RETURNING id, name, org_admin_id, updated_at
+    `;
+
+    const audit_data = {
+      ip,
+      action: "organization_admin_ownership_transferred",
+      audit_record: {
+        performed_by: {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+        },
+        previous_org_admin_id: previousAdminId,
+        new_org_admin_id: targetAdmin.id,
+        new_org_admin_name: `${targetAdmin.first_name} ${targetAdmin.last_name}`.trim(),
+        new_org_admin_email: targetAdmin.email,
+        organization_id: user.organization_id,
+        timestamp: new Date().toISOString(),
+      },
+    };
+    try {
+      await auditService(audit_data, user.organization_id);
+    } catch (auditErr) {
+      console.warn("Audit log failed for ownership transfer", auditErr);
+    }
+
+    return {
+      success: true,
+      message: `Account ownership successfully transferred to ${targetAdmin.first_name} ${targetAdmin.last_name}`.trim(),
+      organization_id: updatedOrg.id,
+      new_org_admin_id: updatedOrg.org_admin_id,
+      previous_org_admin_id: previousAdminId,
+    };
+  });
+};
+
 const updateUserService = async (
   id,
   { first_name, last_name, email, phone, role },
@@ -1683,6 +1758,7 @@ export {
   deleteEmployeeService,
   deleteOrganizationAdminService,
   setOrganizationAdminStatusService,
+  transferOrganizationOwnershipService,
   getEmpbySearchService,
   getAllAuditService,
   getAuditExportService,

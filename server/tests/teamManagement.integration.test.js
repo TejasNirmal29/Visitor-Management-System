@@ -42,6 +42,7 @@ let updateMyOrganizationService;
 let updateUserService;
 let updateSuperAdminService;
 let updatePlatformOrganizationService;
+let transferOrganizationOwnershipService;
 
 before(async () => {
   const connection = localConnection();
@@ -64,7 +65,7 @@ before(async () => {
   delete process.env.EMAIL_USER;
   delete process.env.EMAIL_PASS;
   db = (await import("../db/database.js")).default;
-  ({ addOrganizationAdminService, updateOrganizationAdminService, deleteOrganizationAdminService, addEmployeeService, updateMyOrganizationService, updateUserService } = await import("../services/org_superAdmin.service.js"));
+  ({ addOrganizationAdminService, updateOrganizationAdminService, deleteOrganizationAdminService, addEmployeeService, updateMyOrganizationService, updateUserService, transferOrganizationOwnershipService } = await import("../services/org_superAdmin.service.js"));
   ({
     updateSuperAdminService,
     updateOrganizationService: updatePlatformOrganizationService,
@@ -283,4 +284,45 @@ test("admin deactivation preserves a replacement and serializes concurrent remov
   const [activeCount] = await db`SELECT COUNT(*)::int AS count FROM "Users"
     WHERE organization_id = ${organizationB} AND role = 'admin' AND is_active = true`;
   assert.equal(activeCount.count, 1);
+});
+
+test("organization ownership transfer assigns new main admin with tenant and active guardrails", async () => {
+  const currentOwner = actorA;
+  const secondaryAdminId = "42000000-0000-4000-8000-000000000071";
+  const inactiveAdminId = "42000000-0000-4000-8000-000000000072";
+
+  // Create active secondary admin in organizationA
+  await db`INSERT INTO "Users"(id, organization_id, role, email, first_name, last_name, phone, is_active)
+    VALUES (${secondaryAdminId}, ${organizationA}, 'admin', 'secondary@example.invalid', 'Secondary', 'Admin', '9876543271', true)`;
+
+  // Create inactive admin in organizationA
+  await db`INSERT INTO "Users"(id, organization_id, role, email, first_name, last_name, phone, is_active)
+    VALUES (${inactiveAdminId}, ${organizationA}, 'admin', 'inactive@example.invalid', 'Inactive', 'Admin', '9876543272', false)`;
+
+  // 1. Inactive admin cannot become Main Admin
+  await assert.rejects(
+    transferOrganizationOwnershipService(inactiveAdminId, currentOwner, "127.0.0.1"),
+    { statusCode: 400, message: /inactive administrators cannot become the main admin/i }
+  );
+
+  // 2. Admin from another tenant cannot become Main Admin
+  await assert.rejects(
+    transferOrganizationOwnershipService(actorB.id, currentOwner, "127.0.0.1"),
+    { statusCode: 404, message: /not found in this organization/i }
+  );
+
+  // 3. Existing Main Admin cannot be transferred to themselves
+  await assert.rejects(
+    transferOrganizationOwnershipService(currentOwner.id, currentOwner, "127.0.0.1"),
+    { statusCode: 400, message: /already the main admin/i }
+  );
+
+  // 4. Successful ownership transfer to active secondary admin
+  const result = await transferOrganizationOwnershipService(secondaryAdminId, currentOwner, "127.0.0.1");
+  assert.equal(result.success, true);
+  assert.equal(result.new_org_admin_id, secondaryAdminId);
+
+  // Verify in database that Organizations.org_admin_id is now secondaryAdminId
+  const [updatedOrg] = await db`SELECT org_admin_id FROM "Organizations" WHERE id = ${organizationA}`;
+  assert.equal(updatedOrg.org_admin_id, secondaryAdminId);
 });

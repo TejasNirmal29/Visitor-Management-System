@@ -151,6 +151,10 @@ export const setOrganizationAdminStatusValidators = [
     body("is_active").isBoolean().withMessage("is_active must be true or false").toBoolean(),
 ];
 
+export const makeMainAdminValidators = [
+    param("id").isUUID().withMessage("Invalid admin identifier"),
+];
+
 export const addOrganizationValidator = [
   body("name")
     .trim()

@@ -233,6 +233,14 @@ export const employeeApi = api.injectEndpoints({
       invalidatesTags: ["Employees", "Organizations"],
       extraOptions: { skipToast: true },
     }),
+    makeMainAdmin: builder.mutation<{ data: unknown; message?: string }, string>({
+      query: (id) => ({
+        url: `/api/v1/admin/organization-admins/${id}/make-main-admin`,
+        method: "PATCH",
+      }),
+      invalidatesTags: ["Employees", "Organizations"],
+      extraOptions: { skipToast: true },
+    }),
 
     updateEmployee: builder.mutation<
       { data: unknown },
@@ -412,6 +420,7 @@ export const {
   useUpdateOrganizationAdminMutation,
   useDeleteOrganizationAdminMutation,
   useSetOrganizationAdminStatusMutation,
+  useMakeMainAdminMutation,
   useUpdateEmployeeMutation,
   useAddDepartmentMutation,
   useDeleteDepartmentMutation,

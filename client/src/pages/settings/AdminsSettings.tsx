@@ -35,6 +35,7 @@ import {
   useGetAllEmployeesQuery,
   useSetOrganizationAdminStatusMutation,
   useDeleteOrganizationAdminMutation,
+  useMakeMainAdminMutation,
   type Employee,
 } from "@/lib/features/employee/employeeApi";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
@@ -42,7 +43,7 @@ import AdminEditSheet from "@/components/settings/AdminEditSheet";
 import AddAdminModal from "@/components/settings/AddAdminModal";
 
 export default function AdminsSettings() {
-  const { data: orgData, isLoading: orgLoading } = useGetMyOrganizationQuery();
+  const { data: orgData, isLoading: orgLoading, refetch: refetchOrg } = useGetMyOrganizationQuery();
   const { data: employeeData, isLoading: adminsLoading, refetch } = useGetAllEmployeesQuery({
     role: "admin",
     limit: 100,
@@ -50,11 +51,13 @@ export default function AdminsSettings() {
 
   const [setStatus, { isLoading: isTogglingStatus }] = useSetOrganizationAdminStatusMutation();
   const [deleteAdmin, { isLoading: isDeletingAdmin }] = useDeleteOrganizationAdminMutation();
+  const [makeMainAdmin, { isLoading: isTransferringOwnership }] = useMakeMainAdminMutation();
 
   const [selectedAdmin, setSelectedAdmin] = useState<Employee | null>(null);
   const [editSheetOpen, setEditSheetOpen] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [adminToDelete, setAdminToDelete] = useState<Employee | null>(null);
+  const [adminToMakeOwner, setAdminToMakeOwner] = useState<Employee | null>(null);
 
   const organization = orgData;
   const orgAdminId = organization?.org_admin_id;
@@ -111,6 +114,25 @@ export default function AdminsSettings() {
     } catch (err) {
       const message =
         (err as { data?: { message?: string } })?.data?.message || "Could not remove administrator.";
+      toast.error(message);
+    }
+  };
+
+  const handleConfirmTransferOwnership = async () => {
+    if (!adminToMakeOwner) return;
+    const targetId = adminToMakeOwner.user_id || adminToMakeOwner.id;
+    try {
+      await makeMainAdmin(targetId).unwrap();
+      toast.success(
+        `Account ownership successfully transferred to ${adminToMakeOwner.full_name || "administrator"}`
+      );
+      setAdminToMakeOwner(null);
+      refetch();
+      refetchOrg();
+    } catch (err) {
+      const message =
+        (err as { data?: { message?: string } })?.data?.message ||
+        "Could not transfer account ownership.";
       toast.error(message);
     }
   };
@@ -285,7 +307,22 @@ export default function AdminsSettings() {
 
                     {/* Actions */}
                     <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex items-center justify-end gap-1 flex-wrap">
+                        {!isOwner && isActive && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setAdminToMakeOwner(admin)}
+                            disabled={isTransferringOwnership}
+                            title="Make Main Admin (Transfer Ownership)"
+                            className="h-8 px-2.5 text-amber-700 hover:text-amber-800 hover:bg-amber-50 font-medium cursor-pointer"
+                          >
+                            <Crown className="mr-1 size-3.5 text-amber-600" />
+                            Make Owner
+                          </Button>
+                        )}
+
                         <Button
                           type="button"
                           size="sm"
@@ -372,6 +409,69 @@ export default function AdminsSettings() {
           if (!next) refetch();
         }}
       />
+
+      {/* Transfer Ownership Confirmation Dialog */}
+      <Dialog
+        open={Boolean(adminToMakeOwner)}
+        onOpenChange={(open) => {
+          if (!open && !isTransferringOwnership) setAdminToMakeOwner(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <div className="flex items-center gap-2">
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                <Crown className="size-5" />
+              </div>
+              <div>
+                <DialogTitle>Transfer Account Ownership</DialogTitle>
+                <DialogDescription>
+                  Make another administrator the primary Account Owner
+                </DialogDescription>
+              </div>
+            </div>
+          </DialogHeader>
+
+          <div className="space-y-3 py-2 text-sm text-slate-700">
+            <p>
+              Are you sure you want to transfer ownership of{" "}
+              <strong className="text-slate-900 font-semibold">{organization?.name || "your organization"}</strong>{" "}
+              to <strong className="text-slate-900 font-semibold">{adminToMakeOwner?.full_name}</strong> ({adminToMakeOwner?.email})?
+            </p>
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+              <p className="font-semibold text-amber-950">What happens next:</p>
+              <ul className="mt-1 list-disc pl-4 space-y-1">
+                <li>
+                  <strong>{adminToMakeOwner?.full_name}</strong> will become the <strong>Main Admin (Owner)</strong> with primary account management rights.
+                </li>
+                <li>
+                  You and all other administrators will remain active organization administrators with full dashboard access.
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setAdminToMakeOwner(null)}
+              disabled={isTransferringOwnership}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void handleConfirmTransferOwnership()}
+              disabled={isTransferringOwnership}
+              className="bg-amber-600 hover:bg-amber-700 text-white font-medium gap-1.5"
+            >
+              {isTransferringOwnership && <Loader2 className="size-4 animate-spin" />}
+              {isTransferringOwnership ? "Transferring..." : "Confirm Transfer"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={Boolean(adminToDelete)} onOpenChange={(open) => !open && setAdminToDelete(null)}>
