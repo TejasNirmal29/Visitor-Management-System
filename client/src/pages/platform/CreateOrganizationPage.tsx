@@ -173,7 +173,9 @@ export default function CreateOrganizationPage() {
                 required={false}
               />
               <p className="mt-1 text-[11px] text-muted-foreground">
-                Set a valid-through date (e.g. 6/8/12 months ahead). If left blank, uses the plan&apos;s default trial days.
+                {selectedPlan && Number(selectedPlan.price) === 0
+                  ? "For ₹0 custom plans, leaving this blank automatically grants 1 year of active access. You can specify a custom expiry date if desired."
+                  : "Set a valid-through date (e.g. 6/8/12 months ahead). If left blank, uses the plan's default trial days."}
               </p>
             </div>
             <CustomInputField

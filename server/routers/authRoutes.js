@@ -41,6 +41,11 @@ import {
 } from "../validations/authValidations.js";
 import { getCheckoutPlans, createSignupCheckout, createSignupTrial, submitEnterpriseQuoteRequest, verifySignupPayment } from "../contollers/saasSignup.controller.js";
 import { enterpriseQuoteRequestValidation, startSignupCheckoutValidation, startSignupTrialValidation, verifySignupPaymentValidation } from "../validations/saasSignupValidations.js";
+import {
+    getRecoveryContacts,
+    sendRecoveryOtp,
+    verifyRecoveryOtp,
+} from "../contollers/recoveryContact.controller.js";
 
 const signupCheckoutLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -131,5 +136,9 @@ router.post("/ask-auth-ways", askAuthenticationWays)
 router.post("/mfa/disable", protect, authorize("super_admin", "admin", "user", "employee", "receptionist"), disableMFA)
 router.put("/reset-password", resetPassValidation, validate, resetPassword)
 router.patch("/set-authentication-ways/:user_id", protect, setAuthWaysValidation, validate, setAuthenticationWays)
+
+router.get("/recovery-contacts", protect, getRecoveryContacts);
+router.post("/recovery-contacts/send-otp", protect, sendRecoveryOtp);
+router.post("/recovery-contacts/verify-otp", protect, verifyRecoveryOtp);
 
 export default router;

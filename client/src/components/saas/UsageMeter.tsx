@@ -11,34 +11,49 @@ export default function UsageMeter({
   limit,
   unit = "",
 }: UsageMeterProps) {
-  const pct =
+  const isOverLimit = limit != null && limit > 0 && used > limit;
+  const actualPct =
     limit == null || limit === 0
       ? 0
-      : Math.min(100, Math.round((used / limit) * 100));
+      : Math.round((used / limit) * 100);
+  const barPct = Math.min(100, actualPct);
   const limitLabel =
     limit == null ? "Unlimited" : `${limit.toLocaleString()}${unit}`;
 
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 text-sm">
-        <span className="font-medium text-gray-700">{label}</span>
-        <span className="text-xs text-muted-foreground whitespace-nowrap">
+        <div className="flex items-center gap-2">
+          <span className="font-medium text-gray-700">{label}</span>
+          {isOverLimit && (
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-100 text-rose-700 border border-rose-200">
+              Exceeded by {(used - limit).toLocaleString()}{unit}
+            </span>
+          )}
+        </div>
+        <span
+          className={`text-xs whitespace-nowrap ${
+            isOverLimit ? "font-semibold text-rose-600" : "text-muted-foreground"
+          }`}
+        >
           {used.toLocaleString()}
           {unit} / {limitLabel}
-          {limit != null ? ` (${pct}%)` : ""}
+          {limit != null ? ` (${actualPct}%)` : ""}
         </span>
       </div>
       {limit != null ? (
         <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
           <div
             className={`h-full rounded-full transition-all ${
-              pct >= 90
-                ? "bg-red-500"
-                : pct >= 75
-                  ? "bg-amber-500"
-                  : "bg-maroon"
+              isOverLimit
+                ? "bg-rose-600"
+                : barPct >= 90
+                  ? "bg-red-500"
+                  : barPct >= 75
+                    ? "bg-amber-500"
+                    : "bg-maroon"
             }`}
-            style={{ width: `${pct}%` }}
+            style={{ width: `${barPct}%` }}
           />
         </div>
       ) : (

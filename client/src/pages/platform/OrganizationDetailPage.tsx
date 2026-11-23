@@ -7,6 +7,7 @@ import {
   useUpdateOrganizationMutation,
 } from "@/lib/features/platform/platformApi";
 import UsageMeter from "@/components/saas/UsageMeter";
+import QuotaViolationBanner from "@/components/saas/QuotaViolationBanner";
 import DeactivateOrgModal from "@/components/saas/DeactivateOrgModal";
 import OrgPublicLinks from "@/components/saas/OrgPublicLinks";
 import { notify } from "@/lib/utils/toasts";
@@ -168,6 +169,11 @@ export default function OrganizationDetailPage() {
           links={org.links ?? []}
           slug={org.slug}
           organizationName={org.name}
+        />
+
+        <QuotaViolationBanner
+          org={org}
+          onUpgradeClick={() => navigate(`/admin/organizations/${id}/edit`)}
         />
 
         <div className="bg-white border rounded-2xl p-4 lg:p-5 space-y-3">

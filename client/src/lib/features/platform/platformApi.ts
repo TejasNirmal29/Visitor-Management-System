@@ -398,6 +398,7 @@ export type UpdateOrganizationBody = Partial<
 > & {
   is_active?: boolean;
   is_public?: boolean;
+  force_plan_override?: boolean;
 };
 
 export type UpdateOrganizationPayload = {

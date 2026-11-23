@@ -503,6 +503,11 @@ export const updateOrganizationValidator = [
     .optional()
     .isBoolean()
     .withMessage("is_active must be a boolean"),
+
+  body("force_plan_override")
+    .optional()
+    .isBoolean()
+    .withMessage("force_plan_override must be a boolean"),
 ];
 
 export const updateMyOrganizationValidators = [
@@ -748,6 +753,11 @@ export const updateOrgAdminValidator = [
     .optional()
     .isBoolean()
     .withMessage("is_active must be a boolean"),
+
+  body("force_plan_override")
+    .optional()
+    .isBoolean()
+    .withMessage("force_plan_override must be a boolean"),
 ];
 
 export const updateFeedbackStatusValidator = [

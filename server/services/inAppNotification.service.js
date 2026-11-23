@@ -104,6 +104,9 @@ export const notifyOrganizationPlanAlerts = async () => {
              (
                o.subscription_ends_on IS NOT NULL
                AND o.subscription_ends_on >= CURRENT_DATE
+               AND p.is_public IS TRUE
+               AND COALESCE(p.price, 0) > 0
+               AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
                AND NOT EXISTS (
                  SELECT 1 FROM "OrganizationSubscriptions" os
                  WHERE os.organization_id = o.id

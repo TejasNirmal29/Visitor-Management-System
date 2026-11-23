@@ -30,9 +30,26 @@ const getMeService = async (id) => {
             (SELECT bm.access_role FROM "BranchMemberships" bm JOIN "Branches" b ON b.id = bm.branch_id AND b.is_active IS TRUE WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin' ORDER BY bm.created_at, bm.branch_id LIMIT 1) AS branch_access_role,
             (SELECT b.name FROM "BranchMemberships" bm JOIN "Branches" b ON b.id = bm.branch_id AND b.is_active IS TRUE WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin' ORDER BY bm.created_at, bm.branch_id LIMIT 1) AS branch_name,
             u.organization_id,
+            o.org_admin_id,
+            (u.role = 'admin' AND o.org_admin_id = u.id) AS is_main_admin,
             o.name AS organization_name,
             u.is_2fa_enabled,
             u.is_otp_authentication_email,
+            u.recovery_email,
+            u.recovery_phone,
+            COALESCE(u.is_recovery_email_verified, false) AS is_recovery_email_verified,
+            COALESCE(u.is_recovery_phone_verified, false) AS is_recovery_phone_verified,
+            (
+              (
+                u.role = 'admin'
+                OR EXISTS (
+                  SELECT 1 FROM "BranchMemberships" bm
+                  JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id AND b.is_active IS TRUE
+                  WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
+                )
+              )
+              AND NOT COALESCE(u.is_recovery_email_verified, false)
+            ) AS recovery_mandate_pending,
             p.features,
             (
               u.organization_id IS NOT NULL
@@ -66,11 +83,18 @@ const getMeService = async (id) => {
               )
             ) AS billing_only,
             to_char(o.subscription_ends_on, 'YYYY-MM-DD') AS subscription_ends_on,
-            GREATEST(0, (o.subscription_ends_on - CURRENT_DATE)::int) AS trial_days_remaining,
+            CASE
+              WHEN p.is_public IS TRUE AND COALESCE(p.price, 0) > 0 AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
+                THEN GREATEST(0, (o.subscription_ends_on - CURRENT_DATE)::int)
+              ELSE NULL
+            END AS trial_days_remaining,
             (
               u.organization_id IS NOT NULL
               AND o.subscription_ends_on IS NOT NULL
               AND o.subscription_ends_on >= CURRENT_DATE
+              AND p.is_public IS TRUE
+              AND COALESCE(p.price, 0) > 0
+              AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
               AND NOT EXISTS (
                 SELECT 1 FROM "OrganizationSubscriptions" os
                 WHERE os.organization_id = o.id
@@ -143,11 +167,18 @@ const loginUserService = async (email, password, ip) => {
         SELECT 
             u.*,
             to_char(o.subscription_ends_on, 'YYYY-MM-DD') AS subscription_ends_on,
-            GREATEST(0, (o.subscription_ends_on - CURRENT_DATE)::int) AS trial_days_remaining,
+            CASE
+              WHEN p.is_public IS TRUE AND COALESCE(p.price, 0) > 0 AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
+                THEN GREATEST(0, (o.subscription_ends_on - CURRENT_DATE)::int)
+              ELSE NULL
+            END AS trial_days_remaining,
             (
               u.organization_id IS NOT NULL
               AND o.subscription_ends_on IS NOT NULL
               AND o.subscription_ends_on >= CURRENT_DATE
+              AND p.is_public IS TRUE
+              AND COALESCE(p.price, 0) > 0
+              AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
               AND NOT EXISTS (
                 SELECT 1 FROM "OrganizationSubscriptions" os
                 WHERE os.organization_id = o.id
@@ -270,6 +301,8 @@ const loginUserService = async (email, password, ip) => {
     throw new ApiError(403, "Your organization needs an active subscription. Contact your organization administrator.");
   }
 
+  const isFirstLogin = !user.last_login;
+
   await sql`
     UPDATE "Users"
     SET "last_login" = NOW()
@@ -283,6 +316,8 @@ const loginUserService = async (email, password, ip) => {
         u.last_name,
         u.email,
         u.role,
+        o.org_admin_id,
+        (u.role = 'admin' AND o.org_admin_id = u.id) AS is_main_admin,
         (SELECT bm.branch_id FROM "BranchMemberships" bm JOIN "Branches" b ON b.id = bm.branch_id AND b.is_active IS TRUE WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin' ORDER BY bm.created_at, bm.branch_id LIMIT 1) AS branch_id,
         (SELECT bm.access_role FROM "BranchMemberships" bm JOIN "Branches" b ON b.id = bm.branch_id AND b.is_active IS TRUE WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin' ORDER BY bm.created_at, bm.branch_id LIMIT 1) AS branch_access_role,
         (SELECT b.name FROM "BranchMemberships" bm JOIN "Branches" b ON b.id = bm.branch_id AND b.is_active IS TRUE WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin' ORDER BY bm.created_at, bm.branch_id LIMIT 1) AS branch_name,
@@ -296,6 +331,21 @@ const loginUserService = async (email, password, ip) => {
         u.session_version,
         u.is_2fa_enabled,
         u.is_otp_authentication_email,
+        u.recovery_email,
+        u.recovery_phone,
+        COALESCE(u.is_recovery_email_verified, false) AS is_recovery_email_verified,
+        COALESCE(u.is_recovery_phone_verified, false) AS is_recovery_phone_verified,
+        (
+          (
+            u.role = 'admin'
+            OR EXISTS (
+              SELECT 1 FROM "BranchMemberships" bm
+              JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id AND b.is_active IS TRUE
+              WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
+            )
+          )
+          AND NOT COALESCE(u.is_recovery_email_verified, false)
+        ) AS recovery_mandate_pending,
         p.features,
         (
           u.organization_id IS NOT NULL
@@ -351,7 +401,7 @@ const loginUserService = async (email, password, ip) => {
 
     WHERE u.id = ${user.id}
 `;
-  return userData;
+  return { ...userData, is_first_login: isFirstLogin };
 };
 
 const userExistbyemailService = async (email) => {

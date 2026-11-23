@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -86,10 +86,12 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
         : !savedAccessEnd || savedPeriodIsActive),
   );
   const currentPlanPeriodIsActive = savedPeriodIsActive || providerPeriodIsActive;
+  const [forceOverride, setForceOverride] = useState(false);
+
   const selectablePlans = activePlans.filter((plan) => {
     if (plan.id === org.plan_id) return true;
-    if (plan.code?.toLowerCase() === "enterprise" && plan.is_public === false) return false;
-    return !currentPlanPeriodIsActive;
+    if (plan.code?.toLowerCase() === "enterprise" && plan.is_public === false && !forceOverride) return false;
+    return !currentPlanPeriodIsActive || forceOverride;
   });
   const activePeriodEnd = currentPeriodEnd != null && currentPeriodEnd >= Date.now()
     ? new Date(currentPeriodEnd)
@@ -106,7 +108,10 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
     const { slug, ...body } = data;
     void slug;
     try {
-      const result = await updateOrganization({ id: org.id, body }).unwrap();
+      const result = await updateOrganization({
+        id: org.id,
+        body: { ...body, force_plan_override: forceOverride },
+      }).unwrap();
       notify.success(result.data.enterprise_upgrade_offer_reused
         ? "This Enterprise quote already has a checkout in progress. The existing offer was kept; no duplicate was created."
         : result.data.enterprise_upgrade_offer_created
@@ -170,9 +175,25 @@ function EditOrganizationForm({ org }: { org: ApiOrganization }) {
             }))}
           />
           {currentPlanPeriodIsActive && (
-            <p className="-mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 sm:col-span-2">
-              This organization’s current plan is still active{activePeriodEndLabel ? ` through ${activePeriodEndLabel}` : " for its current billing period"}. The assigned plan and limits remain in place until updated.
-            </p>
+            <div className="-mt-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 sm:col-span-2 space-y-2">
+              <p>
+                This organization’s current plan is still active{activePeriodEndLabel ? ` through ${activePeriodEndLabel}` : " for its current billing period"}.
+              </p>
+              <label className="flex items-center gap-2 cursor-pointer font-medium text-amber-950 pt-1.5 border-t border-amber-200">
+                <input
+                  type="checkbox"
+                  checked={forceOverride}
+                  onChange={(e) => setForceOverride(e.target.checked)}
+                  className="rounded border-amber-400 text-maroon focus:ring-maroon size-3.5"
+                />
+                <span>Allow administrative plan override (e.g. offline bank payment, sponsored grant, or direct contract)</span>
+              </label>
+              {forceOverride && (
+                <p className="text-[11px] text-amber-800">
+                  ⚠️ Applying a different plan will immediately update the package limits and cancel any running automated Razorpay mandate.
+                </p>
+              )}
+            </div>
           )}
           <div>
             <CustomInputField

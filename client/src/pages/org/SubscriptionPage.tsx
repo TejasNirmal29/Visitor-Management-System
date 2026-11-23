@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import UsageMeter from "@/components/saas/UsageMeter";
+import QuotaViolationBanner from "@/components/saas/QuotaViolationBanner";
 import { Badge } from "@/components/ui/badge";
 import { formatLimit, formatStorage, PLAN_FEATURE_OPTIONS } from "@/data/saasModels";
 import { selectUser } from "@/lib/features/auth/authSlice";
@@ -171,6 +172,9 @@ export default function SubscriptionPage({
   onUpgradeClick,
 }: SubscriptionPageProps) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const queryPlanId = searchParams.get("plan");
+  const queryInterval = searchParams.get("interval");
   const dispatch = useDispatch();
   const user = useSelector(selectUser);
   const organizationId = user?.organization_id ?? "";
@@ -199,6 +203,8 @@ export default function SubscriptionPage({
     skip: !organizationId || view === "usage",
   });
 
+  const branchesUsed = org?.usage?.branches.used ?? org?.total_branches ?? 0;
+  const branchesLimit = org?.usage?.branches.limit ?? org?.no_of_branches ?? null;
   const usersUsed = org?.usage?.users.used ?? org?.total_users ?? 0;
   const usersLimit = org?.usage?.users.limit ?? org?.no_of_users ?? null;
   const adminsUsed = org?.usage?.admins.used ?? org?.total_admins ?? 0;
@@ -220,6 +226,11 @@ export default function SubscriptionPage({
     const keys = enabledFeatureKeys(org?.features);
     return PLAN_FEATURE_OPTIONS.filter((f) => keys.has(f.key));
   }, [org?.features]);
+
+  const isOwner = Boolean(
+    user?.id && org?.org_admin_id && (user.id === org.org_admin_id || user.is_main_admin)
+  );
+
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [renewDialogOpen, setRenewDialogOpen] = useState(false);
   const [replacementAuthorization, setReplacementAuthorization] = useState<{
@@ -270,6 +281,24 @@ export default function SubscriptionPage({
   const [updatePaymentMethod] = useUpdateMyOrganizationPaymentMethodMutation();
   const [submitEnterpriseQuote, { isLoading: isSubmittingEnterpriseQuote }] =
     useSubmitEnterpriseQuoteRequestMutation();
+
+  useEffect(() => {
+    if (queryInterval === "month" || queryInterval === "year") {
+      setBillingIntervalChoice(queryInterval);
+    }
+    if (queryPlanId && availablePlans.length > 0) {
+      const target = availablePlans.find((p) => p.id === queryPlanId);
+      if (target) {
+        setSelectedPlanId(target.id);
+        if (target.type.toLowerCase() === "enterprise") {
+          setSelectedEnterprisePlanId(target.id);
+        }
+        if (target.billing_interval === "month" || target.billing_interval === "year") {
+          setBillingIntervalChoice(target.billing_interval);
+        }
+      }
+    }
+  }, [queryPlanId, queryInterval, availablePlans]);
 
   useEffect(() => {
     if (org?.plan_id) {
@@ -919,11 +948,30 @@ export default function SubscriptionPage({
   const hasFutureSubscriptionAccess = Boolean(
     subscriptionEndDate && subscriptionEndDate >= todayUtc,
   );
+  const isAssignedPrivatePlan = Boolean(org.plan_is_public === false);
+  const isAssignedPrivateEnterprise = Boolean(
+    org.plan_type?.toLowerCase() === "enterprise" && org.plan_is_public === false,
+  );
+  const planPriceValue = billing?.subscription?.plan_price ?? org.plan_price;
+  const planPrice = planPriceValue == null || planPriceValue === ""
+    ? Number.NaN
+    : Number(planPriceValue);
+  const isFreePlan = Number(planPrice) === 0 || !Number.isFinite(planPrice) || Number(org.plan_price ?? 0) === 0;
+  const isCustomOrFreePlan = Boolean(isAssignedPrivatePlan || isFreePlan);
+  const canActivateCurrentPlan = Boolean(
+    org?.plan_id &&
+    !isFreePlan &&
+    Number(org?.plan_price ?? 0) > 0 &&
+    (!isAssignedPrivatePlan || Boolean(org?.plan_razorpay_plan_id))
+  );
   const isDirectTrialActive = Boolean(
     hasFutureSubscriptionAccess &&
-    !billing?.subscription
+    !billing?.subscription &&
+    !isCustomOrFreePlan &&
+    (org.subscription_status === "trial" || Boolean(org.trial_days) || org.plan_type?.toLowerCase() === "basic")
   );
   const isTrialActive = Boolean(
+    !isCustomOrFreePlan &&
     isCurrentPlanTrialEligible &&
     (trialAccessThrough ||
       isDirectTrialActive ||
@@ -990,10 +1038,6 @@ export default function SubscriptionPage({
   const selectedUpgradePlan = businessUpgradePlans.find((plan) => plan.id === selectedPlanId)
     ?? sameIntervalUpgradePlan
     ?? businessUpgradePlans[0];
-  const isAssignedPrivatePlan = Boolean(org.plan_is_public === false);
-  const isAssignedPrivateEnterprise = Boolean(
-    org.plan_type?.toLowerCase() === "enterprise" && org.plan_is_public === false,
-  );
   const selectedUpgradeBasePrice = selectedUpgradePlan
     ? Number(selectedUpgradePlan.currency_prices?.[subscriptionCurrency] ?? (subscriptionCurrency === "INR" ? selectedUpgradePlan.price : Number.NaN))
     : Number.NaN;
@@ -1217,11 +1261,6 @@ export default function SubscriptionPage({
     ),
   );
   const billingInterval = org.billing_interval === "year" ? "year" : "month";
-  const planPriceValue = billing?.subscription?.plan_price ?? org.plan_price;
-  const planPrice = planPriceValue == null || planPriceValue === ""
-    ? Number.NaN
-    : Number(planPriceValue);
-  const isFreePlan = Number(planPrice) === 0 || !Number.isFinite(planPrice);
   const formattedPlanPrice = Number.isFinite(planPrice)
     ? (isFreePlan
         ? "Free / Complimentary access"
@@ -1267,6 +1306,8 @@ export default function SubscriptionPage({
       ? "Ended"
     : isDirectTrialActive || org.subscription_status === "trial"
       ? (isFreePlan ? "Free Plan" : "Trial")
+    : isCustomOrFreePlan && (hasFutureSubscriptionAccess || org.subscription_status === "active")
+      ? (isFreePlan ? "Free Plan" : "Custom Plan")
     : org.subscription_status === "authenticated" && !authenticatedTrialStartAt && (hasFutureSubscriptionAccess || billing?.latest_payment?.status === "captured")
       ? "Active"
     : org.subscription_status
@@ -1326,6 +1367,7 @@ export default function SubscriptionPage({
             : `px-4 lg:px-10 py-6 ${isBillingView || isUpgradeView ? "w-full max-w-none" : canStartAssignedSubscription ? "max-w-6xl" : "max-w-3xl"} mx-auto space-y-5`
         }
       >
+        <QuotaViolationBanner org={org} />
         {user?.billing_only && (
           <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
             <AlertTriangle className="mt-0.5 size-5 shrink-0 text-amber-700" aria-hidden="true" />
@@ -1333,6 +1375,17 @@ export default function SubscriptionPage({
               <p className="text-sm font-semibold">Activate your organization subscription</p>
               <p className="mt-1 text-sm leading-relaxed text-amber-900">
                 Your organization workspace is limited to billing until Razorpay confirms the subscription. Review the package and authorize it below to unlock the workspace.
+              </p>
+            </div>
+          </div>
+        )}
+        {user?.role === "admin" && org && !isOwner && (isBillingView || isUpgradeView) && (
+          <div className="flex items-start gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-blue-950">
+            <ShieldCheck className="mt-0.5 size-5 shrink-0 text-blue-700" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-semibold">Read-Only Billing & Subscription View</p>
+              <p className="mt-1 text-xs leading-relaxed text-blue-900">
+                You are viewing billing details as an organization administrator. Financial actions—such as starting or upgrading plans, updating payment methods, and cancelling renewals—are restricted to the primary organization owner.
               </p>
             </div>
           </div>
@@ -1402,6 +1455,8 @@ export default function SubscriptionPage({
                               ? "Access through"
                               : isTrialActive
                                 ? (isFreePlan ? "Access through" : "Trial ends")
+                              : isCustomOrFreePlan && hasFutureSubscriptionAccess
+                                ? "Access through"
                               : subscriptionAccessHasEnded || cancellationPeriodHasEnded ? "Plan ended" : "Next renewal"}
                         </dt>
                         <dd className="mt-1 font-medium text-gray-900">
@@ -1413,6 +1468,8 @@ export default function SubscriptionPage({
                             ? compactSubscriptionEndDate ?? nextRenewalDate ?? "End of current period"
                             : isTrialActive
                             ? compactSubscriptionEndDate ?? "End of trial"
+                            : isCustomOrFreePlan && hasFutureSubscriptionAccess
+                            ? compactSubscriptionEndDate ?? "Active"
                             : subscriptionAccessHasEnded || cancellationPeriodHasEnded
                               ? compactSubscriptionEndDate ?? "Expired"
                               : nextRenewalDate ?? "Razorpay has not provided a renewal date yet"}
@@ -1435,6 +1492,8 @@ export default function SubscriptionPage({
                       ? isAssignedPrivateEnterprise
                         ? "Your assigned Enterprise package is ready. Authorize its subscription below to restore access."
                         : `Your plan ended${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the billing period"}. Choose a plan to restore access.`
+                    : isCustomOrFreePlan && hasFutureSubscriptionAccess
+                      ? `Your ${org.plan_name ?? "custom"} plan is active through ${compactSubscriptionEndDate ?? "the end of the period"}.`
                     : isDirectTrialActive
                       ? `Your ${org.plan_name ?? "current"} ${isFreePlan ? "plan" : "trial"} is active through ${compactSubscriptionEndDate ?? "the end of the period"}.`
                     : trialAccessThrough
@@ -1454,6 +1513,8 @@ export default function SubscriptionPage({
                         : org?.plan_name && canStartAssignedSubscription
                           ? `Your organization has been provisioned with the ${org.plan_name} plan. Activate your subscription below to complete setup and start using Visit MI.`
                           : "Your organization is limited to billing. Previous invoices and payment records remain available."
+                    : isCustomOrFreePlan && hasFutureSubscriptionAccess
+                      ? `You have full access to all features included in your ${org.plan_name ?? "custom"} plan. You can switch to a standard plan or upgrade anytime.`
                     : isDirectTrialActive
                       ? `You have full access to all features included in your ${org.plan_name ?? "package"}. Start your paid recurring subscription anytime to ensure uninterrupted access after the trial ends, or choose a different plan.`
                     : upcomingBillingStartDate
@@ -1504,9 +1565,9 @@ export default function SubscriptionPage({
                   </div>
                 )}
                 </>}
-                {!isUpgradeView && user?.role === "admin" && canStartAssignedSubscription && !scheduledPlanChange && (
+                {!isUpgradeView && user?.role === "admin" && isOwner && canStartAssignedSubscription && !scheduledPlanChange && (
                   <div className="mt-4 flex flex-wrap items-center gap-3">
-                    {org?.plan_id && (
+                    {canActivateCurrentPlan && (
                       <Button
                         type="button"
                         className="bg-maroon text-white hover:bg-maroon-dark"
@@ -1526,15 +1587,15 @@ export default function SubscriptionPage({
                     )}
                     <Button
                       type="button"
-                      variant={org?.plan_id ? "outline" : "default"}
-                      className={org?.plan_id ? "border-slate-300" : "bg-maroon text-white hover:bg-maroon-dark"}
+                      variant={canActivateCurrentPlan ? "outline" : "default"}
+                      className={canActivateCurrentPlan ? "border-slate-300" : "bg-maroon text-white hover:bg-maroon-dark"}
                       onClick={() => navigate("/org/upgrade")}
                     >
                       {org?.plan_id ? "Choose a different plan" : "Choose a plan"}
                     </Button>
                   </div>
                 )}
-                {isUpgradeView && user?.role === "admin" && canStartAssignedSubscription && !scheduledPlanChange && (
+                {isUpgradeView && user?.role === "admin" && isOwner && canStartAssignedSubscription && !scheduledPlanChange && (
                   <div className="mt-4 space-y-4 rounded-xl border border-slate-200 bg-white p-3 sm:p-4">
                     <div>
                       <h3 className="text-sm font-semibold text-gray-900">Choose a plan</h3>
@@ -1693,19 +1754,19 @@ export default function SubscriptionPage({
                     ) : null}
                   </div>
                 )}
-                {!isUpgradeView && user?.role === "admin" && billing?.subscription && org.subscription_status &&
+                {!isUpgradeView && user?.role === "admin" && isOwner && billing?.subscription && org.subscription_status &&
                   !org.subscription_cancel_at_cycle_end &&
                   !["cancelled", "completed", "expired", "trial"].includes(org.subscription_status) && (
                     <Button className="mt-3" variant="outline" size="sm" onClick={() => setCancelDialogOpen(true)}>
                       Cancel auto-renewal
                     </Button>
                   )}
-                {!isUpgradeView && user?.role === "admin" && canRenewScheduledSubscription && !billing?.scheduled_plan_change && (
+                {!isUpgradeView && user?.role === "admin" && isOwner && canRenewScheduledSubscription && !billing?.scheduled_plan_change && (
                   <Button className="mt-3" size="sm" disabled={isRenewingSubscription} onClick={() => setRenewDialogOpen(true)}>
                     Renew plan
                   </Button>
                 )}
-                {!isUpgradeView && user?.role === "admin" && canUpgradeActiveSubscription && !scheduledPlanChange && (
+                {!isUpgradeView && user?.role === "admin" && isOwner && canUpgradeActiveSubscription && !scheduledPlanChange && (
                   <div className="mt-4 flex flex-wrap gap-2.5">
                     <Button
                       type="button"
@@ -2396,7 +2457,7 @@ export default function SubscriptionPage({
                   <h3 className="font-semibold text-gray-800">Payment methods</h3>
                   <p className="mt-1 text-xs text-muted-foreground">Payment credentials remain securely with Razorpay.</p>
                 </div>
-                {billing?.subscription && ["authenticated", "active", "pending", "halted"].includes(billing.subscription.status) &&
+                {isOwner && billing?.subscription && ["authenticated", "active", "pending", "halted"].includes(billing.subscription.status) &&
                   (!billing.payment_method?.method || billing.payment_method.method === "card") && (
                     <Button size="sm" variant="outline" disabled={isUpdatingPaymentMethod || isBillingLoading} onClick={handleUpdatePaymentMethod}>
                       {isUpdatingPaymentMethod ? <><Loader2 className="mr-2 size-4 animate-spin" />Opening Razorpay…</> : billing.payment_method?.method ? "Change card" : "Add card"}
@@ -2471,7 +2532,13 @@ export default function SubscriptionPage({
             </Badge>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 text-sm border-t pt-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm border-t pt-3">
+            <div>
+              <p className="text-[11px] uppercase text-muted-foreground">
+                Branches included
+              </p>
+              <p className="font-semibold">{formatLimit(branchesLimit)}</p>
+            </div>
             <div>
               <p className="text-[11px] uppercase text-muted-foreground">
                 Users included
@@ -2513,6 +2580,7 @@ export default function SubscriptionPage({
               </Button>
             )}
           </div>
+          <UsageMeter label="Branches" used={branchesUsed} limit={branchesLimit} />
           <UsageMeter label="Users" used={usersUsed} limit={usersLimit} />
           <UsageMeter label="Admins" used={adminsUsed} limit={adminsLimit} />
           <UsageMeter
