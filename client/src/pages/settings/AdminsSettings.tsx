@@ -3,6 +3,7 @@ import {
   Crown,
   Loader2,
   Mail,
+  MoreVertical,
   Pencil,
   Phone,
   Plus,
@@ -30,6 +31,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { notify as toast } from "@/lib/utils/toasts";
 import {
   useGetAllEmployeesQuery,
@@ -307,75 +315,75 @@ export default function AdminsSettings() {
 
                     {/* Actions */}
                     <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1 flex-wrap">
-                        {!isOwner && isActive && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
                           <Button
-                            type="button"
-                            size="sm"
                             variant="ghost"
-                            onClick={() => setAdminToMakeOwner(admin)}
-                            disabled={isTransferringOwnership}
-                            title="Make Main Admin (Transfer Ownership)"
-                            className="h-8 px-2.5 text-amber-700 hover:text-amber-800 hover:bg-amber-50 font-medium cursor-pointer"
+                            size="icon-sm"
+                            className="h-8 w-8 p-0 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer"
+                            aria-label={`Actions for ${admin.full_name || "administrator"}`}
                           >
-                            <Crown className="mr-1 size-3.5 text-amber-600" />
-                            Make Owner
+                            <MoreVertical className="size-4" />
                           </Button>
-                        )}
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-48 bg-white shadow-lg border border-slate-200">
+                          <DropdownMenuItem
+                            onClick={() => openEdit(admin)}
+                            className="cursor-pointer gap-2 text-slate-700 hover:bg-slate-50 focus:bg-slate-50"
+                          >
+                            <Pencil className="size-4 text-slate-500" />
+                            <span>Edit administrator</span>
+                          </DropdownMenuItem>
 
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => openEdit(admin)}
-                          className="h-8 px-2.5 text-slate-700 hover:text-slate-900 hover:bg-slate-100 font-medium cursor-pointer"
-                        >
-                          <Pencil className="mr-1 size-3.5" />
-                          Edit
-                        </Button>
-
-                        {!isOwner && (
-                          <>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => void handleToggleStatus(admin)}
-                              disabled={isTogglingStatus}
-                              title={isActive ? "Deactivate administrator" : "Activate administrator"}
-                              className={`h-8 px-2.5 font-medium cursor-pointer ${
-                                isActive
-                                  ? "text-slate-600 hover:text-amber-700 hover:bg-amber-50"
-                                  : "text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
-                              }`}
+                          {!isOwner && isActive && (
+                            <DropdownMenuItem
+                              onClick={() => setAdminToMakeOwner(admin)}
+                              disabled={isTransferringOwnership}
+                              className="cursor-pointer gap-2 text-amber-800 hover:bg-amber-50 focus:bg-amber-50 focus:text-amber-900"
                             >
-                              {isActive ? (
-                                <>
-                                  <UserX className="mr-1 size-3.5" />
-                                  Deactivate
-                                </>
-                              ) : (
-                                <>
-                                  <UserCheck className="mr-1 size-3.5" />
-                                  Activate
-                                </>
-                              )}
-                            </Button>
+                              <Crown className="size-4 text-amber-600" />
+                              <span>Make Main Admin</span>
+                            </DropdownMenuItem>
+                          )}
 
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setAdminToDelete(admin)}
-                              disabled={isDeletingAdmin}
-                              title="Delete administrator"
-                              className="h-8 px-2 text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer"
-                            >
-                              <Trash2 className="size-3.5" />
-                            </Button>
-                          </>
-                        )}
-                      </div>
+                          {!isOwner && (
+                            <>
+                              <DropdownMenuItem
+                                onClick={() => void handleToggleStatus(admin)}
+                                disabled={isTogglingStatus}
+                                className={
+                                  isActive
+                                    ? "cursor-pointer gap-2 text-slate-700 hover:bg-amber-50 focus:bg-amber-50 focus:text-amber-800"
+                                    : "cursor-pointer gap-2 text-emerald-700 hover:bg-emerald-50 focus:bg-emerald-50 focus:text-emerald-800"
+                                }
+                              >
+                                {isActive ? (
+                                  <>
+                                    <UserX className="size-4 text-slate-500" />
+                                    <span>Deactivate</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserCheck className="size-4 text-emerald-600" />
+                                    <span>Activate</span>
+                                  </>
+                                )}
+                              </DropdownMenuItem>
+
+                              <DropdownMenuSeparator />
+
+                              <DropdownMenuItem
+                                onClick={() => setAdminToDelete(admin)}
+                                disabled={isDeletingAdmin}
+                                className="cursor-pointer gap-2 text-red-600 hover:bg-red-50 focus:bg-red-50 focus:text-red-700"
+                              >
+                                <Trash2 className="size-4 text-red-600" />
+                                <span>Remove admin</span>
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </TableCell>
                   </TableRow>
                 );
