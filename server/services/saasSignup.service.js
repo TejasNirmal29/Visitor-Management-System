@@ -1163,10 +1163,9 @@ export const startOrganizationSubscription = async (organizationId, requestedPla
     SELECT
       COUNT(DISTINCT u.id) FILTER (
         WHERE u.role IN ('user', 'employee', 'receptionist') AND u.is_active IS TRUE
-          AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')
       )::INT AS active_users,
       COUNT(DISTINCT u.id) FILTER (
-        WHERE u.is_active IS TRUE AND (u.role = 'admin' OR EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'))
+        WHERE u.is_active IS TRUE AND u.role = 'admin'
       )::INT AS active_admins,
       COUNT(DISTINCT b.id) FILTER (WHERE b.is_active IS TRUE)::INT AS active_branches
     FROM "Organizations" o

@@ -310,40 +310,16 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
     FOR UPDATE OF bm
   `;
   const [quota] = await tx`
-    SELECT p.no_of_admins, p.no_of_users,
-      (SELECT count(*)::int FROM "Users" u
-       WHERE u.organization_id = o.id AND u.is_active IS TRUE
-         AND (u.role = 'admin' OR EXISTS (
-           SELECT 1 FROM "BranchMemberships" bm
-           WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
-         ))) AS used_admin_accounts,
+    SELECT p.no_of_users,
       (SELECT count(*)::int FROM "Users" u
         WHERE u.organization_id = o.id AND u.is_active IS TRUE
           AND u.role IN ('user', 'employee', 'receptionist')
-          AND NOT EXISTS (
-            SELECT 1 FROM "BranchMemberships" bm
-            WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
-          )) AS used_user_accounts
+      ) AS used_user_accounts
     FROM "Organizations" o JOIN "Plans" p ON p.id = o.plan_id
     WHERE o.id = ${organizationId} AND o.is_active IS TRUE AND p.is_active IS TRUE
   `;
   if (!quota) throw new ApiError(403, "Organization plan is unavailable");
   const alreadyManagerHere = currentManager?.user_id === userId;
-  if (!alreadyManagerHere && !currentManager && quota.no_of_admins != null && quota.used_admin_accounts >= quota.no_of_admins) {
-    throw new ApiError(403, "Admin account limit reached. Upgrade your plan to assign another branch manager.");
-  }
-  if (currentManager && !alreadyManagerHere && quota.no_of_users != null &&
-      quota.used_user_accounts >= quota.no_of_users) {
-    const [managerHasOtherBranchAdminAccess] = await tx`
-      SELECT 1 FROM "BranchMemberships"
-      WHERE user_id = ${currentManager.user_id} AND access_role = 'branch_admin'
-        AND branch_id <> ${branchId}
-      LIMIT 1
-    `;
-    if (!managerHasOtherBranchAdminAccess) {
-      throw new ApiError(403, "The current branch manager would use a user account after replacement, but the user limit is full. Increase the plan user limit or remove another user account first.");
-    }
-  }
   if (currentManager && !alreadyManagerHere) {
     await tx`
       UPDATE "BranchMemberships" SET access_role = 'staff', updated_at = now()

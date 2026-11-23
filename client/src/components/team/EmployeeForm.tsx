@@ -402,7 +402,7 @@ export default function EmployeeForm({
       open={open}
       onOpenChange={handleEmployeeOpenChange}
     >
-      <SheetContent className="w-full overflow-hidden bg-white p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-2xl data-[side=right]:md:max-w-3xl data-[side=right]:lg:max-w-4xl">
+      <SheetContent className="w-full overflow-hidden bg-white p-0 sm:!max-w-2xl md:!max-w-3xl lg:!max-w-4xl">
         <form
           onSubmit={handleSubmit(onSubmit)}
           className="h-full flex flex-col"
@@ -574,13 +574,18 @@ export default function EmployeeForm({
 
             {activeBranches.length > 0 && (
               <div className="space-y-3 rounded-xl border border-gray-200 bg-slate-50/70 p-4">
-                <div className="flex items-start sm:items-center justify-between gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-1">
                   <div className="space-y-0.5 min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <Building2 className="h-4 w-4 text-maroon shrink-0" />
                       <span className="text-sm font-semibold text-gray-900">
                         Assigned Branches {selectedAccountType !== "admin" && !isEdit && <span className="text-red-600">*</span>}
                       </span>
+                      {selectedBranchIds.length > 0 && (
+                        <span className="inline-flex items-center whitespace-nowrap rounded-full bg-maroon/10 px-2.5 py-0.5 text-xs font-semibold text-maroon border border-maroon/20">
+                          {selectedBranchIds.length} {selectedBranchIds.length === 1 ? "branch" : "branches"} selected
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {user?.branch_id
@@ -588,11 +593,6 @@ export default function EmployeeForm({
                         : "Select all branches this team member belongs to (e.g. cross-branch staff like HR can belong to multiple branches)."}
                     </p>
                   </div>
-                  {selectedBranchIds.length > 0 && (
-                    <span className="inline-flex items-center shrink-0 whitespace-nowrap rounded-full bg-maroon/10 px-3 py-1 text-xs font-semibold text-maroon border border-maroon/20 shadow-2xs">
-                      {selectedBranchIds.length} {selectedBranchIds.length === 1 ? "branch" : "branches"} selected
-                    </span>
-                  )}
                 </div>
 
                 <div className="space-y-2.5">

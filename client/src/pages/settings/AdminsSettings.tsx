@@ -70,7 +70,7 @@ export default function AdminsSettings() {
   }, [employeeData, orgAdminId]);
 
   const activeCount = useMemo(() => admins.filter((a) => a.is_active !== false).length, [admins]);
-  const adminLimit = organization?.plan_id ? (organization as Record<string, unknown>).no_of_admins as number | null : null;
+  const adminLimit = organization?.usage?.admins?.limit ?? ((organization as Record<string, unknown>)?.no_of_admins as number | null) ?? null;
   const isAtLimit = typeof adminLimit === "number" && adminLimit > 0 && activeCount >= adminLimit;
 
   const handleToggleStatus = async (admin: Employee) => {

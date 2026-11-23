@@ -280,10 +280,7 @@ const assertAdminCapacity = async (tx, organizationId, userId = null) => {
     SELECT p.no_of_admins,
            (SELECT COUNT(*)::int FROM "Users" u
             WHERE u.organization_id = o.id AND u.is_active = true
-              AND (u.role = 'admin' OR EXISTS (
-                SELECT 1 FROM "BranchMemberships" bm
-                WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
-              ))
+              AND u.role = 'admin'
               AND (${userId}::uuid IS NULL OR u.id <> ${userId})) AS used
     FROM "Organizations" o
     JOIN "Plans" p ON p.id = o.plan_id
@@ -462,14 +459,13 @@ const addEmployeeService = async (
         if (validGates.length !== new Set(assignment.gate_ids).size) throw new ApiError(400, "Select active gates in the selected branch");
       }
     }
-    if (role === "admin" || branch_access_role === "branch_admin") {
+    if (role === "admin") {
       await assertAdminCapacity(tx, user.organization_id);
     } else {
       const [quota] = await tx`
       SELECT p.no_of_users,
              (SELECT COUNT(*)::int FROM "Users" u
-              WHERE u.organization_id = o.id AND u.role IN ('employee', 'user', 'receptionist') AND u.is_active = true
-                AND NOT EXISTS (SELECT 1 FROM "BranchMemberships" bm WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin')) AS used
+              WHERE u.organization_id = o.id AND u.role IN ('employee', 'user', 'receptionist') AND u.is_active = true) AS used
       FROM "Organizations" o
       JOIN "Plans" p ON p.id = o.plan_id
       WHERE o.id = ${user.organization_id} AND o.is_active = true AND p.is_active = true

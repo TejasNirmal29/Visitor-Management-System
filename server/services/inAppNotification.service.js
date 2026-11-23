@@ -126,17 +126,10 @@ export const notifyOrganizationPlanAlerts = async () => {
            o.storage_used,
            (SELECT COUNT(*)::int FROM "Users" u
             WHERE u.organization_id = o.id AND u.is_active IS TRUE
-              AND u.role IN ('user', 'employee', 'receptionist')
-              AND NOT EXISTS (
-                SELECT 1 FROM "BranchMemberships" bm
-                WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
-              )) AS users_used,
+              AND u.role IN ('user', 'employee', 'receptionist')) AS users_used,
            (SELECT COUNT(*)::int FROM "Users" u
             WHERE u.organization_id = o.id AND u.is_active IS TRUE
-              AND (u.role = 'admin' OR EXISTS (
-                SELECT 1 FROM "BranchMemberships" bm
-                WHERE bm.user_id = u.id AND bm.access_role = 'branch_admin'
-              ))) AS admins_used,
+              AND u.role = 'admin') AS admins_used,
            (SELECT COUNT(*)::int FROM "Branches" b
             WHERE b.organization_id = o.id AND b.is_active IS TRUE) AS branches_used,
            (SELECT COUNT(*)::int FROM "Visitors" v
