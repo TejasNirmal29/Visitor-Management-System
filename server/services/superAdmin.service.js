@@ -10,7 +10,7 @@ import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emai
 import { logSafeError } from "../utils/safeLogger.js";
 import { assertPasswordPolicy } from "../utils/passwordPolicy.js";
 import { createOrReuseRazorpayPlan, createRazorpayPlan, fetchRazorpayPlan } from "./razorpayPlan.service.js";
-import { fetchRazorpaySubscription } from "./razorpaySubscription.service.js";
+import { fetchRazorpaySubscription, cancelRazorpaySubscription } from "./razorpaySubscription.service.js";
 import { SUPPORTED_RAZORPAY_CURRENCIES, toRazorpaySubunits } from "./razorpayCurrency.js";
 
 const FOREIGN_RAZORPAY_CURRENCIES = SUPPORTED_RAZORPAY_CURRENCIES.filter((currency) => currency !== "INR");
@@ -167,13 +167,16 @@ const addOrganizationService = async (data, paidSubscription = null) => {
     }
     // A manually provisioned organization without an actual Razorpay
     // subscription must be routed to Billing immediately, except when its
-    // selected package explicitly grants a trial. Public self-signup has a
-    // pending provider checkout and records authorization separately below.
+    // selected package explicitly grants a trial, or is a ₹0 custom/sponsored plan.
     const subscriptionEnd = paidSubscription?.signupId
       ? subscriptionEndsOn ?? null
-      : subscriptionEndsOn ?? (Number(activePlan.trial_days) > 0
-        ? (await tx`SELECT (CURRENT_DATE + ${Number(activePlan.trial_days)}::int)::date AS end_date`)[0].end_date
-        : (await tx`SELECT (CURRENT_DATE - 1)::date AS end_date`)[0].end_date);
+      : subscriptionEndsOn ?? (
+          Number(activePlan.price) === 0
+            ? (await tx`SELECT (CURRENT_DATE + interval '365 days')::date AS end_date`)[0].end_date
+            : Number(activePlan.trial_days) > 0
+              ? (await tx`SELECT (CURRENT_DATE + ${Number(activePlan.trial_days)}::int)::date AS end_date`)[0].end_date
+              : (await tx`SELECT (CURRENT_DATE - 1)::date AS end_date`)[0].end_date
+        );
 
     const [existingOrganization] = await tx`
       SELECT id FROM "Organizations"
@@ -251,7 +254,7 @@ const addOrganizationService = async (data, paidSubscription = null) => {
         ${name},
         ${phone},
         ${email},
-        ${gstin},
+        ${gstin ?? null},
         ${address ?? null},
         ${city ?? null},
         ${state ?? null},
@@ -1330,10 +1333,12 @@ const updateOrganizationService = async (data, id) => {
     `;
     if (!activePlan) throw new ApiError(400, "Select an active subscription plan");
 
-    if (changesPlan && String(activePlan.type).toLowerCase() === "enterprise" && activePlan.is_public === false) {
+    const isForceOverride = Boolean(data.force_plan_override ?? data.forceOverride);
+
+    if (changesPlan && String(activePlan.type).toLowerCase() === "enterprise" && activePlan.is_public === false && !isForceOverride) {
       throw new ApiError(409, "Create a separate Enterprise offer from the organization page instead of changing its assigned plan.");
     }
-    if (changesPlan && (currentOrganization.has_unexpired_manual_period || currentOrganization.has_current_provider_period)) {
+    if (changesPlan && (currentOrganization.has_unexpired_manual_period || currentOrganization.has_current_provider_period) && !isForceOverride) {
       const currentEnd = currentOrganization.subscription_ends_on
         ? String(currentOrganization.subscription_ends_on).slice(0, 10)
         : null;
@@ -1342,6 +1347,28 @@ const updateOrganizationService = async (data, id) => {
         409,
         `This organization’s current plan is still active${endDetail}. Assign a different package after it expires.`,
       );
+    }
+
+    if (changesPlan && isForceOverride) {
+      if (currentOrganization.active_subscription_id) {
+        try {
+          await cancelRazorpaySubscription(currentOrganization.active_subscription_id, { atCycleEnd: false });
+        } catch (rzpErr) {
+          logSafeError("force_plan_override_rzp_cancel_failed", rzpErr);
+        }
+        await sql`
+          UPDATE "OrganizationSubscriptions"
+          SET status = 'cancelled', updated_at = NOW()
+          WHERE organization_id = ${id} AND razorpay_subscription_id = ${currentOrganization.active_subscription_id}
+        `;
+      }
+      if (subscriptionEndsOn === undefined) {
+        if (Number(activePlan.price) === 0) {
+          updateData.subscription_ends_on = (await sql`SELECT (CURRENT_DATE + interval '365 days')::date AS end_date`)[0].end_date;
+        } else if (Number(activePlan.trial_days) > 0) {
+          updateData.subscription_ends_on = (await sql`SELECT (CURRENT_DATE + ${Number(activePlan.trial_days)}::int)::date AS end_date`)[0].end_date;
+        }
+      }
     }
   }
 
@@ -1774,7 +1801,10 @@ const getOrganizationsService = async (id) => {
            os.created_at DESC
          LIMIT 1),
         CASE
-          WHEN o.subscription_ends_on >= CURRENT_DATE AND (COALESCE(p.trial_days, 0) > 0 OR COALESCE(p.price, 0) = 0 OR LOWER(p.type) = 'basic') THEN 'trial'
+          WHEN o.subscription_ends_on >= CURRENT_DATE
+               AND p.is_public IS TRUE
+               AND COALESCE(p.price, 0) > 0
+               AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic') THEN 'trial'
           WHEN o.subscription_ends_on >= CURRENT_DATE THEN 'active'
           WHEN o.subscription_ends_on < CURRENT_DATE THEN 'expired'
           ELSE NULL

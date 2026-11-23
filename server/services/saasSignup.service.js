@@ -280,19 +280,38 @@ const checkSignupAvailability = async ({ slug, admin_email, planId }) => {
   `;
   if (existingUser)
     throw new ApiError(409, "This admin email is already registered.");
-  const [plan] = await sql`
-    SELECT id, name, type, price, list_price, billing_interval, trial_days,
-           no_of_users, no_of_admins, no_of_visitors, storage_gb, support,
-           features, razorpay_plan_id, is_public
-    FROM "Plans"
-    WHERE id = ${planId}::uuid AND is_active IS TRUE AND is_public IS TRUE
-      AND lower(type) IN ('basic', 'business', 'enterprise')
-  `;
-  if (!plan)
-    throw new ApiError(
-      400,
-      "That plan is unavailable for online signup. Choose another plan.",
-    );
+  let plan;
+  if (planId) {
+    [plan] = await sql`
+      SELECT id, name, type, price, list_price, billing_interval, trial_days,
+             no_of_users, no_of_admins, no_of_visitors, storage_gb, support,
+             features, razorpay_plan_id, is_public
+      FROM "Plans"
+      WHERE id = ${planId}::uuid AND is_active IS TRUE AND is_public IS TRUE
+        AND lower(type) IN ('basic', 'business', 'enterprise')
+    `;
+    if (!plan)
+      throw new ApiError(
+        400,
+        "That plan is unavailable for online signup. Choose another plan.",
+      );
+  } else {
+    [plan] = await sql`
+      SELECT id, name, type, price, list_price, billing_interval, trial_days,
+             no_of_users, no_of_admins, no_of_visitors, storage_gb, support,
+             features, razorpay_plan_id, is_public
+      FROM "Plans"
+      WHERE is_active IS TRUE AND is_public IS TRUE
+        AND lower(type) = 'basic'
+      ORDER BY CASE WHEN billing_interval = 'month' THEN 1 ELSE 2 END, created_at ASC
+      LIMIT 1
+    `;
+    if (!plan)
+      throw new ApiError(
+        500,
+        "The default Basic plan is currently unavailable. Please contact support.",
+      );
+  }
   const [priorTrialSignup] = await sql`
     SELECT signup.id, signup.status, signup.razorpay_subscription_id
     FROM "PendingOrganizationSignups" signup

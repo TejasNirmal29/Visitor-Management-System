@@ -19,7 +19,7 @@ const protect = asyncHandler(async (req, res, next) => {
 
   const users = await sql`
         SELECT u."id", u."first_name", u."last_name", u."last_login", u."phone", u."email", u."created_at", u."role", u."organization_id", u."is_active", u.session_version,
-               o.is_active AS organization_is_active, o.subscription_ends_on,
+               o.is_active AS organization_is_active, o.subscription_ends_on, o.org_admin_id,
                (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
                (
                  u.organization_id IS NOT NULL
@@ -157,7 +157,7 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
   const [user] = await sql`
     SELECT u.id, u.first_name, u.last_name, u.last_login, u.phone, u.email,
            u.created_at, u.role, u.organization_id, u.is_active, u.session_version,
-           o.is_active AS organization_is_active, o.subscription_ends_on,
+           o.is_active AS organization_is_active, o.subscription_ends_on, o.org_admin_id,
            (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
            p.is_active AS plan_is_active,
            EXISTS (

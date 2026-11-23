@@ -85,6 +85,26 @@ export interface SendOtpResponse {
     data: [];
 }
 
+export interface RecoveryContactsResponse {
+    recovery_email: string | null;
+    recovery_phone: string | null;
+    is_recovery_email_verified: boolean;
+    is_recovery_phone_verified: boolean;
+    is_admin_mandate: boolean;
+    recovery_mandate_pending: boolean;
+}
+
+export interface SendRecoveryOtpPayload {
+    type: "email" | "phone";
+    value: string;
+}
+
+export interface VerifyRecoveryOtpPayload {
+    type: "email" | "phone";
+    value: string;
+    otp: string;
+}
+
 export interface AuthenticatorSetupResponse {
     statusCode: number;
     success: boolean;
@@ -175,7 +195,11 @@ export type SignupCheckoutPayload = {
   admin_password: string;
 };
 
-export type SignupTrialPayload = SignupCheckoutPayload;
+export type SignupTrialPayload = Omit<SignupCheckoutPayload, "planId" | "tier" | "currency"> & {
+  planId?: string;
+  tier?: string;
+  currency?: "INR" | "EUR" | "USD" | "JPY" | "GBP";
+};
 
 export type SignupTrialResponse = {
   organization_id: string;
@@ -461,6 +485,30 @@ export const authApi = api.injectEndpoints({
             }),
         }),
 
+        getRecoveryContacts: builder.query<RecoveryContactsResponse, void>({
+            query: () => "/api/v1/auth/recovery-contacts",
+            transformResponse: (res: { data: RecoveryContactsResponse }) => res.data,
+            providesTags: ["Auth"],
+        }),
+
+        sendRecoveryOtp: builder.mutation<{ success: boolean; message: string; preview_code?: string }, SendRecoveryOtpPayload>({
+            query: (body) => ({
+                url: "/api/v1/auth/recovery-contacts/send-otp",
+                method: "POST",
+                body,
+            }),
+        }),
+
+        verifyRecoveryOtp: builder.mutation<RecoveryContactsResponse, VerifyRecoveryOtpPayload>({
+            query: (body) => ({
+                url: "/api/v1/auth/recovery-contacts/verify-otp",
+                method: "POST",
+                body,
+            }),
+            transformResponse: (res: { data: RecoveryContactsResponse }) => res.data,
+            invalidatesTags: ["Auth"],
+        }),
+
         // connectGoogleCalendar: builder.mutation<
         //     { url: string },
         //     string
@@ -502,6 +550,9 @@ export const {
     useLazyGetMeQuery,
     useForgotPasswordMutation,
     useResetPasswordMutation,
-    useSetAuthWaysMutation
+    useSetAuthWaysMutation,
+    useGetRecoveryContactsQuery,
+    useSendRecoveryOtpMutation,
+    useVerifyRecoveryOtpMutation,
     // useConnectGoogleCalendarMutation
 } = authApi

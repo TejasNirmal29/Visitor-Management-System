@@ -36,7 +36,34 @@ export const startSignupCheckoutValidation = [
   }).withMessage(PASSWORD_POLICY_MESSAGE),
 ];
 
-export const startSignupTrialValidation = [...startSignupCheckoutValidation];
+export const startSignupTrialValidation = [
+  body("currency").optional().customSanitizer((value) => {
+    const currency = typeof value === "string" ? value.trim().toUpperCase() : "";
+    return ["INR", "EUR", "USD", "JPY", "GBP"].includes(currency) ? currency : "INR";
+  }),
+  body("tier").optional({ nullable: true }).trim().toLowerCase().matches(/^[a-z][a-z0-9]*_(monthly|yearly)$/).withMessage("Select a valid subscription tier"),
+  body("name").trim().isLength({ min: 2, max: 255 }).withMessage("Organization name must be between 2 and 255 characters"),
+  body("slug").trim().toLowerCase().matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).isLength({ min: 2, max: 200 }).withMessage("Use lowercase letters, numbers, and hyphens for the organization URL"),
+  body("email").trim().isEmail().normalizeEmail(EMAIL_NORMALIZE_OPTIONS).withMessage("Enter a valid organization email"),
+  phone("phone"),
+  body("gstin").optional({ nullable: true, checkFalsy: true }).customSanitizer((value) => String(value).trim().toUpperCase()).matches(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/).withMessage("Enter a valid GSTIN"),
+  body("address").optional({ nullable: true }).isString().isLength({ max: 1000 }),
+  body("city").optional({ nullable: true }).isString().isLength({ max: 100 }),
+  body("state").optional({ nullable: true }).isString().isLength({ max: 100 }),
+  body("country").optional({ nullable: true }).isString().isLength({ max: 100 }),
+  body("pincode").optional({ nullable: true }).isString().isLength({ max: 20 }),
+  body("planId").optional({ nullable: true }).isUUID().withMessage("Select a valid subscription plan"),
+  personName("admin_first_name", "First name"),
+  personName("admin_last_name", "Last name"),
+  // Preserve provider-specific characters (for example Gmail dots and +tags).
+  body("admin_email").trim().isEmail().normalizeEmail(EMAIL_NORMALIZE_OPTIONS).withMessage("Enter a valid admin email"),
+  phone("admin_phone"),
+  body("admin_password").custom((value) => {
+    const message = getPasswordPolicyError(value);
+    if (message) throw new Error(message);
+    return true;
+  }).withMessage(PASSWORD_POLICY_MESSAGE),
+];
 
 export const verifySignupPaymentValidation = [
   body("signup_id").isUUID().withMessage("Invalid signup reference"),

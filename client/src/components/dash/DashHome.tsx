@@ -11,6 +11,8 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 
 import { CircleHelp } from "lucide-react";
+import FirstLoginUpgradeModal from "@/components/saas/FirstLoginUpgradeModal";
+import QuotaViolationBanner from "@/components/saas/QuotaViolationBanner";
 
 export default function DashHome() {
   const user = useSelector(selectUser);
@@ -59,7 +61,15 @@ export default function DashHome() {
         backgroundColor: "var(--color-maroon-dark, #2d0a1a)",
       }}
     >
+      {role === "admin" && (
+        <div className="w-full max-w-7xl mx-auto mb-3">
+          <QuotaViolationBanner variant="dashboard" />
+        </div>
+      )}
+
       <DashHomeCard tasks={tasks} />
+
+      {role === "admin" && <FirstLoginUpgradeModal />}
 
       {(role === "admin" || role === "user") && (
         <div className="fixed bottom-4 left-4 sm:left-6 z-20">

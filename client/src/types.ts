@@ -81,6 +81,8 @@ export interface User {
     role: "super_admin" | "admin" | "user";
     last_login: Date | string | null;
     organization_id?: string | null;
+    org_admin_id?: string | null;
+    is_main_admin?: boolean;
     organization_name?: string | null;
     branch_id?: string | null;
     branch_access_role?: "branch_admin" | "staff" | null;
@@ -95,10 +97,16 @@ export interface User {
     google_calendar_connected?: boolean;
     is_2fa_enabled?: boolean;
     is_otp_authentication_email?: boolean;
+    recovery_email?: string | null;
+    recovery_phone?: string | null;
+    is_recovery_email_verified?: boolean;
+    is_recovery_phone_verified?: boolean;
+    recovery_mandate_pending?: boolean;
     billing_only?: boolean;
     subscription_ends_on?: string | null;
     trial_days_remaining?: number | null;
     is_trial?: boolean;
+    is_first_login?: boolean;
 }
 
 export interface AuthInitialState {

@@ -15,11 +15,13 @@ import {
   Headset,
   ShieldAlert,
   UserCog,
+  KeyRound,
 } from "lucide-react";
 import { useEffect, useMemo, useState, lazy, Suspense } from "react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 
 const Profile = lazy(() => import("./Profile"));
+const RecoveryAccountSettings = lazy(() => import("./RecoveryAccountSettings"));
 const ChangePassword = lazy(() => import("./ChangePassword"));
 const GoogleCalendarSettings = lazy(() => import("./GoogleCalendarSettings"));
 const OrganizationSettings = lazy(() => import("./OrganizationSettings"));
@@ -41,6 +43,7 @@ import { selectUser } from "@/lib/features/auth/authSlice";
 
 type SectionKey =
   | "profile"
+  | "recovery"
   | "organization"
   | "departments"
   | "admins"
@@ -62,6 +65,7 @@ type NavItem = {
   key: SectionKey;
   label: string;
   icon: typeof User;
+  badge?: string;
 };
 
 type SettingsGroup = {
@@ -109,9 +113,19 @@ export default function Settings() {
     }
 
     if (!isBillingOnly) {
+      const isAdminPersona = isOrgAdmin || isBranchManager;
+      const mandatePending = Boolean(isAdminPersona && user?.recovery_mandate_pending);
       groups.push({
         label: "My account",
-        items: [{ key: "profile", label: "Profile", icon: User }],
+        items: [
+          { key: "profile", label: "Profile", icon: User },
+          {
+            key: "recovery",
+            label: "Recover your account",
+            icon: KeyRound,
+            badge: mandatePending ? "Required" : undefined,
+          },
+        ],
       });
     }
 
@@ -171,6 +185,7 @@ export default function Settings() {
     checkin: <CheckInRulesPage />,
     branches: <BranchManagement />,
     profile: <Profile />,
+    recovery: <RecoveryAccountSettings />,
     password: <ChangePassword />,
     calendar: <GoogleCalendarSettings />,
     authentication: <AuthenticatorSettings />,
@@ -248,7 +263,7 @@ export default function Settings() {
                     <div className="absolute left-0 top-full z-30 w-max min-w-full max-w-[calc(100vw-2rem)] rounded-xl border border-slate-200 bg-white p-2 shadow-lg lg:left-full lg:top-0">
                       {group.items.length > 0 ? (
                         <div className="space-y-1">
-                          {group.items.map(({ key, label, icon: Icon }) => (
+                          {group.items.map(({ key, label, icon: Icon, badge }) => (
                             <button
                               key={key}
                               type="button"
@@ -257,8 +272,13 @@ export default function Settings() {
                               className={`flex w-full items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-maroon/40 ${active === key ? "bg-maroon/5 font-semibold text-maroon" : "text-slate-700 hover:bg-gray-200"}`}
                             >
                               <Icon className="size-4 shrink-0" aria-hidden="true" />
-                              <span>{label}</span>
-                              {active === key && <ChevronRight className="ml-2 size-4 shrink-0" aria-hidden="true" />}
+                              <span className="flex-1">{label}</span>
+                              {badge && (
+                                <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 border border-amber-200">
+                                  {badge}
+                                </span>
+                              )}
+                              {active === key && <ChevronRight className="ml-1 size-4 shrink-0" aria-hidden="true" />}
                             </button>
                           ))}
                         </div>

@@ -5,6 +5,7 @@ import { authorize } from "../middlewares/authoriseRoleMiddleware.js";
 import validate from "../middlewares/validate.js";
 import requirePlanFeature from "../middlewares/requirePlanFeature.js";
 import { organizationAdminOnly } from "../middlewares/organizationAdminOnly.js";
+import { organizationOwnerOnly } from "../middlewares/organizationOwnerOnly.js";
 import { branchManagerOrOrganizationAdmin } from "../middlewares/organizationStaffManagement.js";
 // import upload from "../utils/upload.js";
 import { memoryUpload } from "../middlewares/upload.middleware.js";
@@ -83,18 +84,18 @@ const auditExportValidators = [
     }),
 ];
 router.get('/my-organization', protect, authorize('admin', 'user'), getMyOrganization)
-router.post('/my-organization/subscription/cancel', protect, organizationAdminOnly, cancelMyOrganizationSubscription)
-router.post('/my-organization/subscription/upgrade/cancel-scheduled', protect, organizationAdminOnly, cancelMyOrganizationScheduledPlanChange)
-router.post('/my-organization/subscription/renew', protect, organizationAdminOnly, startMyOrganizationSubscriptionRenewal)
-router.post('/my-organization/subscription/start', protect, organizationAdminOnly, startOrganizationSubscriptionValidators, validate, startMyOrganizationSubscription)
-router.post('/my-organization/subscription/start/verify', protect, organizationAdminOnly, verifyOrganizationSubscriptionStartValidators, validate, verifyMyOrganizationSubscriptionStart)
-router.post('/my-organization/subscription/renew/verify', protect, organizationAdminOnly, verifyOrganizationRenewalValidators, validate, verifyMyOrganizationSubscriptionRenewal)
-router.post('/my-organization/subscription/upgrade', protect, organizationAdminOnly, startOrganizationPlanUpgradeValidators, validate, startMyOrganizationPlanUpgrade)
-router.post('/my-organization/subscription/upgrade/payment/verify', protect, organizationAdminOnly, verifyOrganizationPlanUpgradePaymentValidators, validate, verifyMyOrganizationPlanUpgradePayment)
-router.post('/my-organization/subscription/upgrade/abort', protect, organizationAdminOnly, abortOrganizationPlanUpgradeValidators, validate, abortMyOrganizationPlanUpgrade)
-router.post('/my-organization/subscription/upgrade/reconcile', protect, organizationAdminOnly, reconcileOrganizationPlanUpgradeValidators, validate, reconcileMyOrganizationPlanUpgrade)
+router.post('/my-organization/subscription/cancel', protect, organizationOwnerOnly, cancelMyOrganizationSubscription)
+router.post('/my-organization/subscription/upgrade/cancel-scheduled', protect, organizationOwnerOnly, cancelMyOrganizationScheduledPlanChange)
+router.post('/my-organization/subscription/renew', protect, organizationOwnerOnly, startMyOrganizationSubscriptionRenewal)
+router.post('/my-organization/subscription/start', protect, organizationOwnerOnly, startOrganizationSubscriptionValidators, validate, startMyOrganizationSubscription)
+router.post('/my-organization/subscription/start/verify', protect, organizationOwnerOnly, verifyOrganizationSubscriptionStartValidators, validate, verifyMyOrganizationSubscriptionStart)
+router.post('/my-organization/subscription/renew/verify', protect, organizationOwnerOnly, verifyOrganizationRenewalValidators, validate, verifyMyOrganizationSubscriptionRenewal)
+router.post('/my-organization/subscription/upgrade', protect, organizationOwnerOnly, startOrganizationPlanUpgradeValidators, validate, startMyOrganizationPlanUpgrade)
+router.post('/my-organization/subscription/upgrade/payment/verify', protect, organizationOwnerOnly, verifyOrganizationPlanUpgradePaymentValidators, validate, verifyMyOrganizationPlanUpgradePayment)
+router.post('/my-organization/subscription/upgrade/abort', protect, organizationOwnerOnly, abortOrganizationPlanUpgradeValidators, validate, abortMyOrganizationPlanUpgrade)
+router.post('/my-organization/subscription/upgrade/reconcile', protect, organizationOwnerOnly, reconcileOrganizationPlanUpgradeValidators, validate, reconcileMyOrganizationPlanUpgrade)
 router.get('/my-organization/billing', protect, organizationAdminOnly, getMyOrganizationBilling)
-router.post('/my-organization/billing/payment-method/verify', protect, organizationAdminOnly, updateMyOrganizationPaymentMethodValidators, validate, updateMyOrganizationPaymentMethod)
+router.post('/my-organization/billing/payment-method/verify', protect, organizationOwnerOnly, updateMyOrganizationPaymentMethodValidators, validate, updateMyOrganizationPaymentMethod)
 router.put('/my-organization', protect, organizationAdminOnly, updateMyOrganizationValidators, validate, updateMyOrganization)
 router.patch('/my-organization/checkin-config', protect, organizationAdminOnly, updateMyOrganizationCheckInConfig)
 router.get('/branches', protect, authorize('admin', 'user', 'employee', 'receptionist'), listBranches)
