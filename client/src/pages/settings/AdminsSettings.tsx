@@ -196,10 +196,12 @@ export default function AdminsSettings() {
                 const isOwner = admin.id === orgAdminId || admin.user_id === orgAdminId;
                 const isActive = admin.is_active !== false;
 
+                const mutedClass = !isActive ? "opacity-60" : "";
+
                 return (
-                  <TableRow key={admin.id} className={!isActive ? "opacity-60 bg-slate-50/50" : ""}>
+                  <TableRow key={admin.id} className={!isActive ? "bg-slate-50/70" : ""}>
                     {/* Administrator info */}
-                    <TableCell>
+                    <TableCell className={mutedClass}>
                       <div className="flex items-center gap-3">
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-maroon/10 font-bold text-xs text-maroon uppercase">
                           {(admin.full_name || admin.email || "A").slice(0, 2)}
@@ -225,7 +227,7 @@ export default function AdminsSettings() {
                     </TableCell>
 
                     {/* Role badge */}
-                    <TableCell>
+                    <TableCell className={mutedClass}>
                       {isOwner ? (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 border border-amber-300">
                           <Crown className="size-3 text-amber-600" />
@@ -240,7 +242,7 @@ export default function AdminsSettings() {
                     </TableCell>
 
                     {/* Department */}
-                    <TableCell className="text-sm">
+                    <TableCell className={`text-sm ${mutedClass}`}>
                       {admin.department_name ? (
                         <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-800">
                           {admin.department_name}
@@ -251,7 +253,7 @@ export default function AdminsSettings() {
                     </TableCell>
 
                     {/* Branches */}
-                    <TableCell className="text-sm">
+                    <TableCell className={`text-sm ${mutedClass}`}>
                       {admin.branch_names && admin.branch_names.length > 0 ? (
                         <div className="flex flex-wrap gap-1">
                           {admin.branch_names.map((bName) => (
@@ -269,7 +271,7 @@ export default function AdminsSettings() {
                     </TableCell>
 
                     {/* Status */}
-                    <TableCell>
+                    <TableCell className={mutedClass}>
                       <span
                         className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
                           isActive
@@ -289,7 +291,7 @@ export default function AdminsSettings() {
                           size="sm"
                           variant="ghost"
                           onClick={() => openEdit(admin)}
-                          className="h-8 px-2 text-slate-700 hover:text-slate-900"
+                          className="h-8 px-2.5 text-slate-700 hover:text-slate-900 hover:bg-slate-100 font-medium cursor-pointer"
                         >
                           <Pencil className="mr-1 size-3.5" />
                           Edit
@@ -304,10 +306,10 @@ export default function AdminsSettings() {
                               onClick={() => void handleToggleStatus(admin)}
                               disabled={isTogglingStatus}
                               title={isActive ? "Deactivate administrator" : "Activate administrator"}
-                              className={`h-8 px-2 ${
+                              className={`h-8 px-2.5 font-medium cursor-pointer ${
                                 isActive
-                                  ? "text-slate-600 hover:text-amber-700"
-                                  : "text-emerald-700 hover:text-emerald-800"
+                                  ? "text-slate-600 hover:text-amber-700 hover:bg-amber-50"
+                                  : "text-emerald-700 hover:text-emerald-800 hover:bg-emerald-50"
                               }`}
                             >
                               {isActive ? (
@@ -330,7 +332,7 @@ export default function AdminsSettings() {
                               onClick={() => setAdminToDelete(admin)}
                               disabled={isDeletingAdmin}
                               title="Delete administrator"
-                              className="h-8 px-2 text-red-600 hover:bg-red-50 hover:text-red-700"
+                              className="h-8 px-2 text-red-600 hover:bg-red-50 hover:text-red-700 cursor-pointer"
                             >
                               <Trash2 className="size-3.5" />
                             </Button>
