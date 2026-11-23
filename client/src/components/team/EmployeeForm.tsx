@@ -402,7 +402,7 @@ export default function EmployeeForm({
       open={open}
       onOpenChange={handleEmployeeOpenChange}
     >
-      <SheetContent className="w-full overflow-hidden bg-white p-0 sm:max-w-4xl lg:max-w-5xl">
+      <SheetContent className="w-full overflow-hidden bg-white p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-2xl data-[side=right]:md:max-w-3xl data-[side=right]:lg:max-w-4xl">
         <form
           onSubmit={handleSubmit(onSubmit)}
           className="h-full flex flex-col"
@@ -573,12 +573,15 @@ export default function EmployeeForm({
             </p>
 
             {selectedAccountType !== "admin" && activeBranches.length > 0 && (
-              <div className="space-y-3 rounded-lg border border-gray-200 bg-slate-50/50 p-3.5">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="text-sm font-semibold text-gray-900">
-                      Assigned Branches {!isEdit && <span className="text-red-600">*</span>}
-                    </span>
+              <div className="space-y-3 rounded-xl border border-gray-200 bg-slate-50/70 p-4">
+                <div className="flex items-start sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Building2 className="h-4 w-4 text-maroon shrink-0" />
+                      <span className="text-sm font-semibold text-gray-900">
+                        Assigned Branches {!isEdit && <span className="text-red-600">*</span>}
+                      </span>
+                    </div>
                     <p className="text-xs text-muted-foreground">
                       {user?.branch_id
                         ? "Assigned to your branch."
@@ -586,13 +589,13 @@ export default function EmployeeForm({
                     </p>
                   </div>
                   {selectedBranchIds.length > 0 && (
-                    <span className="text-xs font-medium text-maroon bg-maroon/10 px-2 py-0.5 rounded-full">
+                    <span className="inline-flex items-center shrink-0 whitespace-nowrap rounded-full bg-maroon/10 px-3 py-1 text-xs font-semibold text-maroon border border-maroon/20 shadow-2xs">
                       {selectedBranchIds.length} {selectedBranchIds.length === 1 ? "branch" : "branches"} selected
                     </span>
                   )}
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5">
                   {activeBranches.map((branch) => {
                     const isSelected = selectedBranchIds.includes(branch.id);
                     const isManager = existingAssignments.some(
@@ -604,54 +607,72 @@ export default function EmployeeForm({
                     return (
                       <div
                         key={branch.id}
-                        className={`rounded-md border p-3 transition-colors ${
-                          isSelected ? "border-maroon/40 bg-white shadow-xs" : "border-gray-200 bg-white/60"
+                        className={`rounded-lg border p-3.5 transition-all ${
+                          isSelected
+                            ? "border-maroon/40 bg-white shadow-xs ring-1 ring-maroon/10"
+                            : "border-gray-200 bg-white/70 hover:bg-white hover:border-gray-300"
                         }`}
                       >
-                        <label className="flex items-start gap-2.5 cursor-pointer">
+                        <label className="flex items-start gap-3 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={isSelected}
                             disabled={Boolean(user?.branch_id) || isManager}
                             onChange={() => toggleBranch(branch.id)}
-                            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-maroon focus:ring-maroon"
+                            className="mt-0.5 h-4 w-4 rounded border-gray-300 text-maroon focus:ring-maroon cursor-pointer"
                           />
-                          <div className="flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sm font-medium text-gray-900">{branch.name}</span>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-semibold text-gray-900">{branch.name}</span>
                               {isManager && (
-                                <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">
+                                <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300">
                                   Branch Manager
                                 </span>
                               )}
+                              {branch.city && (
+                                <span className="text-xs text-gray-500 bg-gray-100 px-2 py-0.5 rounded">
+                                  {branch.city}
+                                </span>
+                              )}
                             </div>
-                            {branch.city && (
-                              <p className="text-xs text-muted-foreground">{branch.city}</p>
+                            {branch.address && (
+                              <p className="mt-0.5 text-xs text-muted-foreground truncate">{branch.address}</p>
                             )}
                           </div>
                         </label>
 
                         {/* If branch is selected and user account type is "user", allow selecting check-in gates for this branch */}
                         {isSelected && selectedAccountType === "user" && branchGates.length > 0 && (
-                          <div className="mt-2.5 border-t border-gray-100 pt-2 pl-6">
-                            <span className="text-xs font-medium text-gray-700 block mb-1.5">
-                              Usual check-in gates at {branch.name} (optional):
-                            </span>
-                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          <div className="mt-3 border-t border-gray-100 pt-2.5 pl-7">
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="text-xs font-semibold text-gray-700">
+                                Usual check-in gates at {branch.name} (optional):
+                              </span>
+                              {selectedGatesForBranch.length > 0 && (
+                                <span className="text-[11px] text-muted-foreground font-medium">
+                                  {selectedGatesForBranch.length} of {branchGates.length} selected
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-2">
                               {branchGates.map((gate) => {
                                 const isGateChecked = selectedGatesForBranch.includes(gate.id);
                                 return (
                                   <label
                                     key={gate.id}
-                                    className="flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer"
+                                    className={`inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium cursor-pointer transition-all ${
+                                      isGateChecked
+                                        ? "border-maroon bg-maroon/5 text-maroon shadow-2xs font-semibold ring-1 ring-maroon/20"
+                                        : "border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50"
+                                    }`}
                                   >
                                     <input
                                       type="checkbox"
                                       checked={isGateChecked}
                                       onChange={() => toggleGate(branch.id, gate.id)}
-                                      className="h-3.5 w-3.5 rounded border-gray-300 text-maroon focus:ring-maroon"
+                                      className="h-3.5 w-3.5 rounded border-gray-300 text-maroon focus:ring-maroon cursor-pointer"
                                     />
-                                    <span className="truncate">{gate.name}</span>
+                                    <span className="select-none">{gate.name}</span>
                                   </label>
                                 );
                               })}
