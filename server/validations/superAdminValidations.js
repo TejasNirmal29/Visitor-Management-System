@@ -98,6 +98,9 @@ export const addEmployeeValidator = [
         .withMessage("Invalid role"),
 
     body("branch_id").optional({ nullable: true, checkFalsy: true }).isUUID().withMessage("Branch must be valid"),
+    body("branch_ids").optional().isArray({ max: 50 }).withMessage("Select valid branches"),
+    body("branch_ids.*").optional().isUUID().withMessage("Branch must be a valid UUID"),
+    body("branch_assignments").optional().isArray({ max: 50 }).withMessage("Select valid branch assignments"),
     body("gate_ids").optional().isArray({ max: 50 }).withMessage("Select valid usual gates"),
     body("gate_ids.*").optional().isUUID().withMessage("Select valid usual gates"),
 ];
@@ -113,6 +116,12 @@ export const updateEmployeeValidator = [
     body("position").optional({ nullable: true, checkFalsy: true }).trim().isLength({ max: 255 }).withMessage("Position is too long"),
     body("company").optional({ nullable: true, checkFalsy: true }).trim().isLength({ max: 255 }).withMessage("Company name is too long"),
     body("birth_date").optional({ nullable: true, checkFalsy: true }).isISO8601().withMessage("Enter a valid birth date"),
+    body("branch_id").optional({ nullable: true, checkFalsy: true }).isUUID().withMessage("Branch must be valid"),
+    body("branch_ids").optional().isArray({ max: 50 }).withMessage("Select valid branches"),
+    body("branch_ids.*").optional().isUUID().withMessage("Branch must be a valid UUID"),
+    body("branch_assignments").optional().isArray({ max: 50 }).withMessage("Select valid branch assignments"),
+    body("gate_ids").optional().isArray({ max: 50 }).withMessage("Select valid usual gates"),
+    body("gate_ids.*").optional().isUUID().withMessage("Select valid usual gates"),
 ];
 
 export const organizationAdminValidators = [

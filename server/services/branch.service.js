@@ -222,24 +222,6 @@ export const assignBranchMemberService = async (organizationId, branchId, { user
     `;
     if (validGates.length !== new Set(gateIds).size) throw new ApiError(400, "One or more selected gates are not active in this branch.");
   }
-  const [existingMembership] = await tx`
-    SELECT bm.branch_id, bm.access_role, b.name AS branch_name
-    FROM "BranchMemberships" bm
-    JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
-    WHERE bm.organization_id = ${organizationId} AND bm.user_id = ${userId}
-      AND bm.branch_id <> ${branchId}
-    FOR UPDATE OF bm
-  `;
-  if (existingMembership?.access_role === "branch_admin") {
-    throw new ApiError(409, `Remove this person as branch manager for ${existingMembership.branch_name} before assigning them to another branch.`);
-  }
-  if (existingMembership) {
-    await tx`
-      DELETE FROM "BranchMemberships"
-      WHERE organization_id = ${organizationId} AND user_id = ${userId}
-        AND branch_id <> ${branchId}
-    `;
-  }
   await tx`
     INSERT INTO "BranchMemberships" (user_id, organization_id, branch_id, access_role)
     VALUES (${userId}, ${organizationId}, ${branchId}, 'staff')
@@ -257,8 +239,8 @@ export const assignBranchMemberService = async (organizationId, branchId, { user
     branch_id: branchId,
     access_role: "staff",
     gate_ids: gateIds,
-    moved_from_branch_id: existingMembership?.branch_id ?? null,
-    moved_from_branch_name: existingMembership?.branch_name ?? null,
+    moved_from_branch_id: null,
+    moved_from_branch_name: null,
   };
 });
 
@@ -369,13 +351,6 @@ export const assignExistingBranchManagerService = async (organizationId, branchI
         AND user_id = ${currentManager.user_id}
     `;
     await tx`DELETE FROM "GateAssignments" WHERE user_id = ${currentManager.user_id} AND branch_id = ${branchId}`;
-  }
-  if (previousMembership) {
-    await tx`
-      DELETE FROM "BranchMemberships"
-      WHERE organization_id = ${organizationId} AND user_id = ${userId}
-        AND branch_id <> ${branchId}
-    `;
   }
   await tx`UPDATE "Users" SET role = 'user' WHERE id = ${userId} AND organization_id = ${organizationId}`;
   await tx`

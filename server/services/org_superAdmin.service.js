@@ -308,6 +308,8 @@ const addEmployeeService = async (
     birth_date,
     vehicles = [],
     branch_id = null,
+    branch_ids = [],
+    branch_assignments = [],
     gate_ids = [],
     branch_access_role = null,
     branch_name = null,
@@ -317,8 +319,36 @@ const addEmployeeService = async (
   allowOrganizationAdmin = false,
 ) => {
   role = role || "employee";
-  branch_id = branch_id || user.branch_id || null;
-  if (user.branch_id && branch_id !== user.branch_id) {
+  let normalizedBranchAssignments = [];
+  if (Array.isArray(branch_assignments) && branch_assignments.length > 0) {
+    normalizedBranchAssignments = branch_assignments
+      .filter((a) => a && a.branch_id)
+      .map((a) => ({
+        branch_id: a.branch_id,
+        access_role: a.access_role || "staff",
+        gate_ids: Array.isArray(a.gate_ids) ? a.gate_ids : [],
+      }));
+  } else if (Array.isArray(branch_ids) && branch_ids.length > 0) {
+    normalizedBranchAssignments = branch_ids.filter(Boolean).map((bId) => ({
+      branch_id: bId,
+      access_role: "staff",
+      gate_ids: Array.isArray(gate_ids) ? gate_ids : [],
+    }));
+  } else if (branch_id) {
+    normalizedBranchAssignments = [{
+      branch_id,
+      access_role: branch_access_role || "staff",
+      gate_ids: Array.isArray(gate_ids) ? gate_ids : [],
+    }];
+  } else if (user.branch_id) {
+    normalizedBranchAssignments = [{
+      branch_id: user.branch_id,
+      access_role: branch_access_role || "staff",
+      gate_ids: Array.isArray(gate_ids) ? gate_ids : [],
+    }];
+  }
+
+  if (user.branch_id && normalizedBranchAssignments.some((a) => a.branch_id !== user.branch_id)) {
     throw new ApiError(403, "You can add staff only to your assigned branch");
   }
   company = company ?? null;
@@ -337,10 +367,10 @@ const addEmployeeService = async (
   if (branch_access_role === "branch_admin" && role !== "user") {
     throw new ApiError(400, "A branch manager must have a user account");
   }
-  if (branch_access_role && !branch_id) throw new ApiError(400, "Select a branch for this account");
+  if (branch_access_role && normalizedBranchAssignments.length === 0) throw new ApiError(400, "Select a branch for this account");
   if (!Array.isArray(gate_ids) || gate_ids.length > 50) throw new ApiError(400, "Select valid usual gates");
   if (gate_ids.length && role !== "user") throw new ApiError(400, "Only user accounts can have a usual gate assigned");
-  if (gate_ids.length && !branch_id) throw new ApiError(400, "Select a branch before assigning a usual gate");
+  if (gate_ids.length && normalizedBranchAssignments.length === 0) throw new ApiError(400, "Select a branch before assigning a usual gate");
   if (!Array.isArray(vehicles) || vehicles.length > 10) {
     throw new ApiError(400, "Add no more than 10 employee vehicles at a time");
   }
@@ -409,28 +439,28 @@ const addEmployeeService = async (
     // Organization admins are organization-wide accounts and do not belong to
     // a single branch. Regular team accounts still need a branch when the
     // organization has active branches.
-    if (!branch_id && role !== "admin") {
+    if (role !== "admin" && normalizedBranchAssignments.length === 0) {
       const [activeBranches] = await tx`
         SELECT count(*)::int AS count FROM "Branches"
         WHERE organization_id = ${user.organization_id} AND is_active IS TRUE
       `;
       if (activeBranches.count > 0) throw new ApiError(400, "Select the branch for this team account");
     }
-    if (branch_id) {
+    for (const assignment of normalizedBranchAssignments) {
       const [branch] = await tx`
         SELECT id FROM "Branches"
-        WHERE id = ${branch_id} AND organization_id = ${user.organization_id} AND is_active IS TRUE
+        WHERE id = ${assignment.branch_id} AND organization_id = ${user.organization_id} AND is_active IS TRUE
         FOR SHARE
       `;
       if (!branch) throw new ApiError(400, "Select an active branch in this organization");
-    }
-    if (gate_ids.length) {
-      const validGates = await tx`
-        SELECT id FROM "Gates"
-        WHERE organization_id = ${user.organization_id} AND branch_id = ${branch_id}
-          AND is_active IS TRUE AND id = ANY(${gate_ids}::uuid[])
-      `;
-      if (validGates.length !== new Set(gate_ids).size) throw new ApiError(400, "Select active gates in the selected branch");
+      if (assignment.gate_ids.length) {
+        const validGates = await tx`
+          SELECT id FROM "Gates"
+          WHERE organization_id = ${user.organization_id} AND branch_id = ${assignment.branch_id}
+            AND is_active IS TRUE AND id = ANY(${assignment.gate_ids}::uuid[])
+        `;
+        if (validGates.length !== new Set(assignment.gate_ids).size) throw new ApiError(400, "Select active gates in the selected branch");
+      }
     }
     if (role === "admin" || branch_access_role === "branch_admin") {
       await assertAdminCapacity(tx, user.organization_id);
@@ -465,19 +495,20 @@ const addEmployeeService = async (
         (${company}, ${department || null}, ${position || null}, ${user_.id}, ${user.organization_id})
         RETURNING *
     `;
-    if (branch_id) {
+    for (const assignment of normalizedBranchAssignments) {
       await tx`
         INSERT INTO "BranchMemberships" (user_id, organization_id, branch_id, access_role)
-        VALUES (${user_.id}, ${user.organization_id}, ${branch_id}, ${branch_access_role || "staff"})
+        VALUES (${user_.id}, ${user.organization_id}, ${assignment.branch_id}, ${assignment.access_role || "staff"})
         ON CONFLICT (user_id, branch_id) DO UPDATE
         SET access_role = EXCLUDED.access_role, updated_at = now()
       `;
-    }
-    for (const gateId of gate_ids) {
-      await tx`
-        INSERT INTO "GateAssignments" (user_id, organization_id, branch_id, gate_id)
-        VALUES (${user_.id}, ${user.organization_id}, ${branch_id}, ${gateId})
-      `;
+      for (const gateId of assignment.gate_ids) {
+        await tx`
+          INSERT INTO "GateAssignments" (user_id, organization_id, branch_id, gate_id)
+          VALUES (${user_.id}, ${user.organization_id}, ${assignment.branch_id}, ${gateId})
+          ON CONFLICT DO NOTHING
+        `;
+      }
     }
     for (const vehicle of normalizedVehicles) {
       await tx`
@@ -574,7 +605,7 @@ const addDepartmentService = async ({ name }, login_user) => {
 
 const updateEmployeeService = async (
   id,
-  { first_name, last_name, birth_date,email, phone, company, department, position, role },
+  { first_name, last_name, birth_date, email, phone, company, department, position, role, branch_id, branch_ids, branch_assignments, gate_ids },
   user,
   ip,
 ) => {
@@ -709,6 +740,75 @@ const updateEmployeeService = async (
     }
     if (role === "admin") {
       await tx`DELETE FROM "BranchMemberships" WHERE user_id = ${id} AND organization_id = ${user.organization_id}`;
+    } else {
+      const hasBranchUpdates = branch_assignments !== undefined || branch_ids !== undefined || branch_id !== undefined;
+      if (hasBranchUpdates) {
+        let normalizedBranchAssignments = [];
+        if (Array.isArray(branch_assignments)) {
+          normalizedBranchAssignments = branch_assignments
+            .filter((a) => a && a.branch_id)
+            .map((a) => ({
+              branch_id: a.branch_id,
+              access_role: a.access_role || "staff",
+              gate_ids: Array.isArray(a.gate_ids) ? a.gate_ids : [],
+            }));
+        } else if (Array.isArray(branch_ids)) {
+          normalizedBranchAssignments = branch_ids.filter(Boolean).map((bId) => ({
+            branch_id: bId,
+            access_role: "staff",
+            gate_ids: Array.isArray(gate_ids) ? gate_ids : [],
+          }));
+        } else if (branch_id) {
+          normalizedBranchAssignments = [{
+            branch_id,
+            access_role: "staff",
+            gate_ids: Array.isArray(gate_ids) ? gate_ids : [],
+          }];
+        }
+
+        const targetBranchIds = normalizedBranchAssignments.map((a) => a.branch_id);
+        if (targetBranchIds.length === 0) {
+          await tx`
+            DELETE FROM "BranchMemberships"
+            WHERE user_id = ${id} AND organization_id = ${user.organization_id}
+              AND access_role <> 'branch_admin'
+          `;
+          await tx`
+            DELETE FROM "GateAssignments"
+            WHERE user_id = ${id} AND organization_id = ${user.organization_id}
+          `;
+        } else {
+          await tx`
+            DELETE FROM "BranchMemberships"
+            WHERE user_id = ${id} AND organization_id = ${user.organization_id}
+              AND access_role <> 'branch_admin'
+              AND branch_id <> ALL(${targetBranchIds}::uuid[])
+          `;
+          await tx`
+            DELETE FROM "GateAssignments"
+            WHERE user_id = ${id} AND organization_id = ${user.organization_id}
+              AND branch_id <> ALL(${targetBranchIds}::uuid[])
+          `;
+        }
+
+        for (const assignment of normalizedBranchAssignments) {
+          await tx`
+            INSERT INTO "BranchMemberships" (user_id, organization_id, branch_id, access_role)
+            VALUES (${id}, ${user.organization_id}, ${assignment.branch_id}, ${assignment.access_role || "staff"})
+            ON CONFLICT (user_id, branch_id) DO UPDATE SET updated_at = now()
+          `;
+          if (assignment.gate_ids.length > 0) {
+            await tx`DELETE FROM "GateAssignments" WHERE user_id = ${id} AND branch_id = ${assignment.branch_id}`;
+            for (const gateId of assignment.gate_ids) {
+              await tx`
+                INSERT INTO "GateAssignments" (user_id, organization_id, branch_id, gate_id)
+                VALUES (${id}, ${user.organization_id}, ${assignment.branch_id}, ${gateId})
+                ON CONFLICT DO NOTHING
+              `;
+            }
+          }
+        }
+      }
     }
     if (currentUser.role === "admin" && role !== "admin") {
       await tx`
@@ -1107,7 +1207,13 @@ const getEmpbySearchService = async (search, org_plan, user = null) => {
       e.position,
       COALESCE(e.id, u.id) AS employee_id,
       e.department AS department_id,
-      d.name AS department_name
+      d.name AS department_name,
+      COALESCE((
+        SELECT array_agg(b.name ORDER BY lower(b.name))
+        FROM "BranchMemberships" bm
+        JOIN "Branches" b ON b.id = bm.branch_id AND b.organization_id = bm.organization_id
+        WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id AND b.is_active IS TRUE
+      ), ARRAY[]::text[]) AS branch_names
     FROM "Users" u
 
     LEFT JOIN "Employee" e
@@ -1118,16 +1224,8 @@ const getEmpbySearchService = async (search, org_plan, user = null) => {
 
     WHERE
       u.organization_id = ${org_plan.organization_id}
-    AND  u.role IN ('employee', 'user', 'admin')
-      AND (
-        ${user?.role === "admin"}
-        OR ${user?.branch_id ?? null}::uuid IS NULL
-        OR EXISTS (
-          SELECT 1 FROM "BranchMemberships" bm
-          WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id
-            AND bm.branch_id = ${user?.branch_id ?? null}::uuid
-        )
-      )
+      AND u.is_active IS TRUE
+      AND u.role IN ('employee', 'user', 'admin')
       AND (
         CONCAT(u.first_name, ' ', u.last_name)
           ILIKE ${`%${search}%`}
@@ -1142,7 +1240,7 @@ const getEmpbySearchService = async (search, org_plan, user = null) => {
           ILIKE ${`%${search}%`}
       )
 
-    ORDER BY u.first_name ASC
+    ORDER BY u.first_name ASC, u.last_name ASC
 
         LIMIT ${limit}
         OFFSET ${offset}

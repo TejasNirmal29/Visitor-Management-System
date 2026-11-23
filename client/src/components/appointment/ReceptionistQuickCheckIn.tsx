@@ -731,7 +731,14 @@ function CurrentVisitFields({
                   {employee.first_name} {employee.last_name}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {employee.email}
+                  {[
+                    employee.department_name,
+                    employee.position,
+                    employee.branch_names && employee.branch_names.length ? employee.branch_names.join(", ") : null,
+                    employee.email,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
               </button>
             ))}

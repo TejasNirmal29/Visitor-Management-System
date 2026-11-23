@@ -142,6 +142,7 @@ export interface SearchEmployee {
 
   department_id: string | null;
   department_name: string | null;
+  branch_names?: string[];
 }
 
 export interface SearchEmployeeResponse {
@@ -198,23 +199,23 @@ export const employeeApi = api.injectEndpoints({
         body,
       }),
 
-      invalidatesTags: ["Employees"],
+      invalidatesTags: ["Employees", "Organizations"],
       extraOptions: { skipToast: true },
     }),
 
     addOrganizationAdmin: builder.mutation<{ data: Employee }, OrganizationAdminPayload>({
       query: (body) => ({ url: "/api/v1/admin/organization-admins", method: "POST", body }),
-      invalidatesTags: ["Employees"],
+      invalidatesTags: ["Employees", "Organizations"],
       extraOptions: { skipToast: true },
     }),
     updateOrganizationAdmin: builder.mutation<{ data: Employee }, { id: string; body: OrganizationAdminPayload }>({
       query: ({ id, body }) => ({ url: `/api/v1/admin/organization-admins/${id}`, method: "PUT", body }),
-      invalidatesTags: ["Employees"],
+      invalidatesTags: ["Employees", "Organizations"],
       extraOptions: { skipToast: true },
     }),
     deleteOrganizationAdmin: builder.mutation<{ data: Employee }, string>({
       query: (id) => ({ url: `/api/v1/admin/organization-admins/${id}`, method: "DELETE" }),
-      invalidatesTags: ["Employees"],
+      invalidatesTags: ["Employees", "Organizations"],
       extraOptions: { skipToast: true },
     }),
     setOrganizationAdminStatus: builder.mutation<{ data: Employee }, { id: string; is_active: boolean }>({
@@ -223,7 +224,7 @@ export const employeeApi = api.injectEndpoints({
         method: "PATCH",
         body: { is_active },
       }),
-      invalidatesTags: ["Employees"],
+      invalidatesTags: ["Employees", "Organizations"],
       extraOptions: { skipToast: true },
     }),
 
@@ -237,7 +238,7 @@ export const employeeApi = api.injectEndpoints({
         body,
       }),
 
-      invalidatesTags: ["Employees"],
+      invalidatesTags: ["Employees", "Organizations"],
       extraOptions: { skipToast: true },
     }),
 
@@ -266,7 +267,7 @@ export const employeeApi = api.injectEndpoints({
         method: "DELETE",
       }),
 
-      invalidatesTags: ["Employees"],
+      invalidatesTags: ["Employees", "Organizations"],
       extraOptions: { skipToast: true },
     }),
 
@@ -277,7 +278,7 @@ export const employeeApi = api.injectEndpoints({
         body: formData,
       }),
 
-      invalidatesTags: ["Employees"],
+      invalidatesTags: ["Employees", "Organizations"],
     }),
 
 
@@ -328,12 +329,12 @@ export const employeeApi = api.injectEndpoints({
     }),
     addEmployeeVehicle: builder.mutation<{ data: EmployeeVehicle }, { userId: string; vehicle: VehiclePayload }>({
       query: ({ userId, vehicle }) => ({ url: `/api/v1/admin/vehicles/employees/${userId}`, method: "POST", body: vehicle }),
-      invalidatesTags: ["Employees"],
+      invalidatesTags: ["Employees", "Organizations"],
       extraOptions: { skipToast: true },
     }),
     archiveEmployeeVehicle: builder.mutation<unknown, string>({
       query: (id) => ({ url: `/api/v1/admin/vehicles/employees/${id}`, method: "DELETE" }),
-      invalidatesTags: ["Employees"],
+      invalidatesTags: ["Employees", "Organizations"],
     }),
     exportEmployeeVehicles: builder.mutation<Blob, ExportEmployeeVehiclesPayload>({
       query: ({ format = "xlsx", search = "", from_date, to_date }) => ({
