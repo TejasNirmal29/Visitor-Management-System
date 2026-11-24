@@ -114,7 +114,7 @@ export default function FirstLoginUpgradeModal() {
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleDismiss()}>
-      <DialogContent className="max-w-4xl max-h-[92vh] overflow-y-auto p-4 sm:p-6 md:p-8">
+      <DialogContent className="w-[95vw] sm:max-w-5xl md:max-w-6xl lg:max-w-7xl max-h-[92vh] overflow-y-auto overflow-x-hidden p-6 sm:p-8 md:p-10">
         <DialogHeader className="text-center sm:text-center space-y-2">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
             <Sparkles className="h-6 w-6" />

@@ -85,24 +85,35 @@ export default function ManageAppointment() {
 
       <Tabs value={activeTab} onValueChange={handleTabChange} className="mt-6 px-4 lg:px-10">
         {/* Tabs + Button Row */}
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex sm:flex-1 justify-center">
+            <TabsList className="inline-flex w-auto justify-center bg-slate-100 p-1 rounded-full border border-slate-200">
+              <TabsTrigger
+                value="walkin"
+                className="rounded-full px-5 py-2 text-sm font-medium text-slate-700 data-[state=active]:bg-maroon data-[state=active]:text-white data-[state=active]:shadow-sm transition-all"
+              >
+                All
+              </TabsTrigger>
 
-          <TabsList>
-            <TabsTrigger value="walkin" className="text-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none">
-              All
-            </TabsTrigger>
+              <TabsTrigger
+                value="prescheduled"
+                className="rounded-full px-5 py-2 text-sm font-medium text-slate-700 data-[state=active]:bg-maroon data-[state=active]:text-white data-[state=active]:shadow-sm transition-all"
+              >
+                Pre Scheduled
+              </TabsTrigger>
 
-            <TabsTrigger value="prescheduled" className="text-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none">
-              Pre Scheduled
-            </TabsTrigger>
+              <TabsTrigger
+                value="past"
+                className="rounded-full px-5 py-2 text-sm font-medium text-slate-700 data-[state=active]:bg-maroon data-[state=active]:text-white data-[state=active]:shadow-sm transition-all"
+              >
+                Past
+              </TabsTrigger>
+            </TabsList>
+          </div>
 
-            <TabsTrigger value="past" className="text-primary data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none">
-              Past
-            </TabsTrigger>
-
-          </TabsList>
-
-          <AppointmentReportDownload/>  
+          <div className="shrink-0 flex justify-end">
+            <AppointmentReportDownload />
+          </div>
         </div>
       
         {/* WALK-IN */}
