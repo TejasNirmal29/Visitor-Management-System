@@ -10,6 +10,7 @@ import AppointmentFilters from "./AppointmentFilters";
 import {
   useApproveAppointmentMutation,
   useCheckOutMutation,
+  useCancelAppointmentMutation,
   useGetAppointmentsQuery,
 } from "@/lib/features/appointment/appointmentApi";
 import type { AppointmentRow } from "@/types";
@@ -29,7 +30,7 @@ import {
 } from "@/components/ui/dialog";
 
 type AppointmentType = "walkin" | "prescheduled" | "past";
-type AppointmentAction = "approve" | "reject" | "checkout";
+type AppointmentAction = "approve" | "reject" | "checkout" | "cancel";
 
 interface PendingAction {
   type: AppointmentAction;
@@ -63,7 +64,8 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
   const user = useSelector(selectUser);
   const [approveAppointment, { isLoading: isApproving }] = useApproveAppointmentMutation();
   const [checkOutVisitor, { isLoading: isCheckingOut }] = useCheckOutMutation();
-  const isActionPending = isApproving || isCheckingOut;
+  const [cancelAppointment, { isLoading: isCancelling }] = useCancelAppointmentMutation();
+  const isActionPending = isApproving || isCheckingOut || isCancelling;
   const printVisitorPass = useReactToPrint({
     contentRef: passPrintRef,
     documentTitle: `Visitor Pass ${printAppointment?.pass_id || printAppointment?.appointment_id.slice(0, 8) || ""}`,
@@ -97,6 +99,11 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
       if (pendingAction.type === "checkout") {
         await checkOutVisitor(pendingAction.appointment.appointment_id).unwrap();
         toast.success(`${visitorName} has been checked out.`);
+      } else if (pendingAction.type === "cancel") {
+        await cancelAppointment({
+          appointment_id: pendingAction.appointment.appointment_id,
+        }).unwrap();
+        toast.success(`Appointment with ${visitorName} has been cancelled.`);
       } else {
         await approveAppointment({
           appointment_id: pendingAction.appointment.appointment_id,
@@ -118,7 +125,9 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
       toast.error(
         pendingAction.type === "checkout"
           ? "Could not check out this visitor. Refresh the list and try again."
-          : `Could not ${pendingAction.type} this appointment. Refresh the list and try again.`,
+          : pendingAction.type === "cancel"
+            ? "Could not cancel this appointment. Refresh the list and try again."
+            : `Could not ${pendingAction.type} this appointment. Refresh the list and try again.`,
       );
     } finally {
       actionLock.current = false;
@@ -257,28 +266,31 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
             <DialogTitle>
               {pendingAction?.type === "approve" ? "Approve this appointment?" :
                 pendingAction?.type === "reject" ? "Reject this appointment?" :
-                  "Check out this visitor?"}
+                  pendingAction?.type === "cancel" ? "Cancel this scheduled appointment?" :
+                    "Check out this visitor?"}
             </DialogTitle>
             <DialogDescription>
               {pendingAction?.type === "approve" ? `This will approve ${visitorName}’s visit request.` :
                 pendingAction?.type === "reject" ? `This will reject ${visitorName}’s visit request.` :
-                  `Confirm that ${visitorName} has left the premises.`}
+                  pendingAction?.type === "cancel" ? `This will cancel ${visitorName}’s upcoming visit. An official cancellation notification will be emailed to the visitor.` :
+                    `Confirm that ${visitorName} has left the premises.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setPendingAction(null)} disabled={isActionPending}>
-              Cancel
+              Back
             </Button>
             <Button
               type="button"
-              variant={pendingAction?.type === "reject" ? "destructive" : "default"}
+              variant={pendingAction?.type === "reject" || pendingAction?.type === "cancel" ? "destructive" : "default"}
               onClick={() => void handleConfirmAction()}
               disabled={isActionPending}
             >
               {isActionPending && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
               {pendingAction?.type === "approve" ? "Approve appointment" :
                 pendingAction?.type === "reject" ? "Reject appointment" :
-                  "Check out visitor"}
+                  pendingAction?.type === "cancel" ? "Confirm Cancellation" :
+                    "Check out visitor"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -34,6 +34,7 @@ import { sendMonthlyVisitorReports } from "../services/monthlyVisitorReport.serv
 import csv from "csv-parser";
 import { Readable } from "stream";
 import { sendEmail } from "../utils/mailer.js";
+import { issueEmailOtp, generatePasswordResetToken } from "../services/emailOtp.service.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
@@ -403,16 +404,36 @@ const addEmployees = asyncHandler(async (req, res) => {
             imported.push(created);
 
             try {
-                await sendEmail({
+                const assignedRole = created?.user?.role || row.role || "employee";
+                const isDashboardUser = assignedRole === "admin" || assignedRole === "user" || assignedRole === "receptionist";
+
+                if (isDashboardUser) {
+                    const inviteToken = generatePasswordResetToken();
+                    await issueEmailOtp({ email: normalizedEmail, purpose: "password_reset", ttlMinutes: 2880, customToken: inviteToken });
+                    const inviteLink = `${publicAppUrl}/forget-password?token=${encodeURIComponent(inviteToken)}&email=${encodeURIComponent(normalizedEmail)}`;
+
+                    await sendEmail({
                         to: normalizedEmail,
-                    subject: "Welcome to Visit MI | Account created",
-                    text: `Welcome ${first_name}. Your staff account has been created. Set your password using Forgot password on the sign-in page: ${publicAppUrl}`,
-                    html: buildBrandedEmail({
-                        title: `Welcome, ${first_name}`,
-                        preheader: "Your staff account is ready to set up.",
-                        content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your staff account has been created. Use <strong>Forgot password</strong> on the sign-in page to set your password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", normalizedEmail]])}<div style="margin-top:24px;">${emailButton(publicAppUrl, "Open Visit MI")}</div>`,
-                    }),
-                });
+                        subject: "You've been invited to join Visit MI",
+                        text: `Welcome ${first_name}. You have been invited to join Visit MI. Set up your password using this link (valid for 48 hours): ${inviteLink}`,
+                        html: buildBrandedEmail({
+                            title: `Welcome, ${first_name}!`,
+                            preheader: "Set up your password to access your Visit MI account.",
+                            content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#334155;">You've been invited to join Visit MI as staff with dashboard access. Click below to create your password and access your dashboard. This invitation link is valid for <strong>48 hours</strong>.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", normalizedEmail], ["Role", assignedRole], ["Link Expiry", "48 hours"]])}<div style="margin-top:24px;">${emailButton(inviteLink, "Create Password & Access Account")}</div>`,
+                        }),
+                    });
+                } else {
+                    await sendEmail({
+                        to: normalizedEmail,
+                        subject: "Welcome to Visit MI | Host profile created",
+                        text: `Welcome ${first_name}. You have been added as a team member and host on Visit MI.\n\nWhen visitors schedule meetings with you or check in at the reception desk, you will receive real-time email notifications and one-click visitor approval requests directly in your inbox. No dashboard login is required.`,
+                        html: buildBrandedEmail({
+                            title: `Welcome, ${first_name}!`,
+                            preheader: "Your host profile has been created on Visit MI.",
+                            content: `<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#334155;">Hello <strong>${escapeHtml(first_name)}</strong>, you have been added as a team member and host on Visit MI.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", normalizedEmail], ["Role", "Host / Employee"]])}<div style="margin:20px 0;padding:16px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;"><p style="margin:0 0 8px;font-size:13px;font-weight:600;color:#0f172a;">How visitor notifications work:</p><ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.6;color:#475569;"><li>When a visitor arrives to meet you, you will receive real-time email alerts.</li><li>Walk-in visits can be approved or declined directly from your email with a single click—no password or dashboard login required.</li><li>Scheduled meetings will automatically sync to your calendar.</li></ul></div>`,
+                        }),
+                    });
+                }
             } catch (emailError) {
                 logSafeError("staff_welcome_email_failed", emailError, { operation: "send_welcome_email" });
             }

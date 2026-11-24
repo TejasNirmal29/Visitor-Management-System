@@ -1,7 +1,7 @@
 import { Eye, EyeOff, UserRound, Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import z from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -34,6 +34,8 @@ const getSignInErrorMessage = (error: unknown) => {
 
 export default function Auth() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const emailParam = (searchParams.get("email") ?? "").trim();
 
   const dispatch = useDispatch();
 
@@ -42,7 +44,7 @@ export default function Auth() {
   // MFA STATES
   const [step, setStep] = useState<"login" | "otp" | "authenticator">("login");
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(emailParam);
 
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
 
@@ -59,15 +61,30 @@ export default function Auth() {
     useVerifyAuthenticatorMutation();
   const [getMe] = useLazyGetMeQuery();
 
+  const getDestinationPath = (role: string) => {
+    const redirectTo = searchParams.get("redirectTo");
+    if (redirectTo && redirectTo.startsWith("/") && !redirectTo.startsWith("//")) {
+      return redirectTo;
+    }
+    return homePathForRole(role);
+  };
+
   // FORM
-  const { handleSubmit, control } = useForm<SignFormValues>({
+  const { handleSubmit, control, setValue } = useForm<SignFormValues>({
     resolver: zodResolver(signInSchema),
 
     defaultValues: {
-      email: "",
+      email: emailParam || "",
       password: "",
     },
   });
+
+  useEffect(() => {
+    if (emailParam) {
+      setValue("email", emailParam);
+      setEmail(emailParam);
+    }
+  }, [emailParam, setValue]);
 
   // LOGIN
   async function onSubmit(data: SignFormValues) {
@@ -91,7 +108,7 @@ export default function Auth() {
       }
       else{
         dispatch(setUser(response.data));
-        navigate(homePathForRole(response.data.role), { replace: true });
+        navigate(getDestinationPath(response.data.role), { replace: true });
       }
     } catch (error) {
       toast.error(getSignInErrorMessage(error));
@@ -109,7 +126,7 @@ export default function Auth() {
 
       const user = response.data as User;
       dispatch(setUser(user));
-      navigate(homePathForRole(user.role), { replace: true });
+      navigate(getDestinationPath(user.role), { replace: true });
     } catch {
       toast.error("The verification code could not be accepted. Check it and try again.");
     }
@@ -142,7 +159,7 @@ export default function Auth() {
 
       const user = authenticatedUser as User;
       dispatch(setUser(user));
-      navigate(homePathForRole(user.role), { replace: true });
+      navigate(getDestinationPath(user.role), { replace: true });
     } catch {
       toast.error("Authenticator verification failed. Check the code and try again.");
     }

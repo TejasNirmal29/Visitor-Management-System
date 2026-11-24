@@ -1,6 +1,7 @@
 import sql from "../db/database.js";
 import ApiError from "../utils/ApiError.js";
 import { auditService } from "./audit.service.js";
+import { sendVisitorCheckoutEmails, sendAppointmentCancellationEmail } from "./visitorLifecycleEmail.service.js";
 
 const branchAppointmentAccess = (user) => sql`(
   ${user.role === "admin"}
@@ -106,6 +107,11 @@ const checkOutService = async (appointment_id, user, ip) => {
     throw new ApiError(409, failureMessage);
   }
 
+  void sendVisitorCheckoutEmails({
+    appointmentId: amp.id,
+    organizationId: user.organization_id,
+  }).catch(() => {});
+
   return amp;
 };
 
@@ -201,4 +207,45 @@ const chekIsApproveService = async (is_approve, appointment_id, user, ip) => {
   return { amp, visitor };
 };
 
-export { setPassIdService, checkOutService, chekIsApproveService };
+const cancelAppointmentService = async (appointment_id, user, reason = "") => {
+  if (!user?.organization_id) throw new ApiError(403, "Organization access required");
+  const access = branchAppointmentAccess(user);
+
+  const [amp] = await sql`
+    UPDATE "Appointments" AS a
+    SET 
+      "is_approve" = FALSE,
+      "is_rejected" = TRUE
+    WHERE "id" = ${appointment_id}
+      AND organization_id = ${user.organization_id}
+      AND ${access}
+      AND check_in IS NULL
+      AND check_out IS NULL
+      AND is_rejected IS FALSE
+    RETURNING *
+  `;
+
+  if (!amp) {
+    const [current] = await sql`
+      SELECT id, is_approve, is_rejected, check_in, check_out
+      FROM "Appointments" a
+      WHERE a.id = ${appointment_id} AND a.organization_id = ${user.organization_id}
+    `;
+    if (!current) throw new ApiError(404, "Appointment not found");
+    if (current.check_in) throw new ApiError(409, "Cannot cancel an appointment after the visitor has checked in.");
+    if (current.check_out) throw new ApiError(409, "Cannot cancel a completed visit.");
+    if (current.is_rejected) throw new ApiError(409, "This appointment has already been cancelled or rejected.");
+    throw new ApiError(400, "Could not cancel this appointment.");
+  }
+
+  void sendAppointmentCancellationEmail({
+    appointmentId: amp.id,
+    organizationId: user.organization_id,
+    cancellationReason: reason,
+    cancelledByName: `${user.first_name || ""} ${user.last_name || ""}`.trim() || user.email,
+  }).catch(() => {});
+
+  return amp;
+};
+
+export { setPassIdService, checkOutService, chekIsApproveService, cancelAppointmentService };

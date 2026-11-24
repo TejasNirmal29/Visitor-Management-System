@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { X, Check, LogOut, Car, Laptop, Eye, Printer } from "lucide-react";
+import { X, Check, LogOut, Car, Laptop, Eye, Printer, Ban } from "lucide-react";
 import type { AppointmentRow } from "@/types";
 import type { Row, Table } from "@tanstack/react-table";
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -147,24 +147,36 @@ export function ActionsCell({
           appt.is_approve &&
           !appt.check_out && (
             <>
-              <Button
-                size="sm"
-                variant="secondary"
-                className="h-8 text-xs"
-                onClick={(event) => onRequestAction?.("checkout", appt, event.currentTarget)}
-                disabled={!hasPassId || !appt.check_in}
-                aria-label={`Check out ${visitorName}`}
-                title={
-                  !hasPassId
-                    ? "Assign a visit pass ID before checkout"
-                    : !appt.check_in
-                      ? "Visitor has not checked in yet"
+              {!appt.check_in ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 border-rose-200"
+                  onClick={(event) => onRequestAction?.("cancel", appt, event.currentTarget)}
+                  aria-label={`Cancel appointment for ${visitorName}`}
+                  title="Cancel this scheduled appointment"
+                >
+                  <Ban size={12} className="mr-1" />
+                  Cancel
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-8 text-xs"
+                  onClick={(event) => onRequestAction?.("checkout", appt, event.currentTarget)}
+                  disabled={!hasPassId || !appt.check_in}
+                  aria-label={`Check out ${visitorName}`}
+                  title={
+                    !hasPassId
+                      ? "Assign a visit pass ID before checkout"
                       : "Check out visitor"
-                }
-              >
-                <LogOut size={12} />
-                Check Out
-              </Button>
+                  }
+                >
+                  <LogOut size={12} className="mr-1" />
+                  Check Out
+                </Button>
+              )}
             </>
           )}
 

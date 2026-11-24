@@ -50,10 +50,12 @@ export const buildPasswordResetLinkMessage = (token) => {
     title: "Reset your Visit MI password",
     preheader: "Your secure password reset link expires in 15 minutes.",
     content: `
-      <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#51464a;">We received a request to reset the password for your Visit MI account.</p>
-      <p style="margin:0 0 22px;">${emailButton(link, "Reset password")}</p>
-      <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#51464a;"><strong>This link expires in 15 minutes and can only be used once.</strong></p>
-      <p style="margin:0;font-size:13px;line-height:1.6;color:#7b7174;">If you did not request this, you can ignore this email. Your password will not change.</p>
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">Hello, we received a request to reset the password for your Visit MI account.</p>
+      <p style="margin:20px 0 24px;">${emailButton(link, "Reset Password")}</p>
+      <div style="margin:0 0 16px;padding:12px 16px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;">
+        <p style="margin:0;font-size:13px;line-height:1.5;color:#475569;"><strong>Security Note:</strong> This link expires in 15 minutes and can only be used once.</p>
+      </div>
+      <p style="margin:0;font-size:13px;line-height:1.5;color:#94a3b8;">If you did not request this reset, you can safely ignore this email. Your password will remain unchanged.</p>
     `,
   });
   return { subject: "Reset your Visit MI password", text, html };
@@ -97,12 +99,14 @@ export const buildVerificationCodeMessage = (code, purpose) => {
     title: "Your verification code",
     preheader: `Your code to ${copy.action} expires in 5 minutes.`,
     content: `
-      <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#51464a;">Use this code to ${copy.action}:</p>
-      <div style="margin:0 0 20px;padding:20px;border:1px solid #eadde1;border-radius:12px;background:#faf7f8;text-align:center;">
-        <span style="font-size:34px;line-height:1.2;font-weight:800;letter-spacing:9px;color:#6f142b;">${value}</span>
+      <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">Hello, please use the 6-digit verification code below to ${copy.action}:</p>
+      <div style="margin:20px 0;padding:22px 16px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc;text-align:center;">
+        <span style="font-size:36px;line-height:1;font-weight:800;letter-spacing:10px;color:#6f142b;font-family:monospace;">${value}</span>
       </div>
-      <p style="margin:0 0 10px;font-size:13px;line-height:1.6;color:#51464a;"><strong>This code expires in 5 minutes.</strong></p>
-      <p style="margin:0;font-size:13px;line-height:1.6;color:#7b7174;">If you did not request this code, you can ignore this email.</p>
+      <div style="margin:0 0 16px;padding:12px 16px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;">
+        <p style="margin:0;font-size:13px;line-height:1.5;color:#92400e;"><strong>This code expires in 5 minutes.</strong> Never share this code with anyone.</p>
+      </div>
+      <p style="margin:0;font-size:13px;line-height:1.5;color:#94a3b8;">If you did not request this verification code, you can safely ignore this email.</p>
     `,
   });
 

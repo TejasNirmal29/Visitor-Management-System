@@ -19,7 +19,9 @@ export default function ProtectedRoute({ allowedRoles, requiredBranchAccessRole 
 
 
     if (!user) {
-        return <Navigate to="/" replace />
+        const target = location.pathname + location.search;
+        const redirectTo = target && target !== "/" ? `?redirectTo=${encodeURIComponent(target)}` : "";
+        return <Navigate to={`/${redirectTo}`} replace />
     }
 
     if (allowedRoles && !allowedRoles.includes(user.role)) {
