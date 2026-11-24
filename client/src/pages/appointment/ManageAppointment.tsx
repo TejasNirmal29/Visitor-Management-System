@@ -83,9 +83,9 @@ export default function ManageAppointment() {
 
      
 
-      <Tabs value={activeTab} onValueChange={handleTabChange} className="mt-6 px-4 lg:px-10">
+      <Tabs value={activeTab} onValueChange={handleTabChange} className="mt-6 px-4 lg:px-10 gap-0">
         {/* Tabs + Button Row */}
-        <div className="relative mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative mb-3 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex sm:flex-1 justify-center">
             <TabsList className="inline-flex w-auto justify-center bg-slate-100 p-1 rounded-full border border-slate-200">
               <TabsTrigger
@@ -117,17 +117,17 @@ export default function ManageAppointment() {
         </div>
       
         {/* WALK-IN */}
-        <TabsContent value="walkin">
+        <TabsContent value="walkin" className="mt-0">
           <AppointmentTable key={`walkin:${initialSearch}`} type="walkin" initialSearch={initialSearch} />
         </TabsContent>
 
         {/* PRE-SCHEDULED */}
-        <TabsContent value="prescheduled">
+        <TabsContent value="prescheduled" className="mt-0">
           <AppointmentTable key={`prescheduled:${initialSearch}`} type="prescheduled" initialSearch={initialSearch} />
         </TabsContent>
 
         {/* PAST */}
-        <TabsContent value="past">
+        <TabsContent value="past" className="mt-0">
           <AppointmentTable key={`past:${initialSearch}`} type="past" initialSearch={initialSearch} />
         </TabsContent>
 

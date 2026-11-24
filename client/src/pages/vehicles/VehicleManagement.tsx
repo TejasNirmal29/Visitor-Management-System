@@ -169,8 +169,8 @@ export default function VehicleManagement() {
       {globalSearch ? <div className="space-y-8">
         <section><h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900"><CarFront className="h-4 w-4 text-maroon" />Employee vehicles</h3><EmployeeVehicleResults vehicles={employeeVehicles} loading={employeeVehiclesLoading} isAdmin={isAdmin} page={employeeVehiclePage} totalPages={employeeVehicleResponse?.data?.pagination.totalPages || 1} total={employeeVehicleResponse?.data?.pagination.total || 0} onPageChange={setEmployeeVehiclePage} onView={setViewVehicle} onArchive={(id) => archiveVehicle(id)} /></section>
         <section><h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900"><UserRound className="h-4 w-4 text-maroon" />Visitor vehicles</h3><VisitorVehicleResults vehicles={visitorVehicles} loading={visitorVehiclesLoading} page={visitorVehiclePage} totalPages={visitorVehicleResponse?.data?.pagination.totalPages || 1} total={visitorVehicleResponse?.data?.pagination.total || 0} onPageChange={setVisitorVehiclePage} onView={setViewVehicle} /></section>
-      </div> : <Tabs value={tab} onValueChange={handleTabChange} className="w-full">
-        <div className="flex justify-center w-full mb-6">
+      </div> : <Tabs value={tab} onValueChange={handleTabChange} className="w-full gap-0">
+        <div className="flex justify-center w-full mb-3">
           <TabsList className="inline-flex w-auto justify-center bg-slate-100 p-1 rounded-full border border-slate-200">
             <TabsTrigger
               value="employees"
@@ -188,10 +188,10 @@ export default function VehicleManagement() {
             </TabsTrigger>
           </TabsList>
         </div>
-        <TabsContent value="employees" className="mt-5">
+        <TabsContent value="employees" className="mt-0">
           <EmployeeVehicleResults vehicles={employeeVehicles} loading={employeeVehiclesLoading} isAdmin={isAdmin} page={page} totalPages={employeeVehicleResponse?.data?.pagination.totalPages || 1} total={employeeVehicleResponse?.data?.pagination.total || 0} onPageChange={setPage} onView={setViewVehicle} onArchive={(id) => archiveVehicle(id)} />
         </TabsContent>
-        <TabsContent value="visitors" className="mt-5">
+        <TabsContent value="visitors" className="mt-0">
           <VisitorVehicleResults vehicles={visitorVehicles} loading={visitorVehiclesLoading} page={page} totalPages={visitorVehicleResponse?.data?.pagination.totalPages || 1} total={visitorVehicleResponse?.data?.pagination.total || 0} onPageChange={setPage} onView={setViewVehicle} />
         </TabsContent>
       </Tabs>}

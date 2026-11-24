@@ -395,9 +395,9 @@ export default function AssetManagement() {
             <Tabs
               value={tab}
               onValueChange={handleTabChange}
-              className="w-full"
+              className="w-full gap-0"
             >
-              <div className="flex justify-center w-full mb-6">
+              <div className="flex justify-center w-full mb-3">
                 <TabsList className="inline-flex w-auto justify-center bg-slate-100 p-1 rounded-full border border-slate-200">
                   <TabsTrigger
                     value="employees"
@@ -415,7 +415,7 @@ export default function AssetManagement() {
                   </TabsTrigger>
                 </TabsList>
               </div>
-              <TabsContent value="employees" className="mt-5">
+              <TabsContent value="employees" className="mt-0">
                 <EmployeeAssetResults
                   assets={employeeAssets}
                   loading={employeeAssetsLoading}
@@ -436,7 +436,7 @@ export default function AssetManagement() {
                   onDelete={handleOpenDelete}
                 />
               </TabsContent>
-              <TabsContent value="visitors" className="mt-5">
+              <TabsContent value="visitors" className="mt-0">
                 <VisitorAssetResults
                   assets={visitorAssets}
                   loading={visitorAssetsLoading}
