@@ -1318,16 +1318,9 @@ export const startOrganizationSubscription = async (organizationId, requestedPla
     `;
     startId = created.id;
     try {
-      // Early trial activation: if org is in active trial with no paid subscription,
-      // schedule recurring debit to start on trial end date, preserving remaining free days.
-      let startAtEpoch = undefined;
-      if (org.is_trial_active && !activeSubscription && org.subscription_ends_on) {
-        const trialEndEpoch = Math.floor(new Date(`${org.subscription_ends_on}T23:59:59+05:30`).getTime() / 1000);
-        const minBuffer = Math.floor(Date.now() / 1000) + 120;
-        if (trialEndEpoch > minBuffer) {
-          startAtEpoch = trialEndEpoch;
-        }
-      }
+      // When an organization starts or upgrades to a paid subscription from a trial,
+      // charge the full recurring price immediately and start the paid billing cycle today.
+      const startAtEpoch = undefined;
 
       checkoutSubscription = await createRazorpaySubscription({
         planId: razorpayPlanId,

@@ -1516,7 +1516,7 @@ export default function SubscriptionPage({
                     : isCustomOrFreePlan && hasFutureSubscriptionAccess
                       ? `You have full access to all features included in your ${org.plan_name ?? "custom"} plan. You can switch to a standard plan or upgrade anytime.`
                     : isDirectTrialActive
-                      ? `You have full access to all features included in your ${org.plan_name ?? "package"}. Start your paid recurring subscription anytime to ensure uninterrupted access after the trial ends, or choose a different plan.`
+                      ? `You have full access to all features included in your ${org.plan_name ?? "package"}. Upgrade to any paid plan to start your recurring subscription immediately.`
                     : upcomingBillingStartDate
                       ? `Your next billing cycle is scheduled to start on ${upcomingBillingStartDate}.`
                     : org.subscription_status

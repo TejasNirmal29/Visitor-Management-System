@@ -37,6 +37,28 @@ test("early trial activation honors remaining free days and sets start_at", asyn
   assert.equal(capturedRequest.body.start_at, trialEndEpoch);
 });
 
+test("immediate upgrade checkout creates Razorpay subscription without start_at for upfront charge", async () => {
+  let capturedRequest;
+  globalThis.fetch = async (url, options) => {
+    capturedRequest = { url, options, body: JSON.parse(options.body) };
+    return Response.json({ id: "sub_immediate_start", status: "created" });
+  };
+
+  const result = await createRazorpaySubscription({
+    planId: "plan_enterprise_annual",
+    quantity: 1,
+    trialDays: 0,
+    startAtEpoch: undefined,
+    billingInterval: "year",
+  });
+
+  assert.equal(result.id, "sub_immediate_start");
+  assert.equal(capturedRequest.url, "https://api.razorpay.com/v1/subscriptions");
+  assert.equal(capturedRequest.options.method, "POST");
+  assert.equal(capturedRequest.body.plan_id, "plan_enterprise_annual");
+  assert.equal(capturedRequest.body.start_at, undefined);
+});
+
 test("quota violation guard creates ApiError with structured violations array", () => {
   const violations = [
     { resource: "users", label: "staff accounts", current: 12, limit: 5 },
