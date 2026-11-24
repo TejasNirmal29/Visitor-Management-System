@@ -16,6 +16,7 @@ type BaseFieldProps<T extends FieldValues> = {
 
 export type InputFieldProps<T extends FieldValues> = BaseFieldProps<T> & {
     type?: string;
+    step?: string;
     icon?: LucideIcon;
     inputClassName?: string;
     rightElement?: React.ReactNode;

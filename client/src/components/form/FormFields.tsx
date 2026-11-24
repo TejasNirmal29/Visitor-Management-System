@@ -29,6 +29,7 @@ export function CustomInputField<T extends FieldValues>({
   required = true,
   placeholder,
   type = "text",
+  step,
   icon: Icon,
   disabled = false,
   rules = {},
@@ -64,6 +65,7 @@ export function CustomInputField<T extends FieldValues>({
                 }}
                 id={name}
                 type={type}
+                step={step}
                 autoComplete={autoComplete}
                 placeholder={placeholder}
                 disabled={disabled}

@@ -91,17 +91,28 @@ export const planColumns = [
   {
     accessorKey: "price",
     header: "Price",
-    cell: ({ row }: any) => (
-      <div className="text-sm font-medium">
-        {row.original.list_price != null && row.original.list_price > row.original.price && (
-          <span className="mr-1 text-xs text-gray-400 line-through">₹{Number(row.original.list_price).toLocaleString()}</span>
-        )}
-        {String(row.original.type ?? row.original.code ?? "").toLowerCase() === "enterprise"
-          ? `From ₹${Number(row.original.price).toLocaleString()}+`
-          : `₹${Number(row.original.price).toLocaleString()}`}
-        <span className="ml-1 text-xs font-normal text-gray-500">/ organization / {row.original.billing_interval === "year" ? "year" : "month"}</span>
-      </div>
-    ),
+    cell: ({ row }: any) => {
+      const price = Number(row.original.price) || 0;
+      const formattedPrice = price % 1 === 0
+        ? price.toLocaleString("en-IN")
+        : price.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const listPrice = row.original.list_price != null ? Number(row.original.list_price) : null;
+      const formattedListPrice = listPrice != null
+        ? (listPrice % 1 === 0 ? listPrice.toLocaleString("en-IN") : listPrice.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }))
+        : null;
+
+      return (
+        <div className="text-sm font-medium">
+          {listPrice != null && listPrice > price && (
+            <span className="mr-1 text-xs text-gray-400 line-through">₹{formattedListPrice}</span>
+          )}
+          {String(row.original.type ?? row.original.code ?? "").toLowerCase() === "enterprise"
+            ? `From ₹${formattedPrice}+`
+            : `₹${formattedPrice}`}
+          <span className="ml-1 text-xs font-normal text-gray-500">/ organization / {row.original.billing_interval === "year" ? "year" : "month"}</span>
+        </div>
+      );
+    },
   },
   {
     accessorKey: "trial_days",
