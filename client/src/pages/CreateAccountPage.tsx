@@ -27,9 +27,9 @@ import {
   type SignupTrialResponse,
 } from "@/lib/features/auth/authApi";
 import {
-  createOrganizationSchema,
+  trialSignupSchema,
   slugifyOrgName,
-  type CreateOrganizationFormValues,
+  type TrialSignupFormValues,
 } from "@/schema/createOrganizationSchema";
 import { notify } from "@/lib/utils/toasts";
 
@@ -72,11 +72,11 @@ function Field({
   min?: number;
   max?: number;
   pattern?: string;
-  register?: UseFormRegister<CreateOrganizationFormValues>;
+  register?: UseFormRegister<TrialSignupFormValues>;
   onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   error?: string;
 }) {
-  const registration = register && name ? register(name as keyof CreateOrganizationFormValues) : undefined;
+  const registration = register && name ? register(name as keyof TrialSignupFormValues) : undefined;
 
   return (
     <div className={`space-y-2 ${className}`}>
@@ -142,9 +142,25 @@ export default function CreateAccountPage() {
     setValue,
     watch,
     formState: { errors },
-  } = useForm<CreateOrganizationFormValues>({
-    resolver: zodResolver(createOrganizationSchema),
-    defaultValues: { country: "India", gstin: "", address: "" },
+  } = useForm<TrialSignupFormValues>({
+    resolver: zodResolver(trialSignupSchema),
+    defaultValues: {
+      name: "",
+      slug: "",
+      email: "",
+      phone: "",
+      country: "India",
+      city: "",
+      state: "",
+      pincode: "",
+      address: "",
+      gstin: "",
+      admin_first_name: "",
+      admin_last_name: "",
+      admin_email: "",
+      admin_phone: "",
+      admin_password: "",
+    },
   });
   const slugTouchedRef = useRef(false);
   const orgName = watch("name");
@@ -165,25 +181,35 @@ export default function CreateAccountPage() {
   const [trialResult, setTrialResult] =
     useState<SignupTrialResponse | null>(null);
 
-  const onSubmit = handleSubmit(async (validated) => {
-    setFormError("");
-    try {
-      const result = await createTrialSignup({
-        ...validated,
-        currency: "INR",
-      }).unwrap();
-      setTrialResult(result);
-      setSignupComplete(true);
-      notify.success(
-        "30-Day Free Basic Trial Activated!",
-        `Welcome to Visit MI! Your organization has been created with full access to the Basic plan.`,
-      );
-    } catch (error) {
-      const message = errorMessage(error);
-      setFormError(message);
-      notify.error("Could not create account", message);
+  const onSubmit = handleSubmit(
+    async (validated) => {
+      setFormError("");
+      try {
+        const result = await createTrialSignup({
+          ...validated,
+          currency: "INR",
+        }).unwrap();
+        setTrialResult(result);
+        setSignupComplete(true);
+        notify.success(
+          "30-Day Free Basic Trial Activated!",
+          `Welcome to Visit MI! Your organization has been created with full access to the Basic plan.`,
+        );
+      } catch (error) {
+        const message = errorMessage(error);
+        setFormError(message);
+        notify.error("Could not create account", message);
+      }
+    },
+    (validationErrors) => {
+      console.warn("Trial signup validation errors:", validationErrors);
+      const firstError = Object.values(validationErrors)[0]?.message;
+      if (typeof firstError === "string") {
+        setFormError(firstError);
+        notify.error("Please check the form", firstError);
+      }
     }
-  });
+  );
 
   return (
     <main className="min-h-screen w-full bg-[radial-gradient(circle_at_50%_0%,var(--color-maroon),var(--color-maroon-dark))] px-4 py-6 sm:py-8">
@@ -252,6 +278,7 @@ export default function CreateAccountPage() {
             )}
 
             <form
+              noValidate
               onSubmit={onSubmit}
               className="mx-auto space-y-6"
             >
