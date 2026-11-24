@@ -26,7 +26,7 @@ function formatPlanPrice(price: number, currency = "INR") {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency,
-    maximumFractionDigits: 0,
+    maximumFractionDigits: price % 1 === 0 ? 0 : 2,
   }).format(price);
 }
 
@@ -154,7 +154,7 @@ export default function FirstLoginUpgradeModal() {
             >
               Annual Billing
               <span className="rounded-full bg-emerald-100 px-1.5 py-0.2 text-[10px] font-bold text-emerald-800">
-                Save ~15%
+                Save 5%
               </span>
             </button>
           </div>
