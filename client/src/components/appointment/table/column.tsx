@@ -20,7 +20,7 @@ declare module "@tanstack/react-table" {
     updatePage?: (newPage: number) => void;
     openAppointment?: (appointment: TData) => void;
     onRequestAction?: (
-      action: "approve" | "reject" | "checkout",
+      action: "approve" | "reject" | "checkout" | "cancel",
       appointment: TData,
       trigger: HTMLButtonElement,
     ) => void;

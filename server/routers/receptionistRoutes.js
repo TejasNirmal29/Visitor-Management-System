@@ -8,7 +8,8 @@ import { checkInValidations } from "../validations/visitorValidations.js";
 import { checkIn } from "../contollers/visitorController.js";
 import { setPassId,
     checkOut,
-    checkIsApprove
+    checkIsApprove,
+    cancelAppointment
  } from "../contollers/receptionistController.js";
 import {
   checkInPrescheduledAppointment,
@@ -80,4 +81,5 @@ router.post(
 router.put("/set-pass/:appointment_id",protect,authorize('admin', 'user'),  setPassId)
 router.put("/check-out/:appointment_id", protect, authorize('admin', 'user'), checkOut)
 router.put("/is-approve/:appointment_id", protect, authorize('admin', 'user'), checkIsApprove)
+router.put("/cancel/:appointment_id", protect, authorize('admin', 'user'), cancelAppointment)
 export default router;

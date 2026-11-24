@@ -188,6 +188,21 @@ export const appointmentApi = api.injectEndpoints({
       extraOptions: { skipToast: true },
     }),
 
+    cancelAppointment: builder.mutation<
+      AppointmentActionResponse,
+      {
+        appointment_id: string;
+        reason?: string;
+      }
+    >({
+      query: ({ appointment_id, reason }) => ({
+        url: `/api/v1/receptionist/cancel/${appointment_id}`,
+        method: "PUT",
+        body: { reason },
+      }),
+      invalidatesTags: ["Appointments"],
+      extraOptions: { skipToast: true },
+    }),
 
    downloadAppointments: builder.mutation<
   Blob,
@@ -217,5 +232,6 @@ export const {
   useSetPassIdMutation,
   useApproveAppointmentMutation,
   useCheckOutMutation,
+  useCancelAppointmentMutation,
   useDownloadAppointmentsMutation
 } = appointmentApi;

@@ -9,6 +9,7 @@ import {
   setPassIdService,
   checkOutService,
   chekIsApproveService,
+  cancelAppointmentService,
 } from "../services/receptionist.service.js";
 
 import { emitToOrganization } from "../config/socket.js";
@@ -167,4 +168,28 @@ const checkIsApprove = asyncHandler(async (req, res) => {
   }
 });
 
-export { setPassId, checkOut, checkIsApprove };
+const cancelAppointment = asyncHandler(async (req, res) => {
+  const { appointment_id } = req.params;
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+  const appointment = await cancelAppointmentService(appointment_id, req.user, reason);
+
+  await auditService({
+    ip: req.ip,
+    action: "checkin_reject",
+    audit_record: {
+      updated_by: { id: req.user.id, role: req.user.role, email: req.user.email },
+      appointment_id,
+      reason,
+      message: "Appointment cancelled by host or admin",
+    },
+  }, req.user.organization_id);
+
+  emitToOrganization(req.user.organization_id, "appointment_updated", {
+    type: "appointment_cancelled",
+    appointmentId: appointment_id,
+  });
+
+  sendResponse(res, 200, appointment, "Appointment cancelled successfully");
+});
+
+export { setPassId, checkOut, checkIsApprove, cancelAppointment };

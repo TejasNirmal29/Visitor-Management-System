@@ -9,6 +9,7 @@ import escapeHtml from "../utils/escapeHtml.js";
 import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { logSafeError } from "../utils/safeLogger.js";
 import { assertPasswordPolicy } from "../utils/passwordPolicy.js";
+import { generatePasswordResetToken, issueEmailOtp } from "./emailOtp.service.js";
 import { createOrReuseRazorpayPlan, createRazorpayPlan, fetchRazorpayPlan } from "./razorpayPlan.service.js";
 import { fetchRazorpaySubscription, cancelRazorpaySubscription } from "./razorpaySubscription.service.js";
 import { SUPPORTED_RAZORPAY_CURRENCIES, toRazorpaySubunits } from "./razorpayCurrency.js";
@@ -480,14 +481,27 @@ const addOrgAdminService = async (data) => {
   });
 
   try {
+    const publicAppUrl = getPublicAppUrl();
+    let setupLink = `${publicAppUrl}/forget-password?email=${encodeURIComponent(email)}`;
+    try {
+      const inviteToken = generatePasswordResetToken();
+      await issueEmailOtp(email, inviteToken, organization_id, "password_reset_link", 48 * 60 * 60);
+      const setupUrl = new URL("/forget-password", publicAppUrl);
+      setupUrl.searchParams.set("token", inviteToken);
+      setupUrl.searchParams.set("email", email);
+      setupLink = setupUrl.toString();
+    } catch (tokenErr) {
+      logSafeError("admin_invite_token_failed", tokenErr);
+    }
+
     await sendEmail({
       to: email,
-      subject: "Welcome to Visit MI | Account created",
-      text: `Welcome ${first_name}. Your organization admin account has been created. Use Forgot password on the sign-in page to set a secure password: ${getPublicAppUrl()}`,
+      subject: "You've been invited as an Organization Admin on Visit MI",
+      text: `Welcome ${first_name}. Your organization admin account has been created.\n\nSet up your secure password and access your admin portal: ${setupLink}`,
       html: buildBrandedEmail({
         title: `Welcome, ${first_name}`,
         preheader: "Your organization admin account is ready to set up.",
-        content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your organization admin account has been created. Use <strong>Forgot password</strong> on the sign-in page to set a secure password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email]])}<div style="margin-top:24px;">${emailButton(getPublicAppUrl(), "Open Visit MI")}</div>`,
+        content: `<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#334155;">Hello <strong>${escapeHtml(first_name)}</strong>, your organization administrator account has been created on Visit MI.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email], ["Role", "Organization Admin"]])}<p style="margin:16px 0;font-size:14px;line-height:1.5;color:#475569;">Click the button below to set up your password and access the administration portal.</p><div style="margin-top:24px;">${emailButton(setupLink, "Set Up Password & Access Portal")}</div>`,
       }),
     });
   } catch (error) {

@@ -11,6 +11,7 @@ import { auditService } from "./audit.service.js";
 import { normalizeIndianPhone, normalizePersonName } from "../utils/staffValidation.js";
 import { normalizeEmployeeVehicle } from "../utils/employeeVehicleValidation.js";
 import { logSafeError } from "../utils/safeLogger.js";
+import { generatePasswordResetToken, issueEmailOtp } from "./emailOtp.service.js";
 import XLSX from "xlsx";
 import { Parser } from "json2csv";
 import PDFDocument from "pdfkit";
@@ -529,21 +530,38 @@ const addEmployeeService = async (
   try {
     const isAdminAccount = role === "admin";
     const branchManagerWelcome = branch_access_role === "branch_admin";
+
+    let setupLink = `${publicAppUrl}/forget-password?email=${encodeURIComponent(email)}`;
+    if (!branchManagerWelcome) {
+      try {
+        const inviteToken = generatePasswordResetToken();
+        await issueEmailOtp(email, inviteToken, user.organization_id, "password_reset_link", 48 * 60 * 60);
+        const setupUrl = new URL("/forget-password", publicAppUrl);
+        setupUrl.searchParams.set("token", inviteToken);
+        setupUrl.searchParams.set("email", email);
+        setupLink = setupUrl.toString();
+      } catch (tokenErr) {
+        logSafeError("staff_invite_token_failed", tokenErr);
+      }
+    }
+
     const emailSubject = branchManagerWelcome
-      ? "Your Visit MI branch manager account"
+      ? `Your Visit MI branch manager account for ${company || "your organization"}`
       : isAdminAccount
-      ? "Your Visit MI organization admin account"
-      : "Welcome to Visit MI | Account created";
+      ? `You've been invited as an Organization Admin on Visit MI (${company || "your organization"})`
+      : `You've been invited to join ${company || "your organization"} on Visit MI`;
+
     const emailText = branchManagerWelcome
-      ? `Welcome ${first_name}. Your branch manager account for ${company || "your organization"} · ${branch_name || "your branch"} is ready. Email: ${email}. Temporary password: ${password}. Sign in and change this password as soon as possible: ${publicAppUrl}`
+      ? `Welcome ${first_name}. Your branch manager account for ${company || "your organization"} · ${branch_name || "your branch"} is ready.\n\nEmail: ${email}\nTemporary password: ${password}\n\nSign in: ${publicAppUrl}/?email=${encodeURIComponent(email)}`
       : isAdminAccount
-      ? `Welcome ${first_name}. Your organization admin account has been created for ${company || "your organization"}. Use Forgot password on the sign-in page to set your password and access the admin dashboard: ${publicAppUrl}`
-      : `Welcome ${first_name}. Your Visit MI staff account has been created. Use Forgot password on the sign-in page to set a password: ${publicAppUrl}`;
+      ? `Welcome ${first_name}. You have been invited as an Organization Administrator for ${company || "your organization"} on Visit MI.\n\nSet up your password and get started: ${setupLink}`
+      : `Welcome ${first_name}. You have been added as a team member for ${company || "your organization"} on Visit MI.\n\nSet up your password and get started: ${setupLink}`;
+
     const emailContent = branchManagerWelcome
-      ? `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your branch manager account is ready for <strong>${escapeHtml(company || "your organization")}</strong> at <strong>${escapeHtml(branch_name || "your branch")}</strong>.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email], ["Temporary password", password]])}<div style="margin:18px 0;padding:13px 15px;border:1px solid #f0d8ae;border-radius:9px;background:#fff9ed;color:#704b10;font-size:13px;line-height:1.5;"><strong>Security reminder:</strong> Sign in and change the temporary password as soon as possible.</div><div style="margin-top:22px;">${emailButton(publicAppUrl, "Open Visit MI")}</div>`
+      ? `<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#334155;">Hello <strong>${escapeHtml(first_name)}</strong>, your branch manager account is ready for <strong>${escapeHtml(company || "your organization")}</strong> at <strong>${escapeHtml(branch_name || "your branch")}</strong>.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email], ["Temporary password", password]])}<div style="margin:18px 0;padding:14px 16px;border:1px solid #fde68a;border-radius:10px;background:#fffbeb;color:#92400e;font-size:13px;line-height:1.5;"><strong>Security reminder:</strong> Sign in with your temporary password and update it immediately in your account settings.</div><div style="margin-top:24px;">${emailButton(`${publicAppUrl}/?email=${encodeURIComponent(email)}`, "Sign In to Visit MI")}</div>`
       : isAdminAccount
-      ? `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your organization admin account has been created for <strong>${escapeHtml(company || "your organization")}</strong>. Use <strong>Forgot password</strong> on the sign-in page to set your password and access the admin dashboard.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email], ["Role", "Organization Admin"]])}<div style="margin-top:24px;">${emailButton(publicAppUrl, "Open Visit MI")}</div>`
-      : `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your Visit MI staff account has been created. Use <strong>Forgot password</strong> on the sign-in page to set your password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email]])}<div style="margin-top:24px;">${emailButton(publicAppUrl, "Open Visit MI")}</div>`;
+      ? `<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#334155;">Hello <strong>${escapeHtml(first_name)}</strong>, you have been invited to join <strong>${escapeHtml(company || "your organization")}</strong> as an <strong>Organization Administrator</strong> on Visit MI.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email], ["Role", "Organization Admin"]])}<p style="margin:16px 0;font-size:14px;line-height:1.5;color:#475569;">Click the button below to set up your password and access the administration portal.</p><div style="margin-top:24px;">${emailButton(setupLink, "Set Up Password & Get Started")}</div>`
+      : `<p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#334155;">Hello <strong>${escapeHtml(first_name)}</strong>, you have been added as a team member for <strong>${escapeHtml(company || "your organization")}</strong> on Visit MI.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", email]])}<p style="margin:16px 0;font-size:14px;line-height:1.5;color:#475569;">Click the button below to set up your password and activate your host profile.</p><div style="margin-top:24px;">${emailButton(setupLink, "Set Up Password & Get Started")}</div>`;
 
     await sendEmail({
       to: email,
