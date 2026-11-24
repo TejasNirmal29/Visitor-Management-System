@@ -236,16 +236,16 @@ export default function CreateAccountPage() {
               ← Back to Sign In
             </Link>
           </div>
-          <div className="mt-4 text-center">
-            <h1 className="text-2xl font-bold tracking-tight text-[#1a1a2e] sm:text-3xl">
-              Create Your Organization Account
-            </h1>
-            {!signupComplete && (
+          {!signupComplete && (
+            <div className="mt-4 text-center">
+              <h1 className="text-2xl font-bold tracking-tight text-[#1a1a2e] sm:text-3xl">
+                Create Your Organization Account
+              </h1>
               <p className="mt-2 text-sm text-[#7a7a8a]">
                 Get started with 30 days of free Basic plan access. Instant setup, no credit card required.
               </p>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {signupComplete ? (
@@ -253,9 +253,9 @@ export default function CreateAccountPage() {
             <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 shadow-sm">
               <Check className="h-7 w-7" strokeWidth={2.5} />
             </span>
-            <h2 className="mt-4 text-2xl font-bold text-emerald-950">
+            <h1 className="mt-4 text-2xl font-bold text-emerald-950">
               Your 30-Day Free Basic Trial is Active! 🎉
-            </h2>
+            </h1>
             <p className="mt-3 text-sm text-emerald-900 leading-relaxed">
               Welcome to Visit MI! Your organization account on the <strong>{trialResult?.plan_name ?? "Basic"}</strong> plan is ready with full access until <strong>{trialResult?.trial_ends_on}</strong>. No credit card was charged.
             </p>
