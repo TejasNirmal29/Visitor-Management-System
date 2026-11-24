@@ -23,7 +23,7 @@ export const createOrganizationSchema = z.object({
     .or(z.literal("")),
   email: z.string().email("Enter a valid organization email"),
   phone: z.string().trim().regex(/^\+?[0-9\s().-]{7,20}$/, "Enter a valid phone number (7–15 digits with optional country code)"),
-  gstin: z.string().trim().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/, "Enter a valid GSTIN").or(z.literal("")),
+  gstin: z.string().trim().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/, "Enter a valid GSTIN").optional().or(z.literal("")),
   address: z.string().max(1000, "Address is too long").optional().or(z.literal("")),
   city: z.string().trim().min(1, "City is required").max(100),
   state: z.string().trim().min(1, "State is required").max(100),
@@ -36,6 +36,42 @@ export const createOrganizationSchema = z.object({
   admin_phone: z.string().trim().regex(/^\+?[0-9\s().-]{7,20}$/, "Enter a valid phone number (7–15 digits with optional country code)"),
   admin_password: strongPasswordSchema,
 });
+
+/** Public self-serve 30-day Basic trial signup (planId is optional and defaults to Basic). */
+export const trialSignupSchema = z.object({
+  name: z.string().trim().min(2, "Organization name is required").max(255, "Organization name is too long"),
+  slug: z
+    .string()
+    .trim()
+    .min(2, "Slug is required")
+    .max(200, "Organization slug is too long")
+    .regex(
+      /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
+      "Slug must be lowercase letters, numbers, and hyphens only",
+    ),
+  planId: z.string().uuid("Select a valid plan").optional().or(z.literal("")),
+  subscriptionEndsOn: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
+    .optional()
+    .or(z.literal("")),
+  email: z.string().email("Enter a valid organization email"),
+  phone: z.string().trim().regex(/^\+?[0-9\s().-]{7,20}$/, "Enter a valid phone number (7–15 digits with optional country code)"),
+  gstin: z.string().trim().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[A-Z0-9]{3}$/, "Enter a valid GSTIN").optional().or(z.literal("")),
+  address: z.string().max(1000, "Address is too long").optional().or(z.literal("")),
+  city: z.string().trim().max(100).optional().or(z.literal("")),
+  state: z.string().trim().max(100).optional().or(z.literal("")),
+  country: z.string().trim().max(100).optional().or(z.literal("")),
+  pincode: z.string().trim().max(20).optional().or(z.literal("")),
+
+  admin_first_name: z.string().trim().min(2, "First name must be at least 2 characters").max(100),
+  admin_last_name: z.string().trim().min(2, "Last name must be at least 2 characters").max(100),
+  admin_email: z.string().trim().email("Enter a valid email"),
+  admin_phone: z.string().trim().regex(/^\+?[0-9\s().-]{7,20}$/, "Enter a valid phone number (7–15 digits with optional country code)"),
+  admin_password: strongPasswordSchema,
+});
+
+export type TrialSignupFormValues = z.infer<typeof trialSignupSchema>;
 
 /** Super-admin edit: org fields only (no slug change, no org admin, no is_active). */
 export const editOrganizationSchema = z.object({

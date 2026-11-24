@@ -221,6 +221,10 @@ const loginUser = asyncHandler(async (req, res) => {
 
   await setAuthCookie(res, user, req);
   const profile = await getMeService(user.id);
+  const userProfile = {
+    ...profile[0],
+    is_first_login: Boolean(user?.is_first_login),
+  };
   await auditService(
     {
       ip: req.ip,
@@ -233,7 +237,7 @@ const loginUser = asyncHandler(async (req, res) => {
     },
     user.organization_id,
   );
-  sendResponse(res, 200, profile[0], `Welcome back, ${profile[0].first_name}`);
+  sendResponse(res, 200, userProfile, `Welcome back, ${userProfile.first_name}`);
 });
 
 const logoutUser = asyncHandler(async (req, res) => {
@@ -778,9 +782,20 @@ const verifyOtp = asyncHandler(async (req, res) => {
     throw new ApiError(401, "OTP is invalid or expired");
   }
 
+  const isFirstLogin = !user.last_login;
+  await sql`
+    UPDATE "Users"
+    SET "last_login" = NOW()
+    WHERE "id" = ${user.id}
+  `;
+
   await setAuthCookie(res, user, req);
 
   const profile = await getMeService(user.id);
+  const userProfile = {
+    ...profile[0],
+    is_first_login: Boolean(isFirstLogin),
+  };
 
   await auditService(
     {
@@ -794,7 +809,7 @@ const verifyOtp = asyncHandler(async (req, res) => {
     user.organization_id,
   );
 
-  sendResponse(res, 200, profile[0], `Welcome back, ${profile[0].first_name}`);
+  sendResponse(res, 200, userProfile, `Welcome back, ${userProfile.first_name}`);
 });
 
 // const calculateDBStorage = asyncHandler(async (req, res) => {

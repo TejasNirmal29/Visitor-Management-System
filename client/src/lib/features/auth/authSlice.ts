@@ -13,7 +13,11 @@ const authSlice = createSlice({
     initialState,
     reducers:{
         setUser: (state, action: PayloadAction<User>) => {
-            state.user = action.payload;
+            const isFirstLogin = action.payload.is_first_login ?? state.user?.is_first_login;
+            state.user = {
+                ...action.payload,
+                ...(isFirstLogin !== undefined ? { is_first_login: isFirstLogin } : {}),
+            };
             state.isAuthenticated = true;
             state.isAuthChecked = true;
             state.loading = false

@@ -291,8 +291,8 @@ export default function AssetManagement() {
         heading="Asset Management"
         subh="Track laptops, tablets, and devices of employees and visitors."
       />
-      <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
-        <section className="rounded-2xl border bg-white p-4 shadow-sm sm:p-6">
+      <main className="w-full mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+        <section className="w-full rounded-2xl border bg-white p-4 shadow-sm sm:p-6">
           <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
               <h2 className="text-xl font-semibold text-slate-900">Assets</h2>
@@ -395,24 +395,27 @@ export default function AssetManagement() {
             <Tabs
               value={tab}
               onValueChange={handleTabChange}
+              className="w-full gap-0"
             >
-              <TabsList className="w-full justify-start sm:w-auto">
-                <TabsTrigger
-                  value="employees"
-                  className="text-primary data-[state=active]:bg-maroon data-[state=active]:text-white data-[state=active]:shadow-none"
-                >
-                  <Laptop className="mr-2 h-4 w-4" />
-                  Employee assets
-                </TabsTrigger>
-                <TabsTrigger
-                  value="visitors"
-                  className="text-primary data-[state=active]:bg-maroon data-[state=active]:text-white data-[state=active]:shadow-none"
-                >
-                  <UserRound className="mr-2 h-4 w-4" />
-                  Visitor assets
-                </TabsTrigger>
-              </TabsList>
-              <TabsContent value="employees" className="mt-5">
+              <div className="flex justify-center w-full mb-3">
+                <TabsList className="inline-flex w-auto justify-center bg-slate-100 p-1 rounded-full border border-slate-200">
+                  <TabsTrigger
+                    value="employees"
+                    className="rounded-full px-5 py-2 text-sm font-medium text-slate-700 data-[state=active]:bg-maroon data-[state=active]:text-white data-[state=active]:shadow-sm transition-all"
+                  >
+                    <Laptop className="mr-2 h-4 w-4" />
+                    Employee assets
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="visitors"
+                    className="rounded-full px-5 py-2 text-sm font-medium text-slate-700 data-[state=active]:bg-maroon data-[state=active]:text-white data-[state=active]:shadow-sm transition-all"
+                  >
+                    <UserRound className="mr-2 h-4 w-4" />
+                    Visitor assets
+                  </TabsTrigger>
+                </TabsList>
+              </div>
+              <TabsContent value="employees" className="mt-0">
                 <EmployeeAssetResults
                   assets={employeeAssets}
                   loading={employeeAssetsLoading}
@@ -433,7 +436,7 @@ export default function AssetManagement() {
                   onDelete={handleOpenDelete}
                 />
               </TabsContent>
-              <TabsContent value="visitors" className="mt-5">
+              <TabsContent value="visitors" className="mt-0">
                 <VisitorAssetResults
                   assets={visitorAssets}
                   loading={visitorAssetsLoading}
@@ -1361,7 +1364,6 @@ function VisitorAssetResults({
   onView: (asset: VisitorAsset) => void;
 }) {
   if (loading) return <Loading />;
-  if (!assets.length) return <Empty title="No matching visitor assets" />;
   return (
     <>
       <div className="overflow-x-auto rounded-lg border">
@@ -1376,7 +1378,18 @@ function VisitorAssetResults({
             </tr>
           </thead>
           <tbody className="divide-y">
-            {assets.map((item) => (
+            {!assets.length ? (
+              <tr>
+                <td colSpan={5} className="p-8 text-center text-slate-500">
+                  <div className="flex flex-col items-center justify-center gap-2">
+                    <Laptop className="h-8 w-8 text-slate-300" />
+                    <p className="font-medium text-slate-700">No matching visitor assets</p>
+                    <p className="text-xs text-slate-500">Try another name or serial number.</p>
+                  </div>
+                </td>
+              </tr>
+            ) : (
+              assets.map((item) => (
               <tr key={item.visitor_id || item.appointment_id} className="hover:bg-slate-50/70">
                 <td className="px-4 py-3">
                   <div className="font-medium text-slate-900">
@@ -1450,29 +1463,20 @@ function VisitorAssetResults({
                   </Button>
                 </td>
               </tr>
-            ))}
+            ))
+          )}
           </tbody>
         </table>
       </div>
-      <AssetPagination page={page} totalPages={totalPages} total={total} onPageChange={onPageChange} />
+      {Boolean(assets.length) && (
+        <AssetPagination page={page} totalPages={totalPages} total={total} onPageChange={onPageChange} />
+      )}
     </>
   );
 }
 
 function Loading() {
   return <div className="grid min-h-32 place-items-center text-sm text-slate-500">Loading assets…</div>;
-}
-
-function Empty({ title }: { title: string }) {
-  return (
-    <div className="grid min-h-32 place-items-center rounded-xl border border-dashed text-center">
-      <div>
-        <Laptop className="mx-auto mb-2 h-8 w-8 text-slate-300" />
-        <p className="font-medium text-slate-700">{title}</p>
-        <p className="mt-1 text-sm text-slate-500">Try another name or serial number.</p>
-      </div>
-    </div>
-  );
 }
 
 function AssetPagination({

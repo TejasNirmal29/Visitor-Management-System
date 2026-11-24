@@ -885,6 +885,7 @@ export default function CheckIn() {
     const [visitorOtpSent, setVisitorOtpSent] = useState(false);
     const [visitorEmailVerified, setVisitorEmailVerified] = useState(false);
     const [visitorOtpError, setVisitorOtpError] = useState("");
+    const [returningVisitorFound, setReturningVisitorFound] = useState(false);
     const [visitorResendLoading, setVisitorResendLoading] = useState(false);
     const [visitorResendTimer, setVisitorResendTimer] = useState(30);
     const [branchId, setBranchId] = useState("");
@@ -1225,11 +1226,37 @@ export default function CheckIn() {
 
     const handleVerifyVisitorOtp = async () => {
         try {
-            await verifyVisitorOtp({ email: getValues("email"), otp: visitorOtp.join(""), slug: user?.slug ?? "", lookup_existing_profile: false }).unwrap();
-            setSavedProfile(null);
+            const result = await verifyVisitorOtp({ email: getValues("email"), otp: visitorOtp.join(""), slug: user?.slug ?? "", lookup_existing_profile: true }).unwrap();
+            const saved = (result as { existingVisitor?: ExistingVisitorProfile | null })?.existingVisitor ?? (result as { data?: { existingVisitor?: ExistingVisitorProfile | null } })?.data?.existingVisitor ?? null;
+            setSavedProfile(saved);
+            if (saved) {
+                setValue("first_name", saved.first_name, { shouldValidate: true });
+                setValue("last_name", saved.last_name, { shouldValidate: true });
+                setValue("phone", saved.phone, { shouldValidate: true });
+                setValue("position", saved.position || "", { shouldValidate: true });
+                setValue("company", saved.company || "", { shouldValidate: true });
+                setValue("is_laptop", Boolean(saved.is_laptop), { shouldValidate: true });
+                setValue("make", saved.laptop_make || "", { shouldValidate: true });
+                setValue("model", saved.laptop_model || "", { shouldValidate: true });
+                setValue("serial_no", saved.laptop_serial_no || "", { shouldValidate: true });
+                setValue("is_vehicle", Boolean(saved.is_vehicle), { shouldValidate: true });
+                setValue("vehicle_no", saved.vehicle_no || "", { shouldValidate: true });
+                if (saved.id_document_type) {
+                    setValue("id_document_type", saved.id_document_type as never, { shouldValidate: true });
+                }
+                if (saved.id_document_name) {
+                    setValue("id_document_name", saved.id_document_name, { shouldValidate: true });
+                }
+                if (saved.id_document_number) {
+                    setValue("id_document_number", saved.id_document_number, { shouldValidate: true });
+                }
+                setReturningVisitorFound(true);
+            } else {
+                setReturningVisitorFound(false);
+            }
             setVisitorEmailVerified(true);
             setVisitorOtpError("");
-            toast.success("Visitor email verified.");
+            toast.success(saved ? "Email verified. Saved visitor details have been filled in." : "Visitor email verified.");
         } catch (error) {
             const data = (error as { data?: { message?: string; error?: string } })?.data;
             const message = data?.message || data?.error || "The verification code could not be accepted.";
@@ -1408,6 +1435,7 @@ export default function CheckIn() {
                                             visitorOtpSent={visitorOtpSent}
                                             visitorEmailVerified={visitorEmailVerified}
                                             visitorOtpError={visitorOtpError}
+                                            returningVisitorFound={returningVisitorFound}
                                             handleSendVisitorOtp={handleSendVisitorOtp}
                                             sendVisitorOtpLoading={sendVisitorOtpLoading}
                                             visitorOtp={visitorOtp}
@@ -1422,6 +1450,7 @@ export default function CheckIn() {
                                                 setVisitorOtpSent(false);
                                                 setVisitorOtp(["", "", "", "", "", ""]);
                                                 setVisitorOtpError("");
+                                                setReturningVisitorFound(false);
                                                 setSavedProfile(null);
                                             }}
                                             watch={watch}
