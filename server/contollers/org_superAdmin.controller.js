@@ -34,6 +34,7 @@ import { sendMonthlyVisitorReports } from "../services/monthlyVisitorReport.serv
 import csv from "csv-parser";
 import { Readable } from "stream";
 import { sendEmail } from "../utils/mailer.js";
+import { issueEmailOtp, generatePasswordResetToken } from "../services/emailOtp.service.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
@@ -403,14 +404,18 @@ const addEmployees = asyncHandler(async (req, res) => {
             imported.push(created);
 
             try {
+                const inviteToken = generatePasswordResetToken();
+                await issueEmailOtp({ email: normalizedEmail, purpose: "password_reset", ttlMinutes: 2880, customToken: inviteToken });
+                const inviteLink = `${publicAppUrl}/forget-password?token=${encodeURIComponent(inviteToken)}&email=${encodeURIComponent(normalizedEmail)}`;
+
                 await sendEmail({
-                        to: normalizedEmail,
-                    subject: "Welcome to Visit MI | Account created",
-                    text: `Welcome ${first_name}. Your staff account has been created. Set your password using Forgot password on the sign-in page: ${publicAppUrl}`,
+                    to: normalizedEmail,
+                    subject: "You've been invited to join Visit MI",
+                    text: `Welcome ${first_name}. You have been invited to join Visit MI. Set up your password using this link (valid for 48 hours): ${inviteLink}`,
                     html: buildBrandedEmail({
-                        title: `Welcome, ${first_name}`,
-                        preheader: "Your staff account is ready to set up.",
-                        content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#51464a;">Your staff account has been created. Use <strong>Forgot password</strong> on the sign-in page to set your password.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", normalizedEmail]])}<div style="margin-top:24px;">${emailButton(publicAppUrl, "Open Visit MI")}</div>`,
+                        title: `Welcome, ${first_name}!`,
+                        preheader: "Set up your password to access your Visit MI account.",
+                        content: `<p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#334155;">You've been invited to join Visit MI as a staff member. Click below to create your password and access your dashboard. This invitation link is valid for <strong>48 hours</strong>.</p>${emailDetailsTable([["Name", `${first_name} ${last_name}`], ["Email", normalizedEmail], ["Link Expiry", "48 hours"]])}<div style="margin-top:24px;">${emailButton(inviteLink, "Create Password & Access Account")}</div>`,
                     }),
                 });
             } catch (emailError) {
