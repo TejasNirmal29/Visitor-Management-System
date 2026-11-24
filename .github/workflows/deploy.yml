@@ -678,6 +678,7 @@ jobs:
             cat server/db/migrations/048_all_plans_thirty_day_trial.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/049_multi_branch_memberships.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/050_account_recovery_contacts.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
+            cat server/db/migrations/051_annual_plans_5_percent_discount.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
             cat server/db/migrations/002_concurrent_indexes.sql | docker compose -f compose.yaml --env-file .env.production exec -T database psql -v ON_ERROR_STOP=1 -U "${DB_MIGRATION_USER}" -d "${DB_NAME}"
 
             echo "Activating restricted runtime database login..."
