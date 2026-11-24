@@ -4,6 +4,7 @@ import { logSafeError } from "../utils/safeLogger.js";
 import escapeHtml from "../utils/escapeHtml.js";
 import { buildBrandedEmail, emailButton, emailDetailsTable, emailPillBadge } from "../utils/emailTemplate.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
+import { loadVisitorPhotoAttachment } from "./visitorService.js";
 
 const formatDateTime = (value) => {
   if (!value) return "To be confirmed";
@@ -23,6 +24,7 @@ export const sendVisitorArrivalEmail = async ({ appointmentId, organizationId })
         a.id, a.check_in, a.pass_id, a.visitor_img,
         v.first_name AS visitor_first_name, v.last_name AS visitor_last_name, 
         v.company AS visitor_company, v.email AS visitor_email, v.phone AS visitor_phone,
+        v.photo AS visitor_photo,
         u.email AS host_email, u.first_name AS host_first_name, u.last_name AS host_last_name,
         b.name AS branch_name, g.name AS gate_name, o.name AS organization_name,
         p.features
@@ -47,6 +49,12 @@ export const sendVisitorArrivalEmail = async ({ appointmentId, organizationId })
       ? `${details.branch_name || "Main Branch"} · ${details.gate_name}`
       : (details.branch_name || "Front Desk / Lobby");
 
+    const photoRef = details.visitor_img || details.visitor_photo;
+    const photoAttachment = await loadVisitorPhotoAttachment(photoRef, "visitor-arrival-photo");
+    const photoHtml = photoAttachment
+      ? `<div style="margin:0 0 20px;text-align:center;"><img src="cid:${escapeHtml(photoAttachment.cid)}" alt="${escapeHtml(visitorName)}" width="120" height="120" style="display:inline-block;width:120px;height:120px;border-radius:12px;object-fit:cover;border:2px solid #e2e8f0;box-shadow:0 4px 12px rgba(0,0,0,0.08);" /></div>`
+      : "";
+
     const rows = [
       ["Visitor Name", visitorName],
       ["Company", details.visitor_company || "Guest"],
@@ -68,6 +76,7 @@ export const sendVisitorArrivalEmail = async ({ appointmentId, organizationId })
         <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#334155;">
           Your visitor <strong>${escapeHtml(visitorName)}</strong>${details.visitor_company ? ` from <strong>${escapeHtml(details.visitor_company)}</strong>` : ""} has arrived at the facility and completed check-in.
         </p>
+        ${photoHtml}
         ${emailDetailsTable(rows)}
         <div style="margin:20px 0;padding:14px 18px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;">
           <p style="margin:0;font-size:13px;line-height:1.5;color:#065f46;">
@@ -82,7 +91,13 @@ export const sendVisitorArrivalEmail = async ({ appointmentId, organizationId })
     });
 
     const text = `Hello ${hostName},\n\nYour visitor ${visitorName} (${details.visitor_company || "Guest"}) has arrived and checked in.\n\nArrival Time: ${checkInTime}\nLocation: ${locationName}\n\nView appointments: ${portalAppointmentsUrl}`;
-    return await sendEmail({ to: details.host_email, subject, text, html });
+    return await sendEmail({
+      to: details.host_email,
+      subject,
+      text,
+      html,
+      attachments: photoAttachment ? [photoAttachment] : undefined,
+    });
   } catch (error) {
     logSafeError("visitor_arrival_email_failed", error, { appointmentId });
     return { success: false, error };

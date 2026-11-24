@@ -50,6 +50,8 @@ export const loadVisitorPhotoAttachment = async (photoRef, cid = "visitor-photo"
     path.resolve(process.env.UPLOAD_BASE_DIR || path.join(process.cwd(), "uploads"), "visitor_photos"),
     path.resolve(process.cwd(), "server", "uploads", "visitor_photos"),
     path.resolve(process.cwd(), "uploads", "visitor_photos"),
+    path.resolve(process.cwd(), "..", "uploads", "visitor_photos"),
+    path.resolve(process.cwd(), "..", "server", "uploads", "visitor_photos"),
   ];
 
   const candidates = [];
