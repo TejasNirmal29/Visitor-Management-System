@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
@@ -37,26 +37,63 @@ export default function FirstLoginUpgradeModal() {
 
   // Determine whether to show the modal:
   // Must be organization admin (or main admin).
-  // Shown when user.is_first_login is true AND has not been dismissed in localStorage.
+  // Shown when user.is_trial is true (or user.is_first_login is true) AND has not been dismissed in localStorage.
   const storageKey = user?.id ? `vms_first_login_prompt_dismissed_${user.id}` : null;
-  const isDismissed = storageKey ? localStorage.getItem(storageKey) === "true" : true;
-  const shouldOpen = Boolean(user && user.role === "admin" && user.is_trial && (user.is_first_login || !user.last_login) && !isDismissed);
+  const [isDismissed, setIsDismissed] = useState<boolean>(() => {
+    if (!storageKey) return false;
+    try {
+      return localStorage.getItem(storageKey) === "true";
+    } catch {
+      return false;
+    }
+  });
 
   const [isOpen, setIsOpen] = useState(true);
+
+  useEffect(() => {
+    if (storageKey) {
+      try {
+        const dismissed = localStorage.getItem(storageKey) === "true";
+        setIsDismissed(dismissed);
+        if (dismissed) {
+          setIsOpen(false);
+        }
+      } catch {
+        // ignore localStorage access error
+      }
+    }
+  }, [storageKey]);
+
+  const shouldOpen = Boolean(
+    user &&
+    user.role === "admin" &&
+    (user.is_trial || user.is_first_login) &&
+    !isDismissed
+  );
 
   const { data: plans = [], isLoading } = useGetSignupPlansQuery();
 
   const handleDismiss = () => {
     if (storageKey) {
-      localStorage.setItem(storageKey, "true");
+      try {
+        localStorage.setItem(storageKey, "true");
+      } catch {
+        // ignore localStorage access error
+      }
     }
+    setIsDismissed(true);
     setIsOpen(false);
   };
 
   const handleSelectUpgrade = (plan: CheckoutPlan) => {
     if (storageKey) {
-      localStorage.setItem(storageKey, "true");
+      try {
+        localStorage.setItem(storageKey, "true");
+      } catch {
+        // ignore localStorage access error
+      }
     }
+    setIsDismissed(true);
     setIsOpen(false);
     navigate(`/org/upgrade?plan=${plan.id}&interval=${billingInterval}`);
   };
