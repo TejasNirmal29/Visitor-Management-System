@@ -390,7 +390,8 @@ const checkInService = async (
   }
 
   const validDocTypes = ["passport", "aadhaar", "pan", "driving_license", "other"];
-  const normalizedDocType = id_document_type ? String(id_document_type).trim().toLowerCase() : null;
+  const rawDocType = id_document_type ? String(id_document_type).trim().toLowerCase() : null;
+  const normalizedDocType = rawDocType && rawDocType !== "none" ? rawDocType : null;
   const normalizedDocName = id_document_name ? String(id_document_name).trim().slice(0, 100) : null;
   const normalizedDocNumber = id_document_number ? String(id_document_number).trim() : null;
 

@@ -53,6 +53,7 @@ before(async () => {
     pass_id text,
     is_approve boolean DEFAULT false,
     is_rejected boolean DEFAULT false,
+    check_in timestamptz,
     check_out timestamptz
   )`;
   await db`CREATE TABLE "Audits" (

@@ -74,12 +74,14 @@ before(async () => {
 
   await db`CREATE TABLE "Plans" (
     id uuid PRIMARY KEY, storage_gb integer NOT NULL, no_of_visitors integer NOT NULL,
-    is_active boolean NOT NULL DEFAULT true, is_public boolean NOT NULL DEFAULT true, features jsonb
+    is_active boolean NOT NULL DEFAULT true, is_public boolean NOT NULL DEFAULT true, features jsonb,
+    price numeric(10,2) DEFAULT 0, list_price numeric(10,2) DEFAULT 0,
+    trial_days integer DEFAULT 0, type text DEFAULT 'basic', billing_interval text DEFAULT 'month'
   )`;
   await db`CREATE TABLE "Organizations" (
     id uuid PRIMARY KEY, plan_id uuid NOT NULL REFERENCES "Plans"(id),
     is_active boolean NOT NULL DEFAULT true, storage_used double precision NOT NULL DEFAULT 0,
-    slug text, name text, subscription_ends_on date,
+    slug text, name text, subscription_ends_on date, org_admin_id uuid,
     checkin_form_config jsonb NOT NULL DEFAULT '{"require_id_document":false,"require_visitor_photo":true,"require_company":true,"require_laptop":false,"require_vehicle":false,"require_email":true,"require_phone":true}'::jsonb
   )`;
   await db`CREATE TABLE "OrganizationSubscriptions" (
@@ -94,7 +96,11 @@ before(async () => {
     created_at timestamptz NOT NULL DEFAULT now(), birth_date date,
     google_calendar_connected boolean NOT NULL DEFAULT false,
     is_2fa_enabled boolean NOT NULL DEFAULT false,
-    is_otp_authentication_email boolean NOT NULL DEFAULT false
+    is_otp_authentication_email boolean NOT NULL DEFAULT false,
+    recovery_email text,
+    recovery_phone text,
+    is_recovery_email_verified boolean NOT NULL DEFAULT false,
+    is_recovery_phone_verified boolean NOT NULL DEFAULT false
   )`;
   await db`CREATE TABLE "Employee" (
     id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES "Users"(id),
