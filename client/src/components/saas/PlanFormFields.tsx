@@ -213,6 +213,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
             name="price"
             label="Organization price (₹)"
             type="number"
+            step="0.01"
             control={control}
             placeholder="0"
           />
@@ -226,6 +227,7 @@ export default function PlanFormFields({ control, setValue, showRazorpayLinkFiel
             name="list_price"
             label="Regular price (₹, optional)"
             type="number"
+            step="0.01"
             control={control}
             placeholder="Shown as crossed-out price"
             required={false}

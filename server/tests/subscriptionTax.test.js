@@ -72,8 +72,8 @@ test("Basic trial to Business charges one full Business interval regardless of B
 });
 
 test("a trial upgrade to annual Business prorates the remaining Basic trial days", () => {
-  const businessAnnual = calculateSubscriptionTax({ baseAmount: 24999, currency: "INR", country: "IN" });
-  assert.equal(businessAnnual.grossAmount, 29498.82);
+  const businessAnnual = calculateSubscriptionTax({ baseAmount: 28488.60, currency: "INR", country: "IN" });
+  assert.equal(businessAnnual.grossAmount, 33616.55);
   assert.equal(calculateUpgradeProration({
     sourceGrossAmount: 0,
     targetGrossAmount: businessAnnual.grossAmount,
@@ -180,7 +180,7 @@ test("monthly to annual upgrade proration compares daily gross prices", () => {
 test("interval-aware proration never charges a positive difference for a lower daily rate", () => {
   assert.equal(calculateIntervalAwareProratedGrossAmount({
     currentGrossAmount: 1178.82,
-    targetGrossAmount: 9999,
+    targetGrossAmount: 13438.55,
     remainingSeconds: 15 * 24 * 60 * 60,
     currentPeriodSeconds: 30 * 24 * 60 * 60,
     targetInterval: "year",
@@ -188,11 +188,11 @@ test("interval-aware proration never charges a positive difference for a lower d
   }), 0);
 });
 
-test("paid Business Yearly to Enterprise Yearly same-day upgrade charges exact difference of ₹29,500.00", () => {
-  const businessAnnual = calculateSubscriptionTax({ baseAmount: 24999, currency: "INR", country: "IN" });
-  const enterpriseAnnual = calculateSubscriptionTax({ baseAmount: 49999, currency: "INR", country: "IN" });
-  assert.equal(businessAnnual.grossAmount, 29498.82);
-  assert.equal(enterpriseAnnual.grossAmount, 58998.82);
+test("paid Business Yearly to Enterprise Yearly same-day upgrade charges exact difference of ₹33,630.00", () => {
+  const businessAnnual = calculateSubscriptionTax({ baseAmount: 28488.60, currency: "INR", country: "IN" });
+  const enterpriseAnnual = calculateSubscriptionTax({ baseAmount: 56988.60, currency: "INR", country: "IN" });
+  assert.equal(businessAnnual.grossAmount, 33616.55);
+  assert.equal(enterpriseAnnual.grossAmount, 67246.55);
 
   // Day 0: 0 days elapsed -> full credit for Business Yearly
   const chargeMinor = calculateProratedGrossAmount({
@@ -201,12 +201,12 @@ test("paid Business Yearly to Enterprise Yearly same-day upgrade charges exact d
     remainingFraction: 1.0,
     currency: "INR",
   });
-  assert.equal(chargeMinor, 2950000); // Exactly ₹29,500.00
+  assert.equal(chargeMinor, 3363000); // Exactly ₹33,630.00
 });
 
 test("paid Business Yearly to Enterprise Yearly mid-cycle upgrade prorates to remaining days", () => {
-  const businessAnnual = calculateSubscriptionTax({ baseAmount: 24999, currency: "INR", country: "IN" });
-  const enterpriseAnnual = calculateSubscriptionTax({ baseAmount: 49999, currency: "INR", country: "IN" });
+  const businessAnnual = calculateSubscriptionTax({ baseAmount: 28488.60, currency: "INR", country: "IN" });
+  const enterpriseAnnual = calculateSubscriptionTax({ baseAmount: 56988.60, currency: "INR", country: "IN" });
 
   // 182.5 days (50% of the year) remaining
   const chargeMinor = calculateProratedGrossAmount({
@@ -215,14 +215,14 @@ test("paid Business Yearly to Enterprise Yearly mid-cycle upgrade prorates to re
     remainingFraction: 0.5,
     currency: "INR",
   });
-  assert.equal(chargeMinor, 1475000); // Exactly ₹14,750.00
+  assert.equal(chargeMinor, 1681500); // Exactly ₹16,815.00
 });
 
 test("paid Monthly Business to Annual Enterprise day 0 upgrade credits the full 30 days of Business", () => {
   const businessMonthly = calculateSubscriptionTax({ baseAmount: 2499, currency: "INR", country: "IN" });
-  const enterpriseAnnual = calculateSubscriptionTax({ baseAmount: 49999, currency: "INR", country: "IN" });
+  const enterpriseAnnual = calculateSubscriptionTax({ baseAmount: 56988.60, currency: "INR", country: "IN" });
   assert.equal(businessMonthly.grossAmount, 2948.82);
-  assert.equal(enterpriseAnnual.grossAmount, 58998.82);
+  assert.equal(enterpriseAnnual.grossAmount, 67246.55);
 
   const chargeMinor = calculateIntervalAwareProratedGrossAmount({
     currentGrossAmount: businessMonthly.grossAmount,
@@ -233,6 +233,6 @@ test("paid Monthly Business to Annual Enterprise day 0 upgrade credits the full 
     currency: "INR",
   });
   // Enterprise daily: 58998.82 / 365 = 161.6406. 30 days = 4849.218.
-  // Less Business paid: 2948.82. Difference = 1900.398 -> 190040 paise (₹1,900.40)
-  assert.equal(chargeMinor, 190040);
+  // Less Business paid: 2948.82. Difference = 2578.2937 -> 257829 paise (₹2,578.29)
+  assert.equal(chargeMinor, 257829);
 });

@@ -278,7 +278,7 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setPendingAction(null)} disabled={isActionPending}>
-              Back
+              Cancel
             </Button>
             <Button
               type="button"
