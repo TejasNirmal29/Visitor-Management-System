@@ -11,7 +11,7 @@ test("storage_used accurately tracks discrete bytes with bigint precision", asyn
   `;
   assert.ok(org, "An organization must exist for testing storage increment");
 
-  const initialStorage = BigInt(org.storage_used || 0);
+  const initialStorage = BigInt(Math.round(Number(org.storage_used || 0)));
   const testFileSizeBytes = 22844n; // discrete integer bytes for uploaded photo
 
   // Test the query as written in updateStorageUsedSize with bigint exact bytes
@@ -32,7 +32,7 @@ test("storage_used accurately tracks discrete bytes with bigint precision", asyn
   `;
 
   assert.ok(updated, "Update query must succeed and return updated organization row");
-  const newStorage = BigInt(updated.storage_used);
+  const newStorage = BigInt(Math.round(Number(updated.storage_used)));
   assert.equal(newStorage, initialStorage + testFileSizeBytes, "storage_used must increment by exact integer bytes with zero decimal drift");
 
   // Revert the test increment

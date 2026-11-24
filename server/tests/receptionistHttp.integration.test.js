@@ -218,7 +218,8 @@ before(async () => {
   await db`CREATE TABLE "Plans" (
     id uuid PRIMARY KEY, name text, storage_gb integer NOT NULL, no_of_visitors integer NOT NULL,
     no_of_users integer NOT NULL DEFAULT 100, no_of_admins integer, no_of_branches integer,
-    price numeric, billing_interval text, support text,
+    price numeric, list_price numeric, billing_interval text, support text,
+    trial_days integer DEFAULT 0, type text DEFAULT 'basic', razorpay_plan_id text,
     is_active boolean NOT NULL DEFAULT true,
     is_public boolean NOT NULL DEFAULT true, features jsonb NOT NULL DEFAULT '{}'
   )`;
@@ -230,7 +231,7 @@ before(async () => {
   )`;
   await db`CREATE TABLE "OrganizationSubscriptions" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL, plan_id uuid,
-    status text, current_end timestamptz, start_at timestamptz, quantity integer,
+    status text, current_start timestamptz, current_end timestamptz, start_at timestamptz, quantity integer,
     cancel_at_cycle_end boolean, created_at timestamptz DEFAULT now()
   )`;
   await db`CREATE TABLE "Users" (
@@ -238,7 +239,9 @@ before(async () => {
     email text UNIQUE, phone text, password text, role text, is_active boolean NOT NULL DEFAULT true,
     session_version bigint NOT NULL DEFAULT 0, last_login timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
     birth_date date, google_calendar_connected boolean NOT NULL DEFAULT false,
-    is_2fa_enabled boolean NOT NULL DEFAULT false, is_otp_authentication_email boolean NOT NULL DEFAULT false
+    is_2fa_enabled boolean NOT NULL DEFAULT false, is_otp_authentication_email boolean NOT NULL DEFAULT false,
+    recovery_email text, recovery_phone text,
+    is_recovery_email_verified boolean NOT NULL DEFAULT false, is_recovery_phone_verified boolean NOT NULL DEFAULT false
   )`;
   await db`ALTER TABLE "Organizations" ADD CONSTRAINT organizations_admin_fk FOREIGN KEY (org_admin_id) REFERENCES "Users"(id)`;
   await db`CREATE TABLE "Employee" (id uuid PRIMARY KEY, user_id uuid NOT NULL REFERENCES "Users"(id), organization_id uuid, department uuid, position text, company text)`;
@@ -468,7 +471,7 @@ test("real HTTP OTP, returning check-in photo validation and idempotent retry", 
     purpose: "Synthetic meeting", branch_id: ids.branchA, is_laptop: "false", is_vehicle: "false",
   };
   const [countBeforeRetry] = await db`SELECT count(*)::int AS count FROM "Appointments" WHERE organization_id = ${ids.orgA}`;
-  await db`UPDATE "Organizations" SET storage_used = 10240 WHERE id = ${ids.orgA}`;
+  await db`UPDATE "Organizations" SET storage_used = 10737418240 WHERE id = ${ids.orgA}`;
   const failedTransaction = await request(`/api/v1/receptionist/visitors/${ids.visitor}/check-in`, {
     method: "POST", form: multipart(fields), headers: { "Idempotency-Key": key },
   });
@@ -593,6 +596,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
   // this synthetic fixture row so the browser journey starts from approval.
   await db`UPDATE "Appointments" SET check_in = NULL, check_out = NULL, visitor_img = NULL
     WHERE id = ${ids.appointment} AND organization_id = ${ids.orgA}`;
+  await db`DELETE FROM "EmailOtp" WHERE organization_id = ${ids.orgA}`;
   const { chromium } = await import(pathToFileURL(path.resolve("../client/node_modules/playwright/index.mjs")).href);
   const viteUrl = await startVite();
   const browser = await chromium.launch({ headless: true });
@@ -663,7 +667,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     await page.getByRole("button", { name: /Alex Synthetic/ }).click();
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "Send verification code" }).click();
-    await page.getByText(/A code was sent to the saved email address/).waitFor({ state: "visible" });
+    await page.getByText(/A code was sent to/).waitFor({ state: "visible" });
     await submitOtp(latestOtp());
     assert.equal(await page.getByRole("button", { name: "Complete check-in" }).isDisabled(), true, "photo remains mandatory after OTP verification");
     await uploadPhoto();
@@ -702,6 +706,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
       WHERE visitor_id = ${ids.visitor} AND organization_id = ${ids.orgA}
       ORDER BY created_at DESC, id DESC LIMIT 1`;
     assert.ok(returningAppointment?.check_in, "successful browser check-in must persist arrival");
+    await db`DELETE FROM "EmailOtp" WHERE organization_id = ${ids.orgA}`;
 
     await page.getByRole("tab", { name: "Prescheduled Visitor" }).click();
     await page.getByLabel("Visit pass ID").fill("VIS-SYNTHETIC-123");
@@ -709,7 +714,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     await page.getByText("Appointment:").waitFor({ state: "visible" });
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "Send verification code" }).click();
-    await page.getByText(/A code was sent to the saved email address/).waitFor({ state: "visible" });
+    await page.getByText(/A code was sent to/).waitFor({ state: "visible" });
     await submitOtp(latestOtp());
     await uploadPhoto();
     await page.getByRole("button", { name: "Complete check-in" }).click();

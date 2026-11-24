@@ -194,6 +194,7 @@ jobs:
             047-canonical-seven-plans-and-uniqueness-v1
             048-all-plans-thirty-day-trial-v1
             049-multi-branch-memberships-v1
+            050-account-recovery-contacts-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"
