@@ -28,6 +28,9 @@ jobs:
           --health-timeout 5s
           --health-retries 10
 
+    env:
+      FRESH_DB: visitmi_fresh_ci_${{ github.run_id }}_${{ github.run_attempt }}
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -273,7 +276,7 @@ jobs:
         working-directory: ./server
         env:
           NODE_ENV: test
-          POSTGRES_URL: postgresql://postgres:visitmi_test_only@127.0.0.1:5432/postgres
+          POSTGRES_URL: postgresql://postgres:visitmi_test_only@127.0.0.1:5432/${{ env.FRESH_DB }}
           OTP_SECRET: visitmi-ci-test-secret-32-bytes-minimum
         shell: bash
         run: |

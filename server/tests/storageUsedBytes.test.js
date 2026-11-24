@@ -2,13 +2,25 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import sql from "../db/database.js";
 
+let tempOrgId = null;
+
 test("storage_used accurately tracks discrete bytes with bigint precision", async () => {
-  const [org] = await sql`
+  let [org] = await sql`
     SELECT id, storage_used, plan_id 
     FROM "Organizations" 
     ORDER BY created_at ASC 
     LIMIT 1
   `;
+  if (!org) {
+    const [plan] = await sql`SELECT id FROM "Plans" WHERE storage_gb IS NOT NULL LIMIT 1`;
+    const [created] = await sql`
+      INSERT INTO "Organizations" (id, name, plan_id, storage_used)
+      VALUES (gen_random_uuid(), 'Storage Test Org', ${plan ? plan.id : null}, 0)
+      RETURNING id, storage_used, plan_id
+    `;
+    org = created;
+    tempOrgId = created.id;
+  }
   assert.ok(org, "An organization must exist for testing storage increment");
 
   const initialStorage = BigInt(Math.round(Number(org.storage_used || 0)));
@@ -44,5 +56,8 @@ test("storage_used accurately tracks discrete bytes with bigint precision", asyn
 });
 
 after(async () => {
+  if (tempOrgId) {
+    await sql`DELETE FROM "Organizations" WHERE id = ${tempOrgId}`.catch(() => {});
+  }
   await sql.end({ timeout: 1 });
 });

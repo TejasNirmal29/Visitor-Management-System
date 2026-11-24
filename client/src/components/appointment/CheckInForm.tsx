@@ -53,6 +53,7 @@ type CheckInFormProps = {
   visitorOtpSent?: boolean;
   visitorEmailVerified?: boolean;
   visitorOtpError?: string;
+  returningVisitorFound?: boolean;
   handleSendVisitorOtp?: () => void;
   sendVisitorOtpLoading?: boolean;
   visitorOtp?: string[];
@@ -89,6 +90,7 @@ export default function CheckInForm({
   visitorOtpSent,
   visitorEmailVerified,
   visitorOtpError,
+  returningVisitorFound,
   handleSendVisitorOtp,
   sendVisitorOtpLoading,
   visitorOtp,
@@ -257,7 +259,7 @@ export default function CheckInForm({
                       {sendVisitorOtpLoading ? "Sending OTP..." : "Verify Email"}
                     </Button>
                   ) : visitorEmailVerified ? (
-                    <div role="status" className="text-sm font-medium text-green-800">Email verified</div>
+                    <div role="status" className="text-sm font-medium text-green-800">Email verified{returningVisitorFound ? " · Saved visitor details filled in" : ""}</div>
                   ) : null}
                 </div>
               )}
