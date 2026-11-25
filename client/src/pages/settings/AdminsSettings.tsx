@@ -119,6 +119,7 @@ export default function AdminsSettings() {
       toast.success("Administrator removed");
       setAdminToDelete(null);
       refetch();
+      refetchOrg();
     } catch (err) {
       const message =
         (err as { data?: { message?: string } })?.data?.message || "Could not remove administrator.";
@@ -486,10 +487,15 @@ export default function AdminsSettings() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Remove Administrator</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to remove{" "}
-              <strong className="text-slate-900">{adminToDelete?.full_name || adminToDelete?.email}</strong>? They will
-              immediately lose administrative privileges and sign-in access.
+            <DialogDescription className="space-y-2 text-sm text-slate-600">
+              <span>
+                Are you sure you want to remove{" "}
+                <strong className="text-slate-900">{adminToDelete?.full_name || adminToDelete?.email}</strong>?
+                This administrator account will be permanently removed and 1 administrator seat will be released.
+              </span>
+              <span className="block text-xs text-slate-500">
+                Visitor history, past appointments, and audit records created by this administrator will be preserved.
+              </span>
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="pt-2">

@@ -1025,8 +1025,100 @@ const setOrganizationAdminStatusService = async (id, isActive, user) => sql.begi
   return deactivated;
 });
 
-const deleteOrganizationAdminService = async (id, user) =>
-  setOrganizationAdminStatusService(id, false, user);
+const deleteOrganizationAdminService = async (id, user) => {
+  return await sql.begin(async (tx) => {
+    if (String(id).toLowerCase() === String(user.id).toLowerCase()) {
+      throw new ApiError(400, "You cannot delete your own administrator account");
+    }
+
+    const [organization] = await tx`
+      SELECT id, name, org_admin_id
+      FROM "Organizations"
+      WHERE id = ${user.organization_id} AND is_active = true
+      FOR UPDATE
+    `;
+    if (!organization) throw new ApiError(404, "Organization not found");
+
+    if (String(organization.org_admin_id).toLowerCase() === String(id).toLowerCase()) {
+      throw new ApiError(
+        400,
+        "The Main Admin (Account Owner) cannot be deleted. Transfer ownership to another administrator first using 'Make Main Admin'."
+      );
+    }
+
+    const [targetAdmin] = await tx`
+      SELECT id, first_name, last_name, email, phone, role, organization_id, is_active
+      FROM "Users"
+      WHERE id = ${id} AND organization_id = ${user.organization_id}
+        AND role = 'admin'
+      FOR UPDATE
+    `;
+    if (!targetAdmin) throw new ApiError(404, "Administrator not found in this organization");
+
+    const [activeAdmins] = await tx`
+      SELECT COUNT(*)::int AS count
+      FROM "Users"
+      WHERE organization_id = ${user.organization_id}
+        AND role = 'admin' AND is_active = true
+    `;
+    if (targetAdmin.is_active && activeAdmins.count <= 1) {
+      throw new ApiError(409, "The last active administrator cannot be removed. Add or activate another administrator first.");
+    }
+
+    // Retain appointment records while removing references to the deleted administrator.
+    await tx`
+      UPDATE "Appointments"
+      SET schedule_by = CASE WHEN schedule_by = ${id} THEN NULL ELSE schedule_by END,
+          approved_by = CASE WHEN approved_by = ${id} THEN NULL ELSE approved_by END,
+          checkout_by = CASE WHEN checkout_by = ${id} THEN NULL ELSE checkout_by END,
+          employee_id = CASE
+            WHEN employee_id IN (SELECT e.id FROM "Employee" e WHERE e.user_id = ${id}) THEN NULL
+            ELSE employee_id
+          END
+      WHERE (schedule_by = ${id} OR approved_by = ${id} OR checkout_by = ${id}
+        OR employee_id IN (SELECT e.id FROM "Employee" e WHERE e.user_id = ${id}))
+    `;
+
+    // Clean up notifications belonging to the deleted account
+    await tx`
+      DELETE FROM "Notifications"
+      WHERE user_id = ${id}
+    `;
+
+    // Preserve visitor history but detach any legacy visitor profile linked to this account
+    await tx`
+      UPDATE "Visitors"
+      SET user_id = NULL
+      WHERE user_id = ${id}
+    `;
+
+    await tx`
+      DELETE FROM "Receptionist" WHERE user_id = ${id}
+    `;
+
+    // Delete linked employee record if it exists
+    await tx`
+      DELETE FROM "Employee"
+      WHERE user_id = ${id}
+        AND EXISTS (
+          SELECT 1 FROM "Users" u
+          WHERE u.id = "Employee".user_id
+            AND u.organization_id = ${user.organization_id}
+        )
+    `;
+
+    // Delete the administrator record from Users
+    const [deletedAdmin] = await tx`
+      DELETE FROM "Users"
+      WHERE id = ${id}
+        AND organization_id = ${user.organization_id}
+        AND role = 'admin'
+      RETURNING id, first_name, last_name, email, phone, role, organization_id, is_active, created_at
+    `;
+
+    return deletedAdmin;
+  });
+};
 
 const transferOrganizationOwnershipService = async (targetAdminId, user, ip) => {
   return sql.begin(async (tx) => {
