@@ -368,7 +368,9 @@ const checkInService = async (
   file,
   ip, org_plan, transaction = null, sendApprovalNotification = sendEmail
 ) => {
-  const checkinConfig = org_plan.checkin_form_config || {};
+  const checkinConfig = typeof org_plan?.checkin_form_config === "string"
+    ? JSON.parse(org_plan.checkin_form_config)
+    : (org_plan?.checkin_form_config || {});
   const isPhotoRequired = checkinConfig.require_visitor_photo !== false;
   if (isPhotoRequired) {
     if (!file?.path || !Number.isFinite(file.size) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
@@ -426,11 +428,11 @@ const checkInService = async (
   if (checkinConfig.require_company !== false && !company?.trim()) {
     throw new ApiError(400, "Company name is required by organization policy");
   }
-  if (checkinConfig.require_laptop && (!equipment?.is_laptop || !equipment?.serial_no?.trim())) {
-    throw new ApiError(400, "Laptop serial number is required by organization policy");
+  if (is_laptop && !serial_no?.trim()) {
+    throw new ApiError(400, "Laptop serial number is required");
   }
-  if (checkinConfig.require_vehicle && (!equipment?.is_vehicle || !equipment?.vehicle_no?.trim())) {
-    throw new ApiError(400, "Vehicle number is required by organization policy");
+  if (is_vehicle && !vehicle_no?.trim()) {
+    throw new ApiError(400, "Vehicle number is required");
   }
   const isIdDocRequired = Boolean(checkinConfig.require_id_document || checkinConfig.require_id_document_upload);
   const isIdDocUploadRequired = Boolean(checkinConfig.require_id_document_upload);
@@ -578,7 +580,8 @@ const checkInService = async (
     `;
 
     if (visitor_profile_id && !visitorexist) throw new ApiError(404, "Visitor not found in this organization");
-    if (visitor_profile_id && visitorexist && visitorexist.email?.trim().toLowerCase() !== normalizedEmail && String(update_visitor_email).toLowerCase() !== "true") {
+    const existingVisitorEmail = visitorexist?.email ? visitorexist.email.trim().toLowerCase() : null;
+    if (visitor_profile_id && visitorexist && existingVisitorEmail !== normalizedEmail && String(update_visitor_email).toLowerCase() !== "true") {
       throw new ApiError(409, "Verify the visitor’s current email before updating this profile.");
     }
 
@@ -673,7 +676,10 @@ const checkInService = async (
         SET email = ${normalizedEmail}
         WHERE id = ${visitor.id}
           AND organization_id = ${org_plan.organization_id}
-          AND lower(btrim(email)) = ${String(visitor.email ?? "").trim().toLowerCase()}
+          AND (
+            email IS NULL
+            OR lower(btrim(email)) = ${String(visitor.email ?? "").trim().toLowerCase()}
+          )
         RETURNING id
       `;
       if (!updatedEmail) throw new ApiError(409, "Visitor profile changed. Verify the current email and try again.");
