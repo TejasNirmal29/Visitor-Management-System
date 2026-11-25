@@ -167,6 +167,11 @@ const checkInValidations = [
   body("visitor_profile_id")
     .optional({ nullable: true, checkFalsy: true })
     .isUUID().withMessage("Visitor profile reference must be a valid ID"),
+
+  body("disclaimer_accepted")
+    .optional({ nullable: true })
+    .isIn(["true", "false", true, false])
+    .withMessage("Disclaimer acceptance must be true or false"),
 ];
 
 export { checkInValidations };

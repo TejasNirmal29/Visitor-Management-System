@@ -139,6 +139,7 @@ before(async () => {
     branch_id uuid, gate_id uuid,
     is_approve boolean NOT NULL DEFAULT false,
     is_rejected boolean NOT NULL DEFAULT false,
+    disclaimer_accepted boolean NOT NULL DEFAULT false,
     UNIQUE (id, organization_id)
   )`;
   await db`CREATE TABLE "AppointmentApprovalTokens" (

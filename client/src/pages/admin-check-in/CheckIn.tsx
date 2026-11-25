@@ -1121,6 +1121,10 @@ export default function CheckIn() {
             toast.error("Vehicle registration number is required by organization policy.");
             return;
         }
+        if (checkinConfig?.require_disclaimer && !data.disclaimer_accepted) {
+            toast.error("Please review and accept the visitor declaration and safety policy before check-in.");
+            return;
+        }
         if (!branchId) {
             toast.error("Select an active branch before creating the appointment.");
             return;
@@ -1171,6 +1175,7 @@ export default function CheckIn() {
 
             formData.append("branch_id", branchId);
             if (gateId) formData.append("gate_id", gateId);
+            formData.append("disclaimer_accepted", String(Boolean(data.disclaimer_accepted)));
 
             if (hasValidLaptopDetails) {
                 formData.append("make", (data.make ?? "").trim());
@@ -1480,6 +1485,33 @@ export default function CheckIn() {
                                         >
                                             Retake Photo
                                         </Button>
+                                    </div>
+                                )}
+
+                                {walkinStep === "form" && checkinConfig?.require_disclaimer && (
+                                    <div className="mt-4 max-w-3xl rounded-xl border-2 border-amber-300 bg-amber-50/70 p-4 transition-all">
+                                        <label htmlFor="walkin-disclaimer-checkbox" className="flex items-start gap-3 cursor-pointer select-none">
+                                            <input
+                                                type="checkbox"
+                                                id="walkin-disclaimer-checkbox"
+                                                {...register("disclaimer_accepted", {
+                                                    required: checkinConfig.require_disclaimer ? "You must accept the visitor safety declaration." : false,
+                                                })}
+                                                className="mt-1 size-4 rounded border-gray-300 text-maroon accent-maroon focus:ring-maroon"
+                                            />
+                                            <div className="text-xs text-gray-800 leading-relaxed">
+                                                <span className="font-semibold text-gray-900 block mb-1">
+                                                    Visitor Declaration & Safety Agreement <span className="text-rose-500">*</span>
+                                                </span>
+                                                {checkinConfig.disclaimer_text ||
+                                                    "I confirm that the details provided are accurate and agree to follow all visitor safety, security, and confidentiality policies while on the premises."}
+                                            </div>
+                                        </label>
+                                        {errors.disclaimer_accepted && (
+                                            <p className="mt-1.5 text-[11px] font-medium text-rose-600 pl-7">
+                                                {errors.disclaimer_accepted.message || "Please accept the agreement to continue."}
+                                            </p>
+                                        )}
                                     </div>
                                 )}
 

@@ -207,6 +207,7 @@ before(async () => {
     is_approve boolean DEFAULT true,
     is_rejected boolean DEFAULT false,
     date_time timestamptz,
+    disclaimer_accepted boolean NOT NULL DEFAULT false,
     UNIQUE (id, organization_id)
   )`;
 

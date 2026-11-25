@@ -934,6 +934,9 @@ const updateMyOrganizationService = async (data, user) => {
   return organization;
 };
 
+const DEFAULT_DISCLAIMER_TEXT =
+  "I confirm that the details provided are accurate and agree to follow all visitor safety, security, and confidentiality policies while on the premises.";
+
 const updateCheckInConfigService = async (config, user) => {
   if (user?.role !== "admin" || !user.organization_id) {
     throw new ApiError(403, "Organization administrator access required");
@@ -947,6 +950,10 @@ const updateCheckInConfigService = async (config, user) => {
     require_vehicle: Boolean(config?.require_vehicle),
     require_email: config?.require_email !== false,
     require_phone: config?.require_phone !== false,
+    require_disclaimer: Boolean(config?.require_disclaimer),
+    disclaimer_text: typeof config?.disclaimer_text === "string" && config.disclaimer_text.trim()
+      ? config.disclaimer_text.trim().slice(0, 1000)
+      : DEFAULT_DISCLAIMER_TEXT,
   };
   const [organization] = await sql`
     UPDATE "Organizations"

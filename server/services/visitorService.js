@@ -363,6 +363,7 @@ const checkInService = async (
     id_document_name = null,
     id_document_number = null,
     id_document_url = null,
+    disclaimer_accepted = false,
     loggedin_user,
   },
   file,
@@ -448,6 +449,12 @@ const checkInService = async (
 
   if (normalizedDocType && !normalizedDocNumber) {
     throw new ApiError(400, "Enter the document number for the selected ID proof");
+  }
+
+  const isDisclaimerRequired = Boolean(checkinConfig?.require_disclaimer);
+  const isDisclaimerAccepted = disclaimer_accepted === true || String(disclaimer_accepted).toLowerCase() === "true";
+  if (isDisclaimerRequired && !isDisclaimerAccepted) {
+    throw new ApiError(400, "You must review and accept the visitor safety and security disclaimer before check-in.");
   }
 
   if (visitor_profile_id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(visitor_profile_id))) {
@@ -695,7 +702,8 @@ const checkInService = async (
         "visitor_img", "purpose", "schedule_by", "organization_id",
         "other_person_name", "other_department", "other_person_phone", "other_person_email",
         "branch_id", "gate_id",
-        "id_document_type", "id_document_name", "id_document_number", "id_document_url"
+        "id_document_type", "id_document_name", "id_document_number", "id_document_url",
+        "disclaimer_accepted"
       ) VALUES (
         ${employee.employee_id}, ${visitor.id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
@@ -704,7 +712,8 @@ const checkInService = async (
         ${isOtherPerson ? normalizedOtherPersonName : isUserOnlyHost ? `${employee.first_name} ${employee.last_name}`.trim() : null}, ${null},
         ${isOtherPerson ? normalizedOtherPersonPhone : isUserOnlyHost ? String(employee.phone ?? "") : null}, ${isOtherPerson ? (other_person_email?.trim() || null) : isUserOnlyHost ? employee.email : null},
         ${branch.id}, ${gate_id || null},
-        ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null}
+        ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null},
+        ${isDisclaimerAccepted}
       )
       RETURNING *
     `;

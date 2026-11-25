@@ -1014,6 +1014,7 @@ export default function ReceptionistQuickCheckIn({
     is_vehicle: false,
     vehicle_no: "",
   });
+  const [disclaimerAccepted, setDisclaimerAccepted] = useState(false);
   const lock = useRef(false);
   const idempotencyKey = useRef(crypto.randomUUID());
   const [searchVisitors, searchState] =
@@ -1311,8 +1312,13 @@ export default function ReceptionistQuickCheckIn({
       notify.error("Enter the document name for the other ID proof.");
       return;
     }
+    if (effectiveConfig?.require_disclaimer && !disclaimerAccepted) {
+      notify.error("Please review and accept the visitor safety declaration before check-in.");
+      return;
+    }
     lock.current = true;
     const formData = new FormData();
+    formData.append("disclaimer_accepted", String(Boolean(disclaimerAccepted)));
     if (mode !== "returning" && otp.join("").trim()) formData.append("visitor_otp", otp.join(""));
     if (capturedFile) {
       formData.append("visitor_photo", capturedFile);
@@ -1394,6 +1400,7 @@ export default function ReceptionistQuickCheckIn({
       setSerial("");
       setIsVehicle(false);
       setVehicleNo("");
+      setDisclaimerAccepted(false);
       setOtp(["", "", "", "", "", ""]);
       idempotencyKey.current = crypto.randomUUID();
     } catch (error) {
@@ -1883,6 +1890,26 @@ export default function ReceptionistQuickCheckIn({
                 />
               </section>
             )}
+          {effectiveConfig?.require_disclaimer && (
+            <div className="rounded-xl border-2 border-amber-300 bg-amber-50/70 p-4 transition-all">
+              <label htmlFor="receptionist-disclaimer-checkbox" className="flex items-start gap-3 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  id="receptionist-disclaimer-checkbox"
+                  checked={disclaimerAccepted}
+                  onChange={(e) => setDisclaimerAccepted(e.target.checked)}
+                  className="mt-1 size-4 rounded border-gray-300 text-maroon accent-maroon focus:ring-maroon cursor-pointer"
+                />
+                <div className="text-xs text-gray-800 leading-relaxed">
+                  <span className="font-semibold text-gray-900 block mb-1">
+                    Visitor Declaration & Safety Agreement <span className="text-rose-500">*</span>
+                  </span>
+                  {effectiveConfig.disclaimer_text ||
+                    "I confirm that the details provided are accurate and agree to follow all visitor safety, security, and confidentiality policies while on the premises."}
+                </div>
+              </label>
+            </div>
+          )}
           <Button
             type="button"
             onClick={() => void submit()}
@@ -1891,7 +1918,8 @@ export default function ReceptionistQuickCheckIn({
               !identityConfirmed ||
               (effectiveConfig?.require_email !== false && !verified) ||
               (effectiveConfig?.require_visitor_photo !== false && !capturedFile) ||
-              (mode === "prescheduled" && !appointment?.check_in_eligible)
+              (mode === "prescheduled" && !appointment?.check_in_eligible) ||
+              (effectiveConfig?.require_disclaimer && !disclaimerAccepted)
             }
           >
             {busy ? "Checking in…" : "Complete check-in"}

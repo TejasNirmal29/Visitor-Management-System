@@ -91,6 +91,7 @@ const allPlansThirtyDayTrialMigrationFilePath = path.resolve("db/migrations/048_
 const multiBranchMembershipsMigrationFilePath = path.resolve("db/migrations/049_multi_branch_memberships.sql");
 const accountRecoveryContactsMigrationFilePath = path.resolve("db/migrations/050_account_recovery_contacts.sql");
 const annualPlans5PercentDiscountMigrationFilePath = path.resolve("db/migrations/051_annual_plans_5_percent_discount.sql");
+const checkinDisclaimerConfigMigrationFilePath = path.resolve("db/migrations/052_checkin_disclaimer_config.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -143,6 +144,7 @@ const allPlansThirtyDayTrialMigrationSql = fs.readFileSync(allPlansThirtyDayTria
 const multiBranchMembershipsMigrationSql = fs.readFileSync(multiBranchMembershipsMigrationFilePath, "utf8");
 const accountRecoveryContactsMigrationSql = fs.readFileSync(accountRecoveryContactsMigrationFilePath, "utf8");
 const annualPlans5PercentDiscountMigrationSql = fs.readFileSync(annualPlans5PercentDiscountMigrationFilePath, "utf8");
+const checkinDisclaimerConfigMigrationSql = fs.readFileSync(checkinDisclaimerConfigMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -259,6 +261,7 @@ const run = async () => {
     await client.query(multiBranchMembershipsMigrationSql);
     await client.query(accountRecoveryContactsMigrationSql);
     await client.query(annualPlans5PercentDiscountMigrationSql);
+    await client.query(checkinDisclaimerConfigMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

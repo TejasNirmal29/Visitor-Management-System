@@ -59,6 +59,7 @@ test("local initialization and deployment apply the same transactional migration
     "049_multi_branch_memberships.sql",
     "050_account_recovery_contacts.sql",
     "051_annual_plans_5_percent_discount.sql",
+    "052_checkin_disclaimer_config.sql",
   ];
 
   let lastInitIndex = -1;

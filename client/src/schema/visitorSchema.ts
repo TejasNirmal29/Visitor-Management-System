@@ -42,6 +42,7 @@ export const visitorFieldsSchema = z.object({
   other_person_name: z.string().optional(),
   other_person_phone: z.string().optional(),
   other_person_email: z.string().optional().refine((value) => !value?.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()), "Enter a valid email"),
+  disclaimer_accepted: z.boolean().optional(),
 });
 
 const normalizeOtherHost = <T extends { employee_id: string; other_person_name?: string; other_person_phone?: string }>(values: T) => ({

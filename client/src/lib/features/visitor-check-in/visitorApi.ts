@@ -1,5 +1,6 @@
 import { api } from "../api";
 import type { SendOtpResponse } from "../auth/authApi";
+import type { CheckInFormConfig } from "../platform/platformApi";
 
 export interface Department {
   id: string;
@@ -235,16 +236,7 @@ export type CheckSlugOrganization = {
   name: string;
   slug: string;
   is_active: boolean;
-  checkin_form_config?: {
-    require_id_document?: boolean;
-    require_id_document_upload?: boolean;
-    require_visitor_photo?: boolean;
-    require_company?: boolean;
-    require_laptop?: boolean;
-    require_vehicle?: boolean;
-    require_email?: boolean;
-    require_phone?: boolean;
-  } | null;
+  checkin_form_config?: CheckInFormConfig | null;
 };
 
 export type CheckSlugResult = {

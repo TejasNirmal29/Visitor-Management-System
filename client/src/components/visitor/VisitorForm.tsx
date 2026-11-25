@@ -38,6 +38,7 @@ import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { notify as toast } from "@/lib/utils/toasts";
 import type { SearchEmployee } from "@/lib/features/employee/employeeApi";
+import type { CheckInFormConfig } from "@/lib/features/platform/platformApi";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { compressImageFile } from "@/lib/utils/imageCompressor";
 
@@ -57,16 +58,7 @@ interface VisitorFormProps {
   >;
   capturedImage: string | null;
   capturedFile: File | null;
-  checkinConfig?: {
-    require_id_document?: boolean;
-    require_id_document_upload?: boolean;
-    require_visitor_photo?: boolean;
-    require_company?: boolean;
-    require_laptop?: boolean;
-    require_vehicle?: boolean;
-    require_email?: boolean;
-    require_phone?: boolean;
-  } | null;
+  checkinConfig?: CheckInFormConfig | null;
 }
 
 // ─── Section header ────────────────────────────────────────────────────────────
@@ -425,6 +417,10 @@ export default function VisitorForm({
       toast.error("Vehicle registration number is required by organization policy.");
       return;
     }
+    if (checkinConfig?.require_disclaimer && !data.disclaimer_accepted) {
+      toast.error("Please review and accept the visitor declaration and safety policy before check-in.");
+      return;
+    }
     submitLock.current = true;
     try {
       if (!slug) {
@@ -513,6 +509,10 @@ export default function VisitorForm({
         }
       }
 
+      formData.append(
+        "disclaimer_accepted",
+        String(Boolean(data.disclaimer_accepted)),
+      );
       formData.append(
         "update_visitor_profile",
         String(visitorType === "new" || (returningVisitorFound && updateReturningProfile)),
@@ -1534,6 +1534,32 @@ export default function VisitorForm({
                     </motion.div>
                   )}
                 </AnimatePresence>
+                  {checkinConfig?.require_disclaimer && (
+                    <div className="mt-4 rounded-xl border-2 border-amber-300 bg-amber-50/70 p-4 transition-all">
+                      <label htmlFor="visitor-disclaimer-checkbox" className="flex items-start gap-3 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          id="visitor-disclaimer-checkbox"
+                          {...register("disclaimer_accepted", {
+                            required: checkinConfig.require_disclaimer ? "You must accept the visitor safety declaration." : false,
+                          })}
+                          className="mt-1 size-4 rounded border-gray-300 text-maroon accent-maroon focus:ring-maroon"
+                        />
+                        <div className="text-xs text-gray-800 leading-relaxed">
+                          <span className="font-semibold text-gray-900 block mb-1">
+                            Visitor Declaration & Safety Agreement <span className="text-rose-500">*</span>
+                          </span>
+                          {checkinConfig.disclaimer_text ||
+                            "I confirm that the details provided are accurate and agree to follow all visitor safety, security, and confidentiality policies while on the premises."}
+                        </div>
+                      </label>
+                      {errors.disclaimer_accepted && (
+                        <p className="mt-1.5 text-[11px] font-medium text-rose-600 pl-7">
+                          {errors.disclaimer_accepted.message || "Please accept the agreement to continue."}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               </motion.div>
             )}

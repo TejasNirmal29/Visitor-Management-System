@@ -296,6 +296,7 @@ before(async () => {
     other_person_email text, branch_id uuid, gate_id uuid, is_approve boolean NOT NULL DEFAULT false, is_rejected boolean NOT NULL DEFAULT false,
     id_document_type varchar(50) DEFAULT NULL, id_document_name varchar(100) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
     id_document_url text DEFAULT NULL,
+    disclaimer_accepted boolean NOT NULL DEFAULT false,
     UNIQUE (id, organization_id)
   )`;
   await db`CREATE TABLE "AppointmentApprovalTokens" (
