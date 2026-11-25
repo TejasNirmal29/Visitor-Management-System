@@ -233,22 +233,31 @@ export default function CheckInForm({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2 mb-2">
               <CustomInputField<WalkinFormValues>
                 name="phone"
-                label="Phone Number"
+                label={checkinConfig?.require_phone !== false ? "Phone Number" : "Phone Number (Optional)"}
                 placeholder="+91 9876543210"
                 control={control}
+                required={checkinConfig?.require_phone !== false}
               />
 
-              <CustomInputField<WalkinFormValues>
-                name="email"
-                type="email"
-                label="Email Address"
-                placeholder="rahul@gmail.com"
-                control={control}
-                onChange={onVisitorEmailChange}
-              />
+              <div className="space-y-1">
+                <CustomInputField<WalkinFormValues>
+                  name="email"
+                  type="email"
+                  label={checkinConfig?.require_email !== false ? "Email Address" : "Email Address (Optional)"}
+                  placeholder="rahul@gmail.com"
+                  control={control}
+                  required={checkinConfig?.require_email !== false}
+                  onChange={onVisitorEmailChange}
+                />
+                {checkinConfig?.require_email === false && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Optional: Enter email for digital visitor pass and meeting updates.
+                  </p>
+                )}
+              </div>
 
-              {isWalkIn && showVisitorEmailVerification && (
-                <div className="mt-3">
+              {isWalkIn && showVisitorEmailVerification && (checkinConfig?.require_email !== false || Boolean(watch("email")?.trim())) && (
+                <div className="mt-3 sm:col-span-2">
                   {!visitorEmailVerified && !visitorOtpSent ? (
                     <Button
                       type="button"
@@ -293,13 +302,17 @@ export default function CheckInForm({
           {/* Company Information */}
           <div className="border border-gray-200 p-4 rounded-xl">
             <h3 className="font-semibold text-sm my-1">
-              Company Information {checkinConfig?.require_company !== false && <span className="text-rose-500">*</span>}
+              Company Information {checkinConfig?.require_company !== false ? (
+                <span className="text-rose-500">*</span>
+              ) : (
+                <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
+              )}
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <CustomInputField<WalkinFormValues>
                 name="company"
-                label="Company Name"
+                label={checkinConfig?.require_company !== false ? "Company Name" : "Company Name (Optional)"}
                 placeholder="Infosys"
                 control={control}
                 required={checkinConfig?.require_company !== false}

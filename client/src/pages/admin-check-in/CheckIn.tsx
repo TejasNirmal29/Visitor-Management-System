@@ -1050,6 +1050,11 @@ export default function CheckIn() {
     // Walk-in form submission
     const onSubmit = async (data: WalkinFormValues) => {
         if (checkInSubmissionLock.current || isLoading) return;
+        const isPhoneRequired = checkinConfig?.require_phone !== false;
+        if (isPhoneRequired && !data.phone?.trim()) {
+            toast.error("Phone number is required by organization policy.");
+            return;
+        }
         const isEmailRequired = checkinConfig?.require_email !== false;
         if (isEmailRequired && !visitorEmailVerified) {
             toast.error("Verify the visitor’s email before completing check-in.");
@@ -1133,8 +1138,8 @@ export default function CheckIn() {
 
             formData.append("first_name", data.first_name);
             formData.append("last_name", data.last_name);
-            formData.append("email", data.email);
-            formData.append("phone", data.phone);
+            formData.append("email", data.email || "");
+            formData.append("phone", data.phone || "");
             formData.append("purpose", data.purpose || "");
             formData.append("company", data.company || "");
             formData.append("position", data.position || "");
@@ -1226,7 +1231,8 @@ export default function CheckIn() {
 
     const handleVerifyVisitorOtp = async () => {
         try {
-            const result = await verifyVisitorOtp({ email: getValues("email"), otp: visitorOtp.join(""), slug: user?.slug ?? "", lookup_existing_profile: true }).unwrap();
+            const email = (getValues("email") || "").trim();
+            const result = await verifyVisitorOtp({ email, otp: visitorOtp.join(""), slug: user?.slug ?? "", lookup_existing_profile: true }).unwrap();
             const saved = (result as { existingVisitor?: ExistingVisitorProfile | null })?.existingVisitor ?? (result as { data?: { existingVisitor?: ExistingVisitorProfile | null } })?.data?.existingVisitor ?? null;
             setSavedProfile(saved);
             if (saved) {
@@ -1271,7 +1277,8 @@ export default function CheckIn() {
     const handleResendVisitorOtp = async () => {
         try {
             setVisitorResendLoading(true);
-            await sendVisitorOtp({ email: getValues("email"), slug: user?.slug ?? "" }).unwrap();
+            const email = (getValues("email") || "").trim();
+            await sendVisitorOtp({ email, slug: user?.slug ?? "" }).unwrap();
             setVisitorOtp(["", "", "", "", "", ""]);
             setVisitorOtpError("");
             setVisitorOtpSent(true);
@@ -1431,7 +1438,7 @@ export default function CheckIn() {
                                             selectedEmployee={selectedEmployee}
                                             setSelectedEmployee={setSelectedEmployee}
                                             errorMsg={errors?.employee_id?.message ?? null}
-                                            showVisitorEmailVerification={true}
+                                            showVisitorEmailVerification={checkinConfig?.require_email !== false || Boolean(watch("email")?.trim())}
                                             visitorOtpSent={visitorOtpSent}
                                             visitorEmailVerified={visitorEmailVerified}
                                             visitorOtpError={visitorOtpError}

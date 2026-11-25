@@ -22,8 +22,9 @@ function validateOtherHost(values: {
 export const visitorFieldsSchema = z.object({
   first_name: personNameSchema("First name"),
   last_name: personNameSchema("Last name"),
-  phone: z.string().trim().min(1, "Phone number is required").transform(normalizePhoneInput)
-    .refine((value) => /^\d{7,15}$/.test(value), "Enter a valid phone number (7–15 digits with optional country code)"),
+  phone: z.string().trim().max(30)
+    .refine((value) => !value || /^\d{7,15}$/.test(normalizePhoneInput(value)), "Enter a valid phone number (7–15 digits with optional country code)")
+    .transform((val) => val ? normalizePhoneInput(val) : ""),
   email: z.string().trim().max(255).refine((val) => !val || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val), "Enter a valid email address"),
   position: z.string().trim().max(255, "Position must be 255 characters or fewer").optional(),
   company: z.string().trim().max(255, "Company must be 255 characters or fewer"),

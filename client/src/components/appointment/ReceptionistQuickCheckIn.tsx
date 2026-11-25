@@ -57,6 +57,7 @@ function OtpPanel({
   targetEmail,
   isEmailEdited,
   mode,
+  isEmailRequired = true,
 }: {
   otp: string[];
   setOtp: React.Dispatch<React.SetStateAction<string[]>>;
@@ -70,6 +71,7 @@ function OtpPanel({
   targetEmail?: string;
   isEmailEdited?: boolean;
   mode?: Mode;
+  isEmailRequired?: boolean;
 }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -87,8 +89,13 @@ function OtpPanel({
     >
       <div>
         <h3 id="checkin-otp-title" className="font-semibold">
-          Visitor email verification
+          Visitor email verification {!isEmailRequired && <span className="text-xs font-normal text-muted-foreground">(Optional)</span>}
         </h3>
+        {!isEmailRequired && (
+          <p className="text-xs text-amber-700 bg-amber-50 p-2 rounded-md border border-amber-200">
+            Email verification is optional for this organization. You can send a code to verify the email, or proceed directly to complete check-in.
+          </p>
+        )}
         <p className="text-sm text-muted-foreground">
           {isEmailEdited && targetEmail ? (
             <>
@@ -1189,9 +1196,12 @@ export default function ReceptionistQuickCheckIn({
   };
   const submit = async () => {
     if (lock.current || busy) return;
-    if (!identityConfirmed || !verified) {
+    const isEmailRequired = effectiveConfig?.require_email !== false;
+    if (!identityConfirmed || (isEmailRequired && !verified)) {
       notify.error(
-        "Confirm the visitor and verify their email before check-in.",
+        isEmailRequired
+          ? "Confirm the visitor and verify their email before check-in."
+          : "Confirm the visitor identity before check-in.",
       );
       return;
     }
@@ -1265,7 +1275,7 @@ export default function ReceptionistQuickCheckIn({
     }
     lock.current = true;
     const formData = new FormData();
-    if (mode !== "returning") formData.append("visitor_otp", otp.join(""));
+    if (mode !== "returning" && otp.join("").trim()) formData.append("visitor_otp", otp.join(""));
     if (capturedFile) {
       formData.append("visitor_photo", capturedFile);
     }
@@ -1727,6 +1737,7 @@ export default function ReceptionistQuickCheckIn({
                 (!identity?.email || currentVisitorEmail.trim().toLowerCase() !== identity.email.trim().toLowerCase())
               )}
               mode={mode}
+              isEmailRequired={effectiveConfig?.require_email !== false}
             />
           )}
           {appointmentEligible && identityConfirmed && (
@@ -1745,6 +1756,11 @@ export default function ReceptionistQuickCheckIn({
                 fallback={<p role="status">Loading camera controls…</p>}
               >
                 <FaceCapture
+                  onSkip={effectiveConfig?.require_visitor_photo === false ? () => {
+                    setCapturedFile(null);
+                    setCapturedImage(null);
+                    idempotencyKey.current = crypto.randomUUID();
+                  } : undefined}
                   onComplete={(file, preview) => {
                     setCapturedFile(file);
                     setCapturedImage(preview);
@@ -1754,7 +1770,7 @@ export default function ReceptionistQuickCheckIn({
               </Suspense>
             </section>
           )}
-          {mode === "returning" && identityConfirmed && verified && (
+          {mode === "returning" && identityConfirmed && (verified || effectiveConfig?.require_email === false) && (
             <CurrentVisitFields
               values={visitFields}
               onChange={(values) => {
@@ -1786,7 +1802,7 @@ export default function ReceptionistQuickCheckIn({
           {mode === "prescheduled" &&
             appointmentEligible &&
             identityConfirmed &&
-            verified && (
+            (verified || effectiveConfig?.require_email === false) && (
               <section className="space-y-3 rounded-xl border bg-white p-4">
                 <DeclarationsSection
                   isLaptop={isLaptop}
@@ -1830,7 +1846,7 @@ export default function ReceptionistQuickCheckIn({
             disabled={
               busy ||
               !identityConfirmed ||
-              !verified ||
+              (effectiveConfig?.require_email !== false && !verified) ||
               (effectiveConfig?.require_visitor_photo !== false && !capturedFile) ||
               (mode === "prescheduled" && !appointment?.check_in_eligible)
             }

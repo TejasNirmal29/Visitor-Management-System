@@ -368,19 +368,41 @@ const checkInService = async (
   file,
   ip, org_plan, transaction = null, sendApprovalNotification = sendEmail
 ) => {
-  if (!file?.path || !Number.isFinite(file.size) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
-    throw new ApiError(400, "A valid visitor photo of 5 MB or smaller is required to check in");
+  const checkinConfig = org_plan.checkin_form_config || {};
+  const isPhotoRequired = checkinConfig.require_visitor_photo !== false;
+  if (isPhotoRequired) {
+    if (!file?.path || !Number.isFinite(file.size) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
+      throw new ApiError(400, "A valid visitor photo of 5 MB or smaller is required to check in");
+    }
+  } else if (file?.path && (!Number.isFinite(file.size) || file.size <= 0 || file.size > 5 * 1024 * 1024)) {
+    throw new ApiError(400, "Visitor photo file must be 5 MB or smaller");
   }
+
   const loggedInUserId = loggedin_user?.id ?? null;
-  const checkin_by = loggedin_user ?? { first_name, last_name, email, phone };
-  is_laptop = is_laptop === true || is_laptop === "true" || Boolean(serial_no && String(serial_no).trim());
-  is_vehicle = is_vehicle === true || is_vehicle === "true" || Boolean(vehicle_no && String(vehicle_no).trim());
   first_name = normalizePersonName(first_name, "First name");
   last_name = normalizePersonName(last_name, "Last name");
-  const normalizedVisitorPhone = String(phone ?? "").trim().replace(/[\s().-]/g, "");
-  if (!/^\+?[0-9]{10,15}$/.test(normalizedVisitorPhone)) {
+
+  const isPhoneRequired = checkinConfig.require_phone !== false;
+  const rawPhone = phone ? String(phone).trim() : "";
+  const normalizedVisitorPhone = rawPhone ? rawPhone.replace(/[\s().-]/g, "") : null;
+  if (isPhoneRequired && (!normalizedVisitorPhone || !/^\+?[0-9]{7,15}$/.test(normalizedVisitorPhone))) {
+    throw new ApiError(400, "Enter a valid phone number");
+  } else if (normalizedVisitorPhone && !/^\+?[0-9]{7,15}$/.test(normalizedVisitorPhone)) {
     throw new ApiError(400, "Enter a valid phone number");
   }
+
+  const isEmailRequired = checkinConfig.require_email !== false;
+  const rawEmail = email ? String(email).trim().toLowerCase() : "";
+  const normalizedEmail = rawEmail || null;
+  if (isEmailRequired && !normalizedEmail) {
+    throw new ApiError(400, "Visitor email address is required by organization policy");
+  } else if (normalizedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new ApiError(400, "Enter a valid email address");
+  }
+
+  const checkin_by = loggedin_user ?? { first_name, last_name, email: normalizedEmail, phone: normalizedVisitorPhone };
+  is_laptop = is_laptop === true || is_laptop === "true" || Boolean(serial_no && String(serial_no).trim());
+  is_vehicle = is_vehicle === true || is_vehicle === "true" || Boolean(vehicle_no && String(vehicle_no).trim());
 
 
   let photo_url = null;
@@ -401,7 +423,6 @@ const checkInService = async (
     throw new ApiError(400, "Invalid ID document type selected. Choose Passport, Aadhaar, PAN, Driving License, or Other.");
   }
 
-  const checkinConfig = org_plan.checkin_form_config || {};
   if (checkinConfig.require_company !== false && !company?.trim()) {
     throw new ApiError(400, "Company name is required by organization policy");
   }
@@ -427,8 +448,6 @@ const checkInService = async (
     throw new ApiError(400, "Enter the document number for the selected ID proof");
   }
 
-
-  const normalizedEmail = String(email).trim().toLowerCase();
   if (visitor_profile_id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(visitor_profile_id))) {
     throw new ApiError(400, "A valid visitor profile reference is required");
   }
@@ -544,14 +563,15 @@ const checkInService = async (
       fingerprint: request_fingerprint,
     });
     // Serialize first-time profile creation for this tenant/email across app replicas.
-    await tx`SELECT pg_advisory_xact_lock(hashtext(${org_plan.organization_id}::text), hashtext(${normalizedEmail}))`;
+    const lockKey = normalizedEmail || (normalizedVisitorPhone ? `phone:${normalizedVisitorPhone}` : `anon:${Date.now()}`);
+    await tx`SELECT pg_advisory_xact_lock(hashtext(${org_plan.organization_id}::text), hashtext(${lockKey}))`;
 
     const [visitorexist] = await tx`
       SELECT * FROM "Visitors"
       WHERE organization_id = ${org_plan.organization_id}
         AND (
           (${visitor_profile_id}::uuid IS NOT NULL AND id = ${visitor_profile_id}::uuid)
-          OR (${visitor_profile_id}::uuid IS NULL AND LOWER(email) = ${normalizedEmail})
+          OR (${visitor_profile_id}::uuid IS NULL AND ${normalizedEmail}::text IS NOT NULL AND LOWER(email) = ${normalizedEmail})
         )
       ORDER BY created_at, id
       LIMIT 1

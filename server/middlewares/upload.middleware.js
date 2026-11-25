@@ -1,6 +1,7 @@
 import multer from "multer";
 import fs from "node:fs";
 import path from "path";
+import sql from "../db/database.js";
 import { hasValidImageSignature } from "../utils/imageSignature.js";
 import ApiError from "../utils/ApiError.js";
 
@@ -81,11 +82,29 @@ export const uploadVisitorPhoto = (req, res, next) => {
   });
 };
 
-export const requireVisitorPhoto = (req, res, next) => {
-  if (!req.file?.path) {
+export const requireVisitorPhoto = async (req, res, next) => {
+  if (req.file?.path) return next();
+  try {
+    let org = null;
+    if (req.params?.slug) {
+      [org] = await sql`
+        SELECT checkin_form_config FROM "Organizations"
+        WHERE slug = ${req.params.slug} AND is_active IS TRUE LIMIT 1
+      `.catch(() => []);
+    } else if (req.user?.organization_id) {
+      [org] = await sql`
+        SELECT checkin_form_config FROM "Organizations"
+        WHERE id = ${req.user.organization_id} AND is_active IS TRUE LIMIT 1
+      `.catch(() => []);
+    }
+    const isPhotoRequired = org?.checkin_form_config?.require_visitor_photo !== false;
+    if (isPhotoRequired) {
+      return next(new ApiError(400, "A visitor photo is required to check in"));
+    }
+    return next();
+  } catch (_error) {
     return next(new ApiError(400, "A visitor photo is required to check in"));
   }
-  return next();
 };
 
 export const validateVisitorPhotoSignature = async (req, res, next) => {

@@ -278,6 +278,7 @@ export default function VisitorForm({
 
     const isCompanyRequired = checkinConfig?.require_company !== false;
     const isEmailRequired = checkinConfig?.require_email !== false;
+    const isPhoneRequired = checkinConfig?.require_phone !== false;
 
     const fieldMap: Record<number, (keyof VisitorFormValues)[]> = {
       0: isOtherHost
@@ -288,14 +289,14 @@ export default function VisitorForm({
         : [
             "first_name",
             "last_name",
-            "phone",
+            ...(isPhoneRequired ? ["phone" as const] : []),
             ...(isEmailRequired ? ["email" as const] : []),
           ],
       2: isReturningProfileFlow
         ? [
             "first_name",
             "last_name",
-            "phone",
+            ...(isPhoneRequired ? ["phone" as const] : []),
             ...(isCompanyRequired ? ["company" as const] : []),
           ]
         : [...(isCompanyRequired ? ["company" as const] : [])],
@@ -305,6 +306,13 @@ export default function VisitorForm({
     if (fields) {
       const valid = await trigger(fields);
       if (!valid) return;
+    }
+
+    if (step === 1 && !isReturningLookup && isPhoneRequired) {
+      if (!getValues("phone")?.trim()) {
+        toast.error("Phone number is required.");
+        return;
+      }
     }
 
     if (step === 1 && isEmailRequired) {
@@ -357,6 +365,11 @@ export default function VisitorForm({
   // ── Submit — invoked ONLY by the final button's onClick ───────────────────
   const onSubmit = async (data: VisitorFormValues) => {
     if (submitLock.current || isCheckingIn) return;
+    const isPhoneRequired = checkinConfig?.require_phone !== false;
+    if (isPhoneRequired && !data.phone?.trim()) {
+      toast.error("Phone number is required by organization policy.");
+      return;
+    }
     const isEmailRequired = checkinConfig?.require_email !== false;
     if (isEmailRequired && !visitorEmailVerified) {
       toast.error("Verify the visitor’s email before completing check-in.");
@@ -856,17 +869,21 @@ export default function VisitorForm({
                 <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${isReturningLookup ? "" : "mt-3"}`}>
                   {!isReturningLookup && <CustomInputField<VisitorFormValues>
                     name="phone"
-                    label="Phone Number"
+                    label={checkinConfig?.require_phone !== false ? "Phone Number" : "Phone Number (Optional)"}
                     placeholder="+91 9876543210"
                     control={control}
+                    required={checkinConfig?.require_phone !== false}
                   />}
                   <div className={`flex min-w-0 items-start gap-2 ${isReturningLookup ? "sm:col-span-2" : ""}`}>
                     <CustomInputField<VisitorFormValues>
                       name="email"
                       type="email"
-                      label="Email Address"
+                      label={isReturningLookup
+                        ? "Registered Email Address"
+                        : (checkinConfig?.require_email !== false ? "Email Address" : "Email Address (Optional)")}
                       placeholder="rahul@gmail.com"
                       control={control}
+                      required={isReturningLookup || checkinConfig?.require_email !== false}
                       className="min-w-0 flex-1"
                       onChange={() => {
                         const hadMatchedProfile = returningVisitorFound || existingVisitor !== null;
@@ -892,7 +909,7 @@ export default function VisitorForm({
                         setVisitorResendTimer(30);
                       }}
                     />
-                    {!visitorEmailVerified && !visitorOtpSent ? (
+                    {((isReturningLookup || checkinConfig?.require_email !== false || Boolean(visitorEmail?.trim())) && !visitorEmailVerified && !visitorOtpSent) ? (
                       <Button
                         type="button"
                         onClick={handleSendVisitorOtp}
@@ -914,6 +931,12 @@ export default function VisitorForm({
                     ) : null}
                   </div>
                 </div>
+
+                {!isReturningLookup && checkinConfig?.require_email === false && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Optional: Provide your email to receive your digital pass and meeting notifications.
+                  </p>
+                )}
 
                 {isReturningProfileFlow && existingVisitor && visitorEmailVerified && (
                   <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3" aria-label="Saved visitor profile">
@@ -996,9 +1019,10 @@ export default function VisitorForm({
                     />
                     <CustomInputField<VisitorFormValues>
                       name="phone"
-                      label="Phone Number"
+                      label={checkinConfig?.require_phone !== false ? "Phone Number" : "Phone Number (Optional)"}
                       placeholder="+91 9876543210"
                       control={control}
+                      required={checkinConfig?.require_phone !== false}
                     />
                     <CustomInputField<VisitorFormValues>
                       name="email"
@@ -1013,10 +1037,10 @@ export default function VisitorForm({
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <CustomInputField<VisitorFormValues>
                     name="company"
-                    label="Company Name"
+                    label={checkinConfig?.require_company !== false ? "Company Name" : "Company Name (Optional)"}
                     placeholder="Infosys"
                     control={control}
-                    required={true}
+                    required={checkinConfig?.require_company !== false}
                   />
                   <CustomInputField<VisitorFormValues>
                     name="position"

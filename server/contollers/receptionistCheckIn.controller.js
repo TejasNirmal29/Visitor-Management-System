@@ -232,8 +232,11 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
       if (!replayedAppointment) throw new ApiError(404, "Prescheduled appointment not found");
       return sendResponse(res, 200, { ...replayedAppointment, idempotent_replay: true }, "Check-in request already completed");
     }
-    const email = await getTargetEmail("appointment", appointmentId, organizationId, "", req.user);
-    const photoUrl = `/uploads/visitor_photos/${req.file.filename}`;
+    const isPhotoRequired = checkinConfig.require_visitor_photo !== false;
+    if (isPhotoRequired && !req.file?.filename) {
+      throw new ApiError(400, "A visitor photo is required by organization policy");
+    }
+    const photoUrl = req.file?.filename ? `/uploads/visitor_photos/${req.file.filename}` : null;
     const fileSizeBytes = (req.file?.size && Number.isFinite(req.file.size) ? Math.round(req.file.size) : 0) +
       (req.idDocumentFile?.size && Number.isFinite(req.idDocumentFile.size) ? Math.round(req.idDocumentFile.size) : 0);
     const equipment = {
@@ -250,12 +253,35 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
       number: idDocNumber,
       url: idDocUrl,
     } : null;
-    const consumed = await consumeEmailOtp(
-      email,
-      req.body.visitor_otp,
-      organizationId,
-      getOtpPurpose("appointment", appointmentId),
-      (tx) => checkInPrescheduledAppointmentService(tx, {
+
+    const isEmailRequired = checkinConfig.require_email !== false;
+    const hasOtp = Boolean(req.body.visitor_otp && String(req.body.visitor_otp).trim());
+
+    if (isEmailRequired || hasOtp) {
+      const email = await getTargetEmail("appointment", appointmentId, organizationId, "", req.user);
+      if (!email) throw new ApiError(400, "A verified visitor email is required for check-in");
+      const consumed = await consumeEmailOtp(
+        email,
+        req.body.visitor_otp,
+        organizationId,
+        getOtpPurpose("appointment", appointmentId),
+        (tx) => checkInPrescheduledAppointmentService(tx, {
+          appointmentId,
+          organizationId,
+          photoUrl,
+          equipment,
+          idDocument,
+          fileSizeBytes,
+          idempotencyKey: requestIdentity.key,
+          requestFingerprint: requestIdentity.fingerprint,
+          user: req.user,
+          gateId: req.body.gate_id || null,
+        }),
+      );
+      if (!consumed) throw new ApiError(401, "Verification code is invalid or expired");
+      appointment = consumed.value;
+    } else {
+      appointment = await sql.begin((tx) => checkInPrescheduledAppointmentService(tx, {
         appointmentId,
         organizationId,
         photoUrl,
@@ -266,10 +292,8 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
         requestFingerprint: requestIdentity.fingerprint,
         user: req.user,
         gateId: req.body.gate_id || null,
-      }),
-    );
-    if (!consumed) throw new ApiError(401, "Verification code is invalid or expired");
-    appointment = consumed.value;
+      }));
+    }
   } catch (error) {
     if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
     if (req.idDocumentFile?.path) await fs.unlink(req.idDocumentFile.path).catch(() => {});
