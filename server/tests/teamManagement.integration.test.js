@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import path from "node:path";
 
 dotenv.config({ path: path.resolve(".env") });
+dotenv.config({ path: path.resolve("server/.env") });
 
 const localConnection = () => {
   const parsed = process.env.POSTGRES_URL
@@ -37,6 +38,7 @@ let testDatabase;
 let addOrganizationAdminService;
 let updateOrganizationAdminService;
 let deleteOrganizationAdminService;
+let setOrganizationAdminStatusService;
 let addEmployeeService;
 let updateMyOrganizationService;
 let updateUserService;
@@ -65,7 +67,7 @@ before(async () => {
   delete process.env.EMAIL_USER;
   delete process.env.EMAIL_PASS;
   db = (await import("../db/database.js")).default;
-  ({ addOrganizationAdminService, updateOrganizationAdminService, deleteOrganizationAdminService, addEmployeeService, updateMyOrganizationService, updateUserService, transferOrganizationOwnershipService } = await import("../services/org_superAdmin.service.js"));
+  ({ addOrganizationAdminService, updateOrganizationAdminService, deleteOrganizationAdminService, setOrganizationAdminStatusService, addEmployeeService, updateMyOrganizationService, updateUserService, transferOrganizationOwnershipService } = await import("../services/org_superAdmin.service.js"));
   ({
     updateSuperAdminService,
     updateOrganizationService: updatePlatformOrganizationService,
@@ -119,6 +121,19 @@ before(async () => {
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ip_address text, audit_record jsonb, action text,
     organization_id uuid, created_at timestamptz NOT NULL DEFAULT now()
   )`;
+  await db`CREATE TABLE "Appointments" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid,
+    schedule_by uuid, approved_by uuid, checkout_by uuid, employee_id uuid
+  )`;
+  await db`CREATE TABLE "Notifications" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid
+  )`;
+  await db`CREATE TABLE "Visitors" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid
+  )`;
+  await db`CREATE TABLE "Receptionist" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid
+  )`;
   const planId = "42000000-0000-4000-8000-000000000021";
   await db`INSERT INTO "Plans"(id,no_of_users,no_of_admins) VALUES (${planId},20,5)`;
   await db`INSERT INTO "Organizations"(id,plan_id,name) VALUES
@@ -170,8 +185,10 @@ test("organization admin create/edit/deactivate are tenant scoped and enforce du
   assert.equal(updated.first_name, "Asha-Jane");
   await assert.rejects(deleteOrganizationAdminService(actorA.id, actorA), { statusCode: 400 });
   await assert.rejects(deleteOrganizationAdminService(created.id, actorB), { statusCode: 404 });
-  const deactivated = await deleteOrganizationAdminService(created.id, actorA);
-  assert.equal(deactivated.is_active, false);
+  const deleted = await deleteOrganizationAdminService(created.id, actorA);
+  assert.equal(deleted.id, created.id);
+  const [deletedUser] = await db`SELECT id FROM "Users" WHERE id = ${created.id}`;
+  assert.equal(deletedUser, undefined);
 });
 
 test("organization settings update persists only within the authorized admin tenant", async () => {
@@ -249,7 +266,7 @@ test("employee create validates names and vehicle registration before saving ten
 
 test("admin deactivation preserves a replacement and serializes concurrent removals", async () => {
   const operator = { id: "42000000-0000-4000-8000-000000000099", organization_id: organizationB, role: "admin" };
-  await assert.rejects(deleteOrganizationAdminService(actorB.id, operator), {
+  await assert.rejects(setOrganizationAdminStatusService(actorB.id, false, operator), {
     statusCode: 409,
     message: /last active organization admin/i,
   });
@@ -263,11 +280,11 @@ test("admin deactivation preserves a replacement and serializes concurrent remov
   const replacementId = "42000000-0000-4000-8000-000000000091";
   await db`INSERT INTO "Users"(id,organization_id,role,email,first_name,last_name,phone)
     VALUES (${replacementId},${organizationB},'admin','replacement@example.invalid','Replacement','Admin',9876543221)`;
-  const removed = await deleteOrganizationAdminService(actorB.id, operator);
+  const removed = await setOrganizationAdminStatusService(actorB.id, false, operator);
   assert.equal(removed.is_active, false);
   const [owner] = await db`SELECT org_admin_id FROM "Organizations" WHERE id = ${organizationB}`;
   assert.equal(owner.org_admin_id, replacementId);
-  await assert.rejects(deleteOrganizationAdminService(replacementId, operator), {
+  await assert.rejects(setOrganizationAdminStatusService(replacementId, false, operator), {
     statusCode: 409,
     message: /last active organization admin/i,
   });
@@ -276,14 +293,79 @@ test("admin deactivation preserves a replacement and serializes concurrent remov
   await db`INSERT INTO "Users"(id,organization_id,role,email,first_name,last_name,phone)
     VALUES (${competingAdminId},${organizationB},'admin','competing@example.invalid','Competing','Admin',9876543222)`;
   const results = await Promise.allSettled([
-    deleteOrganizationAdminService(replacementId, operator),
-    deleteOrganizationAdminService(competingAdminId, operator),
+    setOrganizationAdminStatusService(replacementId, false, operator),
+    setOrganizationAdminStatusService(competingAdminId, false, operator),
   ]);
   assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
   assert.equal(results.filter((result) => result.status === "rejected" && result.reason.statusCode === 409).length, 1);
   const [activeCount] = await db`SELECT COUNT(*)::int AS count FROM "Users"
     WHERE organization_id = ${organizationB} AND role = 'admin' AND is_active = true`;
   assert.equal(activeCount.count, 1);
+});
+
+test("deleteOrganizationAdminService enforces owner protection, active limits, and preserves appointments", async () => {
+  const operator = { id: actorA.id, organization_id: organizationA, role: "admin" };
+
+  // 1. Cannot delete self
+  await assert.rejects(
+    deleteOrganizationAdminService(actorA.id, operator),
+    { statusCode: 400, message: /cannot delete your own/i }
+  );
+
+  // 2. Cannot delete Main Admin (Owner)
+  const anotherAdmin = { id: "42000000-0000-4000-8000-000000000080", organization_id: organizationA, role: "admin" };
+  await db`INSERT INTO "Users"(id, organization_id, role, email, first_name, last_name, phone)
+    VALUES (${anotherAdmin.id}, ${organizationA}, 'admin', 'another@example.invalid', 'Another', 'Admin', 9876543280)`;
+  await assert.rejects(
+    deleteOrganizationAdminService(actorA.id, anotherAdmin),
+    { statusCode: 400, message: /Main Admin.*cannot be deleted/i }
+  );
+
+  // 3. Rejects deleting last active admin
+  // If we try to delete anotherAdmin when actorA is inactive (leaving anotherAdmin as only active admin):
+  await db`UPDATE "Users" SET is_active = false WHERE id = ${actorA.id}`;
+  await assert.rejects(
+    deleteOrganizationAdminService(anotherAdmin.id, { id: "42000000-0000-4000-8000-000000000099", organization_id: organizationA, role: "admin" }),
+    { statusCode: 409, message: /last active administrator cannot be removed/i }
+  );
+  await db`UPDATE "Users" SET is_active = true WHERE id = ${actorA.id}`;
+
+  // 4. Create appointment, notification, and employee linked to anotherAdmin to verify clean deletion & retention:
+  const [empRow] = await db`INSERT INTO "Employee"(user_id, organization_id)
+    VALUES (${anotherAdmin.id}, ${organizationA}) RETURNING id`;
+  const [appt] = await db`INSERT INTO "Appointments"(organization_id, schedule_by, approved_by, checkout_by, employee_id)
+    VALUES (${organizationA}, ${anotherAdmin.id}, ${anotherAdmin.id}, ${anotherAdmin.id}, ${empRow.id}) RETURNING id`;
+  await db`INSERT INTO "Notifications"(user_id) VALUES (${anotherAdmin.id})`;
+  await db`INSERT INTO "Visitors"(user_id) VALUES (${anotherAdmin.id})`;
+  await db`INSERT INTO "Receptionist"(user_id) VALUES (${anotherAdmin.id})`;
+
+  // Execute deletion
+  const deletedRes = await deleteOrganizationAdminService(anotherAdmin.id, operator);
+  assert.equal(deletedRes.id, anotherAdmin.id);
+
+  // Assert user is deleted
+  const [u] = await db`SELECT id FROM "Users" WHERE id = ${anotherAdmin.id}`;
+  assert.equal(u, undefined);
+
+  // Assert employee, notifications, receptionist are deleted
+  const [e] = await db`SELECT id FROM "Employee" WHERE id = ${empRow.id}`;
+  assert.equal(e, undefined);
+  const [n] = await db`SELECT id FROM "Notifications" WHERE user_id = ${anotherAdmin.id}`;
+  assert.equal(n, undefined);
+  const [r] = await db`SELECT id FROM "Receptionist" WHERE user_id = ${anotherAdmin.id}`;
+  assert.equal(r, undefined);
+
+  // Assert visitors user_id was set to null
+  const [v] = await db`SELECT user_id FROM "Visitors" WHERE user_id = ${anotherAdmin.id}`;
+  assert.equal(v, undefined);
+
+  // Assert appointments record is retained and all FKs set to NULL
+  const [savedAppt] = await db`SELECT * FROM "Appointments" WHERE id = ${appt.id}`;
+  assert.ok(savedAppt);
+  assert.equal(savedAppt.schedule_by, null);
+  assert.equal(savedAppt.approved_by, null);
+  assert.equal(savedAppt.checkout_by, null);
+  assert.equal(savedAppt.employee_id, null);
 });
 
 test("organization ownership transfer assigns new main admin with tenant and active guardrails", async () => {

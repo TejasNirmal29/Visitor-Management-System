@@ -799,15 +799,15 @@ const deleteOrganizationAdmin = asyncHandler(async (req, res) => {
         disconnectUserSockets(admin.id);
         await Promise.all([
             notifyPlatformSuperAdmins({
-                title: "Organization admin deactivated",
-                message: `${admin.first_name} ${admin.last_name} was deactivated in ${req.user.company || "an organization"}.`,
+                title: "Organization admin removed",
+                message: `${admin.first_name} ${admin.last_name} was removed from ${req.user.company || "an organization"}.`,
                 type: "organization_admin_update",
                 link: `/admin/organizations/${req.user.organization_id}`,
             }),
             notifyOrganizationAdmins({
                 organizationId: req.user.organization_id,
-                title: "Organization admin deactivated",
-                message: `${admin.first_name} ${admin.last_name}'s organization admin account was deactivated.`,
+                title: "Organization admin removed",
+                message: `${admin.first_name} ${admin.last_name}'s organization admin account was removed.`,
                 type: "organization_admin_update",
                 link: "/org/settings",
             }),
@@ -816,9 +816,9 @@ const deleteOrganizationAdmin = asyncHandler(async (req, res) => {
     await auditService({
         ip: req.ip,
         action: "delete_organization_admin",
-        audit_record: { updated_by: { id: req.user.id, email: req.user.email }, ...admin, message: "Organization admin deactivated" },
+        audit_record: { updated_by: { id: req.user.id, email: req.user.email }, ...admin, message: "Organization admin removed" },
     }, req.user.organization_id);
-    sendResponse(res, 200, admin, "Organization admin deactivated successfully");
+    sendResponse(res, 200, admin, "Organization admin removed successfully");
 });
 
 const setOrganizationAdminStatus = asyncHandler(async (req, res) => {

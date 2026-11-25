@@ -57,6 +57,7 @@ function OtpPanel({
   targetEmail,
   isEmailEdited,
   mode,
+  isEmailRequired = true,
 }: {
   otp: string[];
   setOtp: React.Dispatch<React.SetStateAction<string[]>>;
@@ -70,6 +71,7 @@ function OtpPanel({
   targetEmail?: string;
   isEmailEdited?: boolean;
   mode?: Mode;
+  isEmailRequired?: boolean;
 }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -87,8 +89,13 @@ function OtpPanel({
     >
       <div>
         <h3 id="checkin-otp-title" className="font-semibold">
-          Visitor email verification
+          Visitor email verification {!isEmailRequired && <span className="text-xs font-normal text-muted-foreground">(Optional)</span>}
         </h3>
+        {!isEmailRequired && (
+          <p className="text-xs text-amber-700 bg-amber-50 p-2 rounded-md border border-amber-200">
+            Email verification is optional for this organization. You can send a code to verify the email, or proceed directly to complete check-in.
+          </p>
+        )}
         <p className="text-sm text-muted-foreground">
           {isEmailEdited && targetEmail ? (
             <>
@@ -639,6 +646,8 @@ function CurrentVisitFields({
   savedDocNumber,
   checkinConfig,
   onFieldChange,
+  branchName,
+  otherBranches,
 }: {
   values: CurrentVisitValues;
   onChange: (values: CurrentVisitValues) => void;
@@ -660,6 +669,8 @@ function CurrentVisitFields({
   savedDocNumber?: string | null;
   checkinConfig?: CheckInFormConfig | null;
   onFieldChange?: () => void;
+  branchName?: string;
+  otherBranches?: string[];
 }) {
   const user = useSelector(selectUser);
   const [hostSearch, setHostSearch] = useState("");
@@ -744,6 +755,27 @@ function CurrentVisitFields({
             ))}
           </div>
         )}
+        {!employeesQuery.isFetching && hostOptions.length === 0 && debouncedHost.trim().length >= 2 && !values.employee_id && !otherHost && (
+          <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3 text-center space-y-1.5">
+            <p className="text-xs font-semibold text-gray-800">
+              {branchName ? `No matching hosts found in ${branchName}.` : "No matching hosts found."}
+            </p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              {otherBranches && otherBranches.length > 0 ? (
+                <>
+                  Is this person located at another branch (e.g.{" "}
+                  <span className="font-medium text-gray-700">
+                    {otherBranches.slice(0, 2).join(", ")}
+                    {otherBranches.length > 2 ? ", etc." : ""}
+                  </span>
+                  )? Try switching the Branch dropdown above, or click &quot;Other host&quot; below.
+                </>
+              ) : (
+                <>Please check the spelling or click &quot;Other host&quot; below to enter host details manually.</>
+              )}
+            </p>
+          </div>
+        )}
         <Button
           type="button"
           variant="outline"
@@ -756,35 +788,48 @@ function CurrentVisitFields({
           Other host
         </Button>
         {otherHost && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1 text-sm">
-              Host name <span className="text-red-600">*</span>
-              <Input
-                value={values.other_person_name}
-                onChange={(e) => update("other_person_name", e.target.value)}
-                className="bg-slate-50 border border-slate-150 rounded-md"
-                required
-              />
-            </label>
-            <label className="space-y-1 text-sm">
-              Host phone <span className="text-red-600">*</span>
-              <Input
-                type="tel"
-                value={values.other_person_phone}
-                onChange={(e) => update("other_person_phone", e.target.value)}
-                className="bg-slate-50 border border-slate-150 rounded-md"
-                required
-              />
-            </label>
-            <label className="space-y-1 text-sm sm:col-span-2">
-              Host email (optional)
-              <Input
-                type="email"
-                value={values.other_person_email}
-                onChange={(e) => update("other_person_email", e.target.value)}
-                className="bg-slate-50 border border-slate-150 rounded-md"
-              />
-            </label>
+          <div className="space-y-2.5 rounded-lg border border-amber-200/70 bg-amber-50/40 p-3.5">
+            <div>
+              <p className="text-xs font-semibold text-gray-800">
+                Host Details <span className="font-normal text-muted-foreground">(Person the visitor is meeting)</span>
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Please enter the contact details of the host or employee at the organization the visitor is here to meet.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-sm font-medium">
+                <span>Host / Person Name <span className="text-red-600">*</span></span>
+                <Input
+                  value={values.other_person_name}
+                  onChange={(e) => update("other_person_name", e.target.value)}
+                  placeholder="Enter host's full name"
+                  className="bg-white border border-slate-200 rounded-md"
+                  required
+                />
+              </label>
+              <label className="space-y-1 text-sm font-medium">
+                <span>Host Phone Number <span className="text-red-600">*</span></span>
+                <Input
+                  type="tel"
+                  value={values.other_person_phone}
+                  onChange={(e) => update("other_person_phone", e.target.value)}
+                  placeholder="Enter host's phone number"
+                  className="bg-white border border-slate-200 rounded-md"
+                  required
+                />
+              </label>
+              <label className="space-y-1 text-sm font-medium sm:col-span-2">
+                <span>Host Email Address (optional)</span>
+                <Input
+                  type="email"
+                  value={values.other_person_email}
+                  onChange={(e) => update("other_person_email", e.target.value)}
+                  placeholder="Enter host's email address"
+                  className="bg-white border border-slate-200 rounded-md"
+                />
+              </label>
+            </div>
           </div>
         )}
         {!values.employee_id && (
@@ -969,6 +1014,7 @@ export default function ReceptionistQuickCheckIn({
     is_vehicle: false,
     vehicle_no: "",
   });
+  const [disclaimerAccepted, setDisclaimerAccepted] = useState(false);
   const lock = useRef(false);
   const idempotencyKey = useRef(crypto.randomUUID());
   const [searchVisitors, searchState] =
@@ -1189,9 +1235,12 @@ export default function ReceptionistQuickCheckIn({
   };
   const submit = async () => {
     if (lock.current || busy) return;
-    if (!identityConfirmed || !verified) {
+    const isEmailRequired = effectiveConfig?.require_email !== false;
+    if (!identityConfirmed || (isEmailRequired && !verified)) {
       notify.error(
-        "Confirm the visitor and verify their email before check-in.",
+        isEmailRequired
+          ? "Confirm the visitor and verify their email before check-in."
+          : "Confirm the visitor identity before check-in.",
       );
       return;
     }
@@ -1263,9 +1312,14 @@ export default function ReceptionistQuickCheckIn({
       notify.error("Enter the document name for the other ID proof.");
       return;
     }
+    if (effectiveConfig?.require_disclaimer && !disclaimerAccepted) {
+      notify.error("Please review and accept the visitor safety declaration before check-in.");
+      return;
+    }
     lock.current = true;
     const formData = new FormData();
-    if (mode !== "returning") formData.append("visitor_otp", otp.join(""));
+    formData.append("disclaimer_accepted", String(Boolean(disclaimerAccepted)));
+    if (mode !== "returning" && otp.join("").trim()) formData.append("visitor_otp", otp.join(""));
     if (capturedFile) {
       formData.append("visitor_photo", capturedFile);
     }
@@ -1346,6 +1400,7 @@ export default function ReceptionistQuickCheckIn({
       setSerial("");
       setIsVehicle(false);
       setVehicleNo("");
+      setDisclaimerAccepted(false);
       setOtp(["", "", "", "", "", ""]);
       idempotencyKey.current = crypto.randomUUID();
     } catch (error) {
@@ -1692,11 +1747,14 @@ export default function ReceptionistQuickCheckIn({
           )}
           {identityConfirmed && (identity || scheduledIdentity) && (
             <div className={`grid gap-3 rounded-lg border bg-white p-4 ${mode === "returning" && !isBranchManager ? "sm:grid-cols-2" : "grid-cols-1"}`}>
-              {mode === "returning" && !isBranchManager && <label className="space-y-1 text-sm font-medium">Branch
-                <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={currentBranch?.id ?? ""} onChange={(event) => { setBranchId(event.target.value); setGateId(""); idempotencyKey.current = crypto.randomUUID(); }}>
-                  {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                </select>
-              </label>}
+              {mode === "returning" && !isBranchManager && (
+                <label className="space-y-1 text-sm font-medium">
+                  <span>Branch <span className="text-red-600">*</span></span>
+                  <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={currentBranch?.id ?? ""} onChange={(event) => { setBranchId(event.target.value); setGateId(""); idempotencyKey.current = crypto.randomUUID(); }}>
+                    {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                  </select>
+                </label>
+              )}
               <label className="space-y-1 text-sm font-medium">Check-in gate (optional)
                 <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={gateId} onChange={(event) => { setGateId(event.target.value); idempotencyKey.current = crypto.randomUUID(); }}>
                   <option value="">Select gate</option>
@@ -1727,6 +1785,7 @@ export default function ReceptionistQuickCheckIn({
                 (!identity?.email || currentVisitorEmail.trim().toLowerCase() !== identity.email.trim().toLowerCase())
               )}
               mode={mode}
+              isEmailRequired={effectiveConfig?.require_email !== false}
             />
           )}
           {appointmentEligible && identityConfirmed && (
@@ -1745,6 +1804,11 @@ export default function ReceptionistQuickCheckIn({
                 fallback={<p role="status">Loading camera controls…</p>}
               >
                 <FaceCapture
+                  onSkip={effectiveConfig?.require_visitor_photo === false ? () => {
+                    setCapturedFile(null);
+                    setCapturedImage(null);
+                    idempotencyKey.current = crypto.randomUUID();
+                  } : undefined}
                   onComplete={(file, preview) => {
                     setCapturedFile(file);
                     setCapturedImage(preview);
@@ -1754,7 +1818,7 @@ export default function ReceptionistQuickCheckIn({
               </Suspense>
             </section>
           )}
-          {mode === "returning" && identityConfirmed && verified && (
+          {mode === "returning" && identityConfirmed && (verified || effectiveConfig?.require_email === false) && (
             <CurrentVisitFields
               values={visitFields}
               onChange={(values) => {
@@ -1781,12 +1845,14 @@ export default function ReceptionistQuickCheckIn({
               onFieldChange={() => {
                 idempotencyKey.current = crypto.randomUUID();
               }}
+              branchName={currentBranch?.name}
+              otherBranches={branches.filter((b) => b.id !== branchId).map((b) => b.name)}
             />
           )}
           {mode === "prescheduled" &&
             appointmentEligible &&
             identityConfirmed &&
-            verified && (
+            (verified || effectiveConfig?.require_email === false) && (
               <section className="space-y-3 rounded-xl border bg-white p-4">
                 <DeclarationsSection
                   isLaptop={isLaptop}
@@ -1824,15 +1890,36 @@ export default function ReceptionistQuickCheckIn({
                 />
               </section>
             )}
+          {effectiveConfig?.require_disclaimer && (
+            <div className="rounded-xl border-2 border-amber-300 bg-amber-50/70 p-4 transition-all">
+              <label htmlFor="receptionist-disclaimer-checkbox" className="flex items-start gap-3 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  id="receptionist-disclaimer-checkbox"
+                  checked={disclaimerAccepted}
+                  onChange={(e) => setDisclaimerAccepted(e.target.checked)}
+                  className="mt-1 size-4 rounded border-gray-300 text-maroon accent-maroon focus:ring-maroon cursor-pointer"
+                />
+                <div className="text-xs text-gray-800 leading-relaxed">
+                  <span className="font-semibold text-gray-900 block mb-1">
+                    Visitor Declaration & Safety Agreement <span className="text-rose-500">*</span>
+                  </span>
+                  {effectiveConfig.disclaimer_text ||
+                    "I confirm that the details provided are accurate and agree to follow all visitor safety, security, and confidentiality policies while on the premises."}
+                </div>
+              </label>
+            </div>
+          )}
           <Button
             type="button"
             onClick={() => void submit()}
             disabled={
               busy ||
               !identityConfirmed ||
-              !verified ||
+              (effectiveConfig?.require_email !== false && !verified) ||
               (effectiveConfig?.require_visitor_photo !== false && !capturedFile) ||
-              (mode === "prescheduled" && !appointment?.check_in_eligible)
+              (mode === "prescheduled" && !appointment?.check_in_eligible) ||
+              (effectiveConfig?.require_disclaimer && !disclaimerAccepted)
             }
           >
             {busy ? "Checking in…" : "Complete check-in"}

@@ -60,18 +60,18 @@ export const PLATFORM_SUPER_ADMIN_TASKS = [
 /** Organization admin (former super_admin ops dashboard) */
 export const ORG_ADMIN_TASKS = [
   {
-    key: "visitor",
-    label: "Visitors",
-    icon: UserRound,
-    bg: "bg-violet-600 shadow-lg shadow-violet-600/40",
-    path: "/org/visitors",
-  },
-  {
     key: "check-in",
     label: "Check In",
     icon: CalendarClock,
     bg: "bg-cyan-700 shadow-lg shadow-cyan-700/40",
     path: "/org/check-in",
+  },
+  {
+    key: "visitor",
+    label: "Visitors",
+    icon: UserRound,
+    bg: "bg-violet-600 shadow-lg shadow-violet-600/40",
+    path: "/org/visitors",
   },
   {
     key: "team",
@@ -121,9 +121,9 @@ export const ORG_ADMIN_TASKS = [
 export const SUPER_ADMIN_TASKS = ORG_ADMIN_TASKS;
 
 export const TASK_ORDER_MAP: Record<string, number> = {
-  visitor: 1,
-  visitors: 1,
-  "check-in": 2,
+  "check-in": 1,
+  visitor: 2,
+  visitors: 2,
   team: 3,
   vehicles: 4,
   assets: 5,
@@ -133,18 +133,18 @@ export const TASK_ORDER_MAP: Record<string, number> = {
 
 export const RECEPTIONIST_TASKS = [
   {
-    key: "visitor",
-    label: "Visitors",
-    icon: UserRound,
-    bg: "bg-violet-600 shadow-lg shadow-violet-600/40",
-    path: "/user/visitors",
-  },
-  {
     key: "check-in",
     label: "Check In",
     icon: CalendarClock,
     bg: "bg-cyan-700 shadow-lg shadow-cyan-700/40",
     path: "/user/check-in",
+  },
+  {
+    key: "visitor",
+    label: "Visitors",
+    icon: UserRound,
+    bg: "bg-violet-600 shadow-lg shadow-violet-600/40",
+    path: "/user/visitors",
   },
   {
     key: "vehicles",

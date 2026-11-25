@@ -363,24 +363,49 @@ const checkInService = async (
     id_document_name = null,
     id_document_number = null,
     id_document_url = null,
+    disclaimer_accepted = false,
     loggedin_user,
   },
   file,
   ip, org_plan, transaction = null, sendApprovalNotification = sendEmail
 ) => {
-  if (!file?.path || !Number.isFinite(file.size) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
-    throw new ApiError(400, "A valid visitor photo of 5 MB or smaller is required to check in");
+  const checkinConfig = typeof org_plan?.checkin_form_config === "string"
+    ? JSON.parse(org_plan.checkin_form_config)
+    : (org_plan?.checkin_form_config || {});
+  const isPhotoRequired = checkinConfig.require_visitor_photo !== false;
+  if (isPhotoRequired) {
+    if (!file?.path || !Number.isFinite(file.size) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
+      throw new ApiError(400, "A valid visitor photo of 5 MB or smaller is required to check in");
+    }
+  } else if (file?.path && (!Number.isFinite(file.size) || file.size <= 0 || file.size > 5 * 1024 * 1024)) {
+    throw new ApiError(400, "Visitor photo file must be 5 MB or smaller");
   }
+
   const loggedInUserId = loggedin_user?.id ?? null;
-  const checkin_by = loggedin_user ?? { first_name, last_name, email, phone };
-  is_laptop = is_laptop === true || is_laptop === "true" || Boolean(serial_no && String(serial_no).trim());
-  is_vehicle = is_vehicle === true || is_vehicle === "true" || Boolean(vehicle_no && String(vehicle_no).trim());
   first_name = normalizePersonName(first_name, "First name");
   last_name = normalizePersonName(last_name, "Last name");
-  const normalizedVisitorPhone = String(phone ?? "").trim().replace(/[\s().-]/g, "");
-  if (!/^\+?[0-9]{10,15}$/.test(normalizedVisitorPhone)) {
+
+  const isPhoneRequired = checkinConfig.require_phone !== false;
+  const rawPhone = phone ? String(phone).trim() : "";
+  const normalizedVisitorPhone = rawPhone ? rawPhone.replace(/[\s().-]/g, "") : null;
+  if (isPhoneRequired && (!normalizedVisitorPhone || !/^\+?[0-9]{7,15}$/.test(normalizedVisitorPhone))) {
+    throw new ApiError(400, "Enter a valid phone number");
+  } else if (normalizedVisitorPhone && !/^\+?[0-9]{7,15}$/.test(normalizedVisitorPhone)) {
     throw new ApiError(400, "Enter a valid phone number");
   }
+
+  const isEmailRequired = checkinConfig.require_email !== false;
+  const rawEmail = email ? String(email).trim().toLowerCase() : "";
+  const normalizedEmail = rawEmail || null;
+  if (isEmailRequired && !normalizedEmail) {
+    throw new ApiError(400, "Visitor email address is required by organization policy");
+  } else if (normalizedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    throw new ApiError(400, "Enter a valid email address");
+  }
+
+  const checkin_by = loggedin_user ?? { first_name, last_name, email: normalizedEmail, phone: normalizedVisitorPhone };
+  is_laptop = is_laptop === true || is_laptop === "true" || Boolean(serial_no && String(serial_no).trim());
+  is_vehicle = is_vehicle === true || is_vehicle === "true" || Boolean(vehicle_no && String(vehicle_no).trim());
 
 
   let photo_url = null;
@@ -401,15 +426,14 @@ const checkInService = async (
     throw new ApiError(400, "Invalid ID document type selected. Choose Passport, Aadhaar, PAN, Driving License, or Other.");
   }
 
-  const checkinConfig = org_plan.checkin_form_config || {};
   if (checkinConfig.require_company !== false && !company?.trim()) {
     throw new ApiError(400, "Company name is required by organization policy");
   }
-  if (checkinConfig.require_laptop && (!equipment?.is_laptop || !equipment?.serial_no?.trim())) {
-    throw new ApiError(400, "Laptop serial number is required by organization policy");
+  if (is_laptop && !serial_no?.trim()) {
+    throw new ApiError(400, "Laptop serial number is required");
   }
-  if (checkinConfig.require_vehicle && (!equipment?.is_vehicle || !equipment?.vehicle_no?.trim())) {
-    throw new ApiError(400, "Vehicle number is required by organization policy");
+  if (is_vehicle && !vehicle_no?.trim()) {
+    throw new ApiError(400, "Vehicle number is required");
   }
   const isIdDocRequired = Boolean(checkinConfig.require_id_document || checkinConfig.require_id_document_upload);
   const isIdDocUploadRequired = Boolean(checkinConfig.require_id_document_upload);
@@ -427,8 +451,12 @@ const checkInService = async (
     throw new ApiError(400, "Enter the document number for the selected ID proof");
   }
 
+  const isDisclaimerRequired = Boolean(checkinConfig?.require_disclaimer);
+  const isDisclaimerAccepted = disclaimer_accepted === true || String(disclaimer_accepted).toLowerCase() === "true";
+  if (isDisclaimerRequired && !isDisclaimerAccepted) {
+    throw new ApiError(400, "You must review and accept the visitor safety and security disclaimer before check-in.");
+  }
 
-  const normalizedEmail = String(email).trim().toLowerCase();
   if (visitor_profile_id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(visitor_profile_id))) {
     throw new ApiError(400, "A valid visitor profile reference is required");
   }
@@ -544,21 +572,23 @@ const checkInService = async (
       fingerprint: request_fingerprint,
     });
     // Serialize first-time profile creation for this tenant/email across app replicas.
-    await tx`SELECT pg_advisory_xact_lock(hashtext(${org_plan.organization_id}::text), hashtext(${normalizedEmail}))`;
+    const lockKey = normalizedEmail || (normalizedVisitorPhone ? `phone:${normalizedVisitorPhone}` : `anon:${Date.now()}`);
+    await tx`SELECT pg_advisory_xact_lock(hashtext(${org_plan.organization_id}::text), hashtext(${lockKey}))`;
 
     const [visitorexist] = await tx`
       SELECT * FROM "Visitors"
       WHERE organization_id = ${org_plan.organization_id}
         AND (
           (${visitor_profile_id}::uuid IS NOT NULL AND id = ${visitor_profile_id}::uuid)
-          OR (${visitor_profile_id}::uuid IS NULL AND LOWER(email) = ${normalizedEmail})
+          OR (${visitor_profile_id}::uuid IS NULL AND ${normalizedEmail}::text IS NOT NULL AND LOWER(email) = ${normalizedEmail})
         )
       ORDER BY created_at, id
       LIMIT 1
     `;
 
     if (visitor_profile_id && !visitorexist) throw new ApiError(404, "Visitor not found in this organization");
-    if (visitor_profile_id && visitorexist && visitorexist.email?.trim().toLowerCase() !== normalizedEmail && String(update_visitor_email).toLowerCase() !== "true") {
+    const existingVisitorEmail = visitorexist?.email ? visitorexist.email.trim().toLowerCase() : null;
+    if (visitor_profile_id && visitorexist && existingVisitorEmail !== normalizedEmail && String(update_visitor_email).toLowerCase() !== "true") {
       throw new ApiError(409, "Verify the visitor’s current email before updating this profile.");
     }
 
@@ -653,7 +683,10 @@ const checkInService = async (
         SET email = ${normalizedEmail}
         WHERE id = ${visitor.id}
           AND organization_id = ${org_plan.organization_id}
-          AND lower(btrim(email)) = ${String(visitor.email ?? "").trim().toLowerCase()}
+          AND (
+            email IS NULL
+            OR lower(btrim(email)) = ${String(visitor.email ?? "").trim().toLowerCase()}
+          )
         RETURNING id
       `;
       if (!updatedEmail) throw new ApiError(409, "Visitor profile changed. Verify the current email and try again.");
@@ -669,7 +702,8 @@ const checkInService = async (
         "visitor_img", "purpose", "schedule_by", "organization_id",
         "other_person_name", "other_department", "other_person_phone", "other_person_email",
         "branch_id", "gate_id",
-        "id_document_type", "id_document_name", "id_document_number", "id_document_url"
+        "id_document_type", "id_document_name", "id_document_number", "id_document_url",
+        "disclaimer_accepted"
       ) VALUES (
         ${employee.employee_id}, ${visitor.id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
@@ -678,7 +712,8 @@ const checkInService = async (
         ${isOtherPerson ? normalizedOtherPersonName : isUserOnlyHost ? `${employee.first_name} ${employee.last_name}`.trim() : null}, ${null},
         ${isOtherPerson ? normalizedOtherPersonPhone : isUserOnlyHost ? String(employee.phone ?? "") : null}, ${isOtherPerson ? (other_person_email?.trim() || null) : isUserOnlyHost ? employee.email : null},
         ${branch.id}, ${gate_id || null},
-        ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null}
+        ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null},
+        ${isDisclaimerAccepted}
       )
       RETURNING *
     `;

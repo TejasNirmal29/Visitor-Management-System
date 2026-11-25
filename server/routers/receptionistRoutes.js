@@ -30,7 +30,7 @@ const optionalVisitorEmailBody = [
     .bail().trim().customSanitizer((value) => value.toLowerCase()),
 ];
 const prescheduledCheckInBody = [
-  body("visitor_otp").isString().trim().matches(/^\d{6}$/).withMessage("Enter the 6-digit visitor verification code"),
+  body("visitor_otp").optional({ checkFalsy: true }).isString().trim().matches(/^\d{6}$/).withMessage("Enter the 6-digit visitor verification code"),
   body("gate_id").optional({ checkFalsy: true }).isUUID().withMessage("Select a valid check-in gate"),
   body("is_laptop").isIn(["true", "false"]).withMessage("Laptop declaration must be true or false"),
   body("is_vehicle").isIn(["true", "false"]).withMessage("Vehicle declaration must be true or false"),

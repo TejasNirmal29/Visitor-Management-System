@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import z from "zod";
@@ -38,6 +38,7 @@ import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { notify as toast } from "@/lib/utils/toasts";
 import type { SearchEmployee } from "@/lib/features/employee/employeeApi";
+import type { CheckInFormConfig } from "@/lib/features/platform/platformApi";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { compressImageFile } from "@/lib/utils/imageCompressor";
 
@@ -57,16 +58,7 @@ interface VisitorFormProps {
   >;
   capturedImage: string | null;
   capturedFile: File | null;
-  checkinConfig?: {
-    require_id_document?: boolean;
-    require_id_document_upload?: boolean;
-    require_visitor_photo?: boolean;
-    require_company?: boolean;
-    require_laptop?: boolean;
-    require_vehicle?: boolean;
-    require_email?: boolean;
-    require_phone?: boolean;
-  } | null;
+  checkinConfig?: CheckInFormConfig | null;
 }
 
 // ─── Section header ────────────────────────────────────────────────────────────
@@ -219,6 +211,10 @@ export default function VisitorForm({
   //   console.log(data);
 
   const employees = data?.data || [];
+  const otherBranches = useMemo(
+    () => branches.filter((branch) => branch.id !== branchId).map((branch) => branch.name),
+    [branches, branchId],
+  );
 
   useEffect(() => {
     if (branches.length && !branches.some((branch) => branch.id === branchId)) {
@@ -278,6 +274,7 @@ export default function VisitorForm({
 
     const isCompanyRequired = checkinConfig?.require_company !== false;
     const isEmailRequired = checkinConfig?.require_email !== false;
+    const isPhoneRequired = checkinConfig?.require_phone !== false;
 
     const fieldMap: Record<number, (keyof VisitorFormValues)[]> = {
       0: isOtherHost
@@ -288,14 +285,14 @@ export default function VisitorForm({
         : [
             "first_name",
             "last_name",
-            "phone",
+            ...(isPhoneRequired ? ["phone" as const] : []),
             ...(isEmailRequired ? ["email" as const] : []),
           ],
       2: isReturningProfileFlow
         ? [
             "first_name",
             "last_name",
-            "phone",
+            ...(isPhoneRequired ? ["phone" as const] : []),
             ...(isCompanyRequired ? ["company" as const] : []),
           ]
         : [...(isCompanyRequired ? ["company" as const] : [])],
@@ -305,6 +302,13 @@ export default function VisitorForm({
     if (fields) {
       const valid = await trigger(fields);
       if (!valid) return;
+    }
+
+    if (step === 1 && !isReturningLookup && isPhoneRequired) {
+      if (!getValues("phone")?.trim()) {
+        toast.error("Phone number is required.");
+        return;
+      }
     }
 
     if (step === 1 && isEmailRequired) {
@@ -357,6 +361,11 @@ export default function VisitorForm({
   // ── Submit — invoked ONLY by the final button's onClick ───────────────────
   const onSubmit = async (data: VisitorFormValues) => {
     if (submitLock.current || isCheckingIn) return;
+    const isPhoneRequired = checkinConfig?.require_phone !== false;
+    if (isPhoneRequired && !data.phone?.trim()) {
+      toast.error("Phone number is required by organization policy.");
+      return;
+    }
     const isEmailRequired = checkinConfig?.require_email !== false;
     if (isEmailRequired && !visitorEmailVerified) {
       toast.error("Verify the visitor’s email before completing check-in.");
@@ -406,6 +415,10 @@ export default function VisitorForm({
     }
     if (checkinConfig?.require_vehicle && (!data.is_vehicle || !data.vehicle_no?.trim())) {
       toast.error("Vehicle registration number is required by organization policy.");
+      return;
+    }
+    if (checkinConfig?.require_disclaimer && !data.disclaimer_accepted) {
+      toast.error("Please review and accept the visitor declaration and safety policy before check-in.");
       return;
     }
     submitLock.current = true;
@@ -496,6 +509,10 @@ export default function VisitorForm({
         }
       }
 
+      formData.append(
+        "disclaimer_accepted",
+        String(Boolean(data.disclaimer_accepted)),
+      );
       formData.append(
         "update_visitor_profile",
         String(visitorType === "new" || (returningVisitorFound && updateReturningProfile)),
@@ -775,6 +792,8 @@ export default function VisitorForm({
                       errorMsg={errors?.employee_id?.message ?? null}
                       onSelectOther={setIsOtherHost}
                       placeholder="Search by name or email"
+                      branchName={currentBranch?.name}
+                      otherBranches={otherBranches}
                     />
                   </div>
                   <CustomInputField<VisitorFormValues>
@@ -786,33 +805,45 @@ export default function VisitorForm({
                   />
                 </div>
                 {isOtherHost && (
-                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <CustomInputField<VisitorFormValues>
-                      name="other_person_name"
-                      label="Person to meet"
-                      placeholder="Name"
-                      control={control}
-                      rules={{ required: "Enter the name of the person you are meeting." }}
-                    />
-                    <CustomInputField<VisitorFormValues>
-                      name="other_person_phone"
-                      label="Phone"
-                      placeholder="Phone number"
-                      type="tel"
-                      control={control}
-                      rules={{ required: "Enter the person's phone number." }}
-                    />
-                    <CustomInputField<VisitorFormValues>
-                      name="other_person_email"
-                      label="Email"
-                      placeholder="Email address"
-                      type="email"
-                      control={control}
-                      required={false}
-                      rules={{
-                        pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email address." },
-                      }}
-                    />
+                  <div className="mt-4 rounded-lg border border-amber-200/70 bg-amber-50/40 p-3.5">
+                    <div className="mb-2.5">
+                      <p className="text-xs font-semibold text-gray-800">
+                        Host Details <span className="font-normal text-muted-foreground">(Person you are meeting)</span>
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Please enter the contact details of the host or employee at this organization you are visiting.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <CustomInputField<VisitorFormValues>
+                        name="other_person_name"
+                        label="Host / Person to Meet"
+                        placeholder="Enter host's full name"
+                        control={control}
+                        required={true}
+                        rules={{ required: "Enter the name of the person you are meeting." }}
+                      />
+                      <CustomInputField<VisitorFormValues>
+                        name="other_person_phone"
+                        label="Host Phone"
+                        placeholder="Enter host's phone number"
+                        type="tel"
+                        control={control}
+                        required={true}
+                        rules={{ required: "Enter the person's phone number." }}
+                      />
+                      <CustomInputField<VisitorFormValues>
+                        name="other_person_email"
+                        label="Host Email"
+                        placeholder="Enter host's email (optional)"
+                        type="email"
+                        control={control}
+                        required={false}
+                        rules={{
+                          pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email address." },
+                        }}
+                      />
+                    </div>
                   </div>
                 )}
               </motion.div>
@@ -856,17 +887,21 @@ export default function VisitorForm({
                 <div className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${isReturningLookup ? "" : "mt-3"}`}>
                   {!isReturningLookup && <CustomInputField<VisitorFormValues>
                     name="phone"
-                    label="Phone Number"
+                    label={checkinConfig?.require_phone !== false ? "Phone Number" : "Phone Number (Optional)"}
                     placeholder="+91 9876543210"
                     control={control}
+                    required={checkinConfig?.require_phone !== false}
                   />}
                   <div className={`flex min-w-0 items-start gap-2 ${isReturningLookup ? "sm:col-span-2" : ""}`}>
                     <CustomInputField<VisitorFormValues>
                       name="email"
                       type="email"
-                      label="Email Address"
+                      label={isReturningLookup
+                        ? "Registered Email Address"
+                        : (checkinConfig?.require_email !== false ? "Email Address" : "Email Address (Optional)")}
                       placeholder="rahul@gmail.com"
                       control={control}
+                      required={isReturningLookup || checkinConfig?.require_email !== false}
                       className="min-w-0 flex-1"
                       onChange={() => {
                         const hadMatchedProfile = returningVisitorFound || existingVisitor !== null;
@@ -892,7 +927,7 @@ export default function VisitorForm({
                         setVisitorResendTimer(30);
                       }}
                     />
-                    {!visitorEmailVerified && !visitorOtpSent ? (
+                    {((isReturningLookup || checkinConfig?.require_email !== false || Boolean(visitorEmail?.trim())) && !visitorEmailVerified && !visitorOtpSent) ? (
                       <Button
                         type="button"
                         onClick={handleSendVisitorOtp}
@@ -914,6 +949,12 @@ export default function VisitorForm({
                     ) : null}
                   </div>
                 </div>
+
+                {!isReturningLookup && checkinConfig?.require_email === false && (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Optional: Provide your email to receive your digital pass and meeting notifications.
+                  </p>
+                )}
 
                 {isReturningProfileFlow && existingVisitor && visitorEmailVerified && (
                   <div className="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-3" aria-label="Saved visitor profile">
@@ -996,9 +1037,10 @@ export default function VisitorForm({
                     />
                     <CustomInputField<VisitorFormValues>
                       name="phone"
-                      label="Phone Number"
+                      label={checkinConfig?.require_phone !== false ? "Phone Number" : "Phone Number (Optional)"}
                       placeholder="+91 9876543210"
                       control={control}
+                      required={checkinConfig?.require_phone !== false}
                     />
                     <CustomInputField<VisitorFormValues>
                       name="email"
@@ -1013,10 +1055,10 @@ export default function VisitorForm({
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <CustomInputField<VisitorFormValues>
                     name="company"
-                    label="Company Name"
+                    label={checkinConfig?.require_company !== false ? "Company Name" : "Company Name (Optional)"}
                     placeholder="Infosys"
                     control={control}
-                    required={true}
+                    required={checkinConfig?.require_company !== false}
                   />
                   <CustomInputField<VisitorFormValues>
                     name="position"
@@ -1492,6 +1534,32 @@ export default function VisitorForm({
                     </motion.div>
                   )}
                 </AnimatePresence>
+                  {checkinConfig?.require_disclaimer && (
+                    <div className="mt-4 rounded-xl border-2 border-amber-300 bg-amber-50/70 p-4 transition-all">
+                      <label htmlFor="visitor-disclaimer-checkbox" className="flex items-start gap-3 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          id="visitor-disclaimer-checkbox"
+                          {...register("disclaimer_accepted", {
+                            required: checkinConfig.require_disclaimer ? "You must accept the visitor safety declaration." : false,
+                          })}
+                          className="mt-1 size-4 rounded border-gray-300 text-maroon accent-maroon focus:ring-maroon"
+                        />
+                        <div className="text-xs text-gray-800 leading-relaxed">
+                          <span className="font-semibold text-gray-900 block mb-1">
+                            Visitor Declaration & Safety Agreement <span className="text-rose-500">*</span>
+                          </span>
+                          {checkinConfig.disclaimer_text ||
+                            "I confirm that the details provided are accurate and agree to follow all visitor safety, security, and confidentiality policies while on the premises."}
+                        </div>
+                      </label>
+                      {errors.disclaimer_accepted && (
+                        <p className="mt-1.5 text-[11px] font-medium text-rose-600 pl-7">
+                          {errors.disclaimer_accepted.message || "Please accept the agreement to continue."}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               </motion.div>
             )}

@@ -1050,6 +1050,11 @@ export default function CheckIn() {
     // Walk-in form submission
     const onSubmit = async (data: WalkinFormValues) => {
         if (checkInSubmissionLock.current || isLoading) return;
+        const isPhoneRequired = checkinConfig?.require_phone !== false;
+        if (isPhoneRequired && !data.phone?.trim()) {
+            toast.error("Phone number is required by organization policy.");
+            return;
+        }
         const isEmailRequired = checkinConfig?.require_email !== false;
         if (isEmailRequired && !visitorEmailVerified) {
             toast.error("Verify the visitor’s email before completing check-in.");
@@ -1116,6 +1121,10 @@ export default function CheckIn() {
             toast.error("Vehicle registration number is required by organization policy.");
             return;
         }
+        if (checkinConfig?.require_disclaimer && !data.disclaimer_accepted) {
+            toast.error("Please review and accept the visitor declaration and safety policy before check-in.");
+            return;
+        }
         if (!branchId) {
             toast.error("Select an active branch before creating the appointment.");
             return;
@@ -1133,8 +1142,8 @@ export default function CheckIn() {
 
             formData.append("first_name", data.first_name);
             formData.append("last_name", data.last_name);
-            formData.append("email", data.email);
-            formData.append("phone", data.phone);
+            formData.append("email", data.email || "");
+            formData.append("phone", data.phone || "");
             formData.append("purpose", data.purpose || "");
             formData.append("company", data.company || "");
             formData.append("position", data.position || "");
@@ -1166,6 +1175,7 @@ export default function CheckIn() {
 
             formData.append("branch_id", branchId);
             if (gateId) formData.append("gate_id", gateId);
+            formData.append("disclaimer_accepted", String(Boolean(data.disclaimer_accepted)));
 
             if (hasValidLaptopDetails) {
                 formData.append("make", (data.make ?? "").trim());
@@ -1226,7 +1236,8 @@ export default function CheckIn() {
 
     const handleVerifyVisitorOtp = async () => {
         try {
-            const result = await verifyVisitorOtp({ email: getValues("email"), otp: visitorOtp.join(""), slug: user?.slug ?? "", lookup_existing_profile: true }).unwrap();
+            const email = (getValues("email") || "").trim();
+            const result = await verifyVisitorOtp({ email, otp: visitorOtp.join(""), slug: user?.slug ?? "", lookup_existing_profile: true }).unwrap();
             const saved = (result as { existingVisitor?: ExistingVisitorProfile | null })?.existingVisitor ?? (result as { data?: { existingVisitor?: ExistingVisitorProfile | null } })?.data?.existingVisitor ?? null;
             setSavedProfile(saved);
             if (saved) {
@@ -1271,7 +1282,8 @@ export default function CheckIn() {
     const handleResendVisitorOtp = async () => {
         try {
             setVisitorResendLoading(true);
-            await sendVisitorOtp({ email: getValues("email"), slug: user?.slug ?? "" }).unwrap();
+            const email = (getValues("email") || "").trim();
+            await sendVisitorOtp({ email, slug: user?.slug ?? "" }).unwrap();
             setVisitorOtp(["", "", "", "", "", ""]);
             setVisitorOtpError("");
             setVisitorOtpSent(true);
@@ -1388,11 +1400,14 @@ export default function CheckIn() {
                                 ) : (
                                     <div className="space-y-4">
                                         <div className={`grid max-w-3xl gap-3 rounded-xl border bg-white p-4 ${!isBranchManager && branches.length > 0 && activeGates.length > 0 ? "sm:grid-cols-2" : ""}`}>
-                                            {!isBranchManager && branches.length > 0 && <label className="space-y-1 text-sm font-medium">Branch
-                                                <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={currentBranch?.id ?? ""} onChange={(event) => { setBranchId(event.target.value); setGateId(""); }}>
-                                                    {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                                                </select>
-                                            </label>}
+                                            {!isBranchManager && branches.length > 0 && (
+                                                <label className="space-y-1 text-sm font-medium">
+                                                    <span>Branch <span className="text-red-500">*</span></span>
+                                                    <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={currentBranch?.id ?? ""} onChange={(event) => { setBranchId(event.target.value); setGateId(""); }}>
+                                                        {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                                                    </select>
+                                                </label>
+                                            )}
                                             {activeGates.length > 0 && <label className="space-y-1 text-sm font-medium">Check-in gate (optional)
                                                 <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={gateId} onChange={(event) => setGateId(event.target.value)}>
                                                     <option value="">Select gate</option>
@@ -1431,7 +1446,7 @@ export default function CheckIn() {
                                             selectedEmployee={selectedEmployee}
                                             setSelectedEmployee={setSelectedEmployee}
                                             errorMsg={errors?.employee_id?.message ?? null}
-                                            showVisitorEmailVerification={true}
+                                            showVisitorEmailVerification={checkinConfig?.require_email !== false || Boolean(watch("email")?.trim())}
                                             visitorOtpSent={visitorOtpSent}
                                             visitorEmailVerified={visitorEmailVerified}
                                             visitorOtpError={visitorOtpError}
@@ -1455,6 +1470,8 @@ export default function CheckIn() {
                                             }}
                                             watch={watch}
                                             errors={errors}
+                                            branchName={currentBranch?.name}
+                                            otherBranches={branches.filter((b) => b.id !== currentBranch?.id).map((b) => b.name)}
                                         />
 
                                         <Button
@@ -1468,6 +1485,33 @@ export default function CheckIn() {
                                         >
                                             Retake Photo
                                         </Button>
+                                    </div>
+                                )}
+
+                                {walkinStep === "form" && checkinConfig?.require_disclaimer && (
+                                    <div className="mt-4 max-w-3xl rounded-xl border-2 border-amber-300 bg-amber-50/70 p-4 transition-all">
+                                        <label htmlFor="walkin-disclaimer-checkbox" className="flex items-start gap-3 cursor-pointer select-none">
+                                            <input
+                                                type="checkbox"
+                                                id="walkin-disclaimer-checkbox"
+                                                {...register("disclaimer_accepted", {
+                                                    required: checkinConfig.require_disclaimer ? "You must accept the visitor safety declaration." : false,
+                                                })}
+                                                className="mt-1 size-4 rounded border-gray-300 text-maroon accent-maroon focus:ring-maroon"
+                                            />
+                                            <div className="text-xs text-gray-800 leading-relaxed">
+                                                <span className="font-semibold text-gray-900 block mb-1">
+                                                    Visitor Declaration & Safety Agreement <span className="text-rose-500">*</span>
+                                                </span>
+                                                {checkinConfig.disclaimer_text ||
+                                                    "I confirm that the details provided are accurate and agree to follow all visitor safety, security, and confidentiality policies while on the premises."}
+                                            </div>
+                                        </label>
+                                        {errors.disclaimer_accepted && (
+                                            <p className="mt-1.5 text-[11px] font-medium text-rose-600 pl-7">
+                                                {errors.disclaimer_accepted.message || "Please accept the agreement to continue."}
+                                            </p>
+                                        )}
                                     </div>
                                 )}
 

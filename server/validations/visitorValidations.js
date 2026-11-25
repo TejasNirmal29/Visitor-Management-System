@@ -34,19 +34,22 @@ const checkInValidations = [
     }).withMessage("Enter a valid last name (2–100 characters)"),
 
   body("phone")
-    .isString().withMessage("Phone number is required")
+    .optional({ nullable: true, checkFalsy: true })
+    .isString().withMessage("Phone number must be text")
     .bail()
     .trim()
-    .customSanitizer((value) => value.replace(/[\s().-]/g, ""))
-    .matches(/^\+?[0-9]{7,15}$/)
+    .customSanitizer((value) => value ? value.replace(/[\s().-]/g, "") : "")
+    .custom((value) => !value || /^\+?[0-9]{7,15}$/.test(value))
     .withMessage("Enter a valid phone number (7–15 digits with optional country code)"),
 
   body("email")
-    .isString().withMessage("Email is required")
+    .optional({ nullable: true, checkFalsy: true })
+    .isString().withMessage("Email must be text")
     .bail()
     .trim()
-    .customSanitizer((value) => value.toLowerCase())
-    .isEmail().withMessage("Enter a valid email address"),
+    .customSanitizer((value) => value ? value.toLowerCase() : "")
+    .custom((value) => !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))
+    .withMessage("Enter a valid email address"),
 
   body("branch_id")
     .isUUID().withMessage("Select an active branch for check-in"),
@@ -164,6 +167,11 @@ const checkInValidations = [
   body("visitor_profile_id")
     .optional({ nullable: true, checkFalsy: true })
     .isUUID().withMessage("Visitor profile reference must be a valid ID"),
+
+  body("disclaimer_accepted")
+    .optional({ nullable: true })
+    .isIn(["true", "false", true, false])
+    .withMessage("Disclaimer acceptance must be true or false"),
 ];
 
 export { checkInValidations };

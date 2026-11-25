@@ -203,14 +203,16 @@ export type ApiOrganizationUsageBucket = {
 };
 
 export type CheckInFormConfig = {
-  require_id_document: boolean;
+  require_id_document?: boolean;
   require_id_document_upload?: boolean;
-  require_visitor_photo: boolean;
-  require_company: boolean;
-  require_laptop: boolean;
-  require_vehicle: boolean;
-  require_email: boolean;
-  require_phone: boolean;
+  require_visitor_photo?: boolean;
+  require_company?: boolean;
+  require_laptop?: boolean;
+  require_vehicle?: boolean;
+  require_email?: boolean;
+  require_phone?: boolean;
+  require_disclaimer?: boolean;
+  disclaimer_text?: string;
 };
 
 /** Full org detail from GET /get-org/:id */

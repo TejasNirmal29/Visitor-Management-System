@@ -16,7 +16,7 @@ type SearchableSelectProps = {
   onValueChange: (value: string) => void;
   placeholder: string;
   searchPlaceholder?: string;
-  emptyMessage?: string;
+  emptyMessage?: React.ReactNode;
   ariaLabel: string;
   disabled?: boolean;
   invalid?: boolean;
@@ -129,7 +129,11 @@ export function SearchableSelect({
                 {option.description && <span className="block break-all text-xs text-muted-foreground">{option.description}</span>}
               </span>
             </button>
-          )) : <p className="px-2 py-3 text-center text-sm text-muted-foreground">{emptyMessage}</p>}
+          )) : (
+            <div className="px-3 py-3 text-center text-sm text-muted-foreground">
+              {typeof emptyMessage === "string" ? <p>{emptyMessage}</p> : emptyMessage}
+            </div>
+          )}
         </div>
       </PopoverContent>
     </Popover>
