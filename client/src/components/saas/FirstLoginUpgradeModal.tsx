@@ -125,7 +125,7 @@ export default function FirstLoginUpgradeModal() {
             </DialogTitle>
           </div>
           <DialogDescription className="text-xs sm:text-sm text-gray-600 max-w-xl mx-auto">
-            Your account is active with a <strong>30-day free Basic trial</strong>. You can directly upgrade to any plan below, or continue exploring with your free trial.
+            Your account is active with a <strong>30-day free Basic trial</strong>. Upgrading to Business or Enterprise activates your paid subscription immediately.
           </DialogDescription>
         </DialogHeader>
 
@@ -346,7 +346,7 @@ export default function FirstLoginUpgradeModal() {
         {/* Footer Dismiss / Continue */}
         <div className="mt-4 flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-slate-100 pt-3">
           <p className="text-xs text-muted-foreground text-center sm:text-left">
-            Your 30-day Basic trial is active with full features. No charges occur unless you choose to upgrade.
+            Your 30-day Basic trial is active. Upgrading to a paid plan begins immediate subscription billing.
           </p>
           <Button
             type="button"
