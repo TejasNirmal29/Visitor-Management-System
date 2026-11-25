@@ -425,22 +425,32 @@ export default function PreScheduleForm() {
                         onSelectOther={handleOtherHostSelection}
                     />
                     {isOtherHost && (
-                        <div className="grid grid-cols-1 gap-4 rounded-xl border bg-white p-4 sm:grid-cols-2">
-                            <label className="space-y-2 text-sm font-medium">
-                                <span>Person to meet</span>
-                                <Input value={otherHost.name} onChange={(event) => updateOtherHostField("name", event.target.value)} onBlur={() => handleOtherHostBlur("name")} aria-invalid={Boolean(otherHostErrors.name)} aria-describedby={otherHostErrors.name ? "other-host-name-error" : undefined} placeholder="Enter the person's name" required />
-                                {otherHostTouched.name && otherHostErrors.name && <span id="other-host-name-error" className="text-xs text-red-600" role="alert">{otherHostErrors.name}</span>}
-                            </label>
-                            <label className="space-y-2 text-sm font-medium">
-                                <span>Phone</span>
-                                <Input type="tel" inputMode="tel" value={otherHost.phone} onChange={(event) => updateOtherHostField("phone", event.target.value)} onBlur={() => handleOtherHostBlur("phone")} aria-invalid={Boolean(otherHostErrors.phone)} aria-describedby={otherHostErrors.phone ? "other-host-phone-error" : undefined} placeholder="Enter their phone number" required />
-                                {otherHostTouched.phone && otherHostErrors.phone && <span id="other-host-phone-error" className="text-xs text-red-600" role="alert">{otherHostErrors.phone}</span>}
-                            </label>
-                            <label className="space-y-2 text-sm font-medium">
-                                <span>Email</span>
-                                <Input type="email" value={otherHost.email} onChange={(event) => updateOtherHostField("email", event.target.value)} onBlur={() => handleOtherHostBlur("email")} aria-invalid={Boolean(otherHostErrors.email)} aria-describedby={otherHostErrors.email ? "other-host-email-error" : undefined} placeholder="Enter their email address" />
-                                {otherHostTouched.email && otherHostErrors.email && <span id="other-host-email-error" className="text-xs text-red-600" role="alert">{otherHostErrors.email}</span>}
-                            </label>
+                        <div className="space-y-3 rounded-xl border border-amber-200/70 bg-amber-50/40 p-4">
+                            <div>
+                                <p className="text-xs font-semibold text-gray-800">
+                                    Host Details <span className="font-normal text-muted-foreground">(Person the visitor is meeting)</span>
+                                </p>
+                                <p className="text-[11px] text-muted-foreground">
+                                    Please enter the contact details of the host or employee at the organization the visitor is here to meet.
+                                </p>
+                            </div>
+                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                <label className="space-y-2 text-sm font-medium">
+                                    <span>Host / Person to Meet <span className="text-red-600">*</span></span>
+                                    <Input className="bg-white" value={otherHost.name} onChange={(event) => updateOtherHostField("name", event.target.value)} onBlur={() => handleOtherHostBlur("name")} aria-invalid={Boolean(otherHostErrors.name)} aria-describedby={otherHostErrors.name ? "other-host-name-error" : undefined} placeholder="Enter host's full name" required />
+                                    {otherHostTouched.name && otherHostErrors.name && <span id="other-host-name-error" className="text-xs text-red-600" role="alert">{otherHostErrors.name}</span>}
+                                </label>
+                                <label className="space-y-2 text-sm font-medium">
+                                    <span>Host Phone <span className="text-red-600">*</span></span>
+                                    <Input className="bg-white" type="tel" inputMode="tel" value={otherHost.phone} onChange={(event) => updateOtherHostField("phone", event.target.value)} onBlur={() => handleOtherHostBlur("phone")} aria-invalid={Boolean(otherHostErrors.phone)} aria-describedby={otherHostErrors.phone ? "other-host-phone-error" : undefined} placeholder="Enter host's phone number" required />
+                                    {otherHostTouched.phone && otherHostErrors.phone && <span id="other-host-phone-error" className="text-xs text-red-600" role="alert">{otherHostErrors.phone}</span>}
+                                </label>
+                                <label className="space-y-2 text-sm font-medium sm:col-span-2">
+                                    <span>Host Email (Optional)</span>
+                                    <Input className="bg-white" type="email" value={otherHost.email} onChange={(event) => updateOtherHostField("email", event.target.value)} onBlur={() => handleOtherHostBlur("email")} aria-invalid={Boolean(otherHostErrors.email)} aria-describedby={otherHostErrors.email ? "other-host-email-error" : undefined} placeholder="Enter host's email address (optional)" />
+                                    {otherHostTouched.email && otherHostErrors.email && <span id="other-host-email-error" className="text-xs text-red-600" role="alert">{otherHostErrors.email}</span>}
+                                </label>
+                            </div>
                         </div>
                     )}
                 </div>

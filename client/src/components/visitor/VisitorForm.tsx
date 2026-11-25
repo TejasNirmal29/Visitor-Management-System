@@ -799,33 +799,45 @@ export default function VisitorForm({
                   />
                 </div>
                 {isOtherHost && (
-                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <CustomInputField<VisitorFormValues>
-                      name="other_person_name"
-                      label="Person to meet"
-                      placeholder="Name"
-                      control={control}
-                      rules={{ required: "Enter the name of the person you are meeting." }}
-                    />
-                    <CustomInputField<VisitorFormValues>
-                      name="other_person_phone"
-                      label="Phone"
-                      placeholder="Phone number"
-                      type="tel"
-                      control={control}
-                      rules={{ required: "Enter the person's phone number." }}
-                    />
-                    <CustomInputField<VisitorFormValues>
-                      name="other_person_email"
-                      label="Email"
-                      placeholder="Email address"
-                      type="email"
-                      control={control}
-                      required={false}
-                      rules={{
-                        pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email address." },
-                      }}
-                    />
+                  <div className="mt-4 rounded-lg border border-amber-200/70 bg-amber-50/40 p-3.5">
+                    <div className="mb-2.5">
+                      <p className="text-xs font-semibold text-gray-800">
+                        Host Details <span className="font-normal text-muted-foreground">(Person you are meeting)</span>
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Please enter the contact details of the host or employee at this organization you are visiting.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <CustomInputField<VisitorFormValues>
+                        name="other_person_name"
+                        label="Host / Person to Meet"
+                        placeholder="Enter host's full name"
+                        control={control}
+                        required={true}
+                        rules={{ required: "Enter the name of the person you are meeting." }}
+                      />
+                      <CustomInputField<VisitorFormValues>
+                        name="other_person_phone"
+                        label="Host Phone"
+                        placeholder="Enter host's phone number"
+                        type="tel"
+                        control={control}
+                        required={true}
+                        rules={{ required: "Enter the person's phone number." }}
+                      />
+                      <CustomInputField<VisitorFormValues>
+                        name="other_person_email"
+                        label="Host Email"
+                        placeholder="Enter host's email (optional)"
+                        type="email"
+                        control={control}
+                        required={false}
+                        rules={{
+                          pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email address." },
+                        }}
+                      />
+                    </div>
                   </div>
                 )}
               </motion.div>

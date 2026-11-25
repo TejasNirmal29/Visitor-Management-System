@@ -763,35 +763,48 @@ function CurrentVisitFields({
           Other host
         </Button>
         {otherHost && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1 text-sm">
-              Host name <span className="text-red-600">*</span>
-              <Input
-                value={values.other_person_name}
-                onChange={(e) => update("other_person_name", e.target.value)}
-                className="bg-slate-50 border border-slate-150 rounded-md"
-                required
-              />
-            </label>
-            <label className="space-y-1 text-sm">
-              Host phone <span className="text-red-600">*</span>
-              <Input
-                type="tel"
-                value={values.other_person_phone}
-                onChange={(e) => update("other_person_phone", e.target.value)}
-                className="bg-slate-50 border border-slate-150 rounded-md"
-                required
-              />
-            </label>
-            <label className="space-y-1 text-sm sm:col-span-2">
-              Host email (optional)
-              <Input
-                type="email"
-                value={values.other_person_email}
-                onChange={(e) => update("other_person_email", e.target.value)}
-                className="bg-slate-50 border border-slate-150 rounded-md"
-              />
-            </label>
+          <div className="space-y-2.5 rounded-lg border border-amber-200/70 bg-amber-50/40 p-3.5">
+            <div>
+              <p className="text-xs font-semibold text-gray-800">
+                Host Details <span className="font-normal text-muted-foreground">(Person the visitor is meeting)</span>
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Please enter the contact details of the host or employee at the organization the visitor is here to meet.
+              </p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1 text-sm font-medium">
+                <span>Host / Person Name <span className="text-red-600">*</span></span>
+                <Input
+                  value={values.other_person_name}
+                  onChange={(e) => update("other_person_name", e.target.value)}
+                  placeholder="Enter host's full name"
+                  className="bg-white border border-slate-200 rounded-md"
+                  required
+                />
+              </label>
+              <label className="space-y-1 text-sm font-medium">
+                <span>Host Phone Number <span className="text-red-600">*</span></span>
+                <Input
+                  type="tel"
+                  value={values.other_person_phone}
+                  onChange={(e) => update("other_person_phone", e.target.value)}
+                  placeholder="Enter host's phone number"
+                  className="bg-white border border-slate-200 rounded-md"
+                  required
+                />
+              </label>
+              <label className="space-y-1 text-sm font-medium sm:col-span-2">
+                <span>Host Email Address (optional)</span>
+                <Input
+                  type="email"
+                  value={values.other_person_email}
+                  onChange={(e) => update("other_person_email", e.target.value)}
+                  placeholder="Enter host's email address"
+                  className="bg-white border border-slate-200 rounded-md"
+                />
+              </label>
+            </div>
           </div>
         )}
         {!values.employee_id && (
@@ -1702,11 +1715,14 @@ export default function ReceptionistQuickCheckIn({
           )}
           {identityConfirmed && (identity || scheduledIdentity) && (
             <div className={`grid gap-3 rounded-lg border bg-white p-4 ${mode === "returning" && !isBranchManager ? "sm:grid-cols-2" : "grid-cols-1"}`}>
-              {mode === "returning" && !isBranchManager && <label className="space-y-1 text-sm font-medium">Branch
-                <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={currentBranch?.id ?? ""} onChange={(event) => { setBranchId(event.target.value); setGateId(""); idempotencyKey.current = crypto.randomUUID(); }}>
-                  {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                </select>
-              </label>}
+              {mode === "returning" && !isBranchManager && (
+                <label className="space-y-1 text-sm font-medium">
+                  <span>Branch <span className="text-red-600">*</span></span>
+                  <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={currentBranch?.id ?? ""} onChange={(event) => { setBranchId(event.target.value); setGateId(""); idempotencyKey.current = crypto.randomUUID(); }}>
+                    {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                  </select>
+                </label>
+              )}
               <label className="space-y-1 text-sm font-medium">Check-in gate (optional)
                 <select className="h-10 w-full rounded-md border bg-transparent px-3 text-sm" value={gateId} onChange={(event) => { setGateId(event.target.value); idempotencyKey.current = crypto.randomUUID(); }}>
                   <option value="">Select gate</option>

@@ -148,7 +148,9 @@ export default function CheckInForm({
             <div className="border border-gray-200 p-4 rounded-xl">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start">
                 <div>
-                  <h3 className="font-semibold text-sm mb-1">Whom To Meet</h3>
+                  <h3 className="font-semibold text-sm mb-1">
+                    Whom To Meet <span className="text-red-500">*</span>
+                  </h3>
 
                   <EmployeeSearchSelect<WalkinFormValues>
                     employees={employees}
@@ -180,31 +182,43 @@ export default function CheckInForm({
               </div>
 
               {isOtherHost && (
-                <div className="mt-4 border-t border-gray-100 pt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <CustomInputField<WalkinFormValues>
-                    name="other_person_name"
-                    label="Person to meet"
-                    placeholder="Enter the person's name"
-                    control={control}
-                    rules={{ required: "Enter the name of the person you are meeting." }}
-                  />
-                  <CustomInputField<WalkinFormValues>
-                    name="other_person_phone"
-                    label="Phone"
-                    placeholder="Enter their phone number"
-                    type="tel"
-                    control={control}
-                    rules={{ required: "Enter the person's phone number." }}
-                  />
-                  <CustomInputField<WalkinFormValues>
-                    name="other_person_email"
-                    label="Email"
-                    placeholder="Enter their email address"
-                    type="email"
-                    control={control}
-                    required={false}
-                    rules={{ pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email address." } }}
-                  />
+                <div className="mt-4 rounded-lg border border-amber-200/70 bg-amber-50/40 p-3.5">
+                  <div className="mb-2.5">
+                    <p className="text-xs font-semibold text-gray-800">
+                      Host Details <span className="font-normal text-muted-foreground">(Person the visitor is meeting)</span>
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Please enter the contact details of the host or employee at the organization the visitor is here to meet.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <CustomInputField<WalkinFormValues>
+                      name="other_person_name"
+                      label="Host / Person to Meet"
+                      placeholder="Enter host's full name"
+                      control={control}
+                      required={true}
+                      rules={{ required: "Enter the name of the person you are meeting." }}
+                    />
+                    <CustomInputField<WalkinFormValues>
+                      name="other_person_phone"
+                      label="Host Phone"
+                      placeholder="Enter host's phone number"
+                      type="tel"
+                      control={control}
+                      required={true}
+                      rules={{ required: "Enter the person's phone number." }}
+                    />
+                    <CustomInputField<WalkinFormValues>
+                      name="other_person_email"
+                      label="Host Email"
+                      placeholder="Enter host's email (optional)"
+                      type="email"
+                      control={control}
+                      required={false}
+                      rules={{ pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email address." } }}
+                    />
+                  </div>
                 </div>
               )}
             </div>
