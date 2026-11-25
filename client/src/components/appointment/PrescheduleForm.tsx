@@ -423,6 +423,8 @@ export default function PreScheduleForm() {
                         debounced={debounced}
                         setDebounced={setDebounced}
                         onSelectOther={handleOtherHostSelection}
+                        branchName={selectedBranch?.name}
+                        otherBranches={branches.filter((b) => b.id !== selectedBranchId).map((b) => b.name)}
                     />
                     {isOtherHost && (
                         <div className="space-y-3 rounded-xl border border-amber-200/70 bg-amber-50/40 p-4">

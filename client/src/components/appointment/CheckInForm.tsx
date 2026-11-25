@@ -66,6 +66,8 @@ type CheckInFormProps = {
   onVisitorEmailChange?: (value: string) => void;
   watch: UseFormWatch<WalkinFormValues>;
   errors: FieldErrors<WalkinFormValues>;
+  branchName?: string;
+  otherBranches?: string[];
 };
 
 export default function CheckInForm({
@@ -103,6 +105,8 @@ export default function CheckInForm({
   onVisitorEmailChange,
   watch,
   errors,
+  branchName,
+  otherBranches,
 }: CheckInFormProps) {
   const [employeeSearch, setEmployeeSearch] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -164,6 +168,8 @@ export default function CheckInForm({
                     setDebounced={setDebounced}
                     errorMsg={errorMsg}
                     onSelectOther={setIsOtherHost}
+                    branchName={branchName}
+                    otherBranches={otherBranches}
                   />
                 </div>
 

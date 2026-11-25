@@ -646,6 +646,8 @@ function CurrentVisitFields({
   savedDocNumber,
   checkinConfig,
   onFieldChange,
+  branchName,
+  otherBranches,
 }: {
   values: CurrentVisitValues;
   onChange: (values: CurrentVisitValues) => void;
@@ -667,6 +669,8 @@ function CurrentVisitFields({
   savedDocNumber?: string | null;
   checkinConfig?: CheckInFormConfig | null;
   onFieldChange?: () => void;
+  branchName?: string;
+  otherBranches?: string[];
 }) {
   const user = useSelector(selectUser);
   const [hostSearch, setHostSearch] = useState("");
@@ -749,6 +753,27 @@ function CurrentVisitFields({
                 </span>
               </button>
             ))}
+          </div>
+        )}
+        {!employeesQuery.isFetching && hostOptions.length === 0 && debouncedHost.trim().length >= 2 && !values.employee_id && !otherHost && (
+          <div className="rounded-lg border border-gray-200 bg-gray-50/70 p-3 text-center space-y-1.5">
+            <p className="text-xs font-semibold text-gray-800">
+              {branchName ? `No matching hosts found in ${branchName}.` : "No matching hosts found."}
+            </p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              {otherBranches && otherBranches.length > 0 ? (
+                <>
+                  Is this person located at another branch (e.g.{" "}
+                  <span className="font-medium text-gray-700">
+                    {otherBranches.slice(0, 2).join(", ")}
+                    {otherBranches.length > 2 ? ", etc." : ""}
+                  </span>
+                  )? Try switching the Branch dropdown above, or click &quot;Other host&quot; below.
+                </>
+              ) : (
+                <>Please check the spelling or click &quot;Other host&quot; below to enter host details manually.</>
+              )}
+            </p>
           </div>
         )}
         <Button
@@ -1813,6 +1838,8 @@ export default function ReceptionistQuickCheckIn({
               onFieldChange={() => {
                 idempotencyKey.current = crypto.randomUUID();
               }}
+              branchName={currentBranch?.name}
+              otherBranches={branches.filter((b) => b.id !== branchId).map((b) => b.name)}
             />
           )}
           {mode === "prescheduled" &&

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import z from "zod";
@@ -219,6 +219,10 @@ export default function VisitorForm({
   //   console.log(data);
 
   const employees = data?.data || [];
+  const otherBranches = useMemo(
+    () => branches.filter((branch) => branch.id !== branchId).map((branch) => branch.name),
+    [branches, branchId],
+  );
 
   useEffect(() => {
     if (branches.length && !branches.some((branch) => branch.id === branchId)) {
@@ -788,6 +792,8 @@ export default function VisitorForm({
                       errorMsg={errors?.employee_id?.message ?? null}
                       onSelectOther={setIsOtherHost}
                       placeholder="Search by name or email"
+                      branchName={currentBranch?.name}
+                      otherBranches={otherBranches}
                     />
                   </div>
                   <CustomInputField<VisitorFormValues>

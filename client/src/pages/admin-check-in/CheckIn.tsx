@@ -1465,6 +1465,8 @@ export default function CheckIn() {
                                             }}
                                             watch={watch}
                                             errors={errors}
+                                            branchName={currentBranch?.name}
+                                            otherBranches={branches.filter((b) => b.id !== currentBranch?.id).map((b) => b.name)}
                                         />
 
                                         <Button
