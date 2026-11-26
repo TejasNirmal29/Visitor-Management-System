@@ -163,7 +163,12 @@ const checkIn = asyncHandler(async (req, res) => {
       ? `receptionist_visitor_check_in:${req.body.visitor_profile_id}`
       : "visitor_check_in";
     const onVerified = (tx) => checkInService(
-        { ...req.body, loggedin_user, id_document_url: idDocumentUrl },
+        {
+          ...req.body,
+          loggedin_user,
+          id_document_url: idDocumentUrl,
+          compliance_files: req.complianceFiles || [],
+        },
         req.file ?? null,
         req.ip,
         org_plan,

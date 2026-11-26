@@ -364,6 +364,8 @@ const checkInService = async (
     id_document_number = null,
     id_document_url = null,
     disclaimer_accepted = false,
+    compliance_files = [],
+    existing_compliance_documents = null,
     loggedin_user,
   },
   file,
@@ -455,6 +457,74 @@ const checkInService = async (
   const isDisclaimerAccepted = disclaimer_accepted === true || String(disclaimer_accepted).toLowerCase() === "true";
   if (isDisclaimerRequired && !isDisclaimerAccepted) {
     throw new ApiError(400, "You must review and accept the visitor safety and security disclaimer before check-in.");
+  }
+
+  const isComplianceDocsEnabled = Boolean(checkinConfig?.require_compliance_documents);
+  const configuredComplianceSlots = Array.isArray(checkinConfig?.compliance_documents)
+    ? checkinConfig.compliance_documents
+    : [];
+
+  let parsedExistingComplianceDocs = [];
+  if (existing_compliance_documents) {
+    try {
+      let parsed = typeof existing_compliance_documents === "string"
+        ? JSON.parse(existing_compliance_documents)
+        : existing_compliance_documents;
+      if (typeof parsed === "string") {
+        parsed = JSON.parse(parsed);
+      }
+      parsedExistingComplianceDocs = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      parsedExistingComplianceDocs = [];
+    }
+  }
+
+  const uploadedComplianceDocs = (compliance_files || []).map((cFile) => {
+    const rawFieldName = String(cFile.fieldname || "");
+    const docId = rawFieldName.startsWith("compliance_file_")
+      ? rawFieldName.replace(/^compliance_file_/, "")
+      : rawFieldName;
+    const slot = configuredComplianceSlots.find((s) => s.id === docId);
+    return {
+      id: docId,
+      document_id: docId,
+      name: slot ? slot.name : docId,
+      document_name: slot ? slot.name : docId,
+      file_url: `/uploads/visitor_documents/${path.basename(cFile.path)}`,
+      file_name: cFile.originalname || path.basename(cFile.path),
+      file_size: cFile.size || 0,
+      mime_type: cFile.mimetype || "application/octet-stream",
+      uploaded_at: new Date().toISOString(),
+    };
+  });
+
+  const finalComplianceDocs = [...uploadedComplianceDocs];
+  for (const existingDoc of parsedExistingComplianceDocs) {
+    const docIdentifier = existingDoc?.document_id || existingDoc?.id;
+    if (docIdentifier && !finalComplianceDocs.some((d) => d.document_id === docIdentifier || d.id === docIdentifier)) {
+      finalComplianceDocs.push({
+        ...existingDoc,
+        id: docIdentifier,
+        document_id: docIdentifier,
+      });
+    }
+  }
+
+  const complianceFilesBytes = (compliance_files || []).reduce(
+    (acc, f) => acc + (f?.size && Number.isFinite(f.size) ? Math.round(f.size) : 0),
+    0,
+  );
+  const totalFileSizeBytes = fileSizeBytes + complianceFilesBytes;
+
+  if (isComplianceDocsEnabled) {
+    for (const slot of configuredComplianceSlots) {
+      if (slot.is_mandatory) {
+        const hasDoc = finalComplianceDocs.some((d) => (d.document_id === slot.id || d.id === slot.id) && d.file_url);
+        if (!hasDoc) {
+          throw new ApiError(400, `Please upload the required document: ${slot.name}`);
+        }
+      }
+    }
   }
 
   if (visitor_profile_id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(visitor_profile_id))) {
@@ -637,12 +707,14 @@ const checkInService = async (
         first_name, last_name, email, phone, organization_id,
         "is_laptop", "laptop_make", "laptop_model", "laptop_serial_no",
         "is_vehicle", "vehicle_no", "position", "company", "photo",
-        "id_document_type", "id_document_name", "id_document_number", "id_document_url"
+        "id_document_type", "id_document_name", "id_document_number", "id_document_url",
+        "compliance_documents"
       ) VALUES (
         ${first_name}, ${last_name}, ${normalizedEmail}, ${normalizedVisitorPhone}, ${org_plan.organization_id},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
         ${is_vehicle}, ${vehicle_no}, ${position}, ${company}, ${photo_url},
-        ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null}
+        ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null},
+        ${JSON.stringify(finalComplianceDocs)}::jsonb
       )
       RETURNING *
       `;
@@ -658,7 +730,8 @@ const checkInService = async (
             id_document_type = COALESCE(${normalizedDocType}, id_document_type),
             id_document_name = COALESCE(${normalizedDocName}, id_document_name),
             id_document_number = COALESCE(${normalizedDocNumber}, id_document_number),
-            id_document_url = COALESCE(${effectiveDocUrl || null}, id_document_url)
+            id_document_url = COALESCE(${effectiveDocUrl || null}, id_document_url),
+            compliance_documents = COALESCE(${finalComplianceDocs.length ? JSON.stringify(finalComplianceDocs) : null}::jsonb, compliance_documents)
         WHERE id = ${visitor.id}
           AND organization_id = ${org_plan.organization_id}
           AND LOWER(email) = ${normalizedEmail}
@@ -703,7 +776,7 @@ const checkInService = async (
         "other_person_name", "other_department", "other_person_phone", "other_person_email",
         "branch_id", "gate_id",
         "id_document_type", "id_document_name", "id_document_number", "id_document_url",
-        "disclaimer_accepted"
+        "disclaimer_accepted", "compliance_documents"
       ) VALUES (
         ${employee.employee_id}, ${visitor.id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
@@ -713,7 +786,7 @@ const checkInService = async (
         ${isOtherPerson ? normalizedOtherPersonPhone : isUserOnlyHost ? String(employee.phone ?? "") : null}, ${isOtherPerson ? (other_person_email?.trim() || null) : isUserOnlyHost ? employee.email : null},
         ${branch.id}, ${gate_id || null},
         ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null},
-        ${isDisclaimerAccepted}
+        ${isDisclaimerAccepted}, ${JSON.stringify(finalComplianceDocs)}::jsonb
       )
       RETURNING *
     `;
@@ -725,8 +798,8 @@ const checkInService = async (
       appointmentId: appointment.id,
     });
 
-    if (fileSizeBytes > 0) {
-      await updateStorageUsedSize(fileSizeBytes, org_plan.organization_id, tx);
+    if (totalFileSizeBytes > 0) {
+      await updateStorageUsedSize(totalFileSizeBytes, org_plan.organization_id, tx);
     }
 
     return {
@@ -785,7 +858,7 @@ const canAccessVisitorPhotoService = async (photoUrl, organizationOrUser) => {
   const [result] = await sql`
     SELECT EXISTS (
       SELECT 1 FROM "Appointments" a
-      WHERE a.organization_id = ${organizationId} AND (a.visitor_img = ${photoUrl} OR a.id_document_url = ${photoUrl})
+      WHERE a.organization_id = ${organizationId} AND (a.visitor_img = ${photoUrl} OR a.id_document_url = ${photoUrl} OR a.compliance_documents::text LIKE ${'%' + photoUrl + '%'})
         AND (
           ${!loginUser || loginUser.role === "admin" || !loginUser.id}
           OR EXISTS (
@@ -797,7 +870,7 @@ const canAccessVisitorPhotoService = async (photoUrl, organizationOrUser) => {
         )
     ) OR EXISTS (
       SELECT 1 FROM "Visitors" v
-      WHERE v.organization_id = ${organizationId} AND (v.photo = ${photoUrl} OR v.id_document_url = ${photoUrl})
+      WHERE v.organization_id = ${organizationId} AND (v.photo = ${photoUrl} OR v.id_document_url = ${photoUrl} OR v.compliance_documents::text LIKE ${'%' + photoUrl + '%'})
         AND (
           ${!loginUser || loginUser.role === "admin" || !loginUser.id}
           OR EXISTS (

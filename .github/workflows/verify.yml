@@ -200,6 +200,7 @@ jobs:
             050-account-recovery-contacts-v1
             051-annual-plans-5-percent-discount-v1
             052-checkin-disclaimer-config-v1
+            053-compliance-documents-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"

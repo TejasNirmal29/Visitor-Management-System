@@ -954,6 +954,15 @@ const updateCheckInConfigService = async (config, user) => {
     disclaimer_text: typeof config?.disclaimer_text === "string" && config.disclaimer_text.trim()
       ? config.disclaimer_text.trim().slice(0, 1000)
       : DEFAULT_DISCLAIMER_TEXT,
+    require_compliance_documents: Boolean(config?.require_compliance_documents),
+    compliance_documents: Array.isArray(config?.compliance_documents)
+      ? config.compliance_documents.slice(0, 10).map((doc, idx) => ({
+          id: typeof doc?.id === "string" && doc.id.trim() ? doc.id.trim() : `doc_${idx + 1}`,
+          name: typeof doc?.name === "string" ? doc.name.trim().slice(0, 100) : `Document ${idx + 1}`,
+          description: typeof doc?.description === "string" ? doc.description.trim().slice(0, 255) : "",
+          is_mandatory: Boolean(doc?.is_mandatory),
+        })).filter((doc) => doc.name.length > 0)
+      : [],
   };
   const [organization] = await sql`
     UPDATE "Organizations"

@@ -26,7 +26,15 @@ if (!fs.existsSync(documentsUploadPath)) {
 
 const diskStorage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, (file.fieldname === "id_document_photo" || file.fieldname === "id_document_file") ? documentsUploadPath : uploadPath);
+    cb(
+      null,
+      file.fieldname === "id_document_photo" ||
+        file.fieldname === "id_document_file" ||
+        file.fieldname.startsWith("compliance_file_") ||
+        file.fieldname === "compliance_files"
+        ? documentsUploadPath
+        : uploadPath,
+    );
   },
   filename: (req, file, cb) => {
     const uniqueName = Date.now() + "-" + Math.round(Math.random() * 1e9);
@@ -56,18 +64,17 @@ export const diskUpload = multer({
 });
 
 export const uploadVisitorPhoto = (req, res, next) => {
-  diskUpload.fields([
-    { name: "visitor_photo", maxCount: 1 },
-    { name: "id_document_photo", maxCount: 1 },
-    { name: "id_document_file", maxCount: 1 },
-  ])(req, res, (error) => {
+  diskUpload.any()(req, res, (error) => {
     if (!error) {
-      if (req.files?.visitor_photo?.[0]) {
-        req.file = req.files.visitor_photo[0];
-      }
-      const doc = req.files?.id_document_photo?.[0] || req.files?.id_document_file?.[0];
-      if (doc) {
-        req.idDocumentFile = doc;
+      if (Array.isArray(req.files)) {
+        req.file = req.files.find((f) => f.fieldname === "visitor_photo") || null;
+        const doc = req.files.find(
+          (f) => f.fieldname === "id_document_photo" || f.fieldname === "id_document_file",
+        );
+        if (doc) req.idDocumentFile = doc;
+        req.complianceFiles = req.files.filter(
+          (f) => f.fieldname.startsWith("compliance_file_") || f.fieldname === "compliance_files",
+        );
       }
       return next();
     }

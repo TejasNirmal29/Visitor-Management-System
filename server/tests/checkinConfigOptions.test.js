@@ -183,7 +183,8 @@ before(async () => {
     is_laptop boolean, laptop_make text, laptop_model text, laptop_serial_no text,
     is_vehicle boolean, vehicle_no text, position text, company text, photo text,
     id_document_type varchar(50) DEFAULT NULL, id_document_name varchar(100) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
-    id_document_url text DEFAULT NULL
+    id_document_url text DEFAULT NULL,
+    compliance_documents jsonb DEFAULT '[]'::jsonb
   )`;
 
   // Partial unique index for email, matching production schema
@@ -208,6 +209,7 @@ before(async () => {
     is_rejected boolean DEFAULT false,
     date_time timestamptz,
     disclaimer_accepted boolean NOT NULL DEFAULT false,
+    compliance_documents jsonb DEFAULT '[]'::jsonb,
     UNIQUE (id, organization_id)
   )`;
 

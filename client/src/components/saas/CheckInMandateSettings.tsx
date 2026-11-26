@@ -13,6 +13,10 @@ import {
   ShieldAlert,
   ShieldCheck,
   RotateCcw,
+  Plus,
+  Trash2,
+  FileCheck2,
+  Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,6 +31,7 @@ import {
   useUpdateMyOrganizationCheckInConfigMutation,
   type ApiOrganization,
   type CheckInFormConfig,
+  type ComplianceDocumentSlot,
 } from "@/lib/features/platform/platformApi";
 
 interface CheckInMandateSettingsProps {
@@ -102,6 +107,14 @@ const MANDATE_ITEMS: MandateItem[] = [
 const DEFAULT_DISCLAIMER_TEXT =
   "I confirm that the details provided are accurate and agree to follow all visitor safety, security, and confidentiality policies while on the premises.";
 
+const COMPLIANCE_PRESETS = [
+  { name: "Work Permit", description: "Approved contractor / on-site work permit", is_mandatory: true },
+  { name: "Insurance Certificate", description: "Vendor or contractor liability insurance policy", is_mandatory: true },
+  { name: "Safety Induction Pass", description: "Valid site safety induction card or clearance", is_mandatory: false },
+  { name: "Signed NDA", description: "Signed Non-Disclosure & Confidentiality Agreement", is_mandatory: true },
+  { name: "Medical Fitness Certificate", description: "Medical declaration or fitness certificate", is_mandatory: false },
+];
+
 export default function CheckInMandateSettings({
   organization,
 }: CheckInMandateSettingsProps) {
@@ -116,6 +129,10 @@ export default function CheckInMandateSettings({
     require_phone: organization.checkin_form_config?.require_phone !== false,
     require_disclaimer: Boolean(organization.checkin_form_config?.require_disclaimer),
     disclaimer_text: organization.checkin_form_config?.disclaimer_text || DEFAULT_DISCLAIMER_TEXT,
+    require_compliance_documents: Boolean(organization.checkin_form_config?.require_compliance_documents),
+    compliance_documents: Array.isArray(organization.checkin_form_config?.compliance_documents)
+      ? organization.checkin_form_config.compliance_documents
+      : [],
   };
 
   const [config, setConfig] = useState<CheckInFormConfig>(currentConfig);
@@ -135,6 +152,10 @@ export default function CheckInMandateSettings({
         require_phone: organization.checkin_form_config.require_phone !== false,
         require_disclaimer: Boolean(organization.checkin_form_config.require_disclaimer),
         disclaimer_text: organization.checkin_form_config.disclaimer_text || DEFAULT_DISCLAIMER_TEXT,
+        require_compliance_documents: Boolean(organization.checkin_form_config.require_compliance_documents),
+        compliance_documents: Array.isArray(organization.checkin_form_config.compliance_documents)
+          ? organization.checkin_form_config.compliance_documents
+          : [],
       });
     }
   }, [organization.checkin_form_config]);
@@ -156,6 +177,43 @@ export default function CheckInMandateSettings({
     });
   };
 
+  const addDocumentSlot = (preset?: { name: string; description: string; is_mandatory: boolean }) => {
+    setConfig((prev) => {
+      const currentList = prev.compliance_documents || [];
+      if (currentList.length >= 10) {
+        toast.error("You can configure up to 10 compliance document slots.");
+        return prev;
+      }
+      const newSlot: ComplianceDocumentSlot = {
+        id: `doc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+        name: preset?.name || "",
+        description: preset?.description || "",
+        is_mandatory: preset?.is_mandatory ?? true,
+      };
+      return {
+        ...prev,
+        require_compliance_documents: true,
+        compliance_documents: [...currentList, newSlot],
+      };
+    });
+  };
+
+  const updateDocumentSlot = (id: string, updates: Partial<ComplianceDocumentSlot>) => {
+    setConfig((prev) => ({
+      ...prev,
+      compliance_documents: (prev.compliance_documents || []).map((slot) =>
+        slot.id === id ? { ...slot, ...updates } : slot,
+      ),
+    }));
+  };
+
+  const removeDocumentSlot = (id: string) => {
+    setConfig((prev) => ({
+      ...prev,
+      compliance_documents: (prev.compliance_documents || []).filter((slot) => slot.id !== id),
+    }));
+  };
+
   const hasChanges =
     config.require_id_document !== currentConfig.require_id_document ||
     config.require_id_document_upload !== currentConfig.require_id_document_upload ||
@@ -166,7 +224,9 @@ export default function CheckInMandateSettings({
     config.require_email !== currentConfig.require_email ||
     config.require_phone !== currentConfig.require_phone ||
     config.require_disclaimer !== currentConfig.require_disclaimer ||
-    config.disclaimer_text !== currentConfig.disclaimer_text;
+    config.disclaimer_text !== currentConfig.disclaimer_text ||
+    config.require_compliance_documents !== currentConfig.require_compliance_documents ||
+    JSON.stringify(config.compliance_documents || []) !== JSON.stringify(currentConfig.compliance_documents || []);
 
   const handleSave = async () => {
     try {
@@ -337,6 +397,202 @@ export default function CheckInMandateSettings({
                   <span>I have read and agree to the above terms and safety regulations <span className="text-red-500">*</span></span>
                 </div>
               </div>
+            </div>
+          )}
+        </div>
+
+        {/* Compliance & Entry Documents Section */}
+        <div className="rounded-lg border border-slate-200 bg-white p-4 transition-colors">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+                <FileCheck2 className="size-4" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-slate-900">
+                  Visitor Compliance &amp; Entry Documents (Work Permits, Insurance, etc.)
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500 leading-relaxed max-w-xl">
+                  Require contractors, vendors, and visitors to upload specific on-site work permits, insurance certificates, safety clearance, or NDAs before check-in.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0 pt-1">
+              <span
+                className={`text-xs font-semibold ${
+                  config.require_compliance_documents ? "text-emerald-700 font-bold" : "text-slate-400"
+                }`}
+              >
+                {config.require_compliance_documents ? "Active" : "Disabled"}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(config.require_compliance_documents)}
+                onClick={() => toggleKey("require_compliance_documents")}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-600/20 ${
+                  config.require_compliance_documents ? "bg-emerald-600" : "bg-slate-200"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none inline-block size-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                    config.require_compliance_documents ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          {config.require_compliance_documents && (
+            <div className="mt-4 pt-4 border-t border-slate-100 space-y-4">
+              {/* Quick Presets */}
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold text-slate-800">Quick-Add Popular Document Presets:</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {COMPLIANCE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      onClick={() => addDocumentSlot(preset)}
+                      className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/60 px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
+                    >
+                      <Plus className="size-3" />
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Document Slots List */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold text-slate-800">
+                    Configured Document Slots ({(config.compliance_documents || []).length}/10):
+                  </p>
+                  {(config.compliance_documents || []).length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() => addDocumentSlot()}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-maroon hover:text-maroon-dark transition-colors"
+                    >
+                      <Plus className="size-3.5" />
+                      Add Custom Document
+                    </button>
+                  )}
+                </div>
+
+                {(!config.compliance_documents || config.compliance_documents.length === 0) ? (
+                  <div className="rounded-lg border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
+                    No documents configured yet. Click a preset above or &ldquo;Add Custom Document&rdquo; to define required visitor documents.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {config.compliance_documents.map((slot, index) => (
+                      <div
+                        key={slot.id}
+                        className="rounded-lg border border-slate-200 bg-slate-50/50 p-3 transition-colors hover:border-slate-300 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-slate-200 text-[10px] font-bold text-slate-600">
+                              {index + 1}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-700">Document Slot #{index + 1}</span>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={() => updateDocumentSlot(slot.id, { is_mandatory: !slot.is_mandatory })}
+                              className={`rounded px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                                slot.is_mandatory
+                                  ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
+                                  : "bg-slate-200 text-slate-600 hover:bg-slate-300"
+                              }`}
+                            >
+                              {slot.is_mandatory ? "Mandatory *" : "Optional"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => removeDocumentSlot(slot.id)}
+                              className="text-slate-400 hover:text-rose-600 p-1 transition-colors"
+                              title="Delete document slot"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-700 mb-0.5">
+                              Document Name <span className="text-red-500">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={100}
+                              value={slot.name}
+                              onChange={(e) => updateDocumentSlot(slot.id, { name: e.target.value })}
+                              placeholder="e.g. Work Permit, Insurance Policy"
+                              className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-maroon focus:outline-none focus:ring-1 focus:ring-maroon"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-slate-700 mb-0.5">
+                              Instruction / Helper Description (Optional)
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={255}
+                              value={slot.description || ""}
+                              onChange={(e) => updateDocumentSlot(slot.id, { description: e.target.value })}
+                              placeholder="e.g. Approved site contractor permit"
+                              className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-maroon focus:outline-none focus:ring-1 focus:ring-maroon"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Live Preview */}
+              {(config.compliance_documents && config.compliance_documents.length > 0) && (
+                <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/40 p-3 space-y-2">
+                  <p className="text-[11px] font-semibold text-emerald-950 flex items-center gap-1.5">
+                    <ShieldCheck className="size-3.5" />
+                    Live Visitor Check-In Preview (Step 3 &mdash; Compliance &amp; Entry Documents):
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    {config.compliance_documents.map((slot) => (
+                      <div
+                        key={slot.id}
+                        className="rounded-lg border border-dashed border-emerald-300 bg-white/80 p-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-900 truncate">
+                            {slot.name || "Untitled Document"}{" "}
+                            {slot.is_mandatory ? (
+                              <span className="text-rose-600 font-bold">*</span>
+                            ) : (
+                              <span className="text-slate-400 font-normal text-[10px]">(Optional)</span>
+                            )}
+                          </p>
+                          <p className="text-[10px] text-slate-500 truncate">
+                            {slot.description || "PDF, PNG, JPG up to 5 MB"}
+                          </p>
+                        </div>
+                        <div className="inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-800 shrink-0">
+                          <Upload className="size-3" />
+                          Choose file
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
