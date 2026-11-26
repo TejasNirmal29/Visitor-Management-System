@@ -806,7 +806,7 @@ import {
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
-import { Plus, FileCheck2, Check, Upload, X } from "lucide-react";
+import { Plus, FileCheck2, Check, Upload, X, RotateCcw, Camera } from "lucide-react";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { walkinSchema } from "@/schema/visitorSchema";
@@ -1475,6 +1475,58 @@ export default function CheckIn() {
                                     </Suspense>
                                 ) : (
                                     <div className="space-y-4">
+                                        {/* Visitor Photo & Retake Button (at the very top) */}
+                                        {capturedImage ? (
+                                            <div className="flex items-center justify-between gap-4 max-w-3xl rounded-xl border bg-white p-3 shadow-2xs">
+                                                <div className="flex items-center gap-3">
+                                                    <img
+                                                        src={capturedImage}
+                                                        alt="Visitor"
+                                                        className="h-16 w-16 rounded-lg object-cover border shadow-xs"
+                                                    />
+                                                    <div>
+                                                        <p className="text-xs font-semibold text-slate-800">Visitor Photo</p>
+                                                        <p className="text-[11px] text-slate-500">Live facial photo captured</p>
+                                                    </div>
+                                                </div>
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                        setCapturedImage(null);
+                                                        setCapturedFile(null);
+                                                        setWalkinStep("camera");
+                                                    }}
+                                                    className="gap-1.5 text-xs font-medium"
+                                                >
+                                                    <RotateCcw className="size-3.5" />
+                                                    Retake Photo
+                                                </Button>
+                                            </div>
+                                        ) : (
+                                            <div className="flex items-center justify-between gap-4 max-w-3xl rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-3">
+                                                <div>
+                                                    <p className="text-xs font-semibold text-slate-700">Visitor Photo</p>
+                                                    <p className="text-[11px] text-slate-400">Photo capture was skipped</p>
+                                                </div>
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                        setCapturedImage(null);
+                                                        setCapturedFile(null);
+                                                        setWalkinStep("camera");
+                                                    }}
+                                                    className="gap-1.5 text-xs font-medium"
+                                                >
+                                                    <Camera className="size-3.5" />
+                                                    Take Photo
+                                                </Button>
+                                            </div>
+                                        )}
+
                                         <div className={`grid max-w-3xl gap-3 rounded-xl border bg-white p-4 ${!isBranchManager && branches.length > 0 && activeGates.length > 0 ? "sm:grid-cols-2" : ""}`}>
                                             {!isBranchManager && branches.length > 0 && (
                                                 <label className="space-y-1 text-sm font-medium">
@@ -1492,16 +1544,6 @@ export default function CheckIn() {
                                             </label>}
                                             {branches.length === 0 && <p role="alert" className="text-sm text-destructive">No active branches are available for check-in. Ask an organization admin to add a branch.</p>}
                                         </div>
-                                        {/* Captured preview */}
-                                        {capturedImage && (
-                                            <div className="flex">
-                                                <img
-                                                    src={capturedImage}
-                                                    alt="Visitor"
-                                                    className="w-28 h-28 rounded-xl object-cover border"
-                                                />
-                                            </div>
-                                        )}
 
                                         {/* Walk-in Form */}
                                         <CheckInForm
@@ -1549,18 +1591,6 @@ export default function CheckIn() {
                                             branchName={currentBranch?.name}
                                             otherBranches={branches.filter((b) => b.id !== currentBranch?.id).map((b) => b.name)}
                                         />
-
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() => {
-                                                setCapturedImage(null);
-                                                setCapturedFile(null);
-                                                setWalkinStep("camera");
-                                            }}
-                                        >
-                                            Retake Photo
-                                        </Button>
                                     </div>
                                 )}
 
