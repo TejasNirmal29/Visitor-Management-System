@@ -367,14 +367,16 @@ const preScheduleService = async (
         }
       }
       let visitor = existingVisitor;
+      const rawCategory = visitorInput.visitor_category ? String(visitorInput.visitor_category).trim().toLowerCase() : "";
       if (!visitor) {
         [visitor] = await tx`
         INSERT INTO "Visitors"
-          (first_name, last_name, email, phone, organization_id, "position", company)
+          (first_name, last_name, email, phone, organization_id, "position", company, visitor_category)
         VALUES (
           ${visitorInput.first_name}, ${visitorInput.last_name}, ${normalizedEmail},
           ${String(visitorInput.phone ?? "")}, ${plan.organization_id},
-          ${visitorInput.position}, ${visitorInput.company}
+          ${visitorInput.position}, ${visitorInput.company},
+          ${rawCategory || "guest"}
         )
         RETURNING *
         `;
@@ -383,7 +385,8 @@ const preScheduleService = async (
           UPDATE "Visitors"
           SET first_name = ${visitorInput.first_name}, last_name = ${visitorInput.last_name},
               phone = ${String(visitorInput.phone ?? "")}, "position" = ${visitorInput.position},
-              company = ${visitorInput.company}
+              company = ${visitorInput.company},
+              visitor_category = COALESCE(${rawCategory || null}, visitor_category)
           WHERE id = ${visitor.id} AND organization_id = ${plan.organization_id}
           RETURNING *
         `;
@@ -409,13 +412,14 @@ const preScheduleService = async (
       const generatedPassId = isApproved ? `VIS-${crypto.randomUUID().replace(/-/g, "").slice(0, 16).toUpperCase()}` : null;
       const [appointment] = await tx`
         INSERT INTO "Appointments"
-          ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "pass_id", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email", "branch_id", "gate_id")
+          ("employee_id", "visitor_id", "is_preschedule", "date_time", "is_approve", "pass_id", "visitor_company", "visitor_position", "organization_id", "other_person_name", "other_department", "other_person_phone", "other_person_email", "branch_id", "gate_id", "visitor_category")
         VALUES (
           ${employee?.employee_id ?? null}, ${visitor.id}, ${true}, ${date_time}, ${isApproved}, ${generatedPassId},
           ${visitorInput.company}, ${visitorInput.position}, ${plan.organization_id},
           ${other_host?.name ?? (employee && !employee.employee_id ? `${employee.first_name} ${employee.last_name}`.trim() : null)}, ${null},
           ${other_host?.phone ?? (employee && !employee.employee_id ? employee.phone : null)},
-          ${other_host?.email ?? (employee && !employee.employee_id ? employee.email : null)}, ${branch.id}, ${appointmentGateId}
+          ${other_host?.email ?? (employee && !employee.employee_id ? employee.email : null)}, ${branch.id}, ${appointmentGateId},
+          ${rawCategory || visitor?.visitor_category || "guest"}
         )
         RETURNING *
       `;

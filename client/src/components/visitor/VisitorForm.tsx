@@ -91,6 +91,17 @@ const steps = [
   { title: "Additional", subtitle: "ID proof, laptop & vehicle info" },
 ];
 
+const STANDARD_CATEGORY_LABELS: Record<string, string> = {
+  guest: "Guest",
+  contractor: "Contractor",
+  vendor: "Vendor",
+  technician: "Technician",
+  auditor: "Auditor",
+  consultant: "Consultant",
+  interviewee: "Interview Candidate",
+  delivery: "Delivery",
+};
+
 // ─── Main form ─────────────────────────────────────────────────────────────────
 export default function VisitorForm({
   slug,
@@ -150,6 +161,7 @@ export default function VisitorForm({
       email: "",
       position: "",
       company: "",
+      visitor_category: "guest",
       purpose: "",
       is_laptop: false,
       make: "",
@@ -383,6 +395,13 @@ export default function VisitorForm({
       }
     }
 
+    if (step === 2 && checkinConfig?.require_visitor_category) {
+      if (!getValues("visitor_category")?.trim()) {
+        toast.error("Visitor category is required.");
+        return;
+      }
+    }
+
     if (step === 1 && isReturningProfileFlow && !returningProfileConfirmed) {
       toast.error("Confirm that the saved visitor profile belongs to you before continuing.");
       return;
@@ -402,6 +421,9 @@ export default function VisitorForm({
       }
       if (existingVisitor.id_document_number) {
         setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
+      }
+      if ((existingVisitor as any).visitor_category) {
+        setValue("visitor_category", (existingVisitor as any).visitor_category, { shouldValidate: true });
       }
       setStep(2);
       return;
@@ -517,6 +539,7 @@ export default function VisitorForm({
       formData.append("company", data.company || "");
       formData.append("position", data.position || "");
       formData.append("purpose", data.purpose || "");
+      formData.append("visitor_category", data.visitor_category || checkinConfig?.default_visitor_category || "guest");
 
       formData.append(
         "loggedin_user",
@@ -1152,6 +1175,27 @@ export default function VisitorForm({
                     control={control}
                     required={false}
                   />
+                </div>
+                <div className="mt-4">
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Visitor Category {checkinConfig?.require_visitor_category ? <span className="text-rose-500">*</span> : <span className="text-xs font-normal text-muted-foreground">(Optional)</span>}
+                  </label>
+                  <select
+                    {...register("visitor_category")}
+                    defaultValue={checkinConfig?.default_visitor_category || "guest"}
+                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-maroon focus:outline-none focus:ring-1 focus:ring-maroon"
+                  >
+                    {(checkinConfig?.enabled_default_categories ?? ["guest", "contractor", "vendor", "technician", "auditor", "consultant", "interviewee", "delivery"]).map((catKey) => (
+                      <option key={catKey} value={catKey.toLowerCase()}>
+                        {STANDARD_CATEGORY_LABELS[catKey.toLowerCase()] || catKey}
+                      </option>
+                    ))}
+                    {(checkinConfig?.custom_visitor_categories ?? []).map((customCat) => (
+                      <option key={customCat} value={customCat.toLowerCase()}>
+                        {customCat}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 {isReturningProfileFlow && (
                   <label className="mt-4 flex cursor-pointer items-start gap-2 rounded-lg border bg-muted/30 p-3 text-sm">

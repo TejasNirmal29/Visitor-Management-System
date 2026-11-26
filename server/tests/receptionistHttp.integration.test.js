@@ -285,7 +285,8 @@ before(async () => {
     is_vehicle boolean, vehicle_no text, position text, company text, photo text,
     id_document_type varchar(50) DEFAULT NULL, id_document_name varchar(100) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
     id_document_url text DEFAULT NULL,
-    compliance_documents jsonb DEFAULT '[]'::jsonb
+    compliance_documents jsonb DEFAULT '[]'::jsonb,
+    visitor_category varchar(100) DEFAULT 'guest'
   )`;
   await db`CREATE TABLE "Appointments" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
@@ -299,6 +300,7 @@ before(async () => {
     id_document_url text DEFAULT NULL,
     disclaimer_accepted boolean NOT NULL DEFAULT false,
     compliance_documents jsonb DEFAULT '[]'::jsonb,
+    visitor_category varchar(100) DEFAULT 'guest',
     UNIQUE (id, organization_id)
   )`;
   await db`CREATE TABLE "AppointmentApprovalTokens" (

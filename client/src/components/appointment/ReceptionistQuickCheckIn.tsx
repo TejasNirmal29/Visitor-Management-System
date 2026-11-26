@@ -189,6 +189,7 @@ type CurrentVisitValues = {
   employee_id: string;
   purpose: string;
   company: string;
+  visitor_category: string;
   other_person_name: string;
   other_person_phone: string;
   other_person_email: string;
@@ -201,6 +202,8 @@ type CurrentVisitValues = {
 };
 
 interface DeclarationsSectionProps {
+  category?: string;
+  setCategory?: (val: string) => void;
   isLaptop: boolean;
   setIsLaptop: (val: boolean) => void;
   make: string;
@@ -233,7 +236,20 @@ interface DeclarationsSectionProps {
   onFieldChange?: () => void;
 }
 
+const STANDARD_CATEGORY_LABELS: Record<string, string> = {
+  guest: "Guest",
+  contractor: "Contractor",
+  vendor: "Vendor",
+  technician: "Technician",
+  auditor: "Auditor",
+  consultant: "Consultant",
+  interviewee: "Interview Candidate",
+  delivery: "Delivery",
+};
+
 function DeclarationsSection({
+  category,
+  setCategory,
   isLaptop,
   setIsLaptop,
   make,
@@ -366,6 +382,37 @@ function DeclarationsSection({
           )}
         </label>
       </fieldset>
+
+      {category !== undefined && setCategory && (
+        <label className="block space-y-1 text-sm font-medium">
+          Visitor Category{" "}
+          {checkinConfig?.require_visitor_category ? (
+            <span className="text-red-700">*</span>
+          ) : (
+            <span className="font-normal text-muted-foreground">(optional)</span>
+          )}
+          <select
+            name="visitor_category"
+            value={category || "guest"}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              onFieldChange?.();
+            }}
+            className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-gray-900 focus:border-maroon focus:outline-none focus:ring-1 focus:ring-maroon"
+          >
+            {(checkinConfig?.enabled_default_categories ?? ["guest", "contractor", "vendor", "technician", "auditor", "consultant", "interviewee", "delivery"]).map((catKey) => (
+              <option key={catKey} value={catKey.toLowerCase()}>
+                {STANDARD_CATEGORY_LABELS[catKey.toLowerCase()] || catKey}
+              </option>
+            ))}
+            {(checkinConfig?.custom_visitor_categories ?? []).map((customCat) => (
+              <option key={customCat} value={customCat.toLowerCase()}>
+                {customCat}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {isLaptop && (
         <div className="grid gap-3 sm:grid-cols-3">
@@ -902,6 +949,32 @@ function CurrentVisitFields({
         />
       </label>
 
+      <label className="block space-y-1 text-sm font-medium">
+        Visitor Category{" "}
+        {checkinConfig?.require_visitor_category ? (
+          <span className="text-red-700">*</span>
+        ) : (
+          <span className="font-normal text-muted-foreground">(optional)</span>
+        )}
+        <select
+          name="visitor_category"
+          value={values.visitor_category || "guest"}
+          onChange={(e) => update("visitor_category", e.target.value)}
+          className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-gray-900 focus:border-maroon focus:outline-none focus:ring-1 focus:ring-maroon"
+        >
+          {(checkinConfig?.enabled_default_categories ?? ["guest", "contractor", "vendor", "technician", "auditor", "consultant", "interviewee", "delivery"]).map((catKey) => (
+            <option key={catKey} value={catKey.toLowerCase()}>
+              {STANDARD_CATEGORY_LABELS[catKey.toLowerCase()] || catKey}
+            </option>
+          ))}
+          {(checkinConfig?.custom_visitor_categories ?? []).map((customCat) => (
+            <option key={customCat} value={customCat.toLowerCase()}>
+              {customCat}
+            </option>
+          ))}
+        </select>
+      </label>
+
       <DeclarationsSection
         isLaptop={values.is_laptop}
         setIsLaptop={(val) => update("is_laptop", val)}
@@ -1038,6 +1111,7 @@ export default function ReceptionistQuickCheckIn({
     employee_id: "",
     purpose: "",
     company: "",
+    visitor_category: "guest",
     other_person_name: "",
     other_person_phone: "",
     other_person_email: "",
@@ -1049,6 +1123,7 @@ export default function ReceptionistQuickCheckIn({
     vehicle_no: "",
   });
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(false);
+  const [prescheduledCategory, setPrescheduledCategory] = useState<string>("guest");
   const [complianceFiles, setComplianceFiles] = useState<Record<string, File>>({});
   const [compliancePreviews, setCompliancePreviews] = useState<Record<string, string>>({});
   const complianceInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -1200,6 +1275,7 @@ export default function ReceptionistQuickCheckIn({
     setVisitFields((values) => ({
       ...values,
       company: visitor.company ?? "",
+      visitor_category: (visitor as any).visitor_category || effectiveConfig?.default_visitor_category || "guest",
       employee_id: "",
       purpose: "",
       is_laptop: Boolean(effectiveConfig?.require_laptop),
@@ -1218,6 +1294,7 @@ export default function ReceptionistQuickCheckIn({
       idempotencyKey.current = crypto.randomUUID();
       const appt = result.data;
       setAppointment(appt);
+      setPrescheduledCategory((appt as any).visitor_category || effectiveConfig?.default_visitor_category || "guest");
       if (appt.branch_id) setBranchId(appt.branch_id);
       setGateId("");
       setIdentityConfirmed(false);
@@ -1433,6 +1510,7 @@ export default function ReceptionistQuickCheckIn({
         serial_no: serial,
         is_vehicle: isVehicle,
         vehicle_no: vehicleNo,
+        visitor_category: prescheduledCategory || (appointment as any)?.visitor_category || "guest",
       }).forEach(([key, value]) => formData.append(key, String(value)));
     }
     if (idDocType && idDocType !== "none") {
@@ -1966,6 +2044,8 @@ export default function ReceptionistQuickCheckIn({
             (verified || effectiveConfig?.require_email === false) && (
               <section className="space-y-3 rounded-xl border bg-white p-4">
                 <DeclarationsSection
+                  category={prescheduledCategory}
+                  setCategory={setPrescheduledCategory}
                   isLaptop={isLaptop}
                   setIsLaptop={setIsLaptop}
                   make={make}

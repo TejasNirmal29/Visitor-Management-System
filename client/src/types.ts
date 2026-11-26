@@ -153,6 +153,7 @@ export interface AppointmentRow {
   // ── Visitor ────────────────────────────────
   /** Organization-scoped visitor profile ID; stable across repeat visits in that organization. */
   visitor_id: string;
+  visitor_category?: string | null;
   visitor_position: string | null;
   company: string | null;
   is_laptop: boolean;

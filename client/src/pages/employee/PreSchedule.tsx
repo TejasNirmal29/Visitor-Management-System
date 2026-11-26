@@ -55,6 +55,7 @@ const singleVisitorSchema = visitorFieldsSchema.pick({
   email: true,
   position: true,
   company: true,
+  visitor_category: true,
 });
 
 const formSchema = z.object({

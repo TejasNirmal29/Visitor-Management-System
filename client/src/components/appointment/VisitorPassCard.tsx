@@ -60,9 +60,14 @@ export default function VisitorPassCard({ appointment, cardRef, printRoot = fals
           <p className="truncate text-[10px] font-bold leading-tight tracking-wide">{appointment.organization_name || "Visitor pass"}</p>
           <p className="mt-0.5 text-[7px] font-semibold uppercase tracking-[0.2em] text-white/75">Visitor pass</p>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/15 px-2 py-1 text-[7px] font-bold uppercase tracking-wide">
-          <span className="size-1.5 rounded-full" style={{ background: status.dot }} aria-hidden="true" />
-          {status.label}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[7px] font-bold uppercase tracking-wider text-white border border-white/30">
+            {appointment.visitor_category ? appointment.visitor_category.toUpperCase() : "GUEST"}
+          </span>
+          <div className="flex items-center gap-1 rounded-full bg-white/15 px-2 py-0.5 text-[7px] font-bold uppercase tracking-wide">
+            <span className="size-1.5 rounded-full" style={{ background: status.dot }} aria-hidden="true" />
+            {status.label}
+          </div>
         </div>
         <div className="absolute inset-x-0 top-[34px] h-[3px]" style={{ background: GOLD }} aria-hidden="true" />
       </header>

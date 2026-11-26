@@ -55,7 +55,8 @@ before(async () => {
     is_rejected boolean DEFAULT false,
     check_in timestamptz,
     check_out timestamptz,
-    compliance_documents jsonb DEFAULT '[]'::jsonb
+    compliance_documents jsonb DEFAULT '[]'::jsonb,
+    visitor_category varchar(100) DEFAULT 'guest'
   )`;
   await db`CREATE TABLE "Audits" (
     id bigserial PRIMARY KEY,
@@ -77,7 +78,8 @@ before(async () => {
   await db`CREATE TABLE "Visitors" (
     id uuid PRIMARY KEY, first_name text, last_name text, email text, phone text,
     company text, position text, user_id uuid, organization_id uuid,
-    compliance_documents jsonb DEFAULT '[]'::jsonb
+    compliance_documents jsonb DEFAULT '[]'::jsonb,
+    visitor_category varchar(100) DEFAULT 'guest'
   )`;
   await db`INSERT INTO "Users" (id, first_name, last_name, email, phone, organization_id)
     VALUES ('d6100000-0000-4000-8000-000000000020', 'Host', 'User', 'host@example.test', '9000000000', ${orgId})`;

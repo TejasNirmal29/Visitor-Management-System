@@ -105,6 +105,28 @@ function renderLocationCell(appointment: AppointmentRow) {
   );
 }
 
+const CATEGORY_STYLES: Record<string, string> = {
+  guest: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  contractor: "bg-amber-50 text-amber-700 border-amber-200",
+  vendor: "bg-blue-50 text-blue-700 border-blue-200",
+  technician: "bg-cyan-50 text-cyan-700 border-cyan-200",
+  auditor: "bg-purple-50 text-purple-700 border-purple-200",
+  consultant: "bg-teal-50 text-teal-700 border-teal-200",
+  interviewee: "bg-rose-50 text-rose-700 border-rose-200",
+  delivery: "bg-zinc-100 text-zinc-700 border-zinc-200",
+};
+
+export function CategoryBadge({ category }: { category?: string | null }) {
+  const cat = (category || "guest").toLowerCase().trim();
+  const style = CATEGORY_STYLES[cat] || "bg-indigo-50 text-indigo-700 border-indigo-200";
+  const label = cat.charAt(0).toUpperCase() + cat.slice(1);
+  return (
+    <span className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-wide capitalize ${style}`}>
+      {label}
+    </span>
+  );
+}
+
 // ════════════════════════════════════════════════════════════════════════════
 // WALK-IN COLUMNS
 // ════════════════════════════════════════════════════════════════════════════
@@ -113,6 +135,11 @@ export const walkInColumns: ColumnDef<AppointmentRow>[] = [
     accessorKey: "visitor_first_name",
     header: "Visitor",
     cell: ({ row }) => <VisitorCell row={row} />,
+  },
+  {
+    accessorKey: "visitor_category",
+    header: "Category",
+    cell: ({ row }) => <CategoryBadge category={row.original.visitor_category} />,
   },
   {
     accessorKey: "employee_first_name",
@@ -208,6 +235,11 @@ export const preScheduleColumns: ColumnDef<AppointmentRow>[] = [
     accessorKey: "visitor_first_name",
     header: "Visitor",
     cell: ({ row }) => <VisitorCell row={row} />,
+  },
+  {
+    accessorKey: "visitor_category",
+    header: "Category",
+    cell: ({ row }) => <CategoryBadge category={row.original.visitor_category} />,
   },
   {
     accessorKey: "employee_first_name",
@@ -318,6 +350,11 @@ export const pastColumns: ColumnDef<AppointmentRow>[] = [
     accessorKey: "visitor_first_name",
     header: "Visitor",
     cell: ({ row }) => <VisitorCell row={row} />,
+  },
+  {
+    accessorKey: "visitor_category",
+    header: "Category",
+    cell: ({ row }) => <CategoryBadge category={row.original.visitor_category} />,
   },
   {
     accessorKey: "employee_first_name",
