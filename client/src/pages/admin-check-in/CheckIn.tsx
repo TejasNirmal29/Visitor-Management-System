@@ -806,7 +806,7 @@ import {
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
-import { Plus, FileCheck2, Check, Upload, X, RotateCcw, Camera } from "lucide-react";
+import { Plus, FileCheck2, Check, Upload, X, RotateCcw } from "lucide-react";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { walkinSchema } from "@/schema/visitorSchema";
@@ -1521,8 +1521,8 @@ export default function CheckIn() {
                                                     }}
                                                     className="gap-1.5 text-xs font-medium"
                                                 >
-                                                    <Camera className="size-3.5" />
-                                                    Take Photo
+                                                    <RotateCcw className="size-3.5" />
+                                                    Retake Photo
                                                 </Button>
                                             </div>
                                         )}
