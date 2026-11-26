@@ -359,6 +359,7 @@ const checkInService = async (
     branch_id = null,
     gate_id = null,
     purpose = null,
+    visitor_category = null,
     id_document_type = null,
     id_document_name = null,
     id_document_number = null,
@@ -536,6 +537,25 @@ const checkInService = async (
     }
   }
 
+  const isCategoryRequired = Boolean(checkinConfig.require_visitor_category);
+  const rawCategory = visitor_category ? String(visitor_category).trim() : "";
+  const allowedDefaults = Array.isArray(checkinConfig.enabled_default_categories) && checkinConfig.enabled_default_categories.length > 0
+    ? checkinConfig.enabled_default_categories.map((c) => String(c).trim().toLowerCase())
+    : ["guest", "contractor", "vendor", "technician", "auditor", "consultant", "interviewee", "delivery"];
+  const customCategories = Array.isArray(checkinConfig.custom_visitor_categories)
+    ? checkinConfig.custom_visitor_categories.map((c) => String(c).trim().toLowerCase())
+    : [];
+  const allowedCategories = new Set([...allowedDefaults, ...customCategories]);
+
+  if (isCategoryRequired) {
+    if (!rawCategory) {
+      throw new ApiError(400, "Visitor category is required");
+    }
+    if (allowedCategories.size > 0 && !allowedCategories.has(rawCategory.toLowerCase())) {
+      throw new ApiError(400, "Invalid visitor category");
+    }
+  }
+
   if (visitor_profile_id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(visitor_profile_id))) {
     throw new ApiError(400, "A valid visitor profile reference is required");
   }
@@ -710,6 +730,11 @@ const checkInService = async (
     }
 
     let visitor = visitorexist;
+    const defaultOrgCategory = checkinConfig.default_visitor_category?.trim().toLowerCase() || "guest";
+    const effectiveCategory = rawCategory
+      ? rawCategory.toLowerCase()
+      : (visitorexist?.visitor_category ? String(visitorexist.visitor_category).trim().toLowerCase() : defaultOrgCategory) || "guest";
+
     if (!visitor) {
       [visitor] = await tx`
       INSERT INTO "Visitors" (
@@ -717,13 +742,14 @@ const checkInService = async (
         "is_laptop", "laptop_make", "laptop_model", "laptop_serial_no",
         "is_vehicle", "vehicle_no", "position", "company", "photo",
         "id_document_type", "id_document_name", "id_document_number", "id_document_url",
-        "compliance_documents"
+        "compliance_documents", "visitor_category"
       ) VALUES (
         ${first_name}, ${last_name}, ${normalizedEmail}, ${normalizedVisitorPhone}, ${org_plan.organization_id},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
         ${is_vehicle}, ${vehicle_no}, ${position}, ${company}, ${photo_url},
         ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null},
-        ${JSON.stringify(finalComplianceDocs)}::jsonb
+        ${JSON.stringify(finalComplianceDocs)}::jsonb,
+        ${effectiveCategory}
       )
       RETURNING *
       `;
@@ -740,7 +766,8 @@ const checkInService = async (
             id_document_name = COALESCE(${normalizedDocName}, id_document_name),
             id_document_number = COALESCE(${normalizedDocNumber}, id_document_number),
             id_document_url = COALESCE(${effectiveDocUrl || null}, id_document_url),
-            compliance_documents = COALESCE(${finalComplianceDocs.length ? JSON.stringify(finalComplianceDocs) : null}::jsonb, compliance_documents)
+            compliance_documents = COALESCE(${finalComplianceDocs.length ? JSON.stringify(finalComplianceDocs) : null}::jsonb, compliance_documents),
+            visitor_category = COALESCE(${rawCategory ? rawCategory.toLowerCase() : null}, visitor_category)
         WHERE id = ${visitor.id}
           AND organization_id = ${org_plan.organization_id}
           AND LOWER(email) = ${normalizedEmail}
@@ -785,7 +812,7 @@ const checkInService = async (
         "other_person_name", "other_department", "other_person_phone", "other_person_email",
         "branch_id", "gate_id",
         "id_document_type", "id_document_name", "id_document_number", "id_document_url",
-        "disclaimer_accepted", "compliance_documents"
+        "disclaimer_accepted", "compliance_documents", "visitor_category"
       ) VALUES (
         ${employee.employee_id}, ${visitor.id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
@@ -795,7 +822,8 @@ const checkInService = async (
         ${isOtherPerson ? normalizedOtherPersonPhone : isUserOnlyHost ? String(employee.phone ?? "") : null}, ${isOtherPerson ? (other_person_email?.trim() || null) : isUserOnlyHost ? employee.email : null},
         ${branch.id}, ${gate_id || null},
         ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null},
-        ${isDisclaimerAccepted}, ${JSON.stringify(finalComplianceDocs)}::jsonb
+        ${isDisclaimerAccepted}, ${JSON.stringify(finalComplianceDocs)}::jsonb,
+        ${effectiveCategory}
       )
       RETURNING *
     `;
@@ -966,6 +994,7 @@ const visitorInfoService = async (appointment_id, login_user) => {
       a.is_preschedule, a.is_approve,
       v.id AS visitor_id,
       a.visitor_position, a.visitor_company,
+      COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
       a.is_laptop, a.make, a.model, a.serial_no,
       a.is_vehicle, a.vehicle_no, a.pass_id,
       COALESCE(v.first_name, u.first_name) AS visitor_first_name,

@@ -977,6 +977,24 @@ const updateCheckInConfigService = async (config, user) => {
           .map((t) => String(t).trim().toLowerCase())
           .filter((t) => ["aadhaar", "pan", "driving_license", "passport"].includes(t))
       : ["aadhaar", "pan", "driving_license", "passport"],
+    require_visitor_category: Boolean(config?.require_visitor_category),
+    enabled_default_categories: Array.isArray(config?.enabled_default_categories) && config.enabled_default_categories.length > 0
+      ? config.enabled_default_categories
+          .map((c) => String(c).trim().toLowerCase())
+          .filter((c) => ["guest", "contractor", "vendor", "technician", "auditor", "consultant", "interviewee", "delivery"].includes(c))
+      : ["guest", "contractor", "vendor", "technician", "auditor", "consultant", "interviewee", "delivery"],
+    custom_visitor_categories: Array.isArray(config?.custom_visitor_categories)
+      ? Array.from(
+          new Set(
+            config.custom_visitor_categories
+              .map((c) => (typeof c === "string" ? c.trim() : ""))
+              .filter((c) => c.length > 0 && c.length <= 50)
+          )
+        ).slice(0, 15)
+      : [],
+    default_visitor_category: typeof config?.default_visitor_category === "string" && config.default_visitor_category.trim()
+      ? config.default_visitor_category.trim().toLowerCase().slice(0, 50)
+      : "guest",
   };
   const [organization] = await sql`
     UPDATE "Organizations"

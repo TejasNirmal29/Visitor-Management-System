@@ -28,6 +28,7 @@ import {
   IdCard,
   Printer,
   ExternalLink,
+  Tag,
   type LucideIcon,
 } from "lucide-react";
 
@@ -250,6 +251,20 @@ function AppointmentDetailSheetContent({
                   icon={Briefcase}
                   label="Position"
                   value={appointment.visitor_position}
+                />
+
+                <DetailRow
+                  icon={Tag}
+                  label="Visitor Category"
+                  value={
+                    appointment.visitor_category ? (
+                      <span className="capitalize font-medium text-slate-900">
+                        {appointment.visitor_category}
+                      </span>
+                    ) : (
+                      "Guest"
+                    )
+                  }
                 />
 
                 <DetailRow

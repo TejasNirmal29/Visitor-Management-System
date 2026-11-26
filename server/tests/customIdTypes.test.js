@@ -201,6 +201,7 @@ describe("Customizable Government ID Types & Regional ID Catalog", () => {
         id_document_number varchar(100),
         id_document_url text,
         compliance_documents jsonb DEFAULT '[]'::jsonb,
+        visitor_category varchar(100) DEFAULT 'guest',
         created_at timestamptz DEFAULT now()
       );
 
@@ -247,6 +248,7 @@ describe("Customizable Government ID Types & Regional ID Catalog", () => {
         id_document_url text,
         compliance_documents jsonb DEFAULT '[]'::jsonb,
         disclaimer_accepted boolean NOT NULL DEFAULT false,
+        visitor_category varchar(100) DEFAULT 'guest',
         created_at timestamptz DEFAULT now()
       );
 

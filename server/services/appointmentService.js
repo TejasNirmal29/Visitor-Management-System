@@ -281,6 +281,7 @@ export const getAppointmentsService = async ({
       COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
       COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
       COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
+      COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
       o.name AS organization_name,
       b.name AS branch_name,
       g.name AS gate_name,
@@ -314,6 +315,7 @@ export const getAppointmentsService = async ({
       COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
       COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
       COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
+      COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
 
       -- Visitor User
       COALESCE(v.first_name, vu.first_name) AS visitor_first_name,
@@ -382,6 +384,7 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
       COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
       COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
       COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
+      COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
       o.name AS organization_name,
       b.name AS branch_name,
       g.name AS gate_name,
@@ -409,6 +412,7 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
       COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
       COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
       COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
+      COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
       COALESCE(v.first_name, vu.first_name) AS visitor_first_name,
       COALESCE(v.last_name, vu.last_name) AS visitor_last_name,
       COALESCE(v.email, vu.email) AS visitor_email,

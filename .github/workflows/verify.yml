@@ -202,6 +202,7 @@ jobs:
             052-checkin-disclaimer-config-v1
             053-compliance-documents-v1
             054-custom-id-types-v1
+            055-visitor-categories-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"

@@ -111,7 +111,7 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
   `;
   const rows = await sql`
     SELECT v.id AS visitor_id, v.first_name, v.last_name, v.phone, v.email, v.photo,
-           v.company, v.position,
+           v.company, v.position, COALESCE(v.visitor_category, 'guest') AS visitor_category,
            v.id_document_type, v.id_document_name, v.id_document_number, v.id_document_url,
            recent.created_at AS last_visit_at,
            CASE
@@ -188,6 +188,7 @@ export const getReceptionistVisitorService = async (visitorId, organizationId, u
   }
   const [visitor] = await sql`
     SELECT id, lower(btrim(email)) AS email, first_name, last_name, phone, company, position, photo,
+           COALESCE(visitor_category, 'guest') AS visitor_category,
            id_document_type, id_document_name, id_document_number, id_document_url
     FROM "Visitors"
     WHERE id = ${visitorId} AND organization_id = ${organizationId}
@@ -219,6 +220,7 @@ export const getReceptionistAppointmentService = async (reference, organizationI
            COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
            COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
            COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
+           COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
            v.first_name, v.last_name, v.phone, v.photo, v.company, v.position, v.email
     FROM "Appointments" a
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id

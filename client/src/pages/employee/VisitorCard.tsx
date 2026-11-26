@@ -1,6 +1,7 @@
 import { CustomInputField } from "@/components/form/FormFields";
 import { Button } from "@/components/ui/button";
 import { Trash2 } from "lucide-react";
+import { Controller } from "react-hook-form";
 import { type FormValues } from "./PreSchedule";
 
 export default function VisitorCard({
@@ -9,8 +10,20 @@ export default function VisitorCard({
     control,
     remove,
     fieldsLength,
+    categories,
 }: any) {
-
+    const categoryOptions = Array.isArray(categories) && categories.length > 0
+        ? categories
+        : [
+            { id: "guest", label: "Guest" },
+            { id: "contractor", label: "Contractor" },
+            { id: "vendor", label: "Vendor" },
+            { id: "technician", label: "Technician" },
+            { id: "auditor", label: "Auditor" },
+            { id: "consultant", label: "Consultant" },
+            { id: "interviewee", label: "Interview Candidate" },
+            { id: "delivery", label: "Delivery" },
+        ];
    
     return (
         <div
@@ -81,6 +94,34 @@ export default function VisitorCard({
                     placeholder="Software Engineer"
                     control={control}
                     required={false}
+                />
+            </div>
+
+            <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Visitor Category
+                </label>
+                <Controller
+                    name={`visitors.${index}.visitor_category`}
+                    control={control}
+                    defaultValue="guest"
+                    render={({ field: catField }) => (
+                        <select
+                            {...catField}
+                            value={catField.value || "guest"}
+                            className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-gray-900 focus:border-maroon focus:outline-none focus:ring-1 focus:ring-maroon"
+                        >
+                            {categoryOptions.map((opt: any) => {
+                                const id = typeof opt === "string" ? opt.toLowerCase() : opt.id;
+                                const label = typeof opt === "string" ? opt : opt.label;
+                                return (
+                                    <option key={id} value={id}>
+                                        {label}
+                                    </option>
+                                );
+                            })}
+                        </select>
+                    )}
                 />
             </div>
 

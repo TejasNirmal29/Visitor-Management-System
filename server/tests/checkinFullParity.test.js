@@ -220,6 +220,7 @@ describe("Full-Spectrum Check-In Rule Parity across All Check-In Forms", () => {
         id_document_number varchar(100),
         id_document_url text,
         compliance_documents jsonb DEFAULT '[]'::jsonb,
+        visitor_category varchar(100) DEFAULT 'guest',
         created_at timestamptz DEFAULT now()
       );
 
@@ -268,6 +269,7 @@ describe("Full-Spectrum Check-In Rule Parity across All Check-In Forms", () => {
         id_document_url text,
         compliance_documents jsonb DEFAULT '[]'::jsonb,
         disclaimer_accepted boolean NOT NULL DEFAULT false,
+        visitor_category varchar(100) DEFAULT 'guest',
         created_at timestamptz DEFAULT now(),
         UNIQUE (id, organization_id)
       );

@@ -28,6 +28,7 @@ export const visitorFieldsSchema = z.object({
   email: z.string().trim().max(255).refine((val) => !val || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val), "Enter a valid email address"),
   position: z.string().trim().max(255, "Position must be 255 characters or fewer").optional(),
   company: z.string().trim().max(255, "Company must be 255 characters or fewer"),
+  visitor_category: z.string().trim().max(100).optional(),
   is_laptop: z.boolean(),
   purpose: z.string().trim().max(255, "Purpose must be 255 characters or fewer").optional(),
   make: z.string().trim().max(255, "Laptop make must be 255 characters or fewer").optional(),

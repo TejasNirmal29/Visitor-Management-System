@@ -224,6 +224,10 @@ export type CheckInFormConfig = {
   compliance_documents?: ComplianceDocumentSlot[];
   custom_id_types?: string[];
   enabled_default_id_types?: ("aadhaar" | "pan" | "driving_license" | "passport")[];
+  require_visitor_category?: boolean;
+  enabled_default_categories?: string[];
+  custom_visitor_categories?: string[];
+  default_visitor_category?: string;
 };
 
 /** Full org detail from GET /get-org/:id */

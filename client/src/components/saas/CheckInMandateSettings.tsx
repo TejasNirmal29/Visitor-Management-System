@@ -18,6 +18,7 @@ import {
   FileCheck2,
   Sparkles,
   X,
+  Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -114,6 +115,17 @@ const STANDARD_ID_OPTIONS: { id: "aadhaar" | "pan" | "driving_license" | "passpo
   { id: "pan", label: "PAN Card" },
 ];
 
+const STANDARD_CATEGORY_OPTIONS: { id: string; label: string }[] = [
+  { id: "guest", label: "Guest" },
+  { id: "contractor", label: "Contractor" },
+  { id: "vendor", label: "Vendor" },
+  { id: "technician", label: "Technician" },
+  { id: "auditor", label: "Auditor" },
+  { id: "consultant", label: "Consultant" },
+  { id: "interviewee", label: "Interview Candidate" },
+  { id: "delivery", label: "Delivery" },
+];
+
 export default function CheckInMandateSettings({
   organization,
 }: CheckInMandateSettingsProps) {
@@ -138,10 +150,19 @@ export default function CheckInMandateSettings({
     enabled_default_id_types: Array.isArray(organization.checkin_form_config?.enabled_default_id_types) && organization.checkin_form_config.enabled_default_id_types.length > 0
       ? organization.checkin_form_config.enabled_default_id_types
       : ["aadhaar", "pan", "driving_license", "passport"],
+    require_visitor_category: Boolean(organization.checkin_form_config?.require_visitor_category),
+    enabled_default_categories: Array.isArray(organization.checkin_form_config?.enabled_default_categories) && organization.checkin_form_config.enabled_default_categories.length > 0
+      ? organization.checkin_form_config.enabled_default_categories
+      : ["guest", "contractor", "vendor", "technician", "auditor", "consultant", "interviewee", "delivery"],
+    custom_visitor_categories: Array.isArray(organization.checkin_form_config?.custom_visitor_categories)
+      ? organization.checkin_form_config.custom_visitor_categories
+      : [],
+    default_visitor_category: organization.checkin_form_config?.default_visitor_category || "guest",
   };
 
   const [config, setConfig] = useState<CheckInFormConfig>(currentConfig);
   const [customIdInput, setCustomIdInput] = useState("");
+  const [customCategoryInput, setCustomCategoryInput] = useState("");
   const [updateConfig, { isLoading: isUpdating }] =
     useUpdateMyOrganizationCheckInConfigMutation();
 
@@ -168,6 +189,14 @@ export default function CheckInMandateSettings({
         enabled_default_id_types: Array.isArray(organization.checkin_form_config.enabled_default_id_types) && organization.checkin_form_config.enabled_default_id_types.length > 0
           ? organization.checkin_form_config.enabled_default_id_types
           : ["aadhaar", "pan", "driving_license", "passport"],
+        require_visitor_category: Boolean(organization.checkin_form_config.require_visitor_category),
+        enabled_default_categories: Array.isArray(organization.checkin_form_config.enabled_default_categories) && organization.checkin_form_config.enabled_default_categories.length > 0
+          ? organization.checkin_form_config.enabled_default_categories
+          : ["guest", "contractor", "vendor", "technician", "auditor", "consultant", "interviewee", "delivery"],
+        custom_visitor_categories: Array.isArray(organization.checkin_form_config.custom_visitor_categories)
+          ? organization.checkin_form_config.custom_visitor_categories
+          : [],
+        default_visitor_category: organization.checkin_form_config.default_visitor_category || "guest",
       });
     }
   }, [organization.checkin_form_config]);
@@ -301,6 +330,84 @@ export default function CheckInMandateSettings({
     }
   };
 
+  const handleAddCustomCategory = () => {
+    const trimmed = customCategoryInput.trim();
+    if (!trimmed) return;
+    if (trimmed.length > 50) {
+      toast.error("Category name must be 50 characters or fewer.");
+      return;
+    }
+    const currentList = config.custom_visitor_categories || [];
+    if (currentList.length >= 15) {
+      toast.error("You can add up to 15 custom categories.");
+      return;
+    }
+    if (
+      currentList.some((c) => c.toLowerCase() === trimmed.toLowerCase()) ||
+      STANDARD_CATEGORY_OPTIONS.some((c) => c.label.toLowerCase() === trimmed.toLowerCase() || c.id === trimmed.toLowerCase())
+    ) {
+      toast.error(`"${trimmed}" is already in your category list.`);
+      return;
+    }
+    setConfig((prev) => ({
+      ...prev,
+      custom_visitor_categories: [...(prev.custom_visitor_categories || []), trimmed],
+    }));
+    setCustomCategoryInput("");
+  };
+
+  const handleRemoveCustomCategory = (catName: string) => {
+    setConfig((prev) => ({
+      ...prev,
+      custom_visitor_categories: (prev.custom_visitor_categories || []).filter((c) => c !== catName),
+    }));
+  };
+
+  const toggleStandardCategory = (catKey: string) => {
+    setConfig((prev) => {
+      const currentList = prev.enabled_default_categories || ["guest", "contractor", "vendor", "technician", "auditor", "consultant", "interviewee", "delivery"];
+      const exists = currentList.includes(catKey);
+      const nextList = exists
+        ? currentList.filter((k) => k !== catKey)
+        : [...currentList, catKey];
+      return {
+        ...prev,
+        enabled_default_categories: nextList,
+      };
+    });
+  };
+
+  const applyCategoryPreset = (preset: "corporate" | "manufacturing" | "healthcare" | "campus") => {
+    if (preset === "corporate") {
+      setConfig((prev) => ({
+        ...prev,
+        enabled_default_categories: ["guest", "contractor", "vendor", "consultant", "interviewee", "delivery"],
+      }));
+      toast.success("Applied Corporate Office category preset.");
+    } else if (preset === "manufacturing") {
+      setConfig((prev) => ({
+        ...prev,
+        enabled_default_categories: ["contractor", "vendor", "technician", "auditor", "delivery"],
+        custom_visitor_categories: Array.from(new Set([...(prev.custom_visitor_categories || []), "Safety Inspector"])),
+      }));
+      toast.success("Applied Manufacturing & Industrial category preset.");
+    } else if (preset === "healthcare") {
+      setConfig((prev) => ({
+        ...prev,
+        enabled_default_categories: ["guest", "contractor", "vendor", "technician", "auditor"],
+        custom_visitor_categories: Array.from(new Set([...(prev.custom_visitor_categories || []), "Medical Rep"])),
+      }));
+      toast.success("Applied Healthcare category preset.");
+    } else if (preset === "campus") {
+      setConfig((prev) => ({
+        ...prev,
+        enabled_default_categories: ["guest", "contractor", "vendor", "auditor"],
+        custom_visitor_categories: Array.from(new Set([...(prev.custom_visitor_categories || []), "Visiting Faculty"])),
+      }));
+      toast.success("Applied Campus / Education category preset.");
+    }
+  };
+
   const hasChanges =
     config.require_id_document !== currentConfig.require_id_document ||
     config.require_id_document_upload !== currentConfig.require_id_document_upload ||
@@ -315,7 +422,11 @@ export default function CheckInMandateSettings({
     config.require_compliance_documents !== currentConfig.require_compliance_documents ||
     JSON.stringify(config.compliance_documents || []) !== JSON.stringify(currentConfig.compliance_documents || []) ||
     JSON.stringify(config.custom_id_types || []) !== JSON.stringify(currentConfig.custom_id_types || []) ||
-    JSON.stringify(config.enabled_default_id_types || []) !== JSON.stringify(currentConfig.enabled_default_id_types || []);
+    JSON.stringify(config.enabled_default_id_types || []) !== JSON.stringify(currentConfig.enabled_default_id_types || []) ||
+    config.require_visitor_category !== currentConfig.require_visitor_category ||
+    JSON.stringify(config.enabled_default_categories || []) !== JSON.stringify(currentConfig.enabled_default_categories || []) ||
+    JSON.stringify(config.custom_visitor_categories || []) !== JSON.stringify(currentConfig.custom_visitor_categories || []) ||
+    config.default_visitor_category !== currentConfig.default_visitor_category;
 
   const handleSave = async () => {
     try {
@@ -565,6 +676,178 @@ export default function CheckInMandateSettings({
                         onClick={() => handleRemoveCustomIdType(customType)}
                         className="text-blue-500 hover:text-rose-600 transition-colors"
                         title="Remove ID type"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Visitor Categories & Role Classification Section */}
+        <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-2xs space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-indigo-100 text-indigo-800">
+                <Users className="size-3.5" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-900">
+                  Visitor Categories &amp; Role Classification
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Classify visitors by purpose or role (Guest, Contractor, Vendor, Technician, etc.) and enforce selection on entry forms.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <span
+                className={`text-[11px] font-semibold w-16 text-right ${
+                  config.require_visitor_category ? "text-maroon font-bold" : "text-slate-400"
+                }`}
+              >
+                {config.require_visitor_category ? "Mandatory *" : "Optional"}
+              </span>
+
+              <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setConfig((prev) => ({ ...prev, require_visitor_category: true }))}
+                  className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold transition-all ${
+                    config.require_visitor_category
+                      ? "bg-white text-maroon shadow-xs border border-slate-200/60 font-bold"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  Mandatory *
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfig((prev) => ({ ...prev, require_visitor_category: false }))}
+                  className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-all ${
+                    !config.require_visitor_category
+                      ? "bg-white text-slate-800 shadow-xs border border-slate-200/60 font-semibold"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  Optional
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-md border border-slate-100 bg-slate-50/60 p-2.5 space-y-2.5">
+            {/* Quick Presets */}
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-slate-200/80 pb-2">
+              <span className="text-[11px] font-semibold text-slate-700 flex items-center gap-1">
+                <Sparkles className="size-3 text-amber-500" />
+                Industry Quick Presets:
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => applyCategoryPreset("corporate")}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  🏢 Corporate
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyCategoryPreset("manufacturing")}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  🏭 Manufacturing
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyCategoryPreset("healthcare")}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  🏥 Healthcare
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyCategoryPreset("campus")}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  🎓 Campus
+                </button>
+              </div>
+            </div>
+
+            {/* Standard Categories Checkboxes */}
+            <div className="space-y-1.5 pt-0.5">
+              <span className="text-[11px] font-semibold text-slate-700">Standard Visitor Categories:</span>
+              <div className="flex flex-wrap gap-4 pt-0.5 text-xs">
+                {STANDARD_CATEGORY_OPTIONS.map((opt) => {
+                  const isChecked = (config.enabled_default_categories || ["guest", "contractor", "vendor", "technician", "auditor", "consultant", "interviewee", "delivery"]).includes(opt.id);
+                  return (
+                    <label key={opt.id} className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleStandardCategory(opt.id)}
+                        className="rounded border-slate-300 text-maroon focus:ring-maroon size-3.5"
+                      />
+                      <span className="text-[11px] font-medium">{opt.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Custom Categories Input & Chips */}
+            <div className="space-y-1.5 pt-1">
+              <span className="text-[11px] font-semibold text-slate-700">
+                Custom Categories ({(config.custom_visitor_categories || []).length}/15):
+              </span>
+
+              {/* Tag Input */}
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  maxLength={50}
+                  value={customCategoryInput}
+                  onChange={(e) => setCustomCategoryInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddCustomCategory();
+                    }
+                  }}
+                  placeholder="e.g. Board Member, Tenant, VIP, Safety Inspector"
+                  className="h-8 flex-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-maroon focus:outline-none focus:ring-1 focus:ring-maroon"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleAddCustomCategory}
+                  className="h-8 gap-1 text-xs"
+                >
+                  <Plus className="size-3" />
+                  Add Category
+                </Button>
+              </div>
+
+              {/* Chips */}
+              {(config.custom_visitor_categories || []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {config.custom_visitor_categories!.map((customCat) => (
+                    <span
+                      key={customCat}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50/70 px-2 py-0.5 text-xs font-medium text-indigo-900"
+                    >
+                      {customCat}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCustomCategory(customCat)}
+                        className="text-indigo-500 hover:text-rose-600 transition-colors"
+                        title="Remove category"
                       >
                         <X className="size-3" />
                       </button>
