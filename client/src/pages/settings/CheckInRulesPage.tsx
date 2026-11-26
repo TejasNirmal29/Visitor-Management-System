@@ -42,13 +42,7 @@ export default function CheckInRulesPage() {
   }
 
   return (
-    <div className="bg-muted/30 rounded-xl max-w-5xl space-y-6">
-      <div>
-        <p className="text-lg text-muted-foreground mt-1">
-          Control required and optional fields across visitor check-in kiosks and reception desks.
-        </p>
-      </div>
-
+    <div className="max-w-5xl">
       <CheckInMandateSettings organization={org} />
     </div>
   );

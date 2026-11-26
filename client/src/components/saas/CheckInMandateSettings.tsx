@@ -41,7 +41,6 @@ interface CheckInMandateSettingsProps {
 interface MandateItem {
   key: keyof CheckInFormConfig;
   title: string;
-  description: string;
   icon: typeof FileText;
   is_recommended?: boolean;
 }
@@ -49,29 +48,25 @@ interface MandateItem {
 const CORE_MANDATE_ITEMS: MandateItem[] = [
   {
     key: "require_visitor_photo",
-    title: "Live Visitor Photo Capture",
-    description: "Webcam / camera facial capture before entry.",
+    title: "Visitor Photo",
     icon: Camera,
     is_recommended: true,
   },
   {
     key: "require_phone",
-    title: "Visitor Phone Number",
-    description: "Mobile number for gate lookups & emergency security alerts.",
+    title: "Phone Number",
     icon: Phone,
     is_recommended: true,
   },
   {
     key: "require_email",
-    title: "Visitor Email Address",
-    description: "Email address for digital pass delivery and audit verification.",
+    title: "Email Address",
     icon: Mail,
     is_recommended: true,
   },
   {
     key: "require_company",
-    title: "Company / Organization Name",
-    description: "Employer or client agency the visitor represents.",
+    title: "Company Name",
     icon: Building2,
     is_recommended: true,
   },
@@ -80,26 +75,22 @@ const CORE_MANDATE_ITEMS: MandateItem[] = [
 const ADDITIONAL_MANDATE_ITEMS: MandateItem[] = [
   {
     key: "require_id_document",
-    title: "Government ID Number & Details",
-    description: "Document type & ID number (Aadhaar, PAN, Passport, DL).",
+    title: "Government ID Number",
     icon: FileText,
   },
   {
     key: "require_id_document_upload",
-    title: "ID Document Photo / PDF",
-    description: "Physical photo or PDF proof of government ID card.",
+    title: "ID Document Upload",
     icon: FileUp,
   },
   {
     key: "require_laptop",
-    title: "Laptops & Electronic Assets",
-    description: "Make, model, and serial number for electronic devices.",
+    title: "Laptops & Assets",
     icon: Laptop,
   },
   {
     key: "require_vehicle",
-    title: "Vehicle Registration Number",
-    description: "Vehicle license plate number upon premises entry.",
+    title: "Vehicle Plate Number",
     icon: Car,
   },
 ];
@@ -108,11 +99,11 @@ const DEFAULT_DISCLAIMER_TEXT =
   "I confirm that the details provided are accurate and agree to follow all visitor safety, security, and confidentiality policies while on the premises.";
 
 const COMPLIANCE_PRESETS = [
-  { name: "Work Permit", description: "Approved contractor / on-site work permit", is_mandatory: true },
-  { name: "Insurance Certificate", description: "Vendor or contractor liability insurance policy", is_mandatory: true },
-  { name: "Safety Induction Pass", description: "Valid site safety induction card or clearance", is_mandatory: false },
-  { name: "Signed NDA", description: "Signed Non-Disclosure & Confidentiality Agreement", is_mandatory: true },
-  { name: "Medical Fitness Certificate", description: "Medical declaration or fitness certificate", is_mandatory: false },
+  { name: "Work Permit", description: "Approved contractor work permit", is_mandatory: true },
+  { name: "Insurance Certificate", description: "Vendor liability insurance policy", is_mandatory: true },
+  { name: "Safety Induction Pass", description: "Site safety induction clearance", is_mandatory: false },
+  { name: "Signed NDA", description: "Non-Disclosure Agreement", is_mandatory: true },
+  { name: "Medical Certificate", description: "Medical fitness declaration", is_mandatory: false },
 ];
 
 export default function CheckInMandateSettings({
@@ -244,30 +235,25 @@ export default function CheckInMandateSettings({
     return (
       <div
         key={item.key}
-        className="flex items-center justify-between gap-3 p-3 transition-colors hover:bg-slate-50/80"
+        className="flex items-center justify-between gap-3 px-3 py-2.5 transition-colors hover:bg-slate-50/80"
       >
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${
-            item.is_recommended ? "bg-emerald-100/70 text-emerald-800" : "bg-slate-100 text-slate-700"
-          }`}>
-            <Icon className="size-4" />
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div
+            className={`flex size-7 shrink-0 items-center justify-center rounded-md ${
+              item.is_recommended ? "bg-emerald-100/80 text-emerald-800" : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            <Icon className="size-3.5" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-xs font-semibold text-slate-900 truncate">
-                {item.title}
-              </span>
-              {item.is_recommended && (
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.2 text-[9px] font-bold text-emerald-800 tracking-wide uppercase">
-                  <Sparkles className="size-2.5" />
-                  Recommended
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-500 truncate max-w-sm">
-              {item.description}
-            </p>
-          </div>
+          <span className="text-xs font-semibold text-slate-900 truncate">
+            {item.title}
+          </span>
+          {item.is_recommended && (
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-50 border border-emerald-200/60 px-1.5 py-0.2 text-[9px] font-bold text-emerald-700 tracking-wide uppercase">
+              <Sparkles className="size-2.5" />
+              Recommended
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -301,27 +287,27 @@ export default function CheckInMandateSettings({
 
   return (
     <Card className="border-0 shadow-sm max-w-5xl">
-      <CardHeader className="pb-3">
+      <CardHeader className="pb-2">
         <div className="flex items-center justify-between">
-          <CardTitle className="flex items-center gap-2 text-base">
+          <CardTitle className="flex items-center gap-2 text-base font-bold">
             <ShieldAlert size={18} className="text-maroon" />
-            Check-In Form Mandate Categories
+            Check-In Rules
           </CardTitle>
-          <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
             Kiosk &amp; Receptionist
           </span>
         </div>
         <CardDescription className="text-xs">
-          Configure which details are strictly required vs. optional across all check-ins (public kiosk, walk-in, returning visitors, and prescheduled arrivals).
+          Set required and optional fields across all visitor check-in forms.
         </CardDescription>
       </CardHeader>
 
-      <CardContent className="space-y-4 pt-1">
+      <CardContent className="space-y-3.5 pt-1">
         {/* Recommended Core Security Standard Callout */}
-        <div className="flex items-start gap-2.5 rounded-lg border border-emerald-200/90 bg-emerald-50/70 p-2.5 text-xs text-emerald-950">
-          <ShieldCheck className="size-4 shrink-0 text-emerald-700 mt-0.5" />
-          <p className="leading-relaxed">
-            <strong>Recommended Security Standard:</strong> Keeping <strong>Photo</strong>, <strong>Phone</strong>, <strong>Email</strong>, and <strong>Company</strong> set to <strong>Mandatory</strong> ensures reliable visitor identity verification, digital gate pass delivery, and accurate audit security.
+        <div className="flex items-center gap-2.5 rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-950">
+          <ShieldCheck className="size-4 shrink-0 text-emerald-700" />
+          <p className="leading-snug">
+            <strong>Recommended:</strong> Keep Photo, Phone, Email, and Company mandatory for identity verification.
           </p>
         </div>
 
@@ -329,11 +315,11 @@ export default function CheckInMandateSettings({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           {/* Column 1: Core Identity (Recommended) */}
           <div className="rounded-lg border border-slate-200 bg-white overflow-hidden shadow-2xs">
-            <div className="border-b border-slate-100 bg-slate-50/80 px-3 py-2 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                1. Core Visitor Identity
+            <div className="border-b border-slate-100 bg-slate-50/80 px-3 py-1.5 flex items-center justify-between">
+              <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">
+                Core Identity
               </span>
-              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100/70 px-2 py-0.5 rounded-full">
+              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-100/70 px-1.5 py-0.2 rounded-full">
                 Keep Mandatory
               </span>
             </div>
@@ -344,9 +330,9 @@ export default function CheckInMandateSettings({
 
           {/* Column 2: Additional Requirements & Assets */}
           <div className="rounded-lg border border-slate-200 bg-white overflow-hidden shadow-2xs">
-            <div className="border-b border-slate-100 bg-slate-50/80 px-3 py-2 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                2. Additional Verifications &amp; Assets
+            <div className="border-b border-slate-100 bg-slate-50/80 px-3 py-1.5 flex items-center justify-between">
+              <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">
+                Additional Fields
               </span>
               <span className="text-[10px] font-medium text-slate-500">
                 Optional by default
@@ -359,18 +345,18 @@ export default function CheckInMandateSettings({
         </div>
 
         {/* Visitor Disclaimer & Agreement Section */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3.5 transition-colors shadow-2xs space-y-3">
+        <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-2xs space-y-2.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
-                <ShieldCheck className="size-4" />
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-amber-100 text-amber-800">
+                <ShieldCheck className="size-3.5" />
               </div>
               <div>
                 <p className="text-xs font-semibold text-slate-900">
-                  Visitor Safety &amp; Confidentiality Disclaimer
+                  Visitor Safety &amp; Policy Disclaimer
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Require visitors to check a mandatory agreement box before check-in.
+                  Require visitors to agree to terms or safety policies before check-in.
                 </p>
               </div>
             </div>
@@ -406,7 +392,7 @@ export default function CheckInMandateSettings({
             <div className="pt-2 border-t border-slate-100 space-y-2">
               <div className="flex items-center justify-between">
                 <label htmlFor="disclaimer_text" className="text-[11px] font-semibold text-slate-700">
-                  Disclaimer / Policy Declaration Text:
+                  Disclaimer Text
                 </label>
                 <button
                   type="button"
@@ -414,7 +400,7 @@ export default function CheckInMandateSettings({
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 transition-colors"
                 >
                   <RotateCcw className="size-3" />
-                  Reset to default template
+                  Reset default
                 </button>
               </div>
 
@@ -427,8 +413,7 @@ export default function CheckInMandateSettings({
                 placeholder="Enter custom disclaimer or safety policy..."
                 className="w-full rounded-md border border-slate-200 bg-slate-50/50 p-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-maroon focus:bg-white focus:outline-none focus:ring-1 focus:ring-maroon transition-all"
               />
-              <div className="flex justify-between items-center text-[10px] text-slate-400">
-                <span>Visitors must check `[X] I agree to the visitor declaration &amp; safety policies` before check-in.</span>
+              <div className="flex justify-end text-[10px] text-slate-400">
                 <span>{(config.disclaimer_text || "").length}/1000 characters</span>
               </div>
             </div>
@@ -436,18 +421,18 @@ export default function CheckInMandateSettings({
         </div>
 
         {/* Compliance & Entry Documents Section */}
-        <div className="rounded-lg border border-slate-200 bg-white p-3.5 transition-colors shadow-2xs space-y-3">
+        <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-2xs space-y-2.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-emerald-100/70 text-emerald-800">
-                <FileCheck2 className="size-4" />
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-emerald-100/70 text-emerald-800">
+                <FileCheck2 className="size-3.5" />
               </div>
               <div>
                 <p className="text-xs font-semibold text-slate-900">
-                  Visitor Compliance &amp; Entry Documents (Work Permits, Insurance, etc.)
+                  Visitor Entry Documents (Permits, Insurance, NDAs)
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Require visitors, contractors, or vendors to upload entry documents before check-in.
+                  Require document uploads before entry.
                 </p>
               </div>
             </div>
@@ -480,17 +465,17 @@ export default function CheckInMandateSettings({
           </div>
 
           {config.require_compliance_documents && (
-            <div className="pt-2 border-t border-slate-100 space-y-3">
-              {/* Quick-Add Presets */}
-              <div className="space-y-1">
-                <span className="text-[11px] font-semibold text-slate-700">Quick-Add Popular Document Presets:</span>
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
+            <div className="pt-2 border-t border-slate-100 space-y-2.5">
+              {/* Quick Presets */}
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-semibold text-slate-600">Quick presets:</span>
+                <div className="flex flex-wrap gap-1.5">
                   {COMPLIANCE_PRESETS.map((preset) => (
                     <button
                       key={preset.name}
                       type="button"
                       onClick={() => addDocumentSlot(preset)}
-                      className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50/50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
+                      className="inline-flex items-center gap-1 rounded-md border border-emerald-200/80 bg-emerald-50/60 px-2 py-0.5 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100 transition-colors"
                     >
                       <Plus className="size-3" />
                       {preset.name}
@@ -500,10 +485,10 @@ export default function CheckInMandateSettings({
               </div>
 
               {/* Document Slots List */}
-              <div className="space-y-2">
+              <div className="space-y-2 pt-1">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider">
-                    Configured Document Slots ({(config.compliance_documents || []).length}/10):
+                    Configured Documents ({(config.compliance_documents || []).length}/10)
                   </span>
                   {(config.compliance_documents || []).length < 10 && (
                     <button
@@ -512,14 +497,14 @@ export default function CheckInMandateSettings({
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-maroon hover:text-maroon-dark transition-colors"
                     >
                       <Plus className="size-3.5" />
-                      Add Custom Document
+                      Add Document
                     </button>
                   )}
                 </div>
 
                 {(!config.compliance_documents || config.compliance_documents.length === 0) ? (
-                  <div className="rounded-lg border border-dashed border-slate-200 p-3 text-center text-xs text-slate-400">
-                    No documents configured yet. Click a preset above or &ldquo;Add Custom Document&rdquo;.
+                  <div className="rounded-lg border border-dashed border-slate-200 p-2.5 text-center text-xs text-slate-400">
+                    No documents configured. Click a preset above or &ldquo;Add Document&rdquo;.
                   </div>
                 ) : (
                   <div className="space-y-2">
@@ -540,12 +525,12 @@ export default function CheckInMandateSettings({
                           </div>
 
                           <div className="flex items-center gap-2">
-                            {/* Clear, Unambiguous Segmented Control */}
+                            {/* Clear Segmented Control */}
                             <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
                               <button
                                 type="button"
                                 onClick={() => updateDocumentSlot(slot.id, { is_mandatory: true })}
-                                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all ${
+                                className={`px-2.5 py-0.5 rounded-md text-[11px] font-semibold transition-all ${
                                   slot.is_mandatory
                                     ? "bg-white text-rose-700 shadow-xs border border-slate-200/60 font-bold"
                                     : "text-slate-500 hover:text-slate-800"
@@ -556,7 +541,7 @@ export default function CheckInMandateSettings({
                               <button
                                 type="button"
                                 onClick={() => updateDocumentSlot(slot.id, { is_mandatory: false })}
-                                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-all ${
+                                className={`px-2.5 py-0.5 rounded-md text-[11px] font-medium transition-all ${
                                   !slot.is_mandatory
                                     ? "bg-white text-slate-800 shadow-xs border border-slate-200/60 font-semibold"
                                     : "text-slate-500 hover:text-slate-800"
@@ -588,20 +573,20 @@ export default function CheckInMandateSettings({
                               maxLength={100}
                               value={slot.name}
                               onChange={(e) => updateDocumentSlot(slot.id, { name: e.target.value })}
-                              placeholder="e.g. Work Permit, Insurance Policy"
+                              placeholder="e.g. Work Permit"
                               className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 placeholder:text-slate-400 focus:border-maroon focus:outline-none focus:ring-1 focus:ring-maroon"
                             />
                           </div>
                           <div>
                             <label className="block text-[10px] font-medium text-slate-600 mb-0.5">
-                              Helper Description (Optional)
+                              Instruction (Optional)
                             </label>
                             <input
                               type="text"
                               maxLength={255}
                               value={slot.description || ""}
                               onChange={(e) => updateDocumentSlot(slot.id, { description: e.target.value })}
-                              placeholder="e.g. Approved site contractor permit"
+                              placeholder="e.g. Valid contractor pass"
                               className="w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-900 placeholder:text-slate-400 focus:border-maroon focus:outline-none focus:ring-1 focus:ring-maroon"
                             />
                           </div>
@@ -619,21 +604,21 @@ export default function CheckInMandateSettings({
         <div className="flex items-center justify-between pt-1">
           <p className="text-xs text-slate-500">
             {hasChanges
-              ? "You have unsaved changes to your mandate settings."
+              ? "You have unsaved changes."
               : "All settings are up to date."}
           </p>
           <Button
             type="button"
             onClick={handleSave}
             disabled={isUpdating || !hasChanges}
-            className="bg-maroon hover:bg-maroon-dark text-white gap-2 h-9 text-xs"
+            className="bg-maroon hover:bg-maroon-dark text-white gap-2 h-8 text-xs font-semibold px-4"
           >
             {isUpdating ? (
               <Loader2 size={14} className="animate-spin" />
             ) : (
               <Save size={14} />
             )}
-            Save mandate rules
+            Save Changes
           </Button>
         </div>
       </CardContent>
