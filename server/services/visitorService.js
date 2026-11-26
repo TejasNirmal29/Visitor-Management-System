@@ -420,8 +420,17 @@ const checkInService = async (
 
   const validDocTypes = ["passport", "aadhaar", "pan", "driving_license", "other"];
   const rawDocType = id_document_type ? String(id_document_type).trim().toLowerCase() : null;
-  const normalizedDocType = rawDocType && rawDocType !== "none" ? rawDocType : null;
-  const normalizedDocName = id_document_name ? String(id_document_name).trim().slice(0, 100) : null;
+  const customTypes = Array.isArray(checkinConfig?.custom_id_types) ? checkinConfig.custom_id_types : [];
+  const customTypeMatch = customTypes.find(
+    (t) => String(t).trim().toLowerCase() === String(id_document_type || "").trim().toLowerCase()
+  );
+
+  let normalizedDocType = rawDocType && rawDocType !== "none" ? rawDocType : null;
+  let normalizedDocName = id_document_name ? String(id_document_name).trim().slice(0, 100) : null;
+  if (customTypeMatch) {
+    normalizedDocType = "other";
+    normalizedDocName = normalizedDocName || customTypeMatch;
+  }
   const normalizedDocNumber = id_document_number ? String(id_document_number).trim() : null;
 
   if (normalizedDocType && !validDocTypes.includes(normalizedDocType)) {

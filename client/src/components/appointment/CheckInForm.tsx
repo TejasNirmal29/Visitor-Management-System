@@ -112,17 +112,32 @@ export default function CheckInForm({
   const [debounced, setDebounced] = useState("");
   const [isOtherHost, setIsOtherHost] = useState(false);
   const idDocType = watch("id_document_type");
+  const idDocName = watch("id_document_name");
   const isIdDocRequired = Boolean(checkinConfig?.require_id_document || checkinConfig?.require_id_document_upload);
   const isDocUploadRequired = Boolean(checkinConfig?.require_id_document_upload);
   const hasIdDoc = Boolean(isIdDocRequired || (idDocType && idDocType !== "none"));
 
+  const enabledDefaultTypes = checkinConfig?.enabled_default_id_types ?? ["aadhaar", "pan", "driving_license", "passport"];
+  const customIdTypes = checkinConfig?.custom_id_types ?? [];
+  const isCustomSelected = idDocType === "other" && Boolean(idDocName && customIdTypes.includes(idDocName));
+  const isGenericOther = idDocType === "other" && !isCustomSelected;
+  const currentSelectValue = isCustomSelected ? `custom:${idDocName}` : (idDocType || "none");
+
   useEffect(() => {
     if (isIdDocRequired) {
       if (!idDocType || idDocType === "none") {
-        setValue("id_document_type", "aadhaar");
+        const firstDefault = enabledDefaultTypes[0];
+        if (firstDefault) {
+          setValue("id_document_type", firstDefault);
+        } else if (customIdTypes[0]) {
+          setValue("id_document_type", "other");
+          setValue("id_document_name", customIdTypes[0]);
+        } else {
+          setValue("id_document_type", "other");
+        }
       }
     }
-  }, [isIdDocRequired, idDocType, setValue]);
+  }, [isIdDocRequired, idDocType, setValue, enabledDefaultTypes, customIdTypes]);
 
   useEffect(() => {
     if (selectedEmployee) return;
@@ -476,31 +491,48 @@ export default function CheckInForm({
 
               {hasIdDoc && (
                 <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
-                  <div className={`grid grid-cols-1 gap-3 ${idDocType === "other" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                  <div className={`grid grid-cols-1 gap-3 ${isGenericOther ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
                     <div>
                       <label className="mb-1 block text-xs font-semibold text-gray-700">
                         Select Document Type {isIdDocRequired && <span className="text-rose-500">*</span>}
                       </label>
                       <select
-                        {...register("id_document_type")}
+                        value={currentSelectValue}
                         onChange={(e) => {
-                          const val = e.target.value as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other";
-                          setValue("id_document_type", val, { shouldValidate: true });
+                          const val = e.target.value;
                           if (val === "none") {
+                            setValue("id_document_type", "none", { shouldValidate: true });
                             setValue("id_document_name", "");
                             setValue("id_document_number", "");
                             onRemoveDocFile?.();
-                          } else if (savedProfile?.id_document_type && val === savedProfile.id_document_type) {
-                            if (savedProfile.id_document_name) {
-                              setValue("id_document_name", savedProfile.id_document_name, { shouldValidate: true });
+                          } else if (val.startsWith("custom:")) {
+                            const customName = val.slice(7);
+                            setValue("id_document_type", "other", { shouldValidate: true });
+                            setValue("id_document_name", customName, { shouldValidate: true });
+                            if (savedProfile?.id_document_type === "other" && savedProfile.id_document_name === customName) {
+                              if (savedProfile.id_document_number) {
+                                setValue("id_document_number", savedProfile.id_document_number, { shouldValidate: true });
+                              }
+                            } else {
+                              setValue("id_document_number", "");
                             }
-                            if (savedProfile.id_document_number) {
-                              setValue("id_document_number", savedProfile.id_document_number, { shouldValidate: true });
-                            }
+                            onRemoveDocFile?.();
+                          } else if (val === "other") {
+                            setValue("id_document_type", "other", { shouldValidate: true });
+                            setValue("id_document_name", "");
+                            setValue("id_document_number", "");
                             onRemoveDocFile?.();
                           } else {
+                            const standardVal = val as "passport" | "aadhaar" | "pan" | "driving_license";
+                            setValue("id_document_type", standardVal, { shouldValidate: true });
                             setValue("id_document_name", "");
-                            setValue("id_document_number", "");
+                            if (savedProfile?.id_document_type === standardVal) {
+                              if (savedProfile.id_document_number) {
+                                setValue("id_document_number", savedProfile.id_document_number, { shouldValidate: true });
+                              }
+                            } else {
+                              setValue("id_document_number", "");
+                            }
                             onRemoveDocFile?.();
                           }
                         }}
@@ -509,15 +541,20 @@ export default function CheckInForm({
                         {!isIdDocRequired && (
                           <option value="none">No Document (Skip)</option>
                         )}
-                        <option value="aadhaar">Aadhaar Card</option>
-                        <option value="pan">PAN Card</option>
-                        <option value="driving_license">Driving License</option>
-                        <option value="passport">Passport</option>
+                        {enabledDefaultTypes.includes("aadhaar") && <option value="aadhaar">Aadhaar Card</option>}
+                        {enabledDefaultTypes.includes("pan") && <option value="pan">PAN Card</option>}
+                        {enabledDefaultTypes.includes("driving_license") && <option value="driving_license">Driving License</option>}
+                        {enabledDefaultTypes.includes("passport") && <option value="passport">Passport</option>}
+                        {customIdTypes.map((cType) => (
+                          <option key={cType} value={`custom:${cType}`}>
+                            {cType}
+                          </option>
+                        ))}
                         <option value="other">Other</option>
                       </select>
                     </div>
 
-                    {idDocType === "other" && (
+                    {isGenericOther && (
                       <div>
                         <label className="mb-1 block text-xs font-semibold text-gray-700">
                           Which Document <span className="text-rose-500">*</span>
@@ -542,6 +579,8 @@ export default function CheckInForm({
                             ? "Driving License No."
                             : idDocType === "passport"
                             ? "Passport Number"
+                            : idDocName
+                            ? `${idDocName} Number`
                             : "Document Number"}{" "}
                           {isIdDocRequired && <span className="text-rose-500">*</span>}
                         </label>
@@ -557,6 +596,8 @@ export default function CheckInForm({
                               ? "DL number"
                               : idDocType === "passport"
                               ? "Passport number"
+                              : idDocName
+                              ? `Enter ${idDocName} number`
                               : "Enter document number"
                           }
                           className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"

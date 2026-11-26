@@ -17,6 +17,7 @@ import {
   Trash2,
   FileCheck2,
   Sparkles,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -106,6 +107,13 @@ const COMPLIANCE_PRESETS = [
   { name: "Medical Certificate", description: "Medical fitness declaration", is_mandatory: false },
 ];
 
+const STANDARD_ID_OPTIONS: { id: "aadhaar" | "pan" | "driving_license" | "passport"; label: string }[] = [
+  { id: "passport", label: "Passport" },
+  { id: "driving_license", label: "Driver's License" },
+  { id: "aadhaar", label: "Aadhaar Card" },
+  { id: "pan", label: "PAN Card" },
+];
+
 export default function CheckInMandateSettings({
   organization,
 }: CheckInMandateSettingsProps) {
@@ -124,9 +132,16 @@ export default function CheckInMandateSettings({
     compliance_documents: Array.isArray(organization.checkin_form_config?.compliance_documents)
       ? organization.checkin_form_config.compliance_documents
       : [],
+    custom_id_types: Array.isArray(organization.checkin_form_config?.custom_id_types)
+      ? organization.checkin_form_config.custom_id_types
+      : [],
+    enabled_default_id_types: Array.isArray(organization.checkin_form_config?.enabled_default_id_types) && organization.checkin_form_config.enabled_default_id_types.length > 0
+      ? organization.checkin_form_config.enabled_default_id_types
+      : ["aadhaar", "pan", "driving_license", "passport"],
   };
 
   const [config, setConfig] = useState<CheckInFormConfig>(currentConfig);
+  const [customIdInput, setCustomIdInput] = useState("");
   const [updateConfig, { isLoading: isUpdating }] =
     useUpdateMyOrganizationCheckInConfigMutation();
 
@@ -147,6 +162,12 @@ export default function CheckInMandateSettings({
         compliance_documents: Array.isArray(organization.checkin_form_config.compliance_documents)
           ? organization.checkin_form_config.compliance_documents
           : [],
+        custom_id_types: Array.isArray(organization.checkin_form_config.custom_id_types)
+          ? organization.checkin_form_config.custom_id_types
+          : [],
+        enabled_default_id_types: Array.isArray(organization.checkin_form_config.enabled_default_id_types) && organization.checkin_form_config.enabled_default_id_types.length > 0
+          ? organization.checkin_form_config.enabled_default_id_types
+          : ["aadhaar", "pan", "driving_license", "passport"],
       });
     }
   }, [organization.checkin_form_config]);
@@ -205,6 +226,81 @@ export default function CheckInMandateSettings({
     }));
   };
 
+  const handleAddCustomIdType = () => {
+    const trimmed = customIdInput.trim();
+    if (!trimmed) return;
+    if (trimmed.length > 50) {
+      toast.error("Document name must be 50 characters or fewer.");
+      return;
+    }
+    const currentList = config.custom_id_types || [];
+    if (currentList.length >= 15) {
+      toast.error("You can add up to 15 custom document types.");
+      return;
+    }
+    if (currentList.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
+      toast.error(`"${trimmed}" is already in your document list.`);
+      return;
+    }
+    setConfig((prev) => ({
+      ...prev,
+      custom_id_types: [...(prev.custom_id_types || []), trimmed],
+    }));
+    setCustomIdInput("");
+  };
+
+  const handleRemoveCustomIdType = (typeName: string) => {
+    setConfig((prev) => ({
+      ...prev,
+      custom_id_types: (prev.custom_id_types || []).filter((t) => t !== typeName),
+    }));
+  };
+
+  const toggleStandardIdType = (typeKey: "aadhaar" | "pan" | "driving_license" | "passport") => {
+    setConfig((prev) => {
+      const currentList = prev.enabled_default_id_types || ["aadhaar", "pan", "driving_license", "passport"];
+      const exists = currentList.includes(typeKey);
+      const nextList = exists
+        ? currentList.filter((k) => k !== typeKey)
+        : [...currentList, typeKey];
+      return {
+        ...prev,
+        enabled_default_id_types: nextList,
+      };
+    });
+  };
+
+  const applyRegionalPreset = (preset: "usa" | "india" | "uae" | "global") => {
+    if (preset === "usa") {
+      setConfig((prev) => ({
+        ...prev,
+        enabled_default_id_types: ["driving_license", "passport"],
+        custom_id_types: Array.from(new Set([...(prev.custom_id_types || []), "State ID", "Green Card"])),
+      }));
+      toast.success("Applied US Standard ID preset.");
+    } else if (preset === "india") {
+      setConfig((prev) => ({
+        ...prev,
+        enabled_default_id_types: ["aadhaar", "pan", "driving_license", "passport"],
+      }));
+      toast.success("Applied India Standard ID preset.");
+    } else if (preset === "uae") {
+      setConfig((prev) => ({
+        ...prev,
+        enabled_default_id_types: ["passport", "driving_license"],
+        custom_id_types: Array.from(new Set([...(prev.custom_id_types || []), "Emirates ID"])),
+      }));
+      toast.success("Applied UAE Standard ID preset.");
+    } else if (preset === "global") {
+      setConfig((prev) => ({
+        ...prev,
+        enabled_default_id_types: ["passport", "driving_license"],
+        custom_id_types: Array.from(new Set([...(prev.custom_id_types || []), "National ID Card"])),
+      }));
+      toast.success("Applied Global Standard ID preset.");
+    }
+  };
+
   const hasChanges =
     config.require_id_document !== currentConfig.require_id_document ||
     config.require_id_document_upload !== currentConfig.require_id_document_upload ||
@@ -217,7 +313,9 @@ export default function CheckInMandateSettings({
     config.require_disclaimer !== currentConfig.require_disclaimer ||
     config.disclaimer_text !== currentConfig.disclaimer_text ||
     config.require_compliance_documents !== currentConfig.require_compliance_documents ||
-    JSON.stringify(config.compliance_documents || []) !== JSON.stringify(currentConfig.compliance_documents || []);
+    JSON.stringify(config.compliance_documents || []) !== JSON.stringify(currentConfig.compliance_documents || []) ||
+    JSON.stringify(config.custom_id_types || []) !== JSON.stringify(currentConfig.custom_id_types || []) ||
+    JSON.stringify(config.enabled_default_id_types || []) !== JSON.stringify(currentConfig.enabled_default_id_types || []);
 
   const handleSave = async () => {
     try {
@@ -340,6 +438,140 @@ export default function CheckInMandateSettings({
             </div>
             <div className="divide-y divide-slate-100">
               {ADDITIONAL_MANDATE_ITEMS.map(renderMandateItem)}
+            </div>
+          </div>
+        </div>
+
+        {/* Accepted Government ID Types & Regional Catalog */}
+        <div className="rounded-lg border border-slate-200 bg-white p-3 shadow-2xs space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-blue-100/80 text-blue-800">
+                <FileText className="size-3.5" />
+              </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-900">
+                  Accepted Government ID Types
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Choose standard ID types and add country-specific documents (e.g. Green Card, Emirates ID).
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 space-y-2.5">
+            {/* Quick Regional Presets */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-semibold text-slate-600">Regional presets:</span>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => applyRegionalPreset("usa")}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  🇺🇸 US Standard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyRegionalPreset("india")}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  🇮🇳 India Standard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyRegionalPreset("uae")}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  🇦🇪 UAE Standard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyRegionalPreset("global")}
+                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  🌐 Global Standard
+                </button>
+              </div>
+            </div>
+
+            {/* Standard Types Checkboxes */}
+            <div className="space-y-1.5 pt-0.5">
+              <span className="text-[11px] font-semibold text-slate-700">Standard ID Types:</span>
+              <div className="flex flex-wrap gap-4 pt-0.5 text-xs">
+                {STANDARD_ID_OPTIONS.map((opt) => {
+                  const isChecked = (config.enabled_default_id_types || ["aadhaar", "pan", "driving_license", "passport"]).includes(opt.id);
+                  return (
+                    <label key={opt.id} className="inline-flex items-center gap-1.5 cursor-pointer text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleStandardIdType(opt.id)}
+                        className="rounded border-slate-300 text-maroon focus:ring-maroon size-3.5"
+                      />
+                      <span className="text-[11px] font-medium">{opt.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Custom ID Types Input & Chips */}
+            <div className="space-y-1.5 pt-1">
+              <span className="text-[11px] font-semibold text-slate-700">
+                Custom ID Types ({(config.custom_id_types || []).length}/15):
+              </span>
+
+              {/* Tag Input */}
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  maxLength={50}
+                  value={customIdInput}
+                  onChange={(e) => setCustomIdInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleAddCustomIdType();
+                    }
+                  }}
+                  placeholder="e.g. Green Card, State ID, Emirates ID"
+                  className="h-8 flex-1 rounded-md border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-maroon focus:outline-none focus:ring-1 focus:ring-maroon"
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleAddCustomIdType}
+                  className="h-8 gap-1 text-xs"
+                >
+                  <Plus className="size-3" />
+                  Add ID Type
+                </Button>
+              </div>
+
+              {/* Chips */}
+              {(config.custom_id_types || []).length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {config.custom_id_types!.map((customType) => (
+                    <span
+                      key={customType}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-blue-200 bg-blue-50/70 px-2 py-0.5 text-xs font-medium text-blue-900"
+                    >
+                      {customType}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCustomIdType(customType)}
+                        className="text-blue-500 hover:text-rose-600 transition-colors"
+                        title="Remove ID type"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

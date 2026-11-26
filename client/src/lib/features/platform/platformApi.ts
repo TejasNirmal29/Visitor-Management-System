@@ -222,6 +222,8 @@ export type CheckInFormConfig = {
   disclaimer_text?: string;
   require_compliance_documents?: boolean;
   compliance_documents?: ComplianceDocumentSlot[];
+  custom_id_types?: string[];
+  enabled_default_id_types?: ("aadhaar" | "pan" | "driving_license" | "passport")[];
 };
 
 /** Full org detail from GET /get-org/:id */

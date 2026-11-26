@@ -269,6 +269,12 @@ function DeclarationsSection({
   const isDocUploadRequired = Boolean(checkinConfig?.require_id_document_upload);
   const hasSavedDocOnFile = Boolean(savedDocUrl && idDocType && idDocType === savedDocType && !docFile);
 
+  const enabledDefaultTypes = checkinConfig?.enabled_default_id_types ?? ["aadhaar", "pan", "driving_license", "passport"];
+  const customIdTypes = checkinConfig?.custom_id_types ?? [];
+  const isCustomSelected = idDocType === "other" && Boolean(idDocName && customIdTypes.includes(idDocName));
+  const isGenericOther = idDocType === "other" && !isCustomSelected;
+  const currentSelectValue = isCustomSelected ? `custom:${idDocName}` : (idDocType || "none");
+
   return (
     <div className="space-y-3">
       <fieldset className="grid gap-3 sm:grid-cols-3">
@@ -421,27 +427,45 @@ function DeclarationsSection({
 
       {hasIdDoc && (
         <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
-          <div className={`grid grid-cols-1 gap-3 ${idDocType === "other" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+          <div className={`grid grid-cols-1 gap-3 ${isGenericOther ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
             <div>
               <label className="mb-1 block text-xs font-semibold text-gray-700">
                 Select Document Type {isIdDocRequired && <span className="text-rose-500">*</span>}
               </label>
               <select
-                value={idDocType}
+                value={currentSelectValue}
                 onChange={(e) => {
-                  const val = e.target.value as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other";
-                  setIdDocType(val);
+                  const val = e.target.value;
                   onFieldChange?.();
                   if (val === "none") {
+                    setIdDocType("none");
                     setIdDocName("");
                     setIdDocNumber("");
                     onRemoveDocFile();
-                  } else if (savedDocType && val === savedDocType) {
-                    if (savedDocNumber) setIdDocNumber(savedDocNumber);
+                  } else if (val.startsWith("custom:")) {
+                    const customName = val.slice(7);
+                    setIdDocType("other");
+                    setIdDocName(customName);
+                    if (savedDocType === "other") {
+                      if (savedDocNumber) setIdDocNumber(savedDocNumber);
+                    } else {
+                      setIdDocNumber("");
+                    }
+                    onRemoveDocFile();
+                  } else if (val === "other") {
+                    setIdDocType("other");
+                    setIdDocName("");
+                    setIdDocNumber("");
                     onRemoveDocFile();
                   } else {
+                    const standardVal = val as "passport" | "aadhaar" | "pan" | "driving_license";
+                    setIdDocType(standardVal);
                     setIdDocName("");
-                    setIdDocNumber("");
+                    if (savedDocType && standardVal === savedDocType) {
+                      if (savedDocNumber) setIdDocNumber(savedDocNumber);
+                    } else {
+                      setIdDocNumber("");
+                    }
                     onRemoveDocFile();
                   }
                 }}
@@ -450,15 +474,20 @@ function DeclarationsSection({
                 {!isIdDocRequired && (
                   <option value="none">No Document (Skip)</option>
                 )}
-                <option value="aadhaar">Aadhaar Card</option>
-                <option value="pan">PAN Card</option>
-                <option value="driving_license">Driving License</option>
-                <option value="passport">Passport</option>
+                {enabledDefaultTypes.includes("aadhaar") && <option value="aadhaar">Aadhaar Card</option>}
+                {enabledDefaultTypes.includes("pan") && <option value="pan">PAN Card</option>}
+                {enabledDefaultTypes.includes("driving_license") && <option value="driving_license">Driving License</option>}
+                {enabledDefaultTypes.includes("passport") && <option value="passport">Passport</option>}
+                {customIdTypes.map((cType) => (
+                  <option key={cType} value={`custom:${cType}`}>
+                    {cType}
+                  </option>
+                ))}
                 <option value="other">Other</option>
               </select>
             </div>
 
-            {idDocType === "other" && (
+            {isGenericOther && (
               <div>
                 <label className="mb-1 block text-xs font-semibold text-gray-700">
                   Which Document <span className="text-rose-500">*</span>
@@ -487,6 +516,8 @@ function DeclarationsSection({
                     ? "Driving License No."
                     : idDocType === "passport"
                     ? "Passport Number"
+                    : idDocName
+                    ? `${idDocName} Number`
                     : "Document Number"}{" "}
                   {isIdDocRequired && <span className="text-rose-500">*</span>}
                 </label>
@@ -506,6 +537,8 @@ function DeclarationsSection({
                       ? "DL number"
                       : idDocType === "passport"
                       ? "Passport number"
+                      : idDocName
+                      ? `Enter ${idDocName} number`
                       : "Enter document number"
                   }
                   className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
