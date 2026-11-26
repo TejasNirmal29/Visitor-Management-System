@@ -806,7 +806,7 @@ import {
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
-import { Plus } from "lucide-react";
+import { Plus, FileCheck2, Check, Upload, X, RotateCcw, Camera } from "lucide-react";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { walkinSchema } from "@/schema/visitorSchema";
@@ -878,6 +878,11 @@ export default function CheckIn() {
     const [docPreview, setDocPreview] = useState<string | null>(null);
     const [savedProfile, setSavedProfile] = useState<ExistingVisitorProfile | null>(null);
     const docInputRef = useRef<HTMLInputElement>(null);
+
+    // Compliance Documents state
+    const [complianceFiles, setComplianceFiles] = useState<Record<string, File>>({});
+    const [compliancePreviews, setCompliancePreviews] = useState<Record<string, string>>({});
+    const complianceInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
     const [walkinStep, setWalkinStep] = useState<"camera" | "form">(
         import.meta.env.MODE === "e2e" ? "form" : "camera",
     );
@@ -1009,6 +1014,48 @@ export default function CheckIn() {
         if (docInputRef.current) docInputRef.current.value = "";
     };
 
+    const handleComplianceFileChange = async (docId: string, e: React.ChangeEvent<HTMLInputElement>) => {
+        const rawFile = e.target.files?.[0];
+        if (!rawFile) return;
+
+        let file = rawFile;
+        if (rawFile.type.startsWith("image/")) {
+            file = await compressImageFile(rawFile);
+        }
+
+        if (file.size > 5 * 1024 * 1024) {
+            toast.error("Compliance document file must be 5 MB or smaller");
+            return;
+        }
+
+        setComplianceFiles((prev) => ({ ...prev, [docId]: file }));
+        if (file.type.startsWith("image/")) {
+            const reader = new FileReader();
+            reader.onload = () => {
+                setCompliancePreviews((prev) => ({ ...prev, [docId]: reader.result as string }));
+            };
+            reader.readAsDataURL(file);
+        } else {
+            setCompliancePreviews((prev) => ({ ...prev, [docId]: "pdf" }));
+        }
+    };
+
+    const handleRemoveComplianceFile = (docId: string) => {
+        setComplianceFiles((prev) => {
+            const next = { ...prev };
+            delete next[docId];
+            return next;
+        });
+        setCompliancePreviews((prev) => {
+            const next = { ...prev };
+            delete next[docId];
+            return next;
+        });
+        if (complianceInputRefs.current[docId]) {
+            complianceInputRefs.current[docId]!.value = "";
+        }
+    };
+
     const resetForm = () => {
         reset({
             first_name: "",
@@ -1038,6 +1085,8 @@ export default function CheckIn() {
         setDocFile(null);
         setDocPreview(null);
         setSavedProfile(null);
+        setComplianceFiles({});
+        setCompliancePreviews({});
         if (docInputRef.current) docInputRef.current.value = "";
         setWalkinStep("camera");
         setSelectedEmployee(null);
@@ -1125,6 +1174,18 @@ export default function CheckIn() {
             toast.error("Please review and accept the visitor declaration and safety policy before check-in.");
             return;
         }
+        if (checkinConfig?.require_compliance_documents && checkinConfig.compliance_documents?.length) {
+            for (const slot of checkinConfig.compliance_documents) {
+                if (slot.is_mandatory) {
+                    const hasNewUpload = Boolean(complianceFiles[slot.id]);
+                    const hasExisting = Boolean(savedProfile?.compliance_documents?.some((d) => (d.document_id === slot.id || d.id === slot.id) && d.file_url));
+                    if (!hasNewUpload && !hasExisting) {
+                        toast.error(`Please upload the required compliance document: ${slot.name}`);
+                        return;
+                    }
+                }
+            }
+        }
         if (!branchId) {
             toast.error("Select an active branch before creating the appointment.");
             return;
@@ -1171,6 +1232,21 @@ export default function CheckIn() {
             }
             if (docFile) {
                 formData.append("id_document_photo", docFile);
+            }
+
+            // ── Compliance Documents Logic ───────────────
+            if (checkinConfig?.require_compliance_documents && checkinConfig.compliance_documents?.length) {
+                Object.entries(complianceFiles).forEach(([docId, file]) => {
+                    if (file) {
+                        formData.append(`compliance_file_${docId}`, file);
+                    }
+                });
+                if (savedProfile?.compliance_documents?.length) {
+                    const retainedDocs = savedProfile.compliance_documents.filter((d) => !complianceFiles[d.document_id || d.id!]);
+                    if (retainedDocs.length > 0) {
+                        formData.append("existing_compliance_documents", JSON.stringify(retainedDocs));
+                    }
+                }
             }
 
             formData.append("branch_id", branchId);
@@ -1399,6 +1475,58 @@ export default function CheckIn() {
                                     </Suspense>
                                 ) : (
                                     <div className="space-y-4">
+                                        {/* Visitor Photo & Retake Button (at the very top) */}
+                                        {capturedImage ? (
+                                            <div className="flex items-center justify-between gap-4 max-w-3xl rounded-xl border bg-white p-3 shadow-2xs">
+                                                <div className="flex items-center gap-3">
+                                                    <img
+                                                        src={capturedImage}
+                                                        alt="Visitor"
+                                                        className="h-16 w-16 rounded-lg object-cover border shadow-xs"
+                                                    />
+                                                    <div>
+                                                        <p className="text-xs font-semibold text-slate-800">Visitor Photo</p>
+                                                        <p className="text-[11px] text-slate-500">Live facial photo captured</p>
+                                                    </div>
+                                                </div>
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                        setCapturedImage(null);
+                                                        setCapturedFile(null);
+                                                        setWalkinStep("camera");
+                                                    }}
+                                                    className="gap-1.5 text-xs font-medium"
+                                                >
+                                                    <RotateCcw className="size-3.5" />
+                                                    Retake Photo
+                                                </Button>
+                                            </div>
+                                        ) : (
+                                            <div className="flex items-center justify-between gap-4 max-w-3xl rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-3">
+                                                <div>
+                                                    <p className="text-xs font-semibold text-slate-700">Visitor Photo</p>
+                                                    <p className="text-[11px] text-slate-400">Photo capture was skipped</p>
+                                                </div>
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="sm"
+                                                    onClick={() => {
+                                                        setCapturedImage(null);
+                                                        setCapturedFile(null);
+                                                        setWalkinStep("camera");
+                                                    }}
+                                                    className="gap-1.5 text-xs font-medium"
+                                                >
+                                                    <Camera className="size-3.5" />
+                                                    Take Photo
+                                                </Button>
+                                            </div>
+                                        )}
+
                                         <div className={`grid max-w-3xl gap-3 rounded-xl border bg-white p-4 ${!isBranchManager && branches.length > 0 && activeGates.length > 0 ? "sm:grid-cols-2" : ""}`}>
                                             {!isBranchManager && branches.length > 0 && (
                                                 <label className="space-y-1 text-sm font-medium">
@@ -1416,16 +1544,6 @@ export default function CheckIn() {
                                             </label>}
                                             {branches.length === 0 && <p role="alert" className="text-sm text-destructive">No active branches are available for check-in. Ask an organization admin to add a branch.</p>}
                                         </div>
-                                        {/* Captured preview */}
-                                        {capturedImage && (
-                                            <div className="flex">
-                                                <img
-                                                    src={capturedImage}
-                                                    alt="Visitor"
-                                                    className="w-28 h-28 rounded-xl object-cover border"
-                                                />
-                                            </div>
-                                        )}
 
                                         {/* Walk-in Form */}
                                         <CheckInForm
@@ -1473,18 +1591,127 @@ export default function CheckIn() {
                                             branchName={currentBranch?.name}
                                             otherBranches={branches.filter((b) => b.id !== currentBranch?.id).map((b) => b.name)}
                                         />
+                                    </div>
+                                )}
 
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            onClick={() => {
-                                                setCapturedImage(null);
-                                                setCapturedFile(null);
-                                                setWalkinStep("camera");
-                                            }}
-                                        >
-                                            Retake Photo
-                                        </Button>
+                                {walkinStep === "form" && checkinConfig?.require_compliance_documents && Boolean(checkinConfig.compliance_documents?.length) && (
+                                    <div className="mt-4 max-w-3xl rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
+                                        <div className="flex items-center gap-2">
+                                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-xs">
+                                                <FileCheck2 className="size-4" />
+                                            </div>
+                                            <div>
+                                                <h4 className="text-xs font-semibold text-blue-950">
+                                                    Required Compliance & Entry Documents
+                                                </h4>
+                                                <p className="text-[11px] text-blue-700">
+                                                    Upload required permits, certificates, or passes for entry authorization.
+                                                </p>
+                                            </div>
+                                        </div>
+
+                                        <div className="space-y-2.5 pt-1">
+                                            {checkinConfig.compliance_documents!.map((doc) => {
+                                                const file = complianceFiles[doc.id];
+                                                const preview = compliancePreviews[doc.id];
+                                                const existingDoc = savedProfile?.compliance_documents?.find((d) => (d.document_id === doc.id || d.id === doc.id));
+                                                const hasSavedOnFile = Boolean(existingDoc?.file_url && !file);
+
+                                                return (
+                                                    <div
+                                                        key={doc.id}
+                                                        className={`rounded-lg border p-3 transition-all ${
+                                                            file || hasSavedOnFile
+                                                                ? "border-emerald-300 bg-emerald-50/50"
+                                                                : doc.is_mandatory
+                                                                ? "border-amber-200 bg-white"
+                                                                : "border-slate-200 bg-white"
+                                                        }`}
+                                                    >
+                                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                                            <div className="min-w-0 flex-1">
+                                                                <div className="flex items-center gap-2">
+                                                                    <span className="text-xs font-semibold text-slate-900">
+                                                                        {doc.name}
+                                                                    </span>
+                                                                    {doc.is_mandatory ? (
+                                                                        <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
+                                                                            Mandatory
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-slate-500">
+                                                                            Optional
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                                {doc.description && (
+                                                                    <p className="mt-0.5 text-[11px] text-slate-500">
+                                                                        {doc.description}
+                                                                    </p>
+                                                                )}
+                                                            </div>
+
+                                                            <input
+                                                                ref={(el) => {
+                                                                    complianceInputRefs.current[doc.id] = el;
+                                                                }}
+                                                                type="file"
+                                                                accept="image/jpeg,image/png,image/webp,application/pdf"
+                                                                className="hidden"
+                                                                onChange={(e) => handleComplianceFileChange(doc.id, e)}
+                                                            />
+
+                                                            {hasSavedOnFile ? (
+                                                                <div className="flex items-center gap-2 shrink-0">
+                                                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-100/80 px-2 py-1 rounded">
+                                                                        <Check className="size-3" /> On file
+                                                                    </span>
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                        onClick={() => complianceInputRefs.current[doc.id]?.click()}
+                                                                        className="h-7 text-xs border-emerald-300 text-emerald-900 hover:bg-emerald-100"
+                                                                    >
+                                                                        Replace
+                                                                    </Button>
+                                                                </div>
+                                                            ) : file ? (
+                                                                <div className="flex items-center gap-2 shrink-0 bg-emerald-100/70 border border-emerald-200 px-2.5 py-1 rounded">
+                                                                    {preview === "pdf" ? (
+                                                                        <span className="text-[10px] font-bold text-emerald-800">PDF</span>
+                                                                    ) : (
+                                                                        <img src={preview} alt="doc preview" className="h-6 w-8 rounded object-cover border border-emerald-300" />
+                                                                    )}
+                                                                    <span className="truncate text-xs font-medium text-emerald-950 max-w-[120px]">
+                                                                        {file.name}
+                                                                    </span>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => handleRemoveComplianceFile(doc.id)}
+                                                                        className="text-slate-400 hover:text-rose-600 p-0.5"
+                                                                        title="Remove file"
+                                                                    >
+                                                                        <X className="size-3.5" />
+                                                                    </button>
+                                                                </div>
+                                                            ) : (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    onClick={() => complianceInputRefs.current[doc.id]?.click()}
+                                                                    className="h-7 text-xs border-blue-300 text-blue-900 hover:bg-blue-100 shrink-0"
+                                                                >
+                                                                    <Upload className="mr-1.5 size-3" />
+                                                                    Upload file
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
                                 )}
 

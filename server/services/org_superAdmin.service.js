@@ -954,6 +954,29 @@ const updateCheckInConfigService = async (config, user) => {
     disclaimer_text: typeof config?.disclaimer_text === "string" && config.disclaimer_text.trim()
       ? config.disclaimer_text.trim().slice(0, 1000)
       : DEFAULT_DISCLAIMER_TEXT,
+    require_compliance_documents: Boolean(config?.require_compliance_documents),
+    compliance_documents: Array.isArray(config?.compliance_documents)
+      ? config.compliance_documents.slice(0, 10).map((doc, idx) => ({
+          id: typeof doc?.id === "string" && doc.id.trim() ? doc.id.trim() : `doc_${idx + 1}`,
+          name: typeof doc?.name === "string" ? doc.name.trim().slice(0, 100) : `Document ${idx + 1}`,
+          description: typeof doc?.description === "string" ? doc.description.trim().slice(0, 255) : "",
+          is_mandatory: Boolean(doc?.is_mandatory),
+        })).filter((doc) => doc.name.length > 0)
+      : [],
+    custom_id_types: Array.isArray(config?.custom_id_types)
+      ? Array.from(
+          new Set(
+            config.custom_id_types
+              .map((t) => (typeof t === "string" ? t.trim() : ""))
+              .filter((t) => t.length > 0 && t.length <= 50)
+          )
+        ).slice(0, 15)
+      : [],
+    enabled_default_id_types: Array.isArray(config?.enabled_default_id_types) && config.enabled_default_id_types.length > 0
+      ? config.enabled_default_id_types
+          .map((t) => String(t).trim().toLowerCase())
+          .filter((t) => ["aadhaar", "pan", "driving_license", "passport"].includes(t))
+      : ["aadhaar", "pan", "driving_license", "passport"],
   };
   const [organization] = await sql`
     UPDATE "Organizations"

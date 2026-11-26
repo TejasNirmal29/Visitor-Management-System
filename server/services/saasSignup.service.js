@@ -138,7 +138,16 @@ export const listCheckoutPlans = async () => {
     FROM "Plans"
     WHERE is_active IS TRUE AND is_public IS TRUE
       AND lower(type) IN ('basic', 'business', 'enterprise')
-    ORDER BY (razorpay_plan_id IS NOT NULL) DESC, created_at DESC, name ASC
+    ORDER BY
+      CASE lower(type)
+        WHEN 'basic' THEN 1
+        WHEN 'business' THEN 2
+        WHEN 'enterprise' THEN 3
+        ELSE 4
+      END ASC,
+      price ASC,
+      (razorpay_plan_id IS NOT NULL) DESC,
+      created_at DESC
   `;
   const uniquePlans = new Map();
   for (const plan of plans) {

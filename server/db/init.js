@@ -92,6 +92,8 @@ const multiBranchMembershipsMigrationFilePath = path.resolve("db/migrations/049_
 const accountRecoveryContactsMigrationFilePath = path.resolve("db/migrations/050_account_recovery_contacts.sql");
 const annualPlans5PercentDiscountMigrationFilePath = path.resolve("db/migrations/051_annual_plans_5_percent_discount.sql");
 const checkinDisclaimerConfigMigrationFilePath = path.resolve("db/migrations/052_checkin_disclaimer_config.sql");
+const complianceDocumentsMigrationFilePath = path.resolve("db/migrations/053_compliance_documents.sql");
+const customIdTypesMigrationFilePath = path.resolve("db/migrations/054_custom_id_types.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -145,6 +147,8 @@ const multiBranchMembershipsMigrationSql = fs.readFileSync(multiBranchMembership
 const accountRecoveryContactsMigrationSql = fs.readFileSync(accountRecoveryContactsMigrationFilePath, "utf8");
 const annualPlans5PercentDiscountMigrationSql = fs.readFileSync(annualPlans5PercentDiscountMigrationFilePath, "utf8");
 const checkinDisclaimerConfigMigrationSql = fs.readFileSync(checkinDisclaimerConfigMigrationFilePath, "utf8");
+const complianceDocumentsMigrationSql = fs.readFileSync(complianceDocumentsMigrationFilePath, "utf8");
+const customIdTypesMigrationSql = fs.readFileSync(customIdTypesMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -262,6 +266,8 @@ const run = async () => {
     await client.query(accountRecoveryContactsMigrationSql);
     await client.query(annualPlans5PercentDiscountMigrationSql);
     await client.query(checkinDisclaimerConfigMigrationSql);
+    await client.query(complianceDocumentsMigrationSql);
+    await client.query(customIdTypesMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

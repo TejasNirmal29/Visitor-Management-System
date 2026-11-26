@@ -132,6 +132,18 @@ type VisitorVerifyOtpPayload = {
   lookup_existing_profile?: boolean;
 };
 
+export interface SavedComplianceDocument {
+  id?: string;
+  document_id: string;
+  name?: string;
+  document_name: string;
+  file_url: string;
+  file_name?: string;
+  file_size?: number;
+  mime_type?: string;
+  uploaded_at?: string;
+}
+
 export interface ExistingVisitorProfile {
   id?: string;
   first_name: string;
@@ -149,6 +161,7 @@ export interface ExistingVisitorProfile {
   id_document_name?: string | null;
   id_document_number?: string | null;
   id_document_url?: string | null;
+  compliance_documents?: SavedComplianceDocument[] | null;
 }
 
 export interface ReceptionistVisitorMatch {
@@ -165,6 +178,7 @@ export interface ReceptionistVisitorMatch {
   id_document_name?: string | null;
   id_document_number?: string | null;
   id_document_url?: string | null;
+  compliance_documents?: SavedComplianceDocument[] | null;
   last_visit_at: string | null;
   last_appointment_status: "checked_out" | "checked_in" | "rejected" | "approved" | "pending" | "no_visits";
 }
@@ -197,6 +211,7 @@ export interface PrescheduledCheckInMatch {
   id_document_name?: string | null;
   id_document_number?: string | null;
   id_document_url?: string | null;
+  compliance_documents?: SavedComplianceDocument[] | null;
 }
 
 export interface VisitorVerifyOtpResponse {

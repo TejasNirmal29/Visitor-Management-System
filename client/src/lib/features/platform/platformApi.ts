@@ -202,6 +202,13 @@ export type ApiOrganizationUsageBucket = {
   percentage: number;
 };
 
+export interface ComplianceDocumentSlot {
+  id: string;
+  name: string;
+  description?: string;
+  is_mandatory: boolean;
+}
+
 export type CheckInFormConfig = {
   require_id_document?: boolean;
   require_id_document_upload?: boolean;
@@ -213,6 +220,10 @@ export type CheckInFormConfig = {
   require_phone?: boolean;
   require_disclaimer?: boolean;
   disclaimer_text?: string;
+  require_compliance_documents?: boolean;
+  compliance_documents?: ComplianceDocumentSlot[];
+  custom_id_types?: string[];
+  enabled_default_id_types?: ("aadhaar" | "pan" | "driving_license" | "passport")[];
 };
 
 /** Full org detail from GET /get-org/:id */

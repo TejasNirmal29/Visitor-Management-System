@@ -171,9 +171,6 @@ export default function Header() {
                   <span className="max-w-48 truncate text-sm font-semibold tracking-wide">
                     {user ? `${user.first_name} ${user.last_name}` : "Admin Manager"}
                   </span>
-                  <span className="max-w-48 truncate text-xs text-white/75">
-                      {user?.email ? `${user.email}` : ''}
-                    </span>
                   {organizationName && (
                     <span className="max-w-48 truncate text-xs text-white/75">
                       {user?.branch_name ? `${organizationName} · ${user.branch_name}` : organizationName}

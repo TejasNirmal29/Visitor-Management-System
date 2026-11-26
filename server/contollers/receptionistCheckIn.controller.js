@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import path from "node:path";
 import sql from "../db/database.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
@@ -179,8 +180,16 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
       throw new ApiError(400, "Vehicle number is required by organization policy");
     }
 
-    const idDocType = req.body.id_document_type ? String(req.body.id_document_type).trim().toLowerCase() : null;
-    const idDocName = req.body.id_document_name ? String(req.body.id_document_name).trim() : null;
+    const rawType = req.body.id_document_type ? String(req.body.id_document_type).trim() : null;
+    const customIdTypes = Array.isArray(checkinConfig.custom_id_types) ? checkinConfig.custom_id_types : [];
+    const isCustomId = rawType && customIdTypes.some((t) => t.toLowerCase() === rawType.toLowerCase());
+
+    let idDocType = rawType ? rawType.toLowerCase() : null;
+    let idDocName = req.body.id_document_name ? String(req.body.id_document_name).trim() : null;
+    if (isCustomId) {
+      idDocType = "other";
+      idDocName = customIdTypes.find((t) => t.toLowerCase() === rawType.toLowerCase()) || rawType;
+    }
     const idDocNumber = req.body.id_document_number ? String(req.body.id_document_number).trim() : null;
     const idDocUrl = req.idDocumentFile ? `/uploads/visitor_documents/${req.idDocumentFile.filename}` : null;
 
@@ -211,6 +220,87 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
       throw new ApiError(400, "Enter the document number for the selected ID proof");
     }
 
+    const isDisclaimerRequired = Boolean(checkinConfig.require_disclaimer);
+    const isDisclaimerAccepted = req.body.disclaimer_accepted === true || req.body.disclaimer_accepted === "true" || String(req.body.disclaimer_accepted).toLowerCase() === "true";
+    if (isDisclaimerRequired && !isDisclaimerAccepted) {
+      throw new ApiError(400, "Please review and accept the visitor safety declaration before check-in");
+    }
+
+    const isComplianceDocsEnabled = Boolean(checkinConfig.require_compliance_documents);
+    const configuredComplianceSlots = Array.isArray(checkinConfig.compliance_documents)
+      ? checkinConfig.compliance_documents
+      : [];
+
+    let parsedExistingComplianceDocs = [];
+    if (req.body.existing_compliance_documents) {
+      try {
+        let parsed = typeof req.body.existing_compliance_documents === "string"
+          ? JSON.parse(req.body.existing_compliance_documents)
+          : req.body.existing_compliance_documents;
+        if (typeof parsed === "string") parsed = JSON.parse(parsed);
+        parsedExistingComplianceDocs = Array.isArray(parsed) ? parsed : [];
+      } catch {
+        parsedExistingComplianceDocs = [];
+      }
+    }
+
+    const complianceFiles = req.complianceFiles || (Array.isArray(req.files) ? req.files.filter((f) => f.fieldname.startsWith("compliance_file_") || f.fieldname === "compliance_files") : []);
+    const uploadedComplianceDocs = (complianceFiles || []).map((cFile) => {
+      const rawFieldName = String(cFile.fieldname || "");
+      const docId = rawFieldName.startsWith("compliance_file_")
+        ? rawFieldName.replace(/^compliance_file_/, "")
+        : rawFieldName;
+      const slot = configuredComplianceSlots.find((s) => s.id === docId);
+      return {
+        id: docId,
+        document_id: docId,
+        name: slot ? slot.name : docId,
+        document_name: slot ? slot.name : docId,
+        file_url: `/uploads/visitor_documents/${path.basename(cFile.path)}`,
+        file_name: cFile.originalname || path.basename(cFile.path),
+        file_size: cFile.size || 0,
+        mime_type: cFile.mimetype || "application/octet-stream",
+        uploaded_at: new Date().toISOString(),
+      };
+    });
+
+    const [existingApptDocs] = await sql`
+      SELECT COALESCE(a.compliance_documents, v.compliance_documents, '[]'::jsonb) AS docs
+      FROM "Appointments" a
+      LEFT JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+      WHERE a.id = ${appointmentId} AND a.organization_id = ${organizationId}
+    `;
+    const dbSavedDocs = Array.isArray(existingApptDocs?.docs) ? existingApptDocs.docs : [];
+
+    const finalComplianceDocs = [...uploadedComplianceDocs];
+    const allCandidateExisting = [...parsedExistingComplianceDocs, ...dbSavedDocs];
+    for (const existingDoc of allCandidateExisting) {
+      const docIdentifier = existingDoc?.document_id || existingDoc?.id;
+      if (docIdentifier && !finalComplianceDocs.some((d) => d.document_id === docIdentifier || d.id === docIdentifier)) {
+        finalComplianceDocs.push({
+          ...existingDoc,
+          id: docIdentifier,
+          document_id: docIdentifier,
+        });
+      }
+    }
+
+    const complianceFilesBytes = (complianceFiles || []).reduce(
+      (acc, f) => acc + (f?.size && Number.isFinite(f.size) ? Math.round(f.size) : 0),
+      0,
+    );
+
+    if (isComplianceDocsEnabled) {
+      for (const slot of configuredComplianceSlots) {
+        if (slot.is_mandatory) {
+          const hasDoc = finalComplianceDocs.some((d) => (d.document_id === slot.id || d.id === slot.id) && d.file_url);
+          if (!hasDoc) {
+            throw new ApiError(400, `Please upload the required compliance document: ${slot.name}`);
+          }
+        }
+      }
+    }
+
     requestIdentity = await getCheckInRequestIdentity(req, { kind: "prescheduled", appointmentId });
     const replayAppointmentId = await lookupCheckInIdempotencyService(organizationId, requestIdentity.key, requestIdentity.fingerprint);
     if (replayAppointmentId) {
@@ -238,7 +328,8 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
     }
     const photoUrl = req.file?.filename ? `/uploads/visitor_photos/${req.file.filename}` : null;
     const fileSizeBytes = (req.file?.size && Number.isFinite(req.file.size) ? Math.round(req.file.size) : 0) +
-      (req.idDocumentFile?.size && Number.isFinite(req.idDocumentFile.size) ? Math.round(req.idDocumentFile.size) : 0);
+      (req.idDocumentFile?.size && Number.isFinite(req.idDocumentFile.size) ? Math.round(req.idDocumentFile.size) : 0) +
+      complianceFilesBytes;
     const equipment = {
       is_laptop: isLaptop || Boolean(serialNo),
       make: String(req.body.make ?? "").trim(),
@@ -271,6 +362,8 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
           photoUrl,
           equipment,
           idDocument,
+          disclaimerAccepted: isDisclaimerAccepted,
+          complianceDocuments: finalComplianceDocs,
           fileSizeBytes,
           idempotencyKey: requestIdentity.key,
           requestFingerprint: requestIdentity.fingerprint,
@@ -287,6 +380,8 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
         photoUrl,
         equipment,
         idDocument,
+        disclaimerAccepted: isDisclaimerAccepted,
+        complianceDocuments: finalComplianceDocs,
         fileSizeBytes,
         idempotencyKey: requestIdentity.key,
         requestFingerprint: requestIdentity.fingerprint,
@@ -297,6 +392,10 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
   } catch (error) {
     if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
     if (req.idDocumentFile?.path) await fs.unlink(req.idDocumentFile.path).catch(() => {});
+    const compFiles = req.complianceFiles || (Array.isArray(req.files) ? req.files.filter((f) => f.fieldname.startsWith("compliance_file_") || f.fieldname === "compliance_files") : []);
+    for (const f of compFiles) {
+      if (f?.path) await fs.unlink(f.path).catch(() => {});
+    }
     if (requestIdentity) {
       const replayId = await lookupCheckInIdempotencyService(organizationId, requestIdentity.key, requestIdentity.fingerprint).catch(() => null);
       if (replayId) {

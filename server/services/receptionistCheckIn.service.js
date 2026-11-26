@@ -265,7 +265,21 @@ export const getReceptionistAppointmentService = async (reference, organizationI
   };
 };
 
-export const checkInPrescheduledAppointmentService = async (tx, { appointmentId, organizationId, photoUrl, equipment, idDocument = null, fileSizeBytes, fileSizeMb, idempotencyKey, requestFingerprint, user, gateId = null }) => {
+export const checkInPrescheduledAppointmentService = async (tx, {
+  appointmentId,
+  organizationId,
+  photoUrl,
+  equipment,
+  idDocument = null,
+  disclaimerAccepted = false,
+  complianceDocuments = null,
+  fileSizeBytes,
+  fileSizeMb,
+  idempotencyKey,
+  requestFingerprint,
+  user,
+  gateId = null,
+}) => {
   await reserveCheckInIdempotency(tx, { organizationId, key: idempotencyKey, fingerprint: requestFingerprint });
   const [appointment] = await tx`
     SELECT a.id, a.branch_id, a.visitor_id FROM "Appointments" a
@@ -303,7 +317,9 @@ export const checkInPrescheduledAppointmentService = async (tx, { appointmentId,
         id_document_type = COALESCE(${idDocument?.type || null}, id_document_type),
         id_document_name = COALESCE(${idDocument?.name || null}, id_document_name),
         id_document_number = COALESCE(${idDocument?.number || null}, id_document_number),
-        id_document_url = COALESCE(${idDocument?.url || null}, id_document_url)
+        id_document_url = COALESCE(${idDocument?.url || null}, id_document_url),
+        disclaimer_accepted = COALESCE(${disclaimerAccepted !== undefined && disclaimerAccepted !== null ? Boolean(disclaimerAccepted) : null}, disclaimer_accepted),
+        compliance_documents = COALESCE(${complianceDocuments ? JSON.stringify(complianceDocuments) : null}::jsonb, compliance_documents)
     WHERE id = ${appointmentId}
       AND organization_id = ${organizationId}
       AND is_preschedule IS TRUE
@@ -325,16 +341,26 @@ export const checkInPrescheduledAppointmentService = async (tx, { appointmentId,
     if (current.check_out) throw new ApiError(409, "This appointment has already been checked out");
     throw new ApiError(409, "This appointment has already been checked in");
   }
-  if (updated.visitor_id && idDocument) {
-    await tx`
-      UPDATE "Visitors"
-      SET
-        id_document_type = COALESCE(${idDocument.type || null}, id_document_type),
-        id_document_name = COALESCE(${idDocument.name || null}, id_document_name),
-        id_document_number = COALESCE(${idDocument.number || null}, id_document_number),
-        id_document_url = COALESCE(${idDocument.url || null}, id_document_url)
-      WHERE id = ${updated.visitor_id} AND organization_id = ${organizationId}
-    `;
+  if (updated.visitor_id) {
+    const visitorUpdates = {};
+    if (idDocument) {
+      await tx`
+        UPDATE "Visitors"
+        SET
+          id_document_type = COALESCE(${idDocument.type || null}, id_document_type),
+          id_document_name = COALESCE(${idDocument.name || null}, id_document_name),
+          id_document_number = COALESCE(${idDocument.number || null}, id_document_number),
+          id_document_url = COALESCE(${idDocument.url || null}, id_document_url)
+        WHERE id = ${updated.visitor_id} AND organization_id = ${organizationId}
+      `;
+    }
+    if (complianceDocuments?.length) {
+      await tx`
+        UPDATE "Visitors"
+        SET compliance_documents = ${JSON.stringify(complianceDocuments)}::jsonb
+        WHERE id = ${updated.visitor_id} AND organization_id = ${organizationId}
+      `;
+    }
   }
   const bytes = Math.round(Number(fileSizeBytes ?? (fileSizeMb ? fileSizeMb * 1024 * 1024 : 0))) || 0;
   if (bytes > 0) {

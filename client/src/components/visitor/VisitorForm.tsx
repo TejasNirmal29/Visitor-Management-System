@@ -13,6 +13,7 @@ import {
   Check,
   MapPin,
   FileText,
+  FileCheck2,
   Upload,
   X,
   QrCode,
@@ -126,6 +127,11 @@ export default function VisitorForm({
   const [docPreview, setDocPreview] = useState<string | null>(null);
   const docInputRef = useRef<HTMLInputElement>(null);
 
+  // Compliance Documents state
+  const [complianceFiles, setComplianceFiles] = useState<Record<string, File>>({});
+  const [compliancePreviews, setCompliancePreviews] = useState<Record<string, string>>({});
+  const complianceInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
   const {
     register,
     handleSubmit,
@@ -166,9 +172,15 @@ export default function VisitorForm({
   const hasLaptop = useWatch({ control, name: "is_laptop" });
   const hasVehicle = useWatch({ control, name: "is_vehicle" });
   const idDocType = useWatch({ control, name: "id_document_type" });
+  const idDocName = useWatch({ control, name: "id_document_name" });
   const isIdDocRequired = Boolean(checkinConfig?.require_id_document || checkinConfig?.require_id_document_upload);
   const isDocUploadRequired = Boolean(checkinConfig?.require_id_document_upload);
   const hasIdDoc = Boolean(isIdDocRequired || (idDocType && idDocType !== "none"));
+  const enabledDefaultTypes = checkinConfig?.enabled_default_id_types ?? ["aadhaar", "pan", "driving_license", "passport"];
+  const customIdTypes = checkinConfig?.custom_id_types ?? [];
+  const isCustomSelected = idDocType === "other" && Boolean(idDocName && customIdTypes.includes(idDocName));
+  const isGenericOther = idDocType === "other" && !isCustomSelected;
+  const currentSelectValue = isCustomSelected ? `custom:${idDocName}` : (idDocType || "none");
   const visitorEmail = useWatch({ control, name: "email" });
 
   const handleDocFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -191,6 +203,48 @@ export default function VisitorForm({
       reader.readAsDataURL(file);
     } else {
       setDocPreview("pdf");
+    }
+  };
+
+  const handleComplianceFileChange = async (docId: string, e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
+
+    let file = rawFile;
+    if (rawFile.type.startsWith("image/")) {
+      file = await compressImageFile(rawFile);
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Compliance document file must be 5 MB or smaller");
+      return;
+    }
+
+    setComplianceFiles((prev) => ({ ...prev, [docId]: file }));
+    if (file.type.startsWith("image/")) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        setCompliancePreviews((prev) => ({ ...prev, [docId]: reader.result as string }));
+      };
+      reader.readAsDataURL(file);
+    } else {
+      setCompliancePreviews((prev) => ({ ...prev, [docId]: "pdf" }));
+    }
+  };
+
+  const handleRemoveComplianceFile = (docId: string) => {
+    setComplianceFiles((prev) => {
+      const next = { ...prev };
+      delete next[docId];
+      return next;
+    });
+    setCompliancePreviews((prev) => {
+      const next = { ...prev };
+      delete next[docId];
+      return next;
+    });
+    if (complianceInputRefs.current[docId]) {
+      complianceInputRefs.current[docId]!.value = "";
     }
   };
   // const watchedDepartment = watch("department_id");
@@ -421,6 +475,18 @@ export default function VisitorForm({
       toast.error("Please review and accept the visitor declaration and safety policy before check-in.");
       return;
     }
+    if (checkinConfig?.require_compliance_documents && checkinConfig.compliance_documents?.length) {
+      for (const slot of checkinConfig.compliance_documents) {
+        if (slot.is_mandatory) {
+          const hasNewUpload = Boolean(complianceFiles[slot.id]);
+          const hasExisting = Boolean(existingVisitor?.compliance_documents?.some((d) => (d.document_id === slot.id || d.id === slot.id) && d.file_url));
+          if (!hasNewUpload && !hasExisting) {
+            toast.error(`Please upload the required compliance document: ${slot.name}`);
+            return;
+          }
+        }
+      }
+    }
     submitLock.current = true;
     try {
       if (!slug) {
@@ -509,6 +575,21 @@ export default function VisitorForm({
         }
       }
 
+      // ── Compliance Documents Logic ───────────────
+      if (checkinConfig?.require_compliance_documents && checkinConfig.compliance_documents?.length) {
+        Object.entries(complianceFiles).forEach(([docId, file]) => {
+          if (file) {
+            formData.append(`compliance_file_${docId}`, file);
+          }
+        });
+        if (existingVisitor?.compliance_documents?.length) {
+          const retainedDocs = existingVisitor.compliance_documents.filter((d) => !complianceFiles[d.document_id || d.id!]);
+          if (retainedDocs.length > 0) {
+            formData.append("existing_compliance_documents", JSON.stringify(retainedDocs));
+          }
+        }
+      }
+
       formData.append(
         "disclaimer_accepted",
         String(Boolean(data.disclaimer_accepted)),
@@ -524,6 +605,10 @@ export default function VisitorForm({
       if (profileUpdated) toast.success("Your saved visitor profile was updated.");
 
       reset();
+      setComplianceFiles({});
+      setCompliancePreviews({});
+      setDocFile(null);
+      setDocPreview(null);
       setStep(-1);
       setVisitorType(null);
       setVisitorEmailVerified(false);
@@ -1323,35 +1408,54 @@ export default function VisitorForm({
                         className="mt-2.5 overflow-hidden rounded-lg border border-emerald-200 bg-emerald-50/40 p-3.5 space-y-3"
                       >
                       {/* Document Type & Number in responsive row */}
-                      <div className={`grid grid-cols-1 gap-3 ${idDocType === "other" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+                      <div className={`grid grid-cols-1 gap-3 ${isGenericOther ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
                         <div>
                           <label className="mb-1 block text-[11px] font-semibold text-gray-700">
                             Select Document Type {isIdDocRequired && <span className="text-rose-500">*</span>}
                           </label>
                           <select
-                            {...register("id_document_type")}
+                            value={currentSelectValue}
                             onChange={(e) => {
-                              const val = e.target.value as "none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other";
-                              setValue("id_document_type", val, { shouldValidate: true });
+                              const val = e.target.value;
                               if (val === "none") {
+                                setValue("id_document_type", "none", { shouldValidate: true });
                                 setValue("id_document_name", "");
                                 setValue("id_document_number", "");
                                 setDocFile(null);
                                 setDocPreview(null);
                                 if (docInputRef.current) docInputRef.current.value = "";
-                              } else if (isReturningProfileFlow && existingVisitor?.id_document_type && val === existingVisitor.id_document_type) {
-                                if (existingVisitor.id_document_name) {
-                                  setValue("id_document_name", existingVisitor.id_document_name, { shouldValidate: true });
+                              } else if (val.startsWith("custom:")) {
+                                const customName = val.slice(7);
+                                setValue("id_document_type", "other", { shouldValidate: true });
+                                setValue("id_document_name", customName, { shouldValidate: true });
+                                if (isReturningProfileFlow && existingVisitor?.id_document_type === "other" && existingVisitor.id_document_name === customName) {
+                                  if (existingVisitor.id_document_number) {
+                                    setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
+                                  }
+                                } else {
+                                  setValue("id_document_number", "");
                                 }
-                                if (existingVisitor.id_document_number) {
-                                  setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
-                                }
+                                setDocFile(null);
+                                setDocPreview(null);
+                                if (docInputRef.current) docInputRef.current.value = "";
+                              } else if (val === "other") {
+                                setValue("id_document_type", "other", { shouldValidate: true });
+                                setValue("id_document_name", "");
+                                setValue("id_document_number", "");
                                 setDocFile(null);
                                 setDocPreview(null);
                                 if (docInputRef.current) docInputRef.current.value = "";
                               } else {
+                                const standardVal = val as "passport" | "aadhaar" | "pan" | "driving_license";
+                                setValue("id_document_type", standardVal, { shouldValidate: true });
                                 setValue("id_document_name", "");
-                                setValue("id_document_number", "");
+                                if (isReturningProfileFlow && existingVisitor?.id_document_type === standardVal) {
+                                  if (existingVisitor.id_document_number) {
+                                    setValue("id_document_number", existingVisitor.id_document_number, { shouldValidate: true });
+                                  }
+                                } else {
+                                  setValue("id_document_number", "");
+                                }
                                 setDocFile(null);
                                 setDocPreview(null);
                                 if (docInputRef.current) docInputRef.current.value = "";
@@ -1362,15 +1466,20 @@ export default function VisitorForm({
                             {!isIdDocRequired && (
                               <option value="none">No Document (Skip)</option>
                             )}
-                            <option value="aadhaar">Aadhaar Card</option>
-                            <option value="pan">PAN Card</option>
-                            <option value="driving_license">Driving License</option>
-                            <option value="passport">Passport</option>
+                            {enabledDefaultTypes.includes("aadhaar") && <option value="aadhaar">Aadhaar Card</option>}
+                            {enabledDefaultTypes.includes("pan") && <option value="pan">PAN Card</option>}
+                            {enabledDefaultTypes.includes("driving_license") && <option value="driving_license">Driving License</option>}
+                            {enabledDefaultTypes.includes("passport") && <option value="passport">Passport</option>}
+                            {customIdTypes.map((cType) => (
+                              <option key={cType} value={`custom:${cType}`}>
+                                {cType}
+                              </option>
+                            ))}
                             <option value="other">Other</option>
                           </select>
                         </div>
 
-                        {idDocType === "other" && (
+                        {isGenericOther && (
                           <div>
                             <label className="mb-1 block text-[11px] font-semibold text-gray-700">
                               Which Document <span className="text-rose-500">*</span>
@@ -1395,6 +1504,8 @@ export default function VisitorForm({
                                 ? "Driving License No."
                                 : idDocType === "passport"
                                 ? "Passport Number"
+                                : idDocName
+                                ? `${idDocName} Number`
                                 : "Document Number"}{" "}
                               {isIdDocRequired && <span className="text-rose-500">*</span>}
                             </label>
@@ -1410,6 +1521,8 @@ export default function VisitorForm({
                                   ? "DL number"
                                   : idDocType === "passport"
                                   ? "Passport number"
+                                  : idDocName
+                                  ? `Enter ${idDocName} number`
                                   : "Enter document number"
                               }
                               className="h-9 w-full rounded-md border border-gray-300 bg-white px-2.5 text-xs text-gray-900 placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
@@ -1534,6 +1647,129 @@ export default function VisitorForm({
                     </motion.div>
                   )}
                 </AnimatePresence>
+
+                {/* Compliance & Entry Documents Card */}
+                {checkinConfig?.require_compliance_documents && Boolean(checkinConfig.compliance_documents?.length) && (
+                  <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/40 p-4 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white shadow-xs">
+                        <FileCheck2 className="size-4" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-semibold text-blue-950">
+                          Required Compliance & Entry Documents
+                        </h4>
+                        <p className="text-[11px] text-blue-700">
+                          Upload required permits, certificates, or passes for entry authorization.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2.5 pt-1">
+                      {checkinConfig.compliance_documents!.map((doc) => {
+                        const file = complianceFiles[doc.id];
+                        const preview = compliancePreviews[doc.id];
+                        const existingDoc = existingVisitor?.compliance_documents?.find((d) => (d.document_id === doc.id || d.id === doc.id));
+                        const hasSavedOnFile = Boolean(existingDoc?.file_url && !file);
+
+                        return (
+                          <div
+                            key={doc.id}
+                            className={`rounded-lg border p-3 transition-all ${
+                              file || hasSavedOnFile
+                                ? "border-emerald-300 bg-emerald-50/50"
+                                : doc.is_mandatory
+                                ? "border-amber-200 bg-white"
+                                : "border-slate-200 bg-white"
+                            }`}
+                          >
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-semibold text-slate-900">
+                                    {doc.name}
+                                  </span>
+                                  {doc.is_mandatory ? (
+                                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-semibold text-rose-700">
+                                      Mandatory
+                                    </span>
+                                  ) : (
+                                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-slate-500">
+                                      Optional
+                                    </span>
+                                  )}
+                                </div>
+                                {doc.description && (
+                                  <p className="mt-0.5 text-[11px] text-slate-500">
+                                    {doc.description}
+                                  </p>
+                                )}
+                              </div>
+
+                              <input
+                                ref={(el) => {
+                                  complianceInputRefs.current[doc.id] = el;
+                                }}
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp,application/pdf"
+                                className="hidden"
+                                onChange={(e) => handleComplianceFileChange(doc.id, e)}
+                              />
+
+                              {hasSavedOnFile ? (
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-100/80 px-2 py-1 rounded">
+                                    <Check className="size-3" /> On file
+                                  </span>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => complianceInputRefs.current[doc.id]?.click()}
+                                    className="h-7 text-xs border-emerald-300 text-emerald-900 hover:bg-emerald-100"
+                                  >
+                                    Replace
+                                  </Button>
+                                </div>
+                              ) : file ? (
+                                <div className="flex items-center gap-2 shrink-0 bg-emerald-100/70 border border-emerald-200 px-2.5 py-1 rounded">
+                                  {preview === "pdf" ? (
+                                    <span className="text-[10px] font-bold text-emerald-800">PDF</span>
+                                  ) : (
+                                    <img src={preview} alt="doc preview" className="h-6 w-8 rounded object-cover border border-emerald-300" />
+                                  )}
+                                  <span className="truncate text-xs font-medium text-emerald-950 max-w-[120px]">
+                                    {file.name}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveComplianceFile(doc.id)}
+                                    className="text-slate-400 hover:text-rose-600 p-0.5"
+                                    title="Remove file"
+                                  >
+                                    <X className="size-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => complianceInputRefs.current[doc.id]?.click()}
+                                  className="h-7 text-xs border-blue-300 text-blue-900 hover:bg-blue-100 shrink-0"
+                                >
+                                  <Upload className="mr-1.5 size-3" />
+                                  Upload file
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                   {checkinConfig?.require_disclaimer && (
                     <div className="mt-4 rounded-xl border-2 border-amber-300 bg-amber-50/70 p-4 transition-all">
                       <label htmlFor="visitor-disclaimer-checkbox" className="flex items-start gap-3 cursor-pointer select-none">

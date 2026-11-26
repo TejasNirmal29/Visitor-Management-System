@@ -148,6 +148,12 @@ function formatDayBeforeInvoiceDate(timestamp: number | null | undefined) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
 }
 
+const PLAN_TIER_ORDER: Record<string, number> = {
+  basic: 1,
+  business: 2,
+  enterprise: 3,
+};
+
 function paymentMethodLabel(method?: string | null) {
   if (!method) return "Payment method not available";
   const labels: Record<string, string> = {
@@ -1254,12 +1260,19 @@ export default function SubscriptionPage({
   const renewalStartDate = renewalStartAt ? formatInvoiceDate(renewalStartAt) : compactSubscriptionEndDate;
   const isBillingView = view === "billing";
   const isUpgradeView = view === "upgrade";
-  const availablePlansForInterval = availablePlans.filter(
-    (plan) => plan.billing_interval === billingIntervalChoice && (
-      plan.requires_quote || plan.type.toLowerCase() === "enterprise" ||
-      plan.currency_prices?.[billing?.subscription?.currency ?? "INR"] != null
-    ),
-  );
+  const availablePlansForInterval = availablePlans
+    .filter(
+      (plan) => plan.billing_interval === billingIntervalChoice && (
+        plan.requires_quote || plan.type.toLowerCase() === "enterprise" ||
+        plan.currency_prices?.[billing?.subscription?.currency ?? "INR"] != null
+      ),
+    )
+    .sort((a, b) => {
+      const rankA = PLAN_TIER_ORDER[a.type?.toLowerCase()] ?? 99;
+      const rankB = PLAN_TIER_ORDER[b.type?.toLowerCase()] ?? 99;
+      if (rankA !== rankB) return rankA - rankB;
+      return Number(a.price || 0) - Number(b.price || 0);
+    });
   const billingInterval = org.billing_interval === "year" ? "year" : "month";
   const formattedPlanPrice = Number.isFinite(planPrice)
     ? (isFreePlan
