@@ -199,6 +199,7 @@ jobs:
             049-multi-branch-memberships-v1
             050-account-recovery-contacts-v1
             051-annual-plans-5-percent-discount-v1
+            052-checkin-disclaimer-config-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"
@@ -221,6 +222,8 @@ jobs:
           test "$idempotency_table" = t
           required_indexes="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE c.relname = ANY(ARRAY['Users_org_staff_phone_key','TotpLoginChallenges_expiry_idx']) AND i.indisvalid")"
           test "$required_indexes" = 2
+          disclaimer_column="$(PGPASSWORD="$MIGRATION_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" --username=visitmi_migration --dbname="$FRESH_DB" -c "SELECT count(*) FROM information_schema.columns WHERE table_schema='public' AND table_name='Appointments' AND column_name='disclaimer_accepted'")"
+          test "$disclaimer_column" = 1
 
           # Verify runtime privileges with the actual non-superuser login.
           PGPASSWORD="$RUNTIME_PASSWORD" psql -XAt --host="$PGHOST" --port="$PGPORT" \
