@@ -1414,6 +1414,7 @@ export default function VisitorForm({
                             Select Document Type {isIdDocRequired && <span className="text-rose-500">*</span>}
                           </label>
                           <select
+                            name="id_document_type"
                             value={currentSelectValue}
                             onChange={(e) => {
                               const val = e.target.value;
