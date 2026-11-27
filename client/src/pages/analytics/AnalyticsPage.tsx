@@ -5,7 +5,7 @@ import {
   Tooltip, 
 } from "recharts";
 import {
-  Laptop, Car, BadgeCheck, IdCard, ShieldCheck,
+  Laptop, Car, BadgeCheck, IdCard, FileCheck,
 } from "lucide-react";
 import MetricCard from "@/components/analytics/MetricCard";
 import SectionLabel from "@/components/analytics/SectionLabel";
@@ -556,10 +556,10 @@ const chartTitle = last15Days
             />
             <div className="col-span-2 sm:col-span-1">
               <MetricCard
-                label="Safety declared"
-                value={Number(todaySummary?.total_safety_acknowledged ?? 0)}
-                sub={`${calcPct(todaySummary?.total_safety_acknowledged)} confirmed`}
-                icon={<ShieldCheck size={14} />}
+                label="Compliance docs filed"
+                value={Number(todaySummary?.total_compliance_docs_filed ?? 0)}
+                sub="Attached & verified"
+                icon={<FileCheck size={14} />}
               />
             </div>
           </div>
