@@ -139,7 +139,11 @@ const pastAppointmentsService = async ({
             COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
             COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
             COALESCE(a.disclaimer_accepted, false) AS disclaimer_accepted,
-            JSONB_ARRAY_LENGTH(COALESCE(a.compliance_documents, '[]'::jsonb))::INT AS compliance_docs_count,
+            CASE
+                WHEN jsonb_typeof(a.compliance_documents) = 'array'
+                THEN jsonb_array_length(a.compliance_documents)
+                ELSE 0
+            END::INT AS compliance_docs_count,
             v.visitor_position AS visitor_position,
             v.visitor_company,
             v.visitor_image,
@@ -1734,7 +1738,11 @@ const downloadAppointmentsService = async ({
             COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
             COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
             COALESCE(a.disclaimer_accepted, false) AS disclaimer_accepted,
-            JSONB_ARRAY_LENGTH(COALESCE(a.compliance_documents, '[]'::jsonb))::INT AS compliance_docs_count,
+            CASE
+                WHEN jsonb_typeof(a.compliance_documents) = 'array'
+                THEN jsonb_array_length(a.compliance_documents)
+                ELSE 0
+            END::INT AS compliance_docs_count,
 
             COALESCE(a.visitor_position, v.position) AS visitor_position,
             COALESCE(a.visitor_company, v.company) AS visitor_company,
@@ -1901,7 +1909,12 @@ const downloadAppointmentsService = async ({
             "LaptopSerialNo",
             "Vehicle",
             "VehicleNo",
-            "PassID"
+            "PassID",
+            "VisitorCategory",
+            "GovernmentIDType",
+            "IDNumber",
+            "SafetyDisclaimer",
+            "ComplianceDocuments"
         ];
 
         const csvRows = formattedData.map((item) => ({
@@ -1928,7 +1941,12 @@ const downloadAppointmentsService = async ({
             LaptopSerialNo: item.LaptopSerialNo,
             Vehicle: item.Vehicle,
             VehicleNo: item.VehicleNo,
-            PassID: item.PassID
+            PassID: item.PassID,
+            VisitorCategory: item.VisitorCategory,
+            GovernmentIDType: item.GovernmentIDType,
+            IDNumber: item.IDNumber,
+            SafetyDisclaimer: item.SafetyDisclaimer,
+            ComplianceDocuments: item.ComplianceDocuments
         }));
 
         const csv = new Parser({ fields }).parse(csvRows);
