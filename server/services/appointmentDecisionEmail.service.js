@@ -25,8 +25,10 @@ export const buildAppointmentDecisionCard = ({ title, subtitle, status, accent, 
     : (approved ? (passNumber ? "Show this email or your visit pass ID to reception when you arrive." : "Your visit is approved. Please contact reception to confirm your arrival details.") : "This request was not approved; no visitor pass was issued. If you believe this decision was made in error, please contact your host or the organization.");
 
   const visitorName = visitor.full_name || "Visitor";
+  const categoryLabel = (appointment?.visitor_category || visitor?.visitor_category || "guest").toUpperCase();
   const details = emailDetailsTable([
     ["Visit pass ID", passNumber],
+    ["Visitor category", categoryLabel],
     ["Meeting with", hostName],
     ["Branch", branchName],
     ["Gate", gateName],

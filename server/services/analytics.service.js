@@ -40,7 +40,23 @@ const analyticsHederDataService = async (login_user) => {
                 WHERE is_approve IS TRUE
                   AND COALESCE(is_rejected, false) IS FALSE
                   AND NULLIF(BTRIM(pass_id), '') IS NOT NULL
-            ) AS total_passes_issued
+            ) AS total_passes_issued,
+
+            COUNT(*) FILTER (
+                WHERE COALESCE(a.id_document_type, 'none') != 'none'
+                   OR NULLIF(BTRIM(a.id_document_number), '') IS NOT NULL
+            ) AS total_id_verified,
+
+            COUNT(*) FILTER (
+                WHERE COALESCE(a.disclaimer_accepted, false) = true
+            ) AS total_safety_acknowledged,
+
+            COALESCE(
+                SUM(
+                    JSONB_ARRAY_LENGTH(COALESCE(a.compliance_documents, '[]'::jsonb))
+                ),
+                0
+            )::INT AS total_compliance_docs_filed
 
         FROM "Appointments" a
         WHERE a.organization_id = ${login_user.organization_id}
@@ -375,7 +391,19 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
     
 
 
-    return {line_chart, department_traffic, approval_status}
+    const category_distribution = await sql`
+        SELECT
+            COALESCE(NULLIF(LOWER(BTRIM(a.visitor_category)), ''), 'guest') AS category,
+            COUNT(*)::INT AS count
+        FROM "Appointments" a
+        ${whereClause}
+        AND a.organization_id = ${login_user.organization_id}
+        AND ${branchScope}
+        GROUP BY category
+        ORDER BY count DESC, category ASC;
+    `;
+
+    return {line_chart, department_traffic, approval_status, category_distribution}
 }
 
 

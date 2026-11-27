@@ -29,6 +29,7 @@ import {
   Printer,
   ExternalLink,
   Tag,
+  FileText,
   type LucideIcon,
 } from "lucide-react";
 
@@ -37,6 +38,7 @@ import type { AppointmentRow } from "@/types";
 import { resolveImageUrl } from "@/lib/utils/helperFunctions";
 import SetPassIdDialog from "./SetPassIdDialog";
 import VisitorPassCard, { VISITOR_PASS_PRINT_PAGE_STYLE } from "./VisitorPassCard";
+import { CategoryBadge } from "./table/column";
 
 type Props = {
   appointment: AppointmentRow | null;
@@ -166,7 +168,7 @@ function AppointmentDetailSheetContent({
                 <p className="text-xs text-gray-400 mb-1">Laptop</p>
 
                 <p className="text-xs font-semibold">
-                  {appointment.is_laptop ? "Yes" : "No"}
+                  {appointment.is_laptop ? "Yes" : appointment.has_no_laptop ? "None (Waived)" : "No"}
                 </p>
               </div>
 
@@ -174,7 +176,7 @@ function AppointmentDetailSheetContent({
                 <p className="text-xs text-gray-400 mb-1">Vehicle</p>
 
                 <p className="text-xs font-semibold">
-                  {appointment.is_vehicle ? "Yes" : "No"}
+                  {appointment.is_vehicle ? "Yes" : appointment.has_no_vehicle ? "None (Waived)" : "No"}
                 </p>
               </div>
 
@@ -256,15 +258,7 @@ function AppointmentDetailSheetContent({
                 <DetailRow
                   icon={Tag}
                   label="Visitor Category"
-                  value={
-                    appointment.visitor_category ? (
-                      <span className="capitalize font-medium text-slate-900">
-                        {appointment.visitor_category}
-                      </span>
-                    ) : (
-                      "Guest"
-                    )
-                  }
+                  value={<CategoryBadge category={appointment.visitor_category} />}
                 />
 
                 <DetailRow
@@ -430,8 +424,10 @@ function AppointmentDetailSheetContent({
               appointment.is_laptop ||
               appointment.laptop_serial_no ||
               appointment.laptop_make ||
+              appointment.has_no_laptop ||
               appointment.is_vehicle ||
-              appointment.vehicle_no
+              appointment.vehicle_no ||
+              appointment.has_no_vehicle
             ) && (
               <section className="print-section mb-6">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
@@ -482,7 +478,7 @@ function AppointmentDetailSheetContent({
                     </>
                   )}
 
-                  {Boolean(appointment.is_laptop || appointment.laptop_serial_no || appointment.laptop_make) && (
+                  {Boolean(appointment.is_laptop || appointment.laptop_serial_no || appointment.laptop_make) ? (
                     <>
                       {appointment.laptop_make && (
                         <DetailRow
@@ -506,14 +502,90 @@ function AppointmentDetailSheetContent({
                         value={appointment.laptop_serial_no || "—"}
                       />
                     </>
+                  ) : (
+                    appointment.has_no_laptop && (
+                      <DetailRow
+                        icon={Laptop}
+                        label="Laptop Declaration"
+                        value="None carried (Affirmative declaration confirmed)"
+                      />
+                    )
                   )}
 
-                  {Boolean(appointment.is_vehicle || appointment.vehicle_no) && (
+                  {Boolean(appointment.is_vehicle || appointment.vehicle_no) ? (
                     <DetailRow
                       icon={Car}
                       label="Vehicle Number"
                       value={appointment.vehicle_no || "—"}
                     />
+                  ) : (
+                    appointment.has_no_vehicle && (
+                      <DetailRow
+                        icon={Car}
+                        label="Vehicle Declaration"
+                        value="Arrived without vehicle"
+                      />
+                    )
+                  )}
+                </div>
+              </section>
+            )}
+
+            {/* COMPLIANCE & SAFETY DECLARATIONS */}
+            {Boolean(
+              appointment.disclaimer_accepted ||
+              (appointment.compliance_documents && appointment.compliance_documents.length > 0)
+            ) && (
+              <section className="print-section mb-6">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
+                  Compliance & Safety Declarations
+                </h3>
+                <div className="rounded-2xl border bg-white p-4 space-y-3 print-card">
+                  {appointment.disclaimer_accepted && (
+                    <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950 font-medium">
+                      <CheckCircle2 className="size-4 text-emerald-700 shrink-0" />
+                      <span>
+                        Safety policy acknowledged & accepted
+                        {appointment.disclaimer_accepted_at
+                          ? ` on ${format(parseISO(appointment.disclaimer_accepted_at), "dd MMM yyyy, hh:mm a")}`
+                          : ""}
+                      </span>
+                    </div>
+                  )}
+                  {appointment.compliance_documents && appointment.compliance_documents.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
+                        Uploaded Compliance Documents
+                      </p>
+                      <div className="divide-y rounded-lg border">
+                        {appointment.compliance_documents.map((doc, idx) => (
+                          <div key={doc.id || doc.document_id || idx} className="flex items-center justify-between p-3 text-xs">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <FileText className="size-4 text-maroon shrink-0" />
+                              <div className="min-w-0">
+                                <p className="font-semibold text-gray-800 truncate">{doc.name || "Compliance Document"}</p>
+                                {doc.uploaded_at && (
+                                  <p className="text-[10px] text-gray-500">Uploaded {format(parseISO(doc.uploaded_at), "dd MMM yyyy")}</p>
+                                )}
+                              </div>
+                            </div>
+                            {doc.file_url ? (
+                              <a
+                                href={resolveImageUrl(doc.file_url)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="flex items-center gap-1 font-semibold text-maroon hover:underline ml-2 shrink-0"
+                              >
+                                <span>View Document</span>
+                                <ExternalLink className="size-3.5" />
+                              </a>
+                            ) : (
+                              <span className="text-gray-400 shrink-0">No file</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   )}
                 </div>
               </section>

@@ -134,6 +134,12 @@ const pastAppointmentsService = async ({
             a.is_vehicle,
             a.vehicle_no,
             a.pass_id,
+            COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
+            COALESCE(a.id_document_type, v.id_document_type, 'none') AS id_document_type,
+            COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
+            COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
+            COALESCE(a.disclaimer_accepted, false) AS disclaimer_accepted,
+            JSONB_ARRAY_LENGTH(COALESCE(a.compliance_documents, '[]'::jsonb))::INT AS compliance_docs_count,
             v.visitor_position AS visitor_position,
             v.visitor_company,
             v.visitor_image,
@@ -1723,6 +1729,12 @@ const downloadAppointmentsService = async ({
             a.is_vehicle,
             a.vehicle_no,
             a.pass_id,
+            COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
+            COALESCE(a.id_document_type, v.id_document_type, 'none') AS id_document_type,
+            COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
+            COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
+            COALESCE(a.disclaimer_accepted, false) AS disclaimer_accepted,
+            JSONB_ARRAY_LENGTH(COALESCE(a.compliance_documents, '[]'::jsonb))::INT AS compliance_docs_count,
 
             COALESCE(a.visitor_position, v.position) AS visitor_position,
             COALESCE(a.visitor_company, v.company) AS visitor_company,
@@ -1803,7 +1815,12 @@ const downloadAppointmentsService = async ({
         Vehicle: item.is_vehicle ? "Yes" : "No",
         VehicleNo: item.vehicle_no || "-",
 
-        PassID: item.pass_id || "-"
+        PassID: item.pass_id || "-",
+        VisitorCategory: (item.visitor_category || "guest").toUpperCase(),
+        GovernmentIDType: item.id_document_type && item.id_document_type !== "none" ? (item.id_document_name || item.id_document_type) : "-",
+        IDNumber: item.id_document_number || "-",
+        SafetyDisclaimer: item.disclaimer_accepted ? "Accepted" : "Not Required / Pending",
+        ComplianceDocuments: item.compliance_docs_count > 0 ? `${item.compliance_docs_count} Document(s)` : "-"
     }));
 
     let fileBuffer;
