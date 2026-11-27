@@ -168,15 +168,31 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
     const plan = await getEnabledOrgPlan(organizationId, "pre_schedule_check_in");
     const checkinConfig = plan?.checkin_form_config || {};
 
-    const isLaptop = req.body.is_laptop === true || req.body.is_laptop === "true";
-    const isVehicle = req.body.is_vehicle === true || req.body.is_vehicle === "true";
-    const serialNo = String(req.body.serial_no ?? "").trim();
-    const vehicleNo = String(req.body.vehicle_no ?? "").trim();
+    const declaredNoLaptop = req.body.has_no_laptop === true || req.body.has_no_laptop === "true" || req.body.no_laptop === true || req.body.no_laptop === "true";
+    const declaredNoVehicle = req.body.has_no_vehicle === true || req.body.has_no_vehicle === "true" || req.body.no_vehicle === true || req.body.no_vehicle === "true";
 
-    if (checkinConfig.require_laptop && (!isLaptop || !serialNo)) {
+    const isLaptop = !declaredNoLaptop && (req.body.is_laptop === true || req.body.is_laptop === "true");
+    const isVehicle = !declaredNoVehicle && (req.body.is_vehicle === true || req.body.is_vehicle === "true");
+    const serialNo = declaredNoLaptop ? "" : String(req.body.serial_no ?? "").trim();
+    const vehicleNo = declaredNoVehicle ? "" : String(req.body.vehicle_no ?? "").trim();
+
+    if (checkinConfig.require_laptop) {
+      if (!declaredNoLaptop) {
+        if (!isLaptop || !serialNo) {
+          throw new ApiError(400, "Laptop serial number is required by organization policy");
+        }
+      }
+    } else if (isLaptop && !serialNo) {
       throw new ApiError(400, "Laptop serial number is required by organization policy");
     }
-    if (checkinConfig.require_vehicle && (!isVehicle || !vehicleNo)) {
+
+    if (checkinConfig.require_vehicle) {
+      if (!declaredNoVehicle) {
+        if (!isVehicle || !vehicleNo) {
+          throw new ApiError(400, "Vehicle number is required by organization policy");
+        }
+      }
+    } else if (isVehicle && !vehicleNo) {
       throw new ApiError(400, "Vehicle number is required by organization policy");
     }
 
@@ -331,12 +347,12 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
       (req.idDocumentFile?.size && Number.isFinite(req.idDocumentFile.size) ? Math.round(req.idDocumentFile.size) : 0) +
       complianceFilesBytes;
     const equipment = {
-      is_laptop: isLaptop || Boolean(serialNo),
-      make: String(req.body.make ?? "").trim(),
-      model: String(req.body.model ?? "").trim(),
-      serial_no: serialNo,
-      is_vehicle: isVehicle || Boolean(vehicleNo),
-      vehicle_no: vehicleNo,
+      is_laptop: !declaredNoLaptop && (isLaptop || Boolean(serialNo)),
+      make: declaredNoLaptop ? "" : String(req.body.make ?? "").trim(),
+      model: declaredNoLaptop ? "" : String(req.body.model ?? "").trim(),
+      serial_no: declaredNoLaptop ? null : (serialNo || null),
+      is_vehicle: !declaredNoVehicle && (isVehicle || Boolean(vehicleNo)),
+      vehicle_no: declaredNoVehicle ? null : (vehicleNo || null),
     };
     const idDocument = idDocType && idDocType !== "none" ? {
       type: idDocType,

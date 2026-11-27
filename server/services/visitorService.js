@@ -346,6 +346,13 @@ const checkInService = async (
     serial_no = null,
     is_vehicle = false,
     vehicle_no = null,
+    has_no_laptop = false,
+    no_laptop = false,
+    has_no_vehicle = false,
+    no_vehicle = false,
+    has_no_company = false,
+    is_individual = false,
+    no_company = false,
     employee_id = null,
     other_person_name = null,
     other_person_phone = null,
@@ -407,8 +414,29 @@ const checkInService = async (
   }
 
   const checkin_by = loggedin_user ?? { first_name, last_name, email: normalizedEmail, phone: normalizedVisitorPhone };
-  is_laptop = is_laptop === true || is_laptop === "true" || Boolean(serial_no && String(serial_no).trim());
-  is_vehicle = is_vehicle === true || is_vehicle === "true" || Boolean(vehicle_no && String(vehicle_no).trim());
+  const declaredNoLaptop = has_no_laptop === true || has_no_laptop === "true" || no_laptop === true || no_laptop === "true";
+  const declaredNoVehicle = has_no_vehicle === true || has_no_vehicle === "true" || no_vehicle === true || no_vehicle === "true";
+  const declaredNoCompany = has_no_company === true || has_no_company === "true" || is_individual === true || is_individual === "true" || no_company === true || no_company === "true";
+
+  if (declaredNoLaptop) {
+    is_laptop = false;
+    make = null;
+    model = null;
+    serial_no = null;
+  } else {
+    is_laptop = is_laptop === true || is_laptop === "true" || Boolean(serial_no && String(serial_no).trim());
+  }
+
+  if (declaredNoVehicle) {
+    is_vehicle = false;
+    vehicle_no = null;
+  } else {
+    is_vehicle = is_vehicle === true || is_vehicle === "true" || Boolean(vehicle_no && String(vehicle_no).trim());
+  }
+
+  if (declaredNoCompany && !company?.trim()) {
+    company = "Individual / Personal";
+  }
 
 
   let photo_url = null;
@@ -441,10 +469,33 @@ const checkInService = async (
   if (checkinConfig.require_company !== false && !company?.trim()) {
     throw new ApiError(400, "Company name is required by organization policy");
   }
-  if (is_laptop && !serial_no?.trim()) {
+  const isLaptopRequired = Boolean(checkinConfig?.require_laptop);
+  if (isLaptopRequired) {
+    if (declaredNoLaptop) {
+      // Affirmative zero-asset declaration satisfied
+    } else if (is_laptop) {
+      if (!serial_no?.trim()) {
+        throw new ApiError(400, "Laptop serial number is required");
+      }
+    } else {
+      throw new ApiError(400, "Please provide laptop serial number or confirm you are not carrying one");
+    }
+  } else if (is_laptop && !serial_no?.trim()) {
     throw new ApiError(400, "Laptop serial number is required");
   }
-  if (is_vehicle && !vehicle_no?.trim()) {
+
+  const isVehicleRequired = Boolean(checkinConfig?.require_vehicle);
+  if (isVehicleRequired) {
+    if (declaredNoVehicle) {
+      // Affirmative zero-vehicle declaration satisfied
+    } else if (is_vehicle) {
+      if (!vehicle_no?.trim()) {
+        throw new ApiError(400, "Vehicle number is required");
+      }
+    } else {
+      throw new ApiError(400, "Please provide vehicle registration number or confirm you brought no vehicle");
+    }
+  } else if (is_vehicle && !vehicle_no?.trim()) {
     throw new ApiError(400, "Vehicle number is required");
   }
   const isIdDocRequired = Boolean(checkinConfig.require_id_document || checkinConfig.require_id_document_upload);

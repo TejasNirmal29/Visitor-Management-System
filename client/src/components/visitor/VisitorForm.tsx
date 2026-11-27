@@ -167,8 +167,12 @@ export default function VisitorForm({
       make: "",
       model: "",
       serial_no: "",
+      has_no_laptop: false,
       is_vehicle: false,
       vehicle_no: "",
+      has_no_vehicle: false,
+      is_individual: false,
+      has_no_company: false,
       id_document_type: "none",
       id_document_name: "",
       id_document_number: "",
@@ -182,7 +186,10 @@ export default function VisitorForm({
   });
 
   const hasLaptop = useWatch({ control, name: "is_laptop" });
+  const hasNoLaptop = useWatch({ control, name: "has_no_laptop" });
   const hasVehicle = useWatch({ control, name: "is_vehicle" });
+  const hasNoVehicle = useWatch({ control, name: "has_no_vehicle" });
+  const isIndividual = useWatch({ control, name: "is_individual" });
   const idDocType = useWatch({ control, name: "id_document_type" });
   const idDocName = useWatch({ control, name: "id_document_name" });
   const isIdDocRequired = Boolean(checkinConfig?.require_id_document || checkinConfig?.require_id_document_upload);
@@ -302,13 +309,7 @@ export default function VisitorForm({
         setValue("id_document_type", "aadhaar");
       }
     }
-    if (checkinConfig?.require_laptop) {
-      setValue("is_laptop", true);
-    }
-    if (checkinConfig?.require_vehicle) {
-      setValue("is_vehicle", true);
-    }
-  }, [checkinConfig, setValue, getValues]);
+  }, [isIdDocRequired, setValue, getValues]);
 
   const [checkInVisitor, { isLoading: isCheckingIn }] = useVisitorCheckInMutation();
   const [sendVisitorOtp, { isLoading: sendVisitorOtpLoading }] =
@@ -485,13 +486,19 @@ export default function VisitorForm({
         return;
       }
     }
-    if (checkinConfig?.require_laptop && (!data.is_laptop || !data.serial_no?.trim())) {
-      toast.error("Laptop registration and serial number are required by organization policy.");
-      return;
+    if (checkinConfig?.require_laptop) {
+      const laptopProvided = Boolean(data.is_laptop && data.serial_no?.trim());
+      if (!laptopProvided && !data.has_no_laptop) {
+        toast.error("Please provide laptop serial number or confirm you are not carrying one.");
+        return;
+      }
     }
-    if (checkinConfig?.require_vehicle && (!data.is_vehicle || !data.vehicle_no?.trim())) {
-      toast.error("Vehicle registration number is required by organization policy.");
-      return;
+    if (checkinConfig?.require_vehicle) {
+      const vehicleProvided = Boolean(data.is_vehicle && data.vehicle_no?.trim());
+      if (!vehicleProvided && !data.has_no_vehicle) {
+        toast.error("Please provide vehicle registration number or confirm you brought no vehicle.");
+        return;
+      }
     }
     if (checkinConfig?.require_disclaimer && !data.disclaimer_accepted) {
       toast.error("Please review and accept the visitor declaration and safety policy before check-in.");
@@ -561,9 +568,11 @@ export default function VisitorForm({
 
       // ── Laptop Logic ─────────────────────────────
       const hasLaptopDetails =
-        !!data.make?.trim() || !!data.model?.trim() || !!data.serial_no?.trim();
+        !data.has_no_laptop &&
+        (Boolean(data.is_laptop) || !!data.make?.trim() || !!data.model?.trim() || !!data.serial_no?.trim());
 
       formData.append("is_laptop", String(hasLaptopDetails));
+      formData.append("has_no_laptop", String(Boolean(data.has_no_laptop)));
 
       if (hasLaptopDetails) {
         formData.append("make", data.make?.trim() || "");
@@ -576,9 +585,11 @@ export default function VisitorForm({
       }
 
       // ── Vehicle Logic ────────────────────────────
-      const hasVehicleDetails = !!data.vehicle_no?.trim();
+      const hasVehicleDetails = !data.has_no_vehicle && Boolean(data.is_vehicle && data.vehicle_no?.trim());
 
       formData.append("is_vehicle", String(hasVehicleDetails));
+      formData.append("has_no_vehicle", String(Boolean(data.has_no_vehicle)));
+      formData.append("has_no_company", String(Boolean(data.is_individual || data.has_no_company)));
 
       if (hasVehicleDetails) {
         formData.append("vehicle_no", (data.vehicle_no ?? "").trim());
@@ -707,11 +718,15 @@ export default function VisitorForm({
       // Equipment and vehicle declarations apply to this visit; a previous
       // check-in's choices must never silently carry over.
       setValue("is_laptop", false);
+      setValue("has_no_laptop", false);
       setValue("make", "");
       setValue("model", "");
       setValue("serial_no", "");
       setValue("is_vehicle", false);
+      setValue("has_no_vehicle", false);
       setValue("vehicle_no", "");
+      setValue("is_individual", false);
+      setValue("has_no_company", false);
       setExistingVisitor(saved || null);
       if (lookupExistingProfile && saved) {
         if (saved.id_document_type) {
@@ -1176,6 +1191,27 @@ export default function VisitorForm({
                     required={false}
                   />
                 </div>
+                {checkinConfig?.require_company !== false && (
+                  <label className="flex items-center gap-2 mt-2 text-xs text-slate-600 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      {...register("is_individual")}
+                      checked={Boolean(isIndividual)}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setValue("is_individual", checked);
+                        setValue("has_no_company", checked);
+                        if (checked) {
+                          setValue("company", "Individual / Personal", { shouldValidate: true });
+                        } else if (getValues("company") === "Individual / Personal") {
+                          setValue("company", "", { shouldValidate: true });
+                        }
+                      }}
+                      className="size-3.5 rounded border-slate-300 text-maroon focus:ring-maroon"
+                    />
+                    <span>Visiting in a Personal / Individual capacity</span>
+                  </label>
+                )}
                 <div className="mt-4">
                   <label className="block text-xs font-semibold text-gray-700 mb-1">
                     Visitor Category {checkinConfig?.require_visitor_category ? <span className="text-rose-500">*</span> : <span className="text-xs font-normal text-muted-foreground">(Optional)</span>}
@@ -1253,7 +1289,9 @@ export default function VisitorForm({
                           onChange={(e) => {
                             const checked = e.target.checked;
                             setValue("is_laptop", checked);
-                            if (!checked) {
+                            if (checked) {
+                              setValue("has_no_laptop", false);
+                            } else {
                               setValue("make", "");
                               setValue("model", "");
                               setValue("serial_no", "");
@@ -1295,7 +1333,11 @@ export default function VisitorForm({
                           onChange={(e) => {
                             const checked = e.target.checked;
                             setValue("is_vehicle", checked);
-                            if (!checked) setValue("vehicle_no", "");
+                            if (checked) {
+                              setValue("has_no_vehicle", false);
+                            } else {
+                              setValue("vehicle_no", "");
+                            }
                           }}
                           className="size-4 rounded border-input accent-primary"
                         />
@@ -1320,6 +1362,52 @@ export default function VisitorForm({
                       </label>
                     </div>
                   </div>
+
+                  {checkinConfig?.require_laptop && !hasLaptop && (
+                    <label className="mt-2.5 flex items-start gap-2.5 rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        {...register("has_no_laptop")}
+                        checked={Boolean(hasNoLaptop)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setValue("has_no_laptop", checked);
+                          if (checked) {
+                            setValue("is_laptop", false);
+                            setValue("make", "");
+                            setValue("model", "");
+                            setValue("serial_no", "");
+                          }
+                        }}
+                        className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
+                      />
+                      <span>
+                        <strong>I am not carrying any laptop, tablet, or external electronic assets</strong> into the premises.
+                      </span>
+                    </label>
+                  )}
+
+                  {checkinConfig?.require_vehicle && !hasVehicle && (
+                    <label className="mt-2.5 flex items-start gap-2.5 rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        {...register("has_no_vehicle")}
+                        checked={Boolean(hasNoVehicle)}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setValue("has_no_vehicle", checked);
+                          if (checked) {
+                            setValue("is_vehicle", false);
+                            setValue("vehicle_no", "");
+                          }
+                        }}
+                        className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
+                      />
+                      <span>
+                        <strong>I arrived without a vehicle</strong> (on foot, taxi, drop-off, or public transit).
+                      </span>
+                    </label>
+                  )}
 
                   {/* Expandable Laptop Details */}
                   <AnimatePresence>

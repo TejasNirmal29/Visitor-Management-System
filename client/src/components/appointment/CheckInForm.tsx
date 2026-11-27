@@ -376,6 +376,28 @@ export default function CheckInForm({
               />
             </div>
 
+            {checkinConfig?.require_company !== false && (
+              <label className="flex items-center gap-2 mt-2 text-xs text-slate-600 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  {...register("is_individual")}
+                  checked={Boolean(watch("is_individual"))}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setValue("is_individual", checked);
+                    setValue("has_no_company", checked);
+                    if (checked) {
+                      setValue("company", "Individual / Personal", { shouldValidate: true });
+                    } else if (watch("company") === "Individual / Personal") {
+                      setValue("company", "", { shouldValidate: true });
+                    }
+                  }}
+                  className="size-3.5 rounded border-slate-300 text-maroon focus:ring-maroon"
+                />
+                <span>Visiting in a Personal / Individual capacity</span>
+              </label>
+            )}
+
             <div className="mt-2">
               <label className="block text-xs font-semibold text-gray-700 mb-1">
                 Visitor Category {isCategoryRequired ? <span className="text-rose-500">*</span> : <span className="text-xs font-normal text-muted-foreground">(Optional)</span>}
@@ -410,6 +432,14 @@ export default function CheckInForm({
                   <input
                     type="checkbox"
                     {...register("is_laptop")}
+                    checked={Boolean(watch("is_laptop"))}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setValue("is_laptop", checked);
+                      if (checked) {
+                        setValue("has_no_laptop", false);
+                      }
+                    }}
                     className="bg-slate-50 border border-slate-150 rounded-md"
                   />
                   <Laptop className="size-4" aria-hidden="true" /> Laptop
@@ -427,6 +457,14 @@ export default function CheckInForm({
                   <input
                     type="checkbox"
                     {...register("is_vehicle")}
+                    checked={Boolean(watch("is_vehicle"))}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setValue("is_vehicle", checked);
+                      if (checked) {
+                        setValue("has_no_vehicle", false);
+                      }
+                    }}
                     className="bg-slate-50 border border-slate-150 rounded-md"
                   />
                   <Car className="size-4" aria-hidden="true" /> Vehicle
@@ -482,6 +520,52 @@ export default function CheckInForm({
                   )}
                 </label>
               </fieldset>
+
+              {checkinConfig?.require_laptop && !hasLaptop && (
+                <label className="flex items-start gap-2.5 rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    {...register("has_no_laptop")}
+                    checked={Boolean(watch("has_no_laptop"))}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setValue("has_no_laptop", checked);
+                      if (checked) {
+                        setValue("is_laptop", false);
+                        setValue("make", "");
+                        setValue("model", "");
+                        setValue("serial_no", "");
+                      }
+                    }}
+                    className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
+                  />
+                  <span>
+                    <strong>I am not carrying any laptop, tablet, or external electronic assets</strong> into the premises.
+                  </span>
+                </label>
+              )}
+
+              {checkinConfig?.require_vehicle && !hasVehicle && (
+                <label className="flex items-start gap-2.5 rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    {...register("has_no_vehicle")}
+                    checked={Boolean(watch("has_no_vehicle"))}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setValue("has_no_vehicle", checked);
+                      if (checked) {
+                        setValue("is_vehicle", false);
+                        setValue("vehicle_no", "");
+                      }
+                    }}
+                    className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
+                  />
+                  <span>
+                    <strong>I arrived without a vehicle</strong> (arrived on foot, bicycle, taxi/cab, or public transport).
+                  </span>
+                </label>
+              )}
 
               {hasLaptop && (
                 <div className="grid gap-3 sm:grid-cols-3">

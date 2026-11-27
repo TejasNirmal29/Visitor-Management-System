@@ -968,6 +968,10 @@ export default function CheckIn() {
             other_person_name: "",
             other_person_phone: "",
             other_person_email: "",
+            has_no_laptop: false,
+            has_no_vehicle: false,
+            is_individual: false,
+            has_no_company: false,
         },
         mode: "onChange"
     });
@@ -1071,6 +1075,10 @@ export default function CheckIn() {
             serial_no: "",
             is_vehicle: false,
             vehicle_no: "",
+            has_no_laptop: false,
+            has_no_vehicle: false,
+            is_individual: false,
+            has_no_company: false,
             id_document_type: "none",
             id_document_name: "",
             id_document_number: "",
@@ -1162,13 +1170,19 @@ export default function CheckIn() {
                 return;
             }
         }
-        if (checkinConfig?.require_laptop && (!data.is_laptop || !data.serial_no?.trim())) {
-            toast.error("Laptop registration and serial number are required by organization policy.");
-            return;
+        if (checkinConfig?.require_laptop) {
+            const laptopProvided = Boolean(data.is_laptop && data.serial_no?.trim());
+            if (!laptopProvided && !data.has_no_laptop) {
+                toast.error("Please provide laptop serial number or confirm you are not carrying one.");
+                return;
+            }
         }
-        if (checkinConfig?.require_vehicle && (!data.is_vehicle || !data.vehicle_no?.trim())) {
-            toast.error("Vehicle registration number is required by organization policy.");
-            return;
+        if (checkinConfig?.require_vehicle) {
+            const vehicleProvided = Boolean(data.is_vehicle && data.vehicle_no?.trim());
+            if (!vehicleProvided && !data.has_no_vehicle) {
+                toast.error("Please provide vehicle registration number or confirm you brought no vehicle.");
+                return;
+            }
         }
         if (checkinConfig?.require_disclaimer && !data.disclaimer_accepted) {
             toast.error("Please review and accept the visitor declaration and safety policy before check-in.");
@@ -1193,9 +1207,11 @@ export default function CheckIn() {
         checkInSubmissionLock.current = true;
         try {
             const hasValidLaptopDetails =
+                !data.has_no_laptop &&
                 Boolean(data.is_laptop || (data.make ?? "").trim() || (data.model ?? "").trim() || (data.serial_no ?? "").trim());
 
             const hasValidVehicleDetails =
+                !data.has_no_vehicle &&
                 data.is_vehicle &&
                 (data.vehicle_no ?? "").trim();
 
@@ -1217,6 +1233,9 @@ export default function CheckIn() {
             }
             formData.append("is_laptop", String(!!hasValidLaptopDetails));
             formData.append("is_vehicle", String(!!hasValidVehicleDetails));
+            formData.append("has_no_laptop", String(Boolean(data.has_no_laptop)));
+            formData.append("has_no_vehicle", String(Boolean(data.has_no_vehicle)));
+            formData.append("has_no_company", String(Boolean(data.is_individual || data.has_no_company)));
 
             if (capturedFile) {
                 formData.append("visitor_photo", capturedFile);
