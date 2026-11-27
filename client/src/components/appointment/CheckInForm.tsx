@@ -436,8 +436,11 @@ export default function CheckInForm({
                     onChange={(e) => {
                       const checked = e.target.checked;
                       setValue("is_laptop", checked);
-                      if (checked) {
-                        setValue("has_no_laptop", false);
+                      setValue("has_no_laptop", !checked);
+                      if (!checked) {
+                        setValue("make", "");
+                        setValue("model", "");
+                        setValue("serial_no", "");
                       }
                     }}
                     className="bg-slate-50 border border-slate-150 rounded-md"
@@ -461,8 +464,9 @@ export default function CheckInForm({
                     onChange={(e) => {
                       const checked = e.target.checked;
                       setValue("is_vehicle", checked);
-                      if (checked) {
-                        setValue("has_no_vehicle", false);
+                      setValue("has_no_vehicle", !checked);
+                      if (!checked) {
+                        setValue("vehicle_no", "");
                       }
                     }}
                     className="bg-slate-50 border border-slate-150 rounded-md"
@@ -521,92 +525,132 @@ export default function CheckInForm({
                 </label>
               </fieldset>
 
-              {checkinConfig?.require_laptop && !hasLaptop && (
-                <label className="flex items-start gap-2.5 rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    {...register("has_no_laptop")}
-                    checked={Boolean(watch("has_no_laptop"))}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setValue("has_no_laptop", checked);
-                      if (checked) {
-                        setValue("is_laptop", false);
-                        setValue("make", "");
-                        setValue("model", "");
-                        setValue("serial_no", "");
-                      }
-                    }}
-                    className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
-                  />
-                  <span>
-                    <strong>I am not carrying any laptop, tablet, or external electronic assets</strong> into the premises.
-                  </span>
-                </label>
-              )}
-
-              {checkinConfig?.require_vehicle && !hasVehicle && (
-                <label className="flex items-start gap-2.5 rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    {...register("has_no_vehicle")}
-                    checked={Boolean(watch("has_no_vehicle"))}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setValue("has_no_vehicle", checked);
-                      if (checked) {
-                        setValue("is_vehicle", false);
-                        setValue("vehicle_no", "");
-                      }
-                    }}
-                    className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
-                  />
-                  <span>
-                    <strong>I arrived without a vehicle</strong> (arrived on foot, bicycle, taxi/cab, or public transport).
-                  </span>
-                </label>
-              )}
-
-              {hasLaptop && (
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <label className="space-y-1 text-sm">
-                    Make
-                    <Input
-                      {...register("make")}
-                      placeholder="Make (e.g. Dell, Apple)"
-                      className="bg-slate-50 border border-slate-150 rounded-md"
-                    />
-                  </label>
-                  <label className="space-y-1 text-sm">
-                    Model
-                    <Input
-                      {...register("model")}
-                      placeholder="Model (e.g. Inspiron 15, Pro)"
-                      className="bg-slate-50 border border-slate-150 rounded-md"
-                    />
-                  </label>
-                  <label className="space-y-1 text-sm">
-                    Serial number
-                    <Input
-                      {...register("serial_no")}
-                      placeholder="Serial number (e.g. SN123456789)"
-                      required={Boolean(checkinConfig?.require_laptop)}
-                      className="bg-slate-50 border border-slate-150 rounded-md"
-                    />
-                  </label>
+              {hasLaptop ? (
+                <div className="space-y-2">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <label className="space-y-1 text-sm">
+                      Make
+                      <Input
+                        {...register("make")}
+                        placeholder="Make (e.g. Dell, Apple)"
+                        className="bg-slate-50 border border-slate-150 rounded-md"
+                      />
+                    </label>
+                    <label className="space-y-1 text-sm">
+                      Model
+                      <Input
+                        {...register("model")}
+                        placeholder="Model (e.g. Inspiron 15, Pro)"
+                        className="bg-slate-50 border border-slate-150 rounded-md"
+                      />
+                    </label>
+                    <label className="space-y-1 text-sm">
+                      Serial number {checkinConfig?.require_laptop && <span className="text-rose-500">*</span>}
+                      <Input
+                        {...register("serial_no")}
+                        placeholder="Serial number (e.g. SN123456789)"
+                        required={Boolean(checkinConfig?.require_laptop)}
+                        className="bg-slate-50 border border-slate-150 rounded-md"
+                      />
+                    </label>
+                  </div>
+                  {checkinConfig?.require_laptop && (
+                    <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        {...register("has_no_laptop")}
+                        checked={Boolean(watch("has_no_laptop"))}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setValue("has_no_laptop", checked);
+                          if (checked) {
+                            setValue("is_laptop", false);
+                            setValue("make", "");
+                            setValue("model", "");
+                            setValue("serial_no", "");
+                          }
+                        }}
+                        className="size-3.5 rounded border-slate-300 text-maroon focus:ring-maroon"
+                      />
+                      <span>I am not carrying any laptop, tablet, or external electronic assets</span>
+                    </label>
+                  )}
                 </div>
+              ) : (
+                checkinConfig?.require_laptop && (
+                  <label className="flex items-start gap-2.5 rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      {...register("has_no_laptop")}
+                      checked={Boolean(watch("has_no_laptop"))}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setValue("has_no_laptop", checked);
+                        if (!checked) {
+                          setValue("is_laptop", true);
+                        }
+                      }}
+                      className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
+                    />
+                    <span>
+                      <strong>I am not carrying any laptop, tablet, or external electronic assets</strong> into the premises. (Uncheck if you brought a laptop)
+                    </span>
+                  </label>
+                )
               )}
 
-              {hasVehicle && (
-                <label className="block space-y-1 text-sm">
-                  Vehicle registration
-                  <Input
-                    {...register("vehicle_no")}
-                    placeholder="Vehicle registration (e.g. MH12AB1234)"
-                    required={Boolean(checkinConfig?.require_vehicle)}
-                    className="bg-slate-50 border border-slate-150 rounded-md"
-                  />
-                </label>
+              {hasVehicle ? (
+                <div className="space-y-2">
+                  <label className="block space-y-1 text-sm">
+                    Vehicle registration {checkinConfig?.require_vehicle && <span className="text-rose-500">*</span>}
+                    <Input
+                      {...register("vehicle_no")}
+                      placeholder="Vehicle registration (e.g. MH12AB1234)"
+                      required={Boolean(checkinConfig?.require_vehicle)}
+                      className="bg-slate-50 border border-slate-150 rounded-md"
+                    />
+                  </label>
+                  {checkinConfig?.require_vehicle && (
+                    <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        {...register("has_no_vehicle")}
+                        checked={Boolean(watch("has_no_vehicle"))}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setValue("has_no_vehicle", checked);
+                          if (checked) {
+                            setValue("is_vehicle", false);
+                            setValue("vehicle_no", "");
+                          }
+                        }}
+                        className="size-3.5 rounded border-slate-300 text-maroon focus:ring-maroon"
+                      />
+                      <span>I arrived without a vehicle (on foot, bicycle, taxi/cab, or public transport)</span>
+                    </label>
+                  )}
+                </div>
+              ) : (
+                checkinConfig?.require_vehicle && (
+                  <label className="flex items-start gap-2.5 rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      {...register("has_no_vehicle")}
+                      checked={Boolean(watch("has_no_vehicle"))}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setValue("has_no_vehicle", checked);
+                        if (!checked) {
+                          setValue("is_vehicle", true);
+                        }
+                      }}
+                      className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
+                    />
+                    <span>
+                      <strong>I arrived without a vehicle</strong> (on foot, taxi, drop-off, or public transit). (Uncheck if you brought a vehicle)
+                    </span>
+                  </label>
+                )
               )}
 
               {hasIdDoc && (

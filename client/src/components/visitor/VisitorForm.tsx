@@ -311,6 +311,15 @@ export default function VisitorForm({
     }
   }, [isIdDocRequired, setValue, getValues]);
 
+  useEffect(() => {
+    if (checkinConfig?.require_laptop && !getValues("has_no_laptop")) {
+      setValue("is_laptop", true);
+    }
+    if (checkinConfig?.require_vehicle && !getValues("has_no_vehicle")) {
+      setValue("is_vehicle", true);
+    }
+  }, [checkinConfig?.require_laptop, checkinConfig?.require_vehicle, setValue, getValues]);
+
   const [checkInVisitor, { isLoading: isCheckingIn }] = useVisitorCheckInMutation();
   const [sendVisitorOtp, { isLoading: sendVisitorOtpLoading }] =
     useVisitorSendOtpMutation();
@@ -1289,9 +1298,8 @@ export default function VisitorForm({
                           onChange={(e) => {
                             const checked = e.target.checked;
                             setValue("is_laptop", checked);
-                            if (checked) {
-                              setValue("has_no_laptop", false);
-                            } else {
+                            setValue("has_no_laptop", !checked);
+                            if (!checked) {
                               setValue("make", "");
                               setValue("model", "");
                               setValue("serial_no", "");
@@ -1333,9 +1341,8 @@ export default function VisitorForm({
                           onChange={(e) => {
                             const checked = e.target.checked;
                             setValue("is_vehicle", checked);
-                            if (checked) {
-                              setValue("has_no_vehicle", false);
-                            } else {
+                            setValue("has_no_vehicle", !checked);
+                            if (!checked) {
                               setValue("vehicle_no", "");
                             }
                           }}
@@ -1372,17 +1379,14 @@ export default function VisitorForm({
                         onChange={(e) => {
                           const checked = e.target.checked;
                           setValue("has_no_laptop", checked);
-                          if (checked) {
-                            setValue("is_laptop", false);
-                            setValue("make", "");
-                            setValue("model", "");
-                            setValue("serial_no", "");
+                          if (!checked) {
+                            setValue("is_laptop", true);
                           }
                         }}
                         className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
                       />
                       <span>
-                        <strong>I am not carrying any laptop, tablet, or external electronic assets</strong> into the premises.
+                        <strong>I am not carrying any laptop, tablet, or external electronic assets</strong> into the premises. (Uncheck if you brought a laptop)
                       </span>
                     </label>
                   )}
@@ -1396,15 +1400,14 @@ export default function VisitorForm({
                         onChange={(e) => {
                           const checked = e.target.checked;
                           setValue("has_no_vehicle", checked);
-                          if (checked) {
-                            setValue("is_vehicle", false);
-                            setValue("vehicle_no", "");
+                          if (!checked) {
+                            setValue("is_vehicle", true);
                           }
                         }}
                         className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
                       />
                       <span>
-                        <strong>I arrived without a vehicle</strong> (on foot, taxi, drop-off, or public transit).
+                        <strong>I arrived without a vehicle</strong> (on foot, taxi, drop-off, or public transit). (Uncheck if you brought a vehicle)
                       </span>
                     </label>
                   )}
@@ -1444,6 +1447,27 @@ export default function VisitorForm({
                             required={Boolean(checkinConfig?.require_laptop)}
                           />
                         </div>
+                        {checkinConfig?.require_laptop && (
+                          <label className="mt-2.5 flex items-center gap-2 text-xs text-purple-900 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              {...register("has_no_laptop")}
+                              checked={Boolean(hasNoLaptop)}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setValue("has_no_laptop", checked);
+                                if (checked) {
+                                  setValue("is_laptop", false);
+                                  setValue("make", "");
+                                  setValue("model", "");
+                                  setValue("serial_no", "");
+                                }
+                              }}
+                              className="size-3.5 rounded border-gray-300 text-maroon focus:ring-maroon"
+                            />
+                            <span>I am not carrying any laptop, tablet, or external electronic assets</span>
+                          </label>
+                        )}
                       </motion.div>
                     )}
                   </AnimatePresence>
@@ -1467,6 +1491,25 @@ export default function VisitorForm({
                           control={control}
                           required={Boolean(checkinConfig?.require_vehicle)}
                         />
+                        {checkinConfig?.require_vehicle && (
+                          <label className="mt-2.5 flex items-center gap-2 text-xs text-blue-900 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              {...register("has_no_vehicle")}
+                              checked={Boolean(hasNoVehicle)}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setValue("has_no_vehicle", checked);
+                                if (checked) {
+                                  setValue("is_vehicle", false);
+                                  setValue("vehicle_no", "");
+                                }
+                              }}
+                              className="size-3.5 rounded border-gray-300 text-maroon focus:ring-maroon"
+                            />
+                            <span>I arrived without a vehicle (on foot, bicycle, taxi/cab, or public transport)</span>
+                          </label>
+                        )}
                       </motion.div>
                     )}
                   </AnimatePresence>
