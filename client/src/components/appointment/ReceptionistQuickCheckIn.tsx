@@ -417,7 +417,7 @@ function DeclarationsSection({
             className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
           />
           <span>
-            <strong>Visitor is not carrying a laptop or tablet</strong> into the premises. (Uncheck if visitor brought a laptop)
+            <strong>Visitor is not carrying a laptop</strong> into the premises. (Uncheck if visitor brought a laptop)
           </span>
         </label>
       )}
@@ -533,7 +533,7 @@ function DeclarationsSection({
                 }}
                 className="size-3.5 rounded border-slate-300 text-maroon focus:ring-maroon"
               />
-              <span>Visitor is not carrying a laptop or tablet</span>
+              <span>Visitor is not carrying a laptop</span>
             </label>
           )}
         </div>

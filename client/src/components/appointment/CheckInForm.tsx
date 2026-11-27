@@ -572,7 +572,7 @@ export default function CheckInForm({
                         }}
                         className="size-3.5 rounded border-slate-300 text-maroon focus:ring-maroon"
                       />
-                      <span>I am not carrying a laptop or tablet</span>
+                      <span>I am not carrying a laptop</span>
                     </label>
                   )}
                 </div>
@@ -593,7 +593,7 @@ export default function CheckInForm({
                       className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
                     />
                     <span>
-                      <strong>I am not carrying a laptop or tablet</strong> into the premises. (Uncheck if you brought a laptop)
+                      <strong>I am not carrying a laptop</strong> into the premises. (Uncheck if you brought a laptop)
                     </span>
                   </label>
                 )
