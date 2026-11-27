@@ -299,9 +299,6 @@ before(async () => {
     id_document_type varchar(50) DEFAULT NULL, id_document_name varchar(100) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
     id_document_url text DEFAULT NULL,
     disclaimer_accepted boolean NOT NULL DEFAULT false,
-    disclaimer_accepted_at timestamptz,
-    has_no_laptop boolean DEFAULT false,
-    has_no_vehicle boolean DEFAULT false,
     compliance_documents jsonb DEFAULT '[]'::jsonb,
     visitor_category varchar(100) DEFAULT 'guest',
     UNIQUE (id, organization_id)

@@ -7,53 +7,57 @@ import { sendEmail } from "../utils/mailer.js"
 const analyticsHederDataService = async (login_user) => {
     const data = await sql`
         SELECT
-            COUNT(*) AS total_appointments,
+            COUNT(*)::INT AS total_appointments,
 
             COUNT(*) FILTER (
                 WHERE is_preschedule = false
-            ) AS total_walk_ins,
+            )::INT AS total_walk_ins,
 
             COUNT(*) FILTER (
                 WHERE is_preschedule = true
-            ) AS total_preschedule,
+            )::INT AS total_preschedule,
 
             COUNT(*) FILTER (
                 WHERE check_out IS NOT NULL
-            ) AS total_checkout,
+            )::INT AS total_checkout,
 
             COUNT(*) FILTER (
                 WHERE check_out IS NULL
                   AND COALESCE(is_rejected, false) = false
                   AND COALESCE(is_preschedule, false) = false
                   AND COALESCE(is_approve, false) = false
-            ) AS total_pendings,
+            )::INT AS total_pendings,
 
             COUNT(*) FILTER (
                 WHERE is_laptop = true
-            ) AS total_laptop_registered,
+            )::INT AS total_laptop_registered,
 
             COUNT(*) FILTER (
                 WHERE is_vehicle = true
-            ) AS vehicles_registered,
+            )::INT AS vehicles_registered,
 
             COUNT(*) FILTER (
                 WHERE is_approve IS TRUE
                   AND COALESCE(is_rejected, false) IS FALSE
                   AND NULLIF(BTRIM(pass_id), '') IS NOT NULL
-            ) AS total_passes_issued,
+            )::INT AS total_passes_issued,
 
             COUNT(*) FILTER (
                 WHERE COALESCE(a.id_document_type, 'none') != 'none'
                    OR NULLIF(BTRIM(a.id_document_number), '') IS NOT NULL
-            ) AS total_id_verified,
+            )::INT AS total_id_verified,
 
             COUNT(*) FILTER (
                 WHERE COALESCE(a.disclaimer_accepted, false) = true
-            ) AS total_safety_acknowledged,
+            )::INT AS total_safety_acknowledged,
 
             COALESCE(
                 SUM(
-                    JSONB_ARRAY_LENGTH(COALESCE(a.compliance_documents, '[]'::jsonb))
+                    CASE
+                        WHEN jsonb_typeof(a.compliance_documents) = 'array'
+                        THEN jsonb_array_length(a.compliance_documents)
+                        ELSE 0
+                    END
                 ),
                 0
             )::INT AS total_compliance_docs_filed
@@ -66,7 +70,7 @@ const analyticsHederDataService = async (login_user) => {
               (${login_user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${login_user.branch_id ?? null}::uuid)
               AND EXISTS (
                 SELECT 1 FROM "BranchMemberships" bm
-                WHERE bm.user_id = ${login_user.id} AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+                WHERE bm.user_id = ${login_user.id ?? null}::uuid AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
               )
             )
           );
@@ -85,7 +89,7 @@ const analyticsGraphnService = async ({year, month, last_15_days}, login_user) =
         (${login_user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${login_user.branch_id ?? null}::uuid)
         AND EXISTS (
           SELECT 1 FROM "BranchMemberships" bm
-          WHERE bm.user_id = ${login_user.id} AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
+          WHERE bm.user_id = ${login_user.id ?? null}::uuid AND bm.organization_id = a.organization_id AND bm.branch_id = a.branch_id
         )
       )
     )`;

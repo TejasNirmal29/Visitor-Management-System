@@ -157,9 +157,9 @@ const totalCategoryVisits = (graphData?.category_distribution ?? []).reduce(
 const todaySummary = analyticsHeaderResponse?.data;
 console.log(todaySummary);
 
-const totalAppts = todaySummary?.total_appointments ?? 0;
-const calcPct = (count: number) =>
-  totalAppts > 0 ? `${Math.round((count / totalAppts) * 100)}%` : "0%";
+const totalAppts = Number(todaySummary?.total_appointments ?? 0);
+const calcPct = (count: number | string | undefined | null) =>
+  totalAppts > 0 ? `${Math.round((Number(count ?? 0) / totalAppts) * 100)}%` : "0%";
 
 const isPageLoading =
   graphLoading ||
@@ -531,34 +531,34 @@ const chartTitle = last15Days
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
             <MetricCard
               label="Laptops registered"
-              value={todaySummary?.total_laptop_registered ?? 0}
-              sub={`${calcPct(todaySummary?.total_laptop_registered ?? 0)} of visitors`}
+              value={Number(todaySummary?.total_laptop_registered ?? 0)}
+              sub={`${calcPct(todaySummary?.total_laptop_registered)} of visitors`}
               icon={<Laptop size={14} />}
             />
             <MetricCard
               label="Vehicles registered"
-              value={todaySummary?.vehicles_registered ?? 0}
-              sub={`${calcPct(todaySummary?.vehicles_registered ?? 0)} of visitors`}
+              value={Number(todaySummary?.vehicles_registered ?? 0)}
+              sub={`${calcPct(todaySummary?.vehicles_registered)} of visitors`}
               icon={<Car size={14} />}
             />
             <MetricCard
               label="Passes issued"
-              value={todaySummary?.total_passes_issued ?? 0}
-              sub={`${calcPct(todaySummary?.total_passes_issued ?? 0)} coverage`}
+              value={Number(todaySummary?.total_passes_issued ?? 0)}
+              sub={`${calcPct(todaySummary?.total_passes_issued)} coverage`}
               delta={5}
               icon={<BadgeCheck size={14} />}
             />
             <MetricCard
               label="Identity verified"
-              value={todaySummary?.total_id_verified ?? 0}
-              sub={`${calcPct(todaySummary?.total_id_verified ?? 0)} verified`}
+              value={Number(todaySummary?.total_id_verified ?? 0)}
+              sub={`${calcPct(todaySummary?.total_id_verified)} verified`}
               icon={<IdCard size={14} />}
             />
             <div className="col-span-2 sm:col-span-1">
               <MetricCard
                 label="Safety declared"
-                value={todaySummary?.total_safety_acknowledged ?? 0}
-                sub={`${calcPct(todaySummary?.total_safety_acknowledged ?? 0)} confirmed`}
+                value={Number(todaySummary?.total_safety_acknowledged ?? 0)}
+                sub={`${calcPct(todaySummary?.total_safety_acknowledged)} confirmed`}
                 icon={<ShieldCheck size={14} />}
               />
             </div>
