@@ -20,6 +20,9 @@ export interface AnalyticsHeaderResponse {
     total_laptop_registered: number;
     vehicles_registered: number;
     total_passes_issued: number;
+    total_id_verified?: number;
+    total_safety_acknowledged?: number;
+    total_compliance_docs_filed?: number;
 }
 
 export interface LineChartData {
@@ -40,10 +43,16 @@ export interface ApprovalStatus {
     color: string;
 }
 
+export interface CategoryDistribution {
+    category: string;
+    count: number;
+}
+
 export interface AnalyticsGraphResponse {
     line_chart: LineChartData[];
     department_traffic: DepartmentTraffic[];
     approval_status: ApprovalStatus[];
+    category_distribution?: CategoryDistribution[];
 }
 
 export interface AnalyticsGraphParams {

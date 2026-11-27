@@ -138,6 +138,29 @@ import sql from "../db/database.js";
 //   };
 // };
 
+// ─────────────────────────────────────────────────────────────
+// Normalizes appointment row fields returned from SQL:
+// ensures compliance_documents is always a deserialized array
+// ─────────────────────────────────────────────────────────────
+export const normalizeAppointmentRow = (row) => {
+  if (!row) return row;
+  let complianceDocs = row.compliance_documents;
+  if (typeof complianceDocs === "string") {
+    try {
+      complianceDocs = JSON.parse(complianceDocs);
+      if (typeof complianceDocs === "string") {
+        complianceDocs = JSON.parse(complianceDocs);
+      }
+    } catch {
+      complianceDocs = [];
+    }
+  }
+  return {
+    ...row,
+    compliance_documents: Array.isArray(complianceDocs) ? complianceDocs : [],
+  };
+};
+
 export const getAppointmentsService = async ({
   type,
   page = 1,
@@ -282,6 +305,11 @@ export const getAppointmentsService = async ({
       COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
       COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
       COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
+      COALESCE(a.compliance_documents, v.compliance_documents, '[]'::jsonb) AS compliance_documents,
+      COALESCE(a.disclaimer_accepted, false) AS disclaimer_accepted,
+      CASE WHEN COALESCE(a.disclaimer_accepted, false) THEN COALESCE(a.check_in, a.created_at) ELSE NULL END AS disclaimer_accepted_at,
+      (NOT COALESCE(a.is_laptop, false) AND NULLIF(BTRIM(COALESCE(a.serial_no, v.laptop_serial_no)), '') IS NULL) AS has_no_laptop,
+      (NOT COALESCE(a.is_vehicle, false) AND NULLIF(BTRIM(COALESCE(a.vehicle_no, v.vehicle_no)), '') IS NULL) AS has_no_vehicle,
       o.name AS organization_name,
       b.name AS branch_name,
       g.name AS gate_name,
@@ -308,6 +336,7 @@ export const getAppointmentsService = async ({
       (COALESCE(a.is_laptop, false) OR COALESCE(v.is_laptop, false) OR NULLIF(BTRIM(COALESCE(a.serial_no, v.laptop_serial_no)), '') IS NOT NULL) AS is_laptop,
       COALESCE(NULLIF(BTRIM(a.make), ''), NULLIF(BTRIM(v.laptop_make), '')) AS laptop_make,
       COALESCE(NULLIF(BTRIM(a.model), ''), NULLIF(BTRIM(v.laptop_model), '')) AS laptop_model,
+      COALESCE(NULLIF(BTRIM(a.serial_no), ''), NULLIF(BTRIM(v.laptop_serial_no), '')) AS serial_no,
       COALESCE(NULLIF(BTRIM(a.serial_no), ''), NULLIF(BTRIM(v.laptop_serial_no), '')) AS laptop_serial_no,
       (COALESCE(a.is_vehicle, false) OR COALESCE(v.is_vehicle, false) OR NULLIF(BTRIM(COALESCE(a.vehicle_no, v.vehicle_no)), '') IS NOT NULL) AS is_vehicle,
       COALESCE(NULLIF(BTRIM(a.vehicle_no), ''), NULLIF(BTRIM(v.vehicle_no), '')) AS vehicle_no,
@@ -351,7 +380,7 @@ export const getAppointmentsService = async ({
   const total = Number(countResult.total);
 
   return {
-    data,
+    data: data.map(normalizeAppointmentRow),
     pagination: {
       total,
       page,
@@ -385,6 +414,11 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
       COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
       COALESCE(a.id_document_url, v.id_document_url) AS id_document_url,
       COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
+      COALESCE(a.compliance_documents, v.compliance_documents, '[]'::jsonb) AS compliance_documents,
+      COALESCE(a.disclaimer_accepted, false) AS disclaimer_accepted,
+      CASE WHEN COALESCE(a.disclaimer_accepted, false) THEN COALESCE(a.check_in, a.created_at) ELSE NULL END AS disclaimer_accepted_at,
+      (NOT COALESCE(a.is_laptop, false) AND NULLIF(BTRIM(COALESCE(a.serial_no, v.laptop_serial_no)), '') IS NULL) AS has_no_laptop,
+      (NOT COALESCE(a.is_vehicle, false) AND NULLIF(BTRIM(COALESCE(a.vehicle_no, v.vehicle_no)), '') IS NULL) AS has_no_vehicle,
       o.name AS organization_name,
       b.name AS branch_name,
       g.name AS gate_name,
@@ -405,6 +439,7 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
       (COALESCE(a.is_laptop, false) OR COALESCE(v.is_laptop, false) OR NULLIF(BTRIM(COALESCE(a.serial_no, v.laptop_serial_no)), '') IS NOT NULL) AS is_laptop,
       COALESCE(NULLIF(BTRIM(a.make), ''), NULLIF(BTRIM(v.laptop_make), '')) AS laptop_make,
       COALESCE(NULLIF(BTRIM(a.model), ''), NULLIF(BTRIM(v.laptop_model), '')) AS laptop_model,
+      COALESCE(NULLIF(BTRIM(a.serial_no), ''), NULLIF(BTRIM(v.laptop_serial_no), '')) AS serial_no,
       COALESCE(NULLIF(BTRIM(a.serial_no), ''), NULLIF(BTRIM(v.laptop_serial_no), '')) AS laptop_serial_no,
       (COALESCE(a.is_vehicle, false) OR COALESCE(v.is_vehicle, false) OR NULLIF(BTRIM(COALESCE(a.vehicle_no, v.vehicle_no)), '') IS NOT NULL) AS is_vehicle,
       COALESCE(NULLIF(BTRIM(a.vehicle_no), ''), NULLIF(BTRIM(v.vehicle_no), '')) AS vehicle_no,
@@ -446,7 +481,7 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
       )
     LIMIT 1
   `;
-  return appointment ?? null;
+  return appointment ? normalizeAppointmentRow(appointment) : null;
 };
 
 const checkSlugService = async (slug) => {

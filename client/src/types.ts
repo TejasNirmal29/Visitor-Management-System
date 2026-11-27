@@ -118,6 +118,15 @@ export interface AuthInitialState {
 }
 
 
+export interface SavedComplianceDocument {
+  document_id?: string;
+  id?: string;
+  name?: string;
+  file_url?: string;
+  uploaded_at?: string;
+  is_mandatory?: boolean;
+}
+
 //Appointment table
 export interface AppointmentRow {
   // ── Appointment ─────────────────────────────
@@ -166,6 +175,11 @@ export interface AppointmentRow {
   id_document_name?: string | null;
   id_document_number?: string | null;
   id_document_url?: string | null;
+  compliance_documents?: SavedComplianceDocument[] | null;
+  disclaimer_accepted?: boolean;
+  disclaimer_accepted_at?: string | null;
+  has_no_laptop?: boolean;
+  has_no_vehicle?: boolean;
   // ── Visitor User ───────────────────────────
   visitor_first_name: string;
   visitor_last_name: string;

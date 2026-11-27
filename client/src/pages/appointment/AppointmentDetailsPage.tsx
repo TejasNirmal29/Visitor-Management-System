@@ -1,13 +1,14 @@
 import { useRef, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useReactToPrint } from "react-to-print";
-import { Building2, CalendarDays, Car, Clock3, ExternalLink, IdCard, Laptop, LoaderCircle, Mail, Phone, Printer, RefreshCw, UserRound, type LucideIcon } from "lucide-react";
+import { Building2, CalendarDays, Car, CheckCircle2, Clock3, ExternalLink, FileText, IdCard, Laptop, LoaderCircle, Mail, Phone, Printer, RefreshCw, UserRound, type LucideIcon } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import SetPassIdDialog from "@/components/appointment/SetPassIdDialog";
 import VisitorPassCard, { VISITOR_PASS_PRINT_PAGE_STYLE } from "@/components/appointment/VisitorPassCard";
+import { CategoryBadge } from "@/components/appointment/table/column";
 import { useGetAppointmentByIdQuery } from "@/lib/features/appointment/appointmentApi";
 import { resolveImageUrl } from "@/lib/utils/helperFunctions";
 
@@ -51,8 +52,10 @@ export default function AppointmentDetailsPage() {
     appointment?.is_laptop ||
     appointment?.laptop_serial_no ||
     appointment?.laptop_make ||
+    appointment?.has_no_laptop ||
     appointment?.is_vehicle ||
-    appointment?.vehicle_no
+    appointment?.vehicle_no ||
+    appointment?.has_no_vehicle
   );
 
   const printPass = useReactToPrint({
@@ -104,7 +107,13 @@ export default function AppointmentDetailsPage() {
           <InfoCard title="Visitor">
             <div className="flex items-center gap-4">
               {photoUrl ? <img src={photoUrl} alt={`${visitorName} visitor photo`} className="size-16 rounded-lg border object-cover" /> : <div className="flex size-16 items-center justify-center rounded-lg bg-muted"><UserRound className="size-7 text-muted-foreground" /></div>}
-              <div className="min-w-0"><p className="break-words text-lg font-semibold">{visitorName}</p><p className="text-sm text-muted-foreground">{appointment.company || "Visitor"}</p></div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="break-words text-lg font-semibold">{visitorName}</p>
+                  <CategoryBadge category={appointment.visitor_category} />
+                </div>
+                <p className="text-sm text-muted-foreground">{appointment.company || "Visitor"}</p>
+              </div>
             </div>
             <Info icon={Mail} label="Email" value={appointment.visitor_email} />
             <Info icon={Phone} label="Phone" value={appointment.visitor_phone} />
@@ -168,7 +177,7 @@ export default function AppointmentDetailsPage() {
                     )}
                   </>
                 )}
-                {Boolean(appointment.is_laptop || appointment.laptop_serial_no || appointment.laptop_make) && (
+                {Boolean(appointment.is_laptop || appointment.laptop_serial_no || appointment.laptop_make) ? (
                   <>
                     <Info
                       icon={Laptop}
@@ -179,13 +188,72 @@ export default function AppointmentDetailsPage() {
                       <Info icon={Laptop} label="Serial number" value={appointment.laptop_serial_no} />
                     )}
                   </>
+                ) : (
+                  appointment.has_no_laptop && (
+                    <Info icon={Laptop} label="Laptop" value="None carried (Affirmative declaration confirmed)" />
+                  )
                 )}
-                {Boolean(appointment.is_vehicle || appointment.vehicle_no) && (
+                {Boolean(appointment.is_vehicle || appointment.vehicle_no) ? (
                   <Info icon={Car} label="Vehicle number" value={appointment.vehicle_no || "Vehicle registered"} />
+                ) : (
+                  appointment.has_no_vehicle && (
+                    <Info icon={Car} label="Vehicle" value="Arrived without vehicle" />
+                  )
                 )}
               </InfoCard>
             )}
           </div>
+
+          {Boolean(appointment.disclaimer_accepted || (appointment.compliance_documents && appointment.compliance_documents.length > 0)) && (
+            <InfoCard title="Compliance & Safety Declarations">
+              {appointment.disclaimer_accepted && (
+                <div className="flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50/60 p-3 text-xs text-emerald-950">
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" />
+                  <div>
+                    <p className="font-semibold text-emerald-900">Safety & Conduct Policy Acknowledged</p>
+                    <p className="text-[11px] text-emerald-700">
+                      {appointment.disclaimer_accepted_at
+                        ? `Accepted on ${format(parseISO(appointment.disclaimer_accepted_at), "dd MMM yyyy, hh:mm a")}`
+                        : "Confirmed during check-in"}
+                    </p>
+                  </div>
+                </div>
+              )}
+              {appointment.compliance_documents && appointment.compliance_documents.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Uploaded Compliance Documents</p>
+                  <div className="divide-y rounded-lg border bg-white">
+                    {appointment.compliance_documents.map((doc, idx) => (
+                      <div key={doc.id || doc.document_id || idx} className="flex items-center justify-between p-3 text-xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="size-4 text-primary shrink-0" />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-gray-800 truncate">{doc.name || "Compliance Document"}</p>
+                            {doc.uploaded_at && (
+                              <p className="text-[10px] text-gray-500">Uploaded {format(parseISO(doc.uploaded_at), "dd MMM yyyy")}</p>
+                            )}
+                          </div>
+                        </div>
+                        {doc.file_url ? (
+                          <a
+                            href={resolveImageUrl(doc.file_url)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-semibold text-primary hover:underline ml-2 shrink-0"
+                          >
+                            <span>View Document</span>
+                            <ExternalLink className="size-3" />
+                          </a>
+                        ) : (
+                          <span className="text-gray-400 shrink-0">No file</span>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </InfoCard>
+          )}
         </div>
 
         <div className="order-1 space-y-4 lg:order-2">

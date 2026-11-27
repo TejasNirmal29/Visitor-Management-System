@@ -5,11 +5,12 @@ import {
   Tooltip, 
 } from "recharts";
 import {
-  Laptop, Car, BadgeCheck,
+  Laptop, Car, BadgeCheck, IdCard, FileCheck,
 } from "lucide-react";
 import MetricCard from "@/components/analytics/MetricCard";
 import SectionLabel from "@/components/analytics/SectionLabel";
 import AdminSubHeader from "@/components/AdminSubHeader";
+import { CategoryBadge } from "@/components/appointment/table/column";
 import { useGetAnalyticsGraphQuery, useGetAnalyticsHeaderQuery } from "@/lib/features/analytics/analyticsApi";
 import { useState } from "react";
 import LoadingSpinner from "@/components/LoadinSpinner";
@@ -125,12 +126,24 @@ const hasDepartmentData =
 const hasApprovalData =
   graphData?.approval_status?.some((item) => item.count > 0) ?? false;
 
-  const maxDept = Math.max(
+const hasCategoryData =
+  graphData?.category_distribution?.some((item) => item.count > 0) ?? false;
+
+const maxDept = Math.max(
   ...(graphData?.department_traffic?.map((d) => d.count) ?? [1])
 );
 
 const maxApproval = Math.max(
   ...(graphData?.approval_status?.map((s) => s.count) ?? [1])
+);
+
+const maxCategory = Math.max(
+  ...(graphData?.category_distribution?.map((c) => c.count) ?? [1])
+);
+
+const totalCategoryVisits = (graphData?.category_distribution ?? []).reduce(
+  (acc, curr) => acc + curr.count,
+  0
 );
 
   const {
@@ -144,9 +157,9 @@ const maxApproval = Math.max(
 const todaySummary = analyticsHeaderResponse?.data;
 console.log(todaySummary);
 
-const totalAppts = todaySummary?.total_appointments ?? 0;
-const calcPct = (count: number) =>
-  totalAppts > 0 ? `${Math.round((count / totalAppts) * 100)}%` : "0%";
+const totalAppts = Number(todaySummary?.total_appointments ?? 0);
+const calcPct = (count: number | string | undefined | null) =>
+  totalAppts > 0 ? `${Math.round((Number(count ?? 0) / totalAppts) * 100)}%` : "0%";
 
 const isPageLoading =
   graphLoading ||
@@ -380,8 +393,8 @@ const chartTitle = last15Days
           </ChartCard>
         </div>
 
-        {/* ── DEPARTMENT + APPROVAL STATUS ────────────────────────────── */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* ── DEPARTMENT + APPROVAL STATUS + VISITOR CATEGORIES ─────── */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
 
           {/* Department traffic */}
           <ChartCard title="Department traffic">
@@ -469,31 +482,86 @@ const chartTitle = last15Days
             )}
           </ChartCard>
 
+          {/* Visitor categories */}
+          <ChartCard title="Visitor categories">
+            {gLoading ? (
+              <div className="h-45 flex items-center justify-center text-sm text-muted-foreground">
+                Loading categories...
+              </div>
+            ) : !hasCategoryData ? (
+              <div className="h-45 flex items-center justify-center text-sm text-muted-foreground">
+                No visitor category data available
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {graphData?.category_distribution?.map((c) => {
+                  const pct = Math.round((c.count / maxCategory) * 100);
+                  const sharePct = totalCategoryVisits > 0 ? Math.round((c.count / totalCategoryVisits) * 100) : 0;
+
+                  return (
+                    <div key={c.category} className="flex items-center gap-2 sm:gap-3">
+                      <div className="w-24 sm:w-28 shrink-0">
+                        <CategoryBadge category={c.category} />
+                      </div>
+
+                      <div className="flex-1 bg-muted rounded-full h-2 min-w-0">
+                        <div
+                          className="h-2 rounded-full transition-all duration-500 bg-maroon"
+                          style={{
+                            width: `${pct}%`,
+                          }}
+                        />
+                      </div>
+
+                      <span className="text-[11px] font-medium text-foreground w-12 text-right shrink-0">
+                        {c.count} <span className="text-[10px] text-muted-foreground font-normal">({sharePct}%)</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </ChartCard>
+
         </div>
 
         {/* ── SECURITY & ACCESS ─────────────────────────────────────────── */}
         <div>
           <SectionLabel>Security & access</SectionLabel>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3">
             <MetricCard
               label="Laptops registered"
-              value={todaySummary?.total_laptop_registered ?? 0}
-              sub={`${calcPct(todaySummary?.total_laptop_registered ?? 0)} of visitors`}
+              value={Number(todaySummary?.total_laptop_registered ?? 0)}
+              sub={`${calcPct(todaySummary?.total_laptop_registered)} of visitors`}
               icon={<Laptop size={14} />}
             />
             <MetricCard
               label="Vehicles registered"
-              value={todaySummary?.vehicles_registered ?? 0}
-              sub={`${calcPct(todaySummary?.vehicles_registered ?? 0)} of visitors`}
+              value={Number(todaySummary?.vehicles_registered ?? 0)}
+              sub={`${calcPct(todaySummary?.vehicles_registered)} of visitors`}
               icon={<Car size={14} />}
             />
             <MetricCard
               label="Passes issued"
-              value={todaySummary?.total_passes_issued ?? 0}
-              sub={`${calcPct(todaySummary?.total_passes_issued ?? 0)} coverage`}
+              value={Number(todaySummary?.total_passes_issued ?? 0)}
+              sub={`${calcPct(todaySummary?.total_passes_issued)} coverage`}
               delta={5}
               icon={<BadgeCheck size={14} />}
             />
+            <MetricCard
+              label="Identity verified"
+              value={Number(todaySummary?.total_id_verified ?? 0)}
+              sub={`${calcPct(todaySummary?.total_id_verified)} verified`}
+              icon={<IdCard size={14} />}
+            />
+            <div className="col-span-2 sm:col-span-1">
+              <MetricCard
+                label="Compliance docs filed"
+                value={Number(todaySummary?.total_compliance_docs_filed ?? 0)}
+                sub="Attached & verified"
+                icon={<FileCheck size={14} />}
+              />
+            </div>
           </div>
         </div>
 

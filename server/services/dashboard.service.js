@@ -134,6 +134,16 @@ const pastAppointmentsService = async ({
             a.is_vehicle,
             a.vehicle_no,
             a.pass_id,
+            COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
+            COALESCE(a.id_document_type, v.id_document_type, 'none') AS id_document_type,
+            COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
+            COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
+            COALESCE(a.disclaimer_accepted, false) AS disclaimer_accepted,
+            CASE
+                WHEN jsonb_typeof(a.compliance_documents) = 'array'
+                THEN jsonb_array_length(a.compliance_documents)
+                ELSE 0
+            END::INT AS compliance_docs_count,
             v.visitor_position AS visitor_position,
             v.visitor_company,
             v.visitor_image,
@@ -1723,6 +1733,16 @@ const downloadAppointmentsService = async ({
             a.is_vehicle,
             a.vehicle_no,
             a.pass_id,
+            COALESCE(a.visitor_category, v.visitor_category, 'guest') AS visitor_category,
+            COALESCE(a.id_document_type, v.id_document_type, 'none') AS id_document_type,
+            COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
+            COALESCE(a.id_document_number, v.id_document_number) AS id_document_number,
+            COALESCE(a.disclaimer_accepted, false) AS disclaimer_accepted,
+            CASE
+                WHEN jsonb_typeof(a.compliance_documents) = 'array'
+                THEN jsonb_array_length(a.compliance_documents)
+                ELSE 0
+            END::INT AS compliance_docs_count,
 
             COALESCE(a.visitor_position, v.position) AS visitor_position,
             COALESCE(a.visitor_company, v.company) AS visitor_company,
@@ -1803,7 +1823,12 @@ const downloadAppointmentsService = async ({
         Vehicle: item.is_vehicle ? "Yes" : "No",
         VehicleNo: item.vehicle_no || "-",
 
-        PassID: item.pass_id || "-"
+        PassID: item.pass_id || "-",
+        VisitorCategory: (item.visitor_category || "guest").toUpperCase(),
+        GovernmentIDType: item.id_document_type && item.id_document_type !== "none" ? (item.id_document_name || item.id_document_type) : "-",
+        IDNumber: item.id_document_number || "-",
+        SafetyDisclaimer: item.disclaimer_accepted ? "Accepted" : "Not Required / Pending",
+        ComplianceDocuments: item.compliance_docs_count > 0 ? `${item.compliance_docs_count} Document(s)` : "-"
     }));
 
     let fileBuffer;
@@ -1884,7 +1909,12 @@ const downloadAppointmentsService = async ({
             "LaptopSerialNo",
             "Vehicle",
             "VehicleNo",
-            "PassID"
+            "PassID",
+            "VisitorCategory",
+            "GovernmentIDType",
+            "IDNumber",
+            "SafetyDisclaimer",
+            "ComplianceDocuments"
         ];
 
         const csvRows = formattedData.map((item) => ({
@@ -1911,7 +1941,12 @@ const downloadAppointmentsService = async ({
             LaptopSerialNo: item.LaptopSerialNo,
             Vehicle: item.Vehicle,
             VehicleNo: item.VehicleNo,
-            PassID: item.PassID
+            PassID: item.PassID,
+            VisitorCategory: item.VisitorCategory,
+            GovernmentIDType: item.GovernmentIDType,
+            IDNumber: item.IDNumber,
+            SafetyDisclaimer: item.SafetyDisclaimer,
+            ComplianceDocuments: item.ComplianceDocuments
         }));
 
         const csv = new Parser({ fields }).parse(csvRows);
