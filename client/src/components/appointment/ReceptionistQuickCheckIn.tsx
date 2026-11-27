@@ -194,10 +194,12 @@ type CurrentVisitValues = {
   other_person_phone: string;
   other_person_email: string;
   is_laptop: boolean;
+  has_no_laptop: boolean;
   make: string;
   model: string;
   serial_no: string;
   is_vehicle: boolean;
+  has_no_vehicle: boolean;
   vehicle_no: string;
 };
 
@@ -206,6 +208,8 @@ interface DeclarationsSectionProps {
   setCategory?: (val: string) => void;
   isLaptop: boolean;
   setIsLaptop: (val: boolean) => void;
+  hasNoLaptop?: boolean;
+  setHasNoLaptop?: (val: boolean) => void;
   make: string;
   setMake: (val: string) => void;
   model: string;
@@ -214,6 +218,8 @@ interface DeclarationsSectionProps {
   setSerial: (val: string) => void;
   isVehicle: boolean;
   setIsVehicle: (val: boolean) => void;
+  hasNoVehicle?: boolean;
+  setHasNoVehicle?: (val: boolean) => void;
   vehicleNo: string;
   setVehicleNo: (val: string) => void;
   hasIdDoc: boolean;
@@ -252,6 +258,8 @@ function DeclarationsSection({
   setCategory,
   isLaptop,
   setIsLaptop,
+  hasNoLaptop,
+  setHasNoLaptop,
   make,
   setMake,
   model,
@@ -260,6 +268,8 @@ function DeclarationsSection({
   setSerial,
   isVehicle,
   setIsVehicle,
+  hasNoVehicle,
+  setHasNoVehicle,
   vehicleNo,
   setVehicleNo,
   hasIdDoc,
@@ -301,10 +311,15 @@ function DeclarationsSection({
           <input
             type="checkbox"
             checked={isLaptop}
-            disabled={Boolean(checkinConfig?.require_laptop)}
             onChange={(e) => {
-              if (checkinConfig?.require_laptop) return;
-              setIsLaptop(e.target.checked);
+              const checked = e.target.checked;
+              setIsLaptop(checked);
+              setHasNoLaptop?.(!checked);
+              if (!checked) {
+                setMake("");
+                setModel("");
+                setSerial("");
+              }
               onFieldChange?.();
             }}
             className="bg-slate-50 border border-slate-150 rounded-md"
@@ -324,10 +339,13 @@ function DeclarationsSection({
           <input
             type="checkbox"
             checked={isVehicle}
-            disabled={Boolean(checkinConfig?.require_vehicle)}
             onChange={(e) => {
-              if (checkinConfig?.require_vehicle) return;
-              setIsVehicle(e.target.checked);
+              const checked = e.target.checked;
+              setIsVehicle(checked);
+              setHasNoVehicle?.(!checked);
+              if (!checked) {
+                setVehicleNo("");
+              }
               onFieldChange?.();
             }}
             className="bg-slate-50 border border-slate-150 rounded-md"
@@ -383,6 +401,48 @@ function DeclarationsSection({
         </label>
       </fieldset>
 
+      {checkinConfig?.require_laptop && !isLaptop && (
+        <label className="flex items-start gap-2.5 rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={Boolean(hasNoLaptop)}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setHasNoLaptop?.(checked);
+              if (!checked) {
+                setIsLaptop(true);
+              }
+              onFieldChange?.();
+            }}
+            className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
+          />
+          <span>
+            <strong>Visitor is not carrying a laptop</strong> into the premises. (Uncheck if visitor brought a laptop)
+          </span>
+        </label>
+      )}
+
+      {checkinConfig?.require_vehicle && !isVehicle && (
+        <label className="flex items-start gap-2.5 rounded-lg border border-amber-200/80 bg-amber-50/70 p-3 text-xs text-amber-950 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={Boolean(hasNoVehicle)}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setHasNoVehicle?.(checked);
+              if (!checked) {
+                setIsVehicle(true);
+              }
+              onFieldChange?.();
+            }}
+            className="mt-0.5 size-4 rounded border-amber-400 text-maroon focus:ring-maroon"
+          />
+          <span>
+            <strong>Visitor arrived without a vehicle</strong> (on foot, taxi, drop-off, or public transit). (Uncheck if visitor brought a vehicle)
+          </span>
+        </label>
+      )}
+
       {category !== undefined && setCategory && (
         <label className="block space-y-1 text-sm font-medium">
           Visitor Category{" "}
@@ -415,61 +475,105 @@ function DeclarationsSection({
       )}
 
       {isLaptop && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <label className="space-y-1 text-sm">
-            Make
-            <Input
-              value={make}
-              onChange={(e) => {
-                setMake(e.target.value);
-                onFieldChange?.();
-              }}
-              placeholder="Make (e.g. Dell, Apple)"
-              className="bg-slate-50 border border-slate-150 rounded-md"
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            Model
-            <Input
-              value={model}
-              onChange={(e) => {
-                setModel(e.target.value);
-                onFieldChange?.();
-              }}
-              placeholder="Model (e.g. Inspiron 15, Pro)"
-              className="bg-slate-50 border border-slate-150 rounded-md"
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            Serial number
-            <Input
-              value={serial}
-              onChange={(e) => {
-                setSerial(e.target.value);
-                onFieldChange?.();
-              }}
-              placeholder="Serial number (e.g. SN123456789)"
-              required={Boolean(checkinConfig?.require_laptop)}
-              className="bg-slate-50 border border-slate-150 rounded-md"
-            />
-          </label>
+        <div className="space-y-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="space-y-1 text-sm">
+              Make
+              <Input
+                value={make}
+                onChange={(e) => {
+                  setMake(e.target.value);
+                  onFieldChange?.();
+                }}
+                placeholder="Make (e.g. Dell, Apple)"
+                className="bg-slate-50 border border-slate-150 rounded-md"
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              Model
+              <Input
+                value={model}
+                onChange={(e) => {
+                  setModel(e.target.value);
+                  onFieldChange?.();
+                }}
+                placeholder="Model (e.g. Inspiron 15, Pro)"
+                className="bg-slate-50 border border-slate-150 rounded-md"
+              />
+            </label>
+            <label className="space-y-1 text-sm">
+              Serial number {checkinConfig?.require_laptop && <span className="text-red-700">*</span>}
+              <Input
+                value={serial}
+                onChange={(e) => {
+                  setSerial(e.target.value);
+                  onFieldChange?.();
+                }}
+                placeholder="Serial number (e.g. SN123456789)"
+                required={Boolean(checkinConfig?.require_laptop)}
+                className="bg-slate-50 border border-slate-150 rounded-md"
+              />
+            </label>
+          </div>
+          {checkinConfig?.require_laptop && (
+            <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={Boolean(hasNoLaptop)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setHasNoLaptop?.(checked);
+                  if (checked) {
+                    setIsLaptop(false);
+                    setMake("");
+                    setModel("");
+                    setSerial("");
+                  }
+                  onFieldChange?.();
+                }}
+                className="size-3.5 rounded border-slate-300 text-maroon focus:ring-maroon"
+              />
+              <span>Visitor is not carrying a laptop</span>
+            </label>
+          )}
         </div>
       )}
 
       {isVehicle && (
-        <label className="block space-y-1 text-sm">
-          Vehicle registration
-          <Input
-            value={vehicleNo}
-            onChange={(e) => {
-              setVehicleNo(e.target.value);
-              onFieldChange?.();
-            }}
-            placeholder="Vehicle registration (e.g. MH12AB1234)"
-            required={Boolean(checkinConfig?.require_vehicle)}
-            className="bg-slate-50 border border-slate-150 rounded-md"
-          />
-        </label>
+        <div className="space-y-2">
+          <label className="block space-y-1 text-sm">
+            Vehicle registration {checkinConfig?.require_vehicle && <span className="text-red-700">*</span>}
+            <Input
+              value={vehicleNo}
+              onChange={(e) => {
+                setVehicleNo(e.target.value);
+                onFieldChange?.();
+              }}
+              placeholder="Vehicle registration (e.g. MH12AB1234)"
+              required={Boolean(checkinConfig?.require_vehicle)}
+              className="bg-slate-50 border border-slate-150 rounded-md"
+            />
+          </label>
+          {checkinConfig?.require_vehicle && (
+            <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={Boolean(hasNoVehicle)}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setHasNoVehicle?.(checked);
+                  if (checked) {
+                    setIsVehicle(false);
+                    setVehicleNo("");
+                  }
+                  onFieldChange?.();
+                }}
+                className="size-3.5 rounded border-slate-300 text-maroon focus:ring-maroon"
+              />
+              <span>Visitor arrived without a vehicle (on foot, bicycle, taxi/cab, or public transport)</span>
+            </label>
+          )}
+        </div>
       )}
 
       {hasIdDoc && (
@@ -947,6 +1051,23 @@ function CurrentVisitFields({
           maxLength={120}
           className="bg-slate-50 border border-slate-150 rounded-md"
         />
+        {checkinConfig?.require_company !== false && (
+          <label className="flex items-center gap-2 pt-1 text-xs text-slate-600 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={values.company === "Individual / Personal"}
+              onChange={(e) => {
+                if (e.target.checked) {
+                  update("company", "Individual / Personal");
+                } else if (values.company === "Individual / Personal") {
+                  update("company", "");
+                }
+              }}
+              className="size-3.5 rounded border-slate-300 text-maroon focus:ring-maroon"
+            />
+            <span>Visiting in a Personal / Individual capacity</span>
+          </label>
+        )}
       </label>
 
       <label className="block space-y-1 text-sm font-medium">
@@ -977,7 +1098,15 @@ function CurrentVisitFields({
 
       <DeclarationsSection
         isLaptop={values.is_laptop}
-        setIsLaptop={(val) => update("is_laptop", val)}
+        setIsLaptop={(val) => {
+          update("is_laptop", val);
+          if (val) update("has_no_laptop", false);
+        }}
+        hasNoLaptop={values.has_no_laptop}
+        setHasNoLaptop={(val) => {
+          update("has_no_laptop", val);
+          if (val) update("is_laptop", false);
+        }}
         make={values.make}
         setMake={(val) => update("make", val)}
         model={values.model}
@@ -985,7 +1114,15 @@ function CurrentVisitFields({
         serial={values.serial_no}
         setSerial={(val) => update("serial_no", val)}
         isVehicle={values.is_vehicle}
-        setIsVehicle={(val) => update("is_vehicle", val)}
+        setIsVehicle={(val) => {
+          update("is_vehicle", val);
+          if (val) update("has_no_vehicle", false);
+        }}
+        hasNoVehicle={values.has_no_vehicle}
+        setHasNoVehicle={(val) => {
+          update("has_no_vehicle", val);
+          if (val) update("is_vehicle", false);
+        }}
         vehicleNo={values.vehicle_no}
         setVehicleNo={(val) => update("vehicle_no", val)}
         hasIdDoc={hasIdDoc}
@@ -1045,10 +1182,12 @@ export default function ReceptionistQuickCheckIn({
   const [branchId, setBranchId] = useState("");
   const [gateId, setGateId] = useState("");
   const [isLaptop, setIsLaptop] = useState(false);
+  const [hasNoLaptop, setHasNoLaptop] = useState(false);
   const [make, setMake] = useState("");
   const [model, setModel] = useState("");
   const [serial, setSerial] = useState("");
   const [isVehicle, setIsVehicle] = useState(false);
+  const [hasNoVehicle, setHasNoVehicle] = useState(false);
   const [vehicleNo, setVehicleNo] = useState("");
   const [hasIdDoc, setHasIdDoc] = useState(false);
   const [idDocType, setIdDocType] = useState<"none" | "passport" | "aadhaar" | "pan" | "driving_license" | "other">("none");
@@ -1093,18 +1232,12 @@ export default function ReceptionistQuickCheckIn({
       setIdDocType((prev) => (prev && prev !== "none" ? prev : "aadhaar"));
     }
     if (effectiveConfig?.require_laptop) {
-      if (mode === "returning") {
-        setVisitFields((prev) => ({ ...prev, is_laptop: true }));
-      } else {
-        setIsLaptop(true);
-      }
+      setIsLaptop(true);
+      setVisitFields((v) => ({ ...v, is_laptop: true }));
     }
     if (effectiveConfig?.require_vehicle) {
-      if (mode === "returning") {
-        setVisitFields((prev) => ({ ...prev, is_vehicle: true }));
-      } else {
-        setIsVehicle(true);
-      }
+      setIsVehicle(true);
+      setVisitFields((v) => ({ ...v, is_vehicle: true }));
     }
   }, [effectiveConfig, mode]);
   const [visitFields, setVisitFields] = useState<CurrentVisitValues>({
@@ -1116,10 +1249,12 @@ export default function ReceptionistQuickCheckIn({
     other_person_phone: "",
     other_person_email: "",
     is_laptop: false,
+    has_no_laptop: false,
     make: "",
     model: "",
     serial_no: "",
     is_vehicle: false,
+    has_no_vehicle: false,
     vehicle_no: "",
   });
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(false);
@@ -1279,7 +1414,9 @@ export default function ReceptionistQuickCheckIn({
       employee_id: "",
       purpose: "",
       is_laptop: Boolean(effectiveConfig?.require_laptop),
+      has_no_laptop: false,
       is_vehicle: Boolean(effectiveConfig?.require_vehicle),
+      has_no_vehicle: false,
       make: "",
       model: "",
       serial_no: "",
@@ -1321,11 +1458,13 @@ export default function ReceptionistQuickCheckIn({
         setIdDocNumber("");
       }
 
-      setIsLaptop(Boolean(effectiveConfig?.require_laptop));
+      setIsLaptop(false);
+      setHasNoLaptop(false);
       setMake("");
       setModel("");
       setSerial("");
-      setIsVehicle(Boolean(effectiveConfig?.require_vehicle));
+      setIsVehicle(false);
+      setHasNoVehicle(false);
       setVehicleNo("");
     } catch (error) {
       setAppointment(null);
@@ -1429,19 +1568,19 @@ export default function ReceptionistQuickCheckIn({
     }
     if (effectiveConfig?.require_laptop) {
       const laptopProvided = mode === "returning"
-        ? (visitFields.is_laptop && Boolean(visitFields.serial_no?.trim()))
-        : (isLaptop && Boolean(serial.trim()));
+        ? ((visitFields.is_laptop && Boolean(visitFields.serial_no?.trim())) || visitFields.has_no_laptop)
+        : ((isLaptop && Boolean(serial.trim())) || hasNoLaptop);
       if (!laptopProvided) {
-        notify.error("Laptop registration and serial number are required by organization policy.");
+        notify.error("Please provide laptop serial number or confirm visitor is not carrying one.");
         return;
       }
     }
     if (effectiveConfig?.require_vehicle) {
       const vehicleProvided = mode === "returning"
-        ? (visitFields.is_vehicle && Boolean(visitFields.vehicle_no?.trim()))
-        : (isVehicle && Boolean(vehicleNo.trim()));
+        ? ((visitFields.is_vehicle && Boolean(visitFields.vehicle_no?.trim())) || visitFields.has_no_vehicle)
+        : ((isVehicle && Boolean(vehicleNo.trim())) || hasNoVehicle);
       if (!vehicleProvided) {
-        notify.error("Vehicle registration number is required by organization policy.");
+        notify.error("Please provide vehicle registration number or confirm visitor brought no vehicle.");
         return;
       }
     }
@@ -1496,20 +1635,37 @@ export default function ReceptionistQuickCheckIn({
     if (gateId) formData.append("gate_id", gateId);
     if (mode === "returning") {
       const visit = getCurrentVisitValues();
-      Object.entries(visit).forEach(([key, value]) =>
+      const hasLaptopDetails = !visit.has_no_laptop && Boolean(visit.is_laptop && visit.serial_no?.trim());
+      const hasVehicleDetails = !visit.has_no_vehicle && Boolean(visit.is_vehicle && visit.vehicle_no?.trim());
+      Object.entries({
+        ...visit,
+        is_laptop: hasLaptopDetails,
+        make: visit.has_no_laptop ? "" : visit.make,
+        model: visit.has_no_laptop ? "" : visit.model,
+        serial_no: visit.has_no_laptop ? "" : visit.serial_no,
+        is_vehicle: hasVehicleDetails,
+        vehicle_no: visit.has_no_vehicle ? "" : visit.vehicle_no,
+        has_no_laptop: visit.has_no_laptop,
+        has_no_vehicle: visit.has_no_vehicle,
+        has_no_company: visit.company === "Individual / Personal",
+      }).forEach(([key, value]) =>
         formData.append(key, String(value)),
       );
       if (currentVisitorEmail.trim()) {
         formData.append("visitor_email", currentVisitorEmail.trim());
       }
     } else {
+      const hasLaptopDetails = !hasNoLaptop && Boolean(isLaptop && serial.trim());
+      const hasVehicleDetails = !hasNoVehicle && Boolean(isVehicle && vehicleNo.trim());
       Object.entries({
-        is_laptop: isLaptop,
-        make,
-        model,
-        serial_no: serial,
-        is_vehicle: isVehicle,
-        vehicle_no: vehicleNo,
+        is_laptop: hasLaptopDetails,
+        make: hasNoLaptop ? "" : make,
+        model: hasNoLaptop ? "" : model,
+        serial_no: hasNoLaptop ? "" : serial,
+        is_vehicle: hasVehicleDetails,
+        vehicle_no: hasNoVehicle ? "" : vehicleNo,
+        has_no_laptop: hasNoLaptop,
+        has_no_vehicle: hasNoVehicle,
         visitor_category: prescheduledCategory || (appointment as any)?.visitor_category || "guest",
       }).forEach(([key, value]) => formData.append(key, String(value)));
     }
@@ -2047,7 +2203,15 @@ export default function ReceptionistQuickCheckIn({
                   category={prescheduledCategory}
                   setCategory={setPrescheduledCategory}
                   isLaptop={isLaptop}
-                  setIsLaptop={setIsLaptop}
+                  setIsLaptop={(val) => {
+                    setIsLaptop(val);
+                    if (val) setHasNoLaptop(false);
+                  }}
+                  hasNoLaptop={hasNoLaptop}
+                  setHasNoLaptop={(val) => {
+                    setHasNoLaptop(val);
+                    if (val) setIsLaptop(false);
+                  }}
                   make={make}
                   setMake={setMake}
                   model={model}
@@ -2055,7 +2219,15 @@ export default function ReceptionistQuickCheckIn({
                   serial={serial}
                   setSerial={setSerial}
                   isVehicle={isVehicle}
-                  setIsVehicle={setIsVehicle}
+                  setIsVehicle={(val) => {
+                    setIsVehicle(val);
+                    if (val) setHasNoVehicle(false);
+                  }}
+                  hasNoVehicle={hasNoVehicle}
+                  setHasNoVehicle={(val) => {
+                    setHasNoVehicle(val);
+                    if (val) setIsVehicle(false);
+                  }}
                   vehicleNo={vehicleNo}
                   setVehicleNo={setVehicleNo}
                   hasIdDoc={hasIdDoc}

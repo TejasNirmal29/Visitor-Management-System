@@ -81,12 +81,35 @@ export default function VisitorCard({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <CustomInputField<FormValues>
-                    name={`visitors.${index}.company`}
-                    label="Company"
-                    placeholder="Infosys"
-                    control={control}
-                />
+                <div>
+                    <CustomInputField<FormValues>
+                        name={`visitors.${index}.company`}
+                        label="Company"
+                        placeholder="Infosys"
+                        control={control}
+                    />
+                    <Controller
+                        name={`visitors.${index}.company`}
+                        control={control}
+                        render={({ field: compField }) => (
+                            <label className="flex items-center gap-2 mt-1.5 text-xs text-slate-600 cursor-pointer select-none">
+                                <input
+                                    type="checkbox"
+                                    checked={compField.value === "Individual / Personal"}
+                                    onChange={(e) => {
+                                        if (e.target.checked) {
+                                            compField.onChange("Individual / Personal");
+                                        } else if (compField.value === "Individual / Personal") {
+                                            compField.onChange("");
+                                        }
+                                    }}
+                                    className="size-3.5 rounded border-slate-300 text-maroon focus:ring-maroon"
+                                />
+                                <span>Visiting in a Personal / Individual capacity</span>
+                            </label>
+                        )}
+                    />
+                </div>
 
                 <CustomInputField<FormValues>
                     name={`visitors.${index}.position`}
