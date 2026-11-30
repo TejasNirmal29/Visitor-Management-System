@@ -11,7 +11,7 @@ import { analyticsHederDataService,
  } from "../services/analytics.service.js";
 
 const analyticsHederData = asyncHandler(async (req, res) => {
-    const headerdata = await  analyticsHederDataService(req.user)
+    const headerdata = await analyticsHederDataService(req.user, req.query.branch_id)
     sendResponse(res, 200, headerdata, "Header Data")
 })
 

@@ -68,6 +68,7 @@ export const getAppointments = asyncHandler(async (req, res) => {
     is_approve,
     is_preschedule,
     date,
+    branch_id = null,
   } = req.query;
 
   const data = await getAppointmentsService({
@@ -88,6 +89,7 @@ export const getAppointments = asyncHandler(async (req, res) => {
         ? false
         : null,
     date,
+    branch_id,
   }, req.user);
 
   res.status(200).json({

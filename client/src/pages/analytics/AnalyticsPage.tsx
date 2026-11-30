@@ -16,6 +16,7 @@ import { useState } from "react";
 import LoadingSpinner from "@/components/LoadinSpinner";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
+import { selectSelectedBranchId } from "@/lib/features/branch/activeBranchSlice";
 import { homePathForRole } from "@/contants";
 
 
@@ -95,6 +96,8 @@ const [selectedYear, setSelectedYear] = useState<number | undefined>();
 const [selectedMonth, setSelectedMonth] = useState<number | undefined>();
 const [last15Days, setLast15Days] = useState(true);
 
+const selectedBranchId = useSelector(selectSelectedBranchId);
+
 // ── GRAPH QUERY ───────────────────────────────────────
 const {
   data: analyticsGraphResponse,
@@ -106,6 +109,7 @@ const {
   year: selectedYear,
   month: selectedMonth,
   last_15_days: last15Days,
+  branch_id: selectedBranchId || undefined,
 });
 
 const gLoading = graphLoading || graphFetching;
@@ -152,7 +156,7 @@ const totalCategoryVisits = (graphData?.category_distribution ?? []).reduce(
   isFetching: headerFetching,
   isError: headerError,
   // error: headerErrorData,
-} = useGetAnalyticsHeaderQuery();
+} = useGetAnalyticsHeaderQuery(selectedBranchId ? { branch_id: selectedBranchId } : undefined);
 
 const todaySummary = analyticsHeaderResponse?.data;
 console.log(todaySummary);

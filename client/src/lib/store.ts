@@ -1,10 +1,12 @@
 import { api } from "./features/api";
 import { configureStore } from "@reduxjs/toolkit";
 import authReducer from "./features/auth/authSlice"
+import activeBranchReducer from "./features/branch/activeBranchSlice";
 
 export const store = configureStore({
     reducer: {
         auth: authReducer,
+        activeBranch: activeBranchReducer,
         [api.reducerPath]: api.reducer
     },
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware)

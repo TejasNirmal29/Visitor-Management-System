@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useSelector } from "react-redux";
 import { notify as toast } from "@/lib/utils/toasts";
 import { selectUser } from "@/lib/features/auth/authSlice";
+import { selectSelectedBranchId } from "@/lib/features/branch/activeBranchSlice";
 import { homePathForRole } from "@/contants";
 import VehicleReportDownload from "./VehicleReportDownload";
 import {
@@ -64,9 +65,10 @@ export default function VehicleManagement() {
   const [vehicleError, setVehicleError] = useState("");
   const [isCheckingVehicle, setIsCheckingVehicle] = useState(false);
   const [vehicle, setVehicle] = useState<VehiclePayload>({ vehicle_type: "car", vehicle_number: "" });
+  const selectedBranchId = useSelector(selectSelectedBranchId);
   const globalSearch = Boolean(search.trim());
-  const { data: employeeVehicleResponse, isLoading: employeeLoading, isFetching: employeeFetching } = useGetEmployeeVehiclesQuery({ search, page: globalSearch ? employeeVehiclePage : page }, { skip: !globalSearch && tab !== "employees" });
-  const { data: visitorVehicleResponse, isLoading: visitorLoading, isFetching: visitorFetching } = useGetVisitorVehiclesQuery({ search, page: globalSearch ? visitorVehiclePage : page }, { skip: !globalSearch && tab !== "visitors" });
+  const { data: employeeVehicleResponse, isLoading: employeeLoading, isFetching: employeeFetching } = useGetEmployeeVehiclesQuery({ search, page: globalSearch ? employeeVehiclePage : page, branch_id: selectedBranchId || undefined }, { skip: !globalSearch && tab !== "employees" });
+  const { data: visitorVehicleResponse, isLoading: visitorLoading, isFetching: visitorFetching } = useGetVisitorVehiclesQuery({ search, page: globalSearch ? visitorVehiclePage : page, branch_id: selectedBranchId || undefined }, { skip: !globalSearch && tab !== "visitors" });
   const { data: employeesResponse, isFetching: employeesFetching } = useGetAllEmployeesQuery(
     { page: employeeSearchPage, limit: 50, search: debouncedEmployeeSearch },
     { skip: !dialogOpen },

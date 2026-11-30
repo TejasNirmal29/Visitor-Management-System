@@ -59,6 +59,11 @@ export interface AnalyticsGraphParams {
     year?: number;
     month?: number;
     last_15_days?: boolean;
+    branch_id?: string | null;
+}
+
+export interface AnalyticsHeaderParams {
+    branch_id?: string | null;
 }
 
 /* ================= API ================= */
@@ -69,11 +74,12 @@ export const analyticsApi = api.injectEndpoints({
         // HEADER DATA
         getAnalyticsHeader: builder.query<
             ApiResponse<AnalyticsHeaderResponse>,
-            void
+            AnalyticsHeaderParams | void
         >({
-            query: () => ({
+            query: (arg) => ({
                 url: "/api/v1/analytics/analytics-header",
                 method: "GET",
+                ...(arg && arg.branch_id ? { params: { branch_id: arg.branch_id } } : {}),
             }),
             extraOptions:{
                 skipToast: true
@@ -89,6 +95,7 @@ export const analyticsApi = api.injectEndpoints({
                 year,
                 month,
                 last_15_days,
+                branch_id,
             }) => ({
                 url: "/api/v1/analytics/graph-data",
                 method: "GET",
@@ -98,6 +105,7 @@ export const analyticsApi = api.injectEndpoints({
                     ...(last_15_days && {
                         last_15_days: true,
                     }),
+                    ...(branch_id ? { branch_id } : {}),
                 },
             }),
             extraOptions: {

@@ -17,6 +17,7 @@ import type { AppointmentRow } from "@/types";
 import VisitorPassCard, { VISITOR_PASS_PRINT_PAGE_STYLE } from "./VisitorPassCard";
 import { useSelector } from "react-redux";
 import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
+import { selectSelectedBranchId } from "@/lib/features/branch/activeBranchSlice";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { notify as toast } from "@/lib/utils/toasts";
 import { Button } from "@/components/ui/button";
@@ -187,6 +188,12 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
   // Query
   // ─────────────────────────────────────
 
+  const selectedBranchId = useSelector(selectSelectedBranchId);
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedBranchId]);
+
   const { data, isLoading, isFetching, isError, refetch } = useGetAppointmentsQuery({
     type, page, limit: 10,
     search: debouncedSearch,
@@ -198,7 +205,8 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
       | undefined,
     // The API's walk-in filter already scopes records to today in the
     // organization's timezone. Send an explicit date only when the user chose one.
-    date: selectedDate || undefined
+    date: selectedDate || undefined,
+    branch_id: selectedBranchId || undefined,
   });
   const { data: branchResponse } = useGetOrganizationBranchesQuery();
 
