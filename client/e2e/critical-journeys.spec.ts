@@ -1063,7 +1063,7 @@ test("vehicle page modal supports cancel, save and reopening to add another vehi
   const addVehicleButton = page.getByRole("button", { name: /Add employee/ });
   await expect(addVehicleButton).toBeVisible();
   await addVehicleButton.click();
-  await page.locator('button[role="combobox"]').click();
+  await page.getByRole("dialog").locator('button[role="combobox"]').click();
   await page.getByRole("button", { name: /Asha Host/ }).click();
   await page.getByLabel("Vehicle registration number *").fill("bad");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -1076,8 +1076,8 @@ test("vehicle page modal supports cancel, save and reopening to add another vehi
 
   await page.getByRole("button", { name: /Add employee/ }).click();
   await expect(page.getByLabel("Vehicle registration number *")).toHaveValue("");
-  await expect(page.locator('button[role="combobox"]')).toContainText("Search and select an employee");
-  await page.locator('button[role="combobox"]').click();
+  await expect(page.getByRole("dialog").locator('button[role="combobox"]')).toContainText("Search and select an employee");
+  await page.getByRole("dialog").locator('button[role="combobox"]').click();
   await page.getByRole("button", { name: /Asha Host/ }).click();
   await page.getByLabel("Vehicle registration number *").fill("MH12EF1234");
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -1085,7 +1085,7 @@ test("vehicle page modal supports cancel, save and reopening to add another vehi
 
   await page.getByRole("button", { name: /Add employee/ }).click();
   await expect(page.getByLabel("Vehicle registration number *")).toHaveValue("");
-  await expect(page.locator('button[role="combobox"]')).toContainText("Search and select an employee");
+  await expect(page.getByRole("dialog").locator('button[role="combobox"]')).toContainText("Search and select an employee");
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
