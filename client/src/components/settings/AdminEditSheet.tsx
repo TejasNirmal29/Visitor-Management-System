@@ -204,7 +204,7 @@ export default function AdminEditSheet({
     e.preventDefault();
     const parsedNumber = employeeVehicleNumberSchema.safeParse(vehicleDraft.vehicle_number);
     if (!parsedNumber.success) {
-      setVehicleError(parsedNumber.error.issues[0]?.message || "Enter a valid vehicle registration number");
+      setVehicleError(parsedNumber.error.issues[0]?.message || "Enter a valid Indian registration, for example KA01AB1234");
       return;
     }
     const cleanNumber = parsedNumber.data;

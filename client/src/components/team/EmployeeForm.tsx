@@ -354,7 +354,7 @@ export default function EmployeeForm({
   const saveVehicleDraft = async (addAnother: boolean) => {
     const parsedNumber = employeeVehicleNumberSchema.safeParse(vehicleDraft.vehicle_number);
     if (!parsedNumber.success) {
-      setVehicleDraftError(parsedNumber.error.issues[0]?.message || "Enter a valid vehicle registration number");
+      setVehicleDraftError(parsedNumber.error.issues[0]?.message || "Enter a valid Indian registration, for example KA01AB1234");
       return;
     }
     const normalizedNumber = parsedNumber.data.toUpperCase().replace(/\s/g, "");
