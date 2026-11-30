@@ -1832,7 +1832,18 @@ const getOrganizationsService = async (id) => {
          (COALESCE(os.start_at, os.created_at) <= now()) DESC,
          os.created_at DESC
        LIMIT 1) AS subscription_current_end,
-      (SELECT os.cancel_at_cycle_end FROM "OrganizationSubscriptions" os
+      (SELECT CASE
+         WHEN EXISTS (
+           SELECT 1 FROM "PendingOrganizationSubscriptionRenewals" r
+           WHERE r.organization_id = o.id
+             AND r.source_subscription_id = os.razorpay_subscription_id
+             AND r.plan_id = o.plan_id
+             AND r.status = 'completed'
+             AND r.start_at > now()
+         ) THEN false
+         ELSE os.cancel_at_cycle_end
+       END
+       FROM "OrganizationSubscriptions" os
        WHERE os.organization_id = o.id
        ORDER BY
          (os.plan_id = o.plan_id) DESC,

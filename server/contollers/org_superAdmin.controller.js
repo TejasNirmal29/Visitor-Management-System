@@ -578,6 +578,7 @@ const getALLEmployees = asyncHandler(async (req, res) => {
 });
 
 const getMyOrganization = asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
     const organizationId = req.user?.organization_id;
     if (!organizationId) throw new ApiError(404, "No organization is linked to this account");
     const organization = await getOrganizationsService(organizationId);
@@ -667,6 +668,7 @@ const reconcileMyOrganizationPlanUpgrade = asyncHandler(async (req, res) => {
 });
 
 const getMyOrganizationBilling = asyncHandler(async (req, res) => {
+    res.set("Cache-Control", "no-store, no-cache, must-revalidate, private");
     const billing = await getOrganizationBillingService(req.user.organization_id);
     sendResponse(res, 200, billing, "Billing information loaded");
 });
