@@ -95,6 +95,7 @@ const checkinDisclaimerConfigMigrationFilePath = path.resolve("db/migrations/052
 const complianceDocumentsMigrationFilePath = path.resolve("db/migrations/053_compliance_documents.sql");
 const customIdTypesMigrationFilePath = path.resolve("db/migrations/054_custom_id_types.sql");
 const visitorCategoriesMigrationFilePath = path.resolve("db/migrations/055_visitor_categories.sql");
+const auditTrailExpansionMigrationFilePath = path.resolve("db/migrations/056_audit_trail_expansion.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -151,6 +152,7 @@ const checkinDisclaimerConfigMigrationSql = fs.readFileSync(checkinDisclaimerCon
 const complianceDocumentsMigrationSql = fs.readFileSync(complianceDocumentsMigrationFilePath, "utf8");
 const customIdTypesMigrationSql = fs.readFileSync(customIdTypesMigrationFilePath, "utf8");
 const visitorCategoriesMigrationSql = fs.readFileSync(visitorCategoriesMigrationFilePath, "utf8");
+const auditTrailExpansionMigrationSql = fs.readFileSync(auditTrailExpansionMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -271,6 +273,7 @@ const run = async () => {
     await client.query(complianceDocumentsMigrationSql);
     await client.query(customIdTypesMigrationSql);
     await client.query(visitorCategoriesMigrationSql);
+    await client.query(auditTrailExpansionMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);
