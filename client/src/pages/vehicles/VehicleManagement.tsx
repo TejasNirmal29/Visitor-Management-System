@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { CarFront, Search, Plus, Archive, UserRound, CalendarClock, X } from "lucide-react";
+import { CarFront, Search, Plus, Archive, UserRound, CalendarClock, X, Info } from "lucide-react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +31,8 @@ const dateLabel = (value?: string | null) => value ? new Date(value).toLocaleStr
 export default function VehicleManagement() {
   const user = useSelector(selectUser);
   const isAdmin = user?.role === "admin";
+  const isBranchManager = user?.role === "user" && user?.branch_access_role === "branch_admin";
+  const canManageFleet = isAdmin || isBranchManager;
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
   const initialTab = tabParam === "visitors" ? "visitors" : "employees";
@@ -143,7 +145,14 @@ export default function VehicleManagement() {
     <main className="w-full mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
     <section className="w-full rounded-2xl border bg-white p-4 shadow-sm sm:p-6">
       <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div><h2 className="text-xl font-semibold text-slate-900">Vehicles</h2><p className="mt-1 text-sm text-slate-500">Search by vehicle number or person name.</p></div>
+        <div>
+          <h2 className="text-xl font-semibold text-slate-900">Vehicles</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            {tab === "visitors"
+              ? "Visitor vehicles are automatically cataloged when visitors check in or pre-schedule visits."
+              : "Search by vehicle number or person name."}
+          </p>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <VehicleReportDownload
             currentTab={tab}
@@ -151,7 +160,7 @@ export default function VehicleManagement() {
             totalEmployeeVehicles={employeeVehicleResponse?.data?.pagination.total || 0}
             totalVisitorVehicles={visitorVehicleResponse?.data?.pagination.total || 0}
           />
-          {isAdmin && (tab === "employees" || globalSearch) && (
+          {canManageFleet && (tab === "employees" || globalSearch) && (
             <Button onClick={openAddDialog} className="bg-maroon hover:bg-maroon-dark">
               <Plus className="mr-2 h-4 w-4" />
               Add employee / admin vehicle
@@ -169,7 +178,7 @@ export default function VehicleManagement() {
         )}
       </div>
       {globalSearch ? <div className="space-y-8">
-        <section><h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900"><CarFront className="h-4 w-4 text-maroon" />Employee vehicles</h3><EmployeeVehicleResults vehicles={employeeVehicles} loading={employeeVehiclesLoading} isAdmin={isAdmin} page={employeeVehiclePage} totalPages={employeeVehicleResponse?.data?.pagination.totalPages || 1} total={employeeVehicleResponse?.data?.pagination.total || 0} onPageChange={setEmployeeVehiclePage} onView={setViewVehicle} onArchive={(id) => archiveVehicle(id)} /></section>
+        <section><h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900"><CarFront className="h-4 w-4 text-maroon" />Employee vehicles</h3><EmployeeVehicleResults vehicles={employeeVehicles} loading={employeeVehiclesLoading} canManageFleet={canManageFleet} page={employeeVehiclePage} totalPages={employeeVehicleResponse?.data?.pagination.totalPages || 1} total={employeeVehicleResponse?.data?.pagination.total || 0} onPageChange={setEmployeeVehiclePage} onView={setViewVehicle} onArchive={(id) => archiveVehicle(id)} /></section>
         <section><h3 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900"><UserRound className="h-4 w-4 text-maroon" />Visitor vehicles</h3><VisitorVehicleResults vehicles={visitorVehicles} loading={visitorVehiclesLoading} page={visitorVehiclePage} totalPages={visitorVehicleResponse?.data?.pagination.totalPages || 1} total={visitorVehicleResponse?.data?.pagination.total || 0} onPageChange={setVisitorVehiclePage} onView={setViewVehicle} /></section>
       </div> : <Tabs value={tab} onValueChange={handleTabChange} className="w-full gap-0">
         <div className="flex justify-center w-full mb-3">
@@ -191,9 +200,13 @@ export default function VehicleManagement() {
           </TabsList>
         </div>
         <TabsContent value="employees" className="mt-0">
-          <EmployeeVehicleResults vehicles={employeeVehicles} loading={employeeVehiclesLoading} isAdmin={isAdmin} page={page} totalPages={employeeVehicleResponse?.data?.pagination.totalPages || 1} total={employeeVehicleResponse?.data?.pagination.total || 0} onPageChange={setPage} onView={setViewVehicle} onArchive={(id) => archiveVehicle(id)} />
+          <EmployeeVehicleResults vehicles={employeeVehicles} loading={employeeVehiclesLoading} canManageFleet={canManageFleet} page={page} totalPages={employeeVehicleResponse?.data?.pagination.totalPages || 1} total={employeeVehicleResponse?.data?.pagination.total || 0} onPageChange={setPage} onView={setViewVehicle} onArchive={(id) => archiveVehicle(id)} />
         </TabsContent>
-        <TabsContent value="visitors" className="mt-0">
+        <TabsContent value="visitors" className="mt-0 space-y-4">
+          <div className="flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-800">
+            <Info className="h-4 w-4 shrink-0 text-blue-600" />
+            <span>Visitor vehicles are automatically cataloged when visitors check in or pre-schedule visits.</span>
+          </div>
           <VisitorVehicleResults vehicles={visitorVehicles} loading={visitorVehiclesLoading} page={page} totalPages={visitorVehicleResponse?.data?.pagination.totalPages || 1} total={visitorVehicleResponse?.data?.pagination.total || 0} onPageChange={setPage} onView={setViewVehicle} />
         </TabsContent>
       </Tabs>}
@@ -298,7 +311,7 @@ export default function VehicleManagement() {
   </>;
 }
 
-function EmployeeVehicleResults({ vehicles, loading, isAdmin, page, totalPages, total, onPageChange, onView, onArchive }: { vehicles: EmployeeVehicle[]; loading: boolean; isAdmin: boolean; page: number; totalPages: number; total: number; onPageChange: (page: number) => void; onView: (vehicle: EmployeeVehicle) => void; onArchive: (id: string) => void }) {
+function EmployeeVehicleResults({ vehicles, loading, canManageFleet, page, totalPages, total, onPageChange, onView, onArchive }: { vehicles: EmployeeVehicle[]; loading: boolean; canManageFleet: boolean; page: number; totalPages: number; total: number; onPageChange: (page: number) => void; onView: (vehicle: EmployeeVehicle) => void; onArchive: (id: string) => void }) {
   if (loading) return <Loading />;
   return <>
     <div className="overflow-x-auto rounded-lg border">
@@ -324,7 +337,7 @@ function EmployeeVehicleResults({ vehicles, loading, isAdmin, page, totalPages, 
               </td>
             </tr>
           ) : (
-            vehicles.map((item) => <tr key={item.id} className="hover:bg-slate-50/70"><td className="px-4 py-3"><div className="font-semibold text-slate-900">{item.vehicle_number}</div><div className="text-xs capitalize text-slate-500">{[item.color, item.make, item.model, item.vehicle_type].filter(Boolean).join(" · ")}</div></td><td className="px-4 py-3"><div className="font-medium">{item.employee_name}</div><div className="text-xs text-slate-500">{item.employee_email}</div></td><td className="px-4 py-3">{item.department_name || "—"}</td><td className="px-4 py-3">{dateLabel(item.created_at)}</td><td className="px-4 py-3"><div className="flex items-center gap-1"><Button variant="outline" size="sm" onClick={() => onView(item)}>View</Button>{isAdmin && <Button aria-label={`Archive ${item.vehicle_number}`} variant="ghost" size="sm" onClick={() => onArchive(item.id)}><Archive className="mr-1 h-4 w-4" />Archive</Button>}</div></td></tr>)
+            vehicles.map((item) => <tr key={item.id} className="hover:bg-slate-50/70"><td className="px-4 py-3"><div className="font-semibold text-slate-900">{item.vehicle_number}</div><div className="text-xs capitalize text-slate-500">{[item.color, item.make, item.model, item.vehicle_type].filter(Boolean).join(" · ")}</div></td><td className="px-4 py-3"><div className="font-medium">{item.employee_name}</div><div className="text-xs text-slate-500">{item.employee_email}</div></td><td className="px-4 py-3">{item.department_name || "—"}</td><td className="px-4 py-3">{dateLabel(item.created_at)}</td><td className="px-4 py-3"><div className="flex items-center gap-1"><Button variant="outline" size="sm" onClick={() => onView(item)}>View</Button>{canManageFleet && <Button aria-label={`Archive ${item.vehicle_number}`} variant="ghost" size="sm" onClick={() => onArchive(item.id)}><Archive className="mr-1 h-4 w-4" />Archive</Button>}</div></td></tr>)
           )}
         </tbody>
       </table>
@@ -356,7 +369,7 @@ function VisitorVehicleResults({ vehicles, loading, page, totalPages, total, onP
                 <div className="flex flex-col items-center justify-center gap-2">
                   <CarFront className="h-8 w-8 text-slate-300" />
                   <p className="font-medium text-slate-700">No matching visitor vehicles</p>
-                  <p className="text-xs text-slate-500">Try another name or vehicle number.</p>
+                  <p className="text-xs text-slate-500">Visitor vehicles are automatically cataloged when visitors check in or pre-schedule visits.</p>
                 </div>
               </td>
             </tr>
