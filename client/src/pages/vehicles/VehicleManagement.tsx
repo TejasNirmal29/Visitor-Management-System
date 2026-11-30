@@ -115,7 +115,7 @@ export default function VehicleManagement() {
     if (!selectedEmployee || !vehicle.vehicle_number.trim()) return;
     const parsed = employeeVehicleNumberSchema.safeParse(vehicle.vehicle_number);
     if (!parsed.success) {
-      setVehicleError(parsed.error.issues[0]?.message || "Enter a valid vehicle registration number");
+      setVehicleError(parsed.error.issues[0]?.message || "Enter a valid Indian registration, for example KA01AB1234");
       return;
     }
     const vehicleNumber = parsed.data.toUpperCase().replace(/\s/g, "");
