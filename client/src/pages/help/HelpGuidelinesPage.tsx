@@ -76,7 +76,7 @@ const guides: Guide[] = [
     summary: "Record a walk-in, verify visitor contact details, and finish check-in at the correct location.",
     icon: DoorOpen,
     steps: [
-      { text: "Open Check In and choose New Visitor for someone who has not checked in before, or Returning Visitor to find an existing visitor profile.", link: "/check-in", linkLabel: "Open Check In" },
+      { text: "Open Check In and choose New Visitor for someone who has not checked in before, or Returning Visitor to find an existing visitor profile.", link: "check-in", linkLabel: "Open Check In" },
       { text: "Capture the visitor photo and enter their contact details, host, purpose of visit, and any required laptop or vehicle information." },
       { text: "For a returning visitor, confirm the visitor is the person in the profile and use their current email address for verification if it has changed." },
       { text: "Complete email verification when prompted. If the code expires, use Resend OTP; the form details should remain available." },
@@ -93,7 +93,7 @@ const guides: Guide[] = [
     summary: "Match a visitor to an appointment that was arranged in advance, then record their arrival.",
     icon: CalendarCheck,
     steps: [
-      { text: "Open Check In and select Prescheduled Visitor." , link: "/check-in", linkLabel: "Open Check In" },
+      { text: "Open Check In and select Prescheduled Visitor." , link: "check-in", linkLabel: "Open Check In" },
       { text: "Search using the visit pass ID requested on screen, then confirm the appointment and host match the visitor." },
       { text: "Complete the visitor email OTP verification and declarations shown in the form." },
       { text: "Choose a gate when the form asks for one, take or confirm the visitor photo, and submit the arrival." },
@@ -109,7 +109,7 @@ const guides: Guide[] = [
     summary: "Use the Visitors page to search visits and switch between walk-ins, prescheduled visits, and past visits.",
     icon: UserRoundCheck,
     steps: [
-      { text: "Open Visitors. Use the tabs to switch between Walk-in, Prescheduled, and Past visits." , link: "/visitors", linkLabel: "Open Visitors" },
+      { text: "Open Visitors. Use the tabs to switch between Walk-in, Prescheduled, and Past visits." , link: "visitors", linkLabel: "Open Visitors" },
       { text: "Search or filter the list to find a visitor, host, or appointment. Open a row to see the visit details." },
       { text: "Review the appointment status and details before taking an action. Available actions depend on your role and the appointment status." },
       { text: "Branch staff see visits for their assigned branch; organization admins can work across branches." },
@@ -124,7 +124,7 @@ const guides: Guide[] = [
     summary: "Follow the appointment status from review through the visitor’s departure.",
     icon: ShieldCheck,
     steps: [
-      { text: "Open the appointment from Visitors and review the visitor, host, purpose, and scheduled time." , link: "/visitors", linkLabel: "Review appointments" },
+      { text: "Open the appointment from Visitors and review the visitor, host, purpose, and scheduled time." , link: "visitors", linkLabel: "Review appointments" },
       { text: "If approval or rejection is available to your role, choose the correct action. Do not approve a visit until the details have been checked." },
       { text: "For an approved visit, issue or confirm the visit pass when required by your organization." },
       { text: "At departure, open the active visit and record checkout. This closes the visit and updates its status." },
