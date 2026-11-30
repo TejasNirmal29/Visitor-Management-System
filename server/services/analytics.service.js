@@ -4,7 +4,11 @@ import ApiError from "../utils/ApiError.js"
 import { sendEmail } from "../utils/mailer.js"
 
 
-const analyticsHederDataService = async (login_user) => {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const normalizeBranchId = (value) => (typeof value === "string" && UUID_RE.test(value.trim()) ? value.trim() : null);
+
+const analyticsHederDataService = async (login_user, requestedBranchId = null) => {
+    const adminBranchId = login_user.role === "admin" ? normalizeBranchId(requestedBranchId) : null;
     const data = await sql`
         SELECT
             COUNT(*)::INT AS total_appointments,
@@ -65,7 +69,7 @@ const analyticsHederDataService = async (login_user) => {
         FROM "Appointments" a
         WHERE a.organization_id = ${login_user.organization_id}
           AND (
-            ${login_user.role === "admin"}
+            (${login_user.role === "admin"} AND (${adminBranchId}::uuid IS NULL OR a.branch_id = ${adminBranchId}::uuid))
             OR (
               (${login_user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${login_user.branch_id ?? null}::uuid)
               AND EXISTS (
@@ -79,12 +83,13 @@ const analyticsHederDataService = async (login_user) => {
     return data[0];
 };
 
-const analyticsGraphnService = async ({year, month, last_15_days}, login_user) => {
+const analyticsGraphnService = async ({year, month, last_15_days, branch_id}, login_user) => {
+    const adminBranchId = login_user.role === "admin" ? normalizeBranchId(branch_id) : null;
     let line_chart = [];
     let department_traffic = [];
     let whereClause = sql`WHERE TRUE`;
     const branchScope = sql`(
-      ${login_user.role === "admin"}
+      (${login_user.role === "admin"} AND (${adminBranchId}::uuid IS NULL OR a.branch_id = ${adminBranchId}::uuid))
       OR (
         (${login_user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${login_user.branch_id ?? null}::uuid)
         AND EXISTS (

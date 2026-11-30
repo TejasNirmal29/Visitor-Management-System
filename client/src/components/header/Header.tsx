@@ -14,7 +14,7 @@ import { getPublicAssetUrl } from "@/lib/utils/helperFunctions";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { selectUser } from "@/lib/features/auth/authSlice";
-import { useSelector } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { homePathForRole } from "@/contants";
 import { useSignOutMutation } from "@/lib/features/auth/authApi";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
@@ -22,12 +22,15 @@ import { useGetMyNotificationsQuery, useMarkAllNotificationsReadMutation, useMar
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { getSocket } from "@/lib/utils/socket";
 import { useEffect } from "react";
+import BranchSelectorDropdown from "./BranchSelectorDropdown";
+import { resetActiveBranch } from "@/lib/features/branch/activeBranchSlice";
 
 const notificationDate = (value: string) => new Intl.DateTimeFormat(undefined, {
   month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
 }).format(new Date(value));
 
 export default function Header() {
+  const dispatch = useDispatch();
   const user = useSelector(selectUser);
   const { pathname } = useLocation();
   const isDashboardHome = pathname === "/admin" || pathname === "/org" || pathname === "/user";
@@ -57,6 +60,7 @@ export default function Header() {
   const handleLogout = async () => {
     try {
       await signOut().unwrap();
+      dispatch(resetActiveBranch());
       navigate("/");
     } catch (err) {
       console.error("Error while logging out: ", err);
@@ -90,6 +94,7 @@ export default function Header() {
         </div>
 
         <div className="flex items-center gap-3">
+          {user && user.role !== "super_admin" && <BranchSelectorDropdown />}
           {user?.role === "admin" && user?.is_trial && user?.trial_days_remaining != null && (
             <Link
               to="/org/settings?section=billing"

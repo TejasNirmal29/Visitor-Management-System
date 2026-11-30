@@ -10,6 +10,11 @@ const paging = (query) => ({
   page: Math.max(1, Math.min(Number.parseInt(query.page, 10) || 1, 100000)),
   limit: Math.max(1, Math.min(Number.parseInt(query.limit, 10) || 50, 100)),
 });
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const getAdminBranchId = (req) =>
+  req.user?.role === "admin" && typeof req.query?.branch_id === "string" && UUID_RE.test(req.query.branch_id.trim())
+    ? req.query.branch_id.trim()
+    : null;
 
 export const getEmployeeAssetsForUser = asyncHandler(async (req, res) => {
   const { userId } = req.params;
@@ -44,6 +49,8 @@ export const getEmployeeAssets = asyncHandler(async (req, res) => {
   const status = req.query.status ? String(req.query.status).trim().toLowerCase() : null;
   const { page, limit } = paging(req.query);
   const offset = (page - 1) * limit;
+  const adminBranchId = getAdminBranchId(req);
+  const effectiveBranchId = adminBranchId ?? req.user.branch_id ?? null;
   const [count] = await sql`
     SELECT count(*) AS total
     FROM "EmployeeAssets" a
@@ -51,9 +58,9 @@ export const getEmployeeAssets = asyncHandler(async (req, res) => {
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
       AND (${status}::text IS NULL OR a.status = ${status})
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
+      AND (${effectiveBranchId}::uuid IS NULL OR (${!adminBranchId} AND u.role = 'admin') OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
-        WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+        WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${effectiveBranchId}::uuid
       ))
       AND (${search} = '' OR a.serial_no ILIKE ${`%${search}%`}
            OR a.make ILIKE ${`%${search}%`} OR a.model ILIKE ${`%${search}%`}
@@ -74,9 +81,9 @@ export const getEmployeeAssets = asyncHandler(async (req, res) => {
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
       AND (${status}::text IS NULL OR a.status = ${status})
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
+      AND (${effectiveBranchId}::uuid IS NULL OR (${!adminBranchId} AND u.role = 'admin') OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
-        WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+        WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${effectiveBranchId}::uuid
       ))
       AND (${search} = '' OR a.serial_no ILIKE ${`%${search}%`}
            OR a.make ILIKE ${`%${search}%`} OR a.model ILIKE ${`%${search}%`}
@@ -94,6 +101,8 @@ export const getVisitorAssets = asyncHandler(async (req, res) => {
   const search = searchValue(req.query.search);
   const { page, limit } = paging(req.query);
   const offset = (page - 1) * limit;
+  const adminBranchId = getAdminBranchId(req);
+  const effectiveBranchId = adminBranchId ?? req.user.branch_id ?? null;
 
   const [count] = await sql`
     WITH filtered_visitors AS (
@@ -101,7 +110,7 @@ export const getVisitorAssets = asyncHandler(async (req, res) => {
       FROM "Visitors" v
       LEFT JOIN "Appointments" a ON a.visitor_id = v.id AND a.organization_id = v.organization_id
       WHERE v.organization_id = ${req.user.organization_id}
-        AND (${req.user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${req.user.branch_id ?? null}::uuid)
+        AND (${effectiveBranchId}::uuid IS NULL OR a.branch_id = ${effectiveBranchId}::uuid)
         AND (
           a.is_laptop = true
           OR NULLIF(BTRIM(a.serial_no), '') IS NOT NULL
@@ -192,7 +201,7 @@ export const getVisitorAssets = asyncHandler(async (req, res) => {
       FROM "Visitors" v
       LEFT JOIN "Appointments" a ON a.visitor_id = v.id AND a.organization_id = v.organization_id
       WHERE v.organization_id = ${req.user.organization_id}
-        AND (${req.user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${req.user.branch_id ?? null}::uuid)
+        AND (${effectiveBranchId}::uuid IS NULL OR a.branch_id = ${effectiveBranchId}::uuid)
         AND (
           a.is_laptop = true
           OR NULLIF(BTRIM(a.serial_no), '') IS NOT NULL
@@ -480,9 +489,9 @@ export const exportEmployeeAssets = asyncHandler(async (req, res) => {
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id} AND a.is_active = true
       AND (${status}::text IS NULL OR a.status = ${status})
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
+      AND (${effectiveBranchId}::uuid IS NULL OR (${!adminBranchId} AND u.role = 'admin') OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
-        WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+        WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${effectiveBranchId}::uuid
       ))
       AND (${search} = '' OR a.serial_no ILIKE ${`%${search}%`}
            OR a.make ILIKE ${`%${search}%`} OR a.model ILIKE ${`%${search}%`}

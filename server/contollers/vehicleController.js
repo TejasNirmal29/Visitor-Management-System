@@ -10,6 +10,11 @@ const paging = (query) => ({
   page: Math.max(1, Math.min(Number.parseInt(query.page, 10) || 1, 100000)),
   limit: Math.max(1, Math.min(Number.parseInt(query.limit, 10) || 50, 100)),
 });
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const getAdminBranchId = (req) =>
+  req.user?.role === "admin" && typeof req.query?.branch_id === "string" && UUID_RE.test(req.query.branch_id.trim())
+    ? req.query.branch_id.trim()
+    : null;
 
 export const getEmployeeVehiclesForUser = asyncHandler(async (req, res) => {
   const { userId } = req.params;
@@ -43,15 +48,17 @@ export const getEmployeeVehicles = asyncHandler(async (req, res) => {
   const search = searchValue(req.query.search);
   const { page, limit } = paging(req.query);
   const offset = (page - 1) * limit;
+  const adminBranchId = getAdminBranchId(req);
+  const effectiveBranchId = adminBranchId ?? req.user.branch_id ?? null;
   const [count] = await sql`
     SELECT count(*) AS total
     FROM "EmployeeVehicles" v
     LEFT JOIN "Employee" e ON e.id = v.employee_id AND e.organization_id = v.organization_id
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = v.organization_id
     WHERE v.organization_id = ${req.user.organization_id} AND v.is_active = true
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
+      AND (${effectiveBranchId}::uuid IS NULL OR (${!adminBranchId} AND u.role = 'admin') OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
-        WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+        WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${effectiveBranchId}::uuid
       ))
       AND (${search} = '' OR v.vehicle_number ILIKE ${`%${search}%`}
            OR u.first_name ILIKE ${`%${search}%`} OR u.last_name ILIKE ${`%${search}%`}
@@ -70,9 +77,9 @@ export const getEmployeeVehicles = asyncHandler(async (req, res) => {
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = v.organization_id
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = v.organization_id
     WHERE v.organization_id = ${req.user.organization_id} AND v.is_active = true
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
+      AND (${effectiveBranchId}::uuid IS NULL OR (${!adminBranchId} AND u.role = 'admin') OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
-        WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+        WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${effectiveBranchId}::uuid
       ))
       AND (${search} = '' OR v.vehicle_number ILIKE ${`%${search}%`}
            OR u.first_name ILIKE ${`%${search}%`} OR u.last_name ILIKE ${`%${search}%`}
@@ -89,13 +96,15 @@ export const getVisitorVehicles = asyncHandler(async (req, res) => {
   const search = searchValue(req.query.search);
   const { page, limit } = paging(req.query);
   const offset = (page - 1) * limit;
+  const adminBranchId = getAdminBranchId(req);
+  const effectiveBranchId = adminBranchId ?? req.user.branch_id ?? null;
   const [count] = await sql`
     SELECT count(*) AS total
     FROM "Appointments" a
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id}
       AND NULLIF(BTRIM(a.vehicle_no), '') IS NOT NULL
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${req.user.branch_id ?? null}::uuid)
+      AND (${effectiveBranchId}::uuid IS NULL OR a.branch_id = ${effectiveBranchId}::uuid)
       AND (${search} = '' OR a.vehicle_no ILIKE ${`%${search}%`}
            OR v.first_name ILIKE ${`%${search}%`} OR v.last_name ILIKE ${`%${search}%`}
            OR concat_ws(' ', v.first_name, v.last_name) ILIKE ${`%${search}%`})
@@ -109,7 +118,7 @@ export const getVisitorVehicles = asyncHandler(async (req, res) => {
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id}
       AND NULLIF(BTRIM(a.vehicle_no), '') IS NOT NULL
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${req.user.branch_id ?? null}::uuid)
+      AND (${effectiveBranchId}::uuid IS NULL OR a.branch_id = ${effectiveBranchId}::uuid)
       AND (${search} = '' OR a.vehicle_no ILIKE ${`%${search}%`}
            OR v.first_name ILIKE ${`%${search}%`} OR v.last_name ILIKE ${`%${search}%`}
            OR concat_ws(' ', v.first_name, v.last_name) ILIKE ${`%${search}%`})
@@ -215,9 +224,9 @@ export const exportEmployeeVehicles = asyncHandler(async (req, res) => {
     LEFT JOIN "Users" u ON u.id = e.user_id AND u.organization_id = v.organization_id
     LEFT JOIN "Departments" d ON d.id = e.department AND d.organization_id = v.organization_id
     WHERE v.organization_id = ${req.user.organization_id} AND v.is_active = true
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR u.role = 'admin' OR EXISTS (
+      AND (${effectiveBranchId}::uuid IS NULL OR (${!adminBranchId} AND u.role = 'admin') OR EXISTS (
         SELECT 1 FROM "BranchMemberships" bm
-        WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${req.user.branch_id ?? null}::uuid
+        WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${effectiveBranchId}::uuid
       ))
       AND (${search} = '' OR v.vehicle_number ILIKE ${`%${search}%`}
            OR u.first_name ILIKE ${`%${search}%`} OR u.last_name ILIKE ${`%${search}%`}
@@ -290,7 +299,7 @@ export const exportVisitorVehicles = asyncHandler(async (req, res) => {
     LEFT JOIN "Departments" ed ON ed.id = e.department AND ed.organization_id = a.organization_id
     WHERE a.organization_id = ${req.user.organization_id}
       AND NULLIF(BTRIM(a.vehicle_no), '') IS NOT NULL
-      AND (${req.user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${req.user.branch_id ?? null}::uuid)
+      AND (${effectiveBranchId}::uuid IS NULL OR a.branch_id = ${effectiveBranchId}::uuid)
       AND (${search} = '' OR a.vehicle_no ILIKE ${`%${search}%`}
            OR v.first_name ILIKE ${`%${search}%`} OR v.last_name ILIKE ${`%${search}%`}
            OR concat_ws(' ', v.first_name, v.last_name) ILIKE ${`%${search}%`})

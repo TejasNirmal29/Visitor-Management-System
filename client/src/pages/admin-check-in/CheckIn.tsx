@@ -817,6 +817,7 @@ import type { WalkinFormValues } from "@/schema/visitorSchema";
 import { homePathForRole } from "@/contants";
 import { notify as toast } from "@/lib/utils/toasts";
 import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
+import { selectSelectedBranchId } from "@/lib/features/branch/activeBranchSlice";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
 import { compressImageFile } from "@/lib/utils/imageCompressor";
 
@@ -893,6 +894,7 @@ export default function CheckIn() {
     const [returningVisitorFound, setReturningVisitorFound] = useState(false);
     const [visitorResendLoading, setVisitorResendLoading] = useState(false);
     const [visitorResendTimer, setVisitorResendTimer] = useState(30);
+    const globalBranchId = useSelector(selectSelectedBranchId);
     const [branchId, setBranchId] = useState("");
     const [gateId, setGateId] = useState("");
     const isBranchManager = user?.role === "user" && user.branch_access_role === "branch_admin" && Boolean(user.branch_id);
@@ -914,10 +916,12 @@ export default function CheckIn() {
         if (!branches.length) {
             setBranchId("");
             setGateId("");
+        } else if (!isBranchManager && globalBranchId && branches.some((branch) => branch.id === globalBranchId)) {
+            setBranchId(globalBranchId);
         } else if (!branches.some((branch) => branch.id === branchId)) {
             setBranchId(branches[0].id);
         }
-    }, [branches, branchId]);
+    }, [branches, branchId, globalBranchId, isBranchManager]);
 
     useEffect(() => {
         if (!activeGates.some((gate) => gate.id === gateId)) setGateId("");

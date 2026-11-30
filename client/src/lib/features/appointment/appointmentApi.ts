@@ -33,6 +33,7 @@ export interface GetAppointmentsParams {
   is_approve?: boolean | null;
   is_preschedule?: boolean | null;
   date?: string | null;
+  branch_id?: string | null;
 }
 
 export interface DownloadAppointmentsPayload {
@@ -86,6 +87,7 @@ export const appointmentApi = api.injectEndpoints({
         is_approve = null,
         is_preschedule = null,
         date = null,
+        branch_id = null,
       }) => {
 
         const params = new URLSearchParams();
@@ -110,6 +112,10 @@ export const appointmentApi = api.injectEndpoints({
 
         if (date) {
           params.set("date", date);
+        }
+
+        if (branch_id) {
+          params.set("branch_id", branch_id);
         }
 
         return {

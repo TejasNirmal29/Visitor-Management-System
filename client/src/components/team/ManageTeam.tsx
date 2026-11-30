@@ -12,6 +12,7 @@ import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { homePathForRole } from "@/contants";
 import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi";
+import { selectSelectedBranchId } from "@/lib/features/branch/activeBranchSlice";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
 
 type ColumnFilter = {
@@ -64,13 +65,19 @@ export default function ManageTeam() {
     setPage(1);
   };
 
+  const selectedBranchId = useSelector(selectSelectedBranchId);
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedBranchId]);
+
   const { data, isLoading, isFetching } = useGetAllEmployeesQuery({
     page,
     limit: LIMIT,
     search: debouncedSearch,
     department: departmentFilter,
     role: roleFilter,
-    branch: branchFilter,
+    branch: selectedBranchId || branchFilter,
   });
 
   const { data: departments } = useGetOrganizationDepartmentsQuery();

@@ -101,6 +101,7 @@ export interface AssetSearchParams {
   status?: string;
   page?: number;
   limit?: number;
+  branch_id?: string | null;
 }
 
 export interface ExportEmployeeAssetsPayload {
@@ -120,13 +121,14 @@ export interface ExportVisitorAssetsPayload {
 export const assetApi = api.injectEndpoints({
   endpoints: (builder) => ({
     getEmployeeAssets: builder.query<AssetListResponse<EmployeeAsset>, AssetSearchParams>({
-      query: ({ search = "", status, page = 1, limit = 50 }) => ({
+      query: ({ search = "", status, page = 1, limit = 50, branch_id }) => ({
         url: "/api/v1/admin/assets/employees",
         params: {
           search,
           page,
           limit,
           ...(status ? { status } : {}),
+          ...(branch_id ? { branch_id } : {}),
         },
       }),
       providesTags: ["Employees"],
@@ -138,9 +140,9 @@ export const assetApi = api.injectEndpoints({
       extraOptions: { skipToast: true },
     }),
     getVisitorAssets: builder.query<AssetListResponse<VisitorAsset>, AssetSearchParams>({
-      query: ({ search = "", page = 1, limit = 50 }) => ({
+      query: ({ search = "", page = 1, limit = 50, branch_id }) => ({
         url: "/api/v1/admin/assets/visitors",
-        params: { search, page, limit },
+        params: { search, page, limit, ...(branch_id ? { branch_id } : {}) },
       }),
       providesTags: ["Appointments"],
       extraOptions: { skipToast: true },

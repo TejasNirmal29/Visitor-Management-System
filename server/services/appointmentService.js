@@ -169,8 +169,15 @@ export const getAppointmentsService = async ({
   is_approve = null,
   is_preschedule = null,
   date = null,
+  branch_id = null,
 },login_user) => {
   const offset = (page - 1) * limit;
+  const adminBranchId =
+    login_user?.role === "admin" &&
+    typeof branch_id === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(branch_id.trim())
+      ? branch_id.trim()
+      : null;
 
   const today = sql`
     DATE(NOW() AT TIME ZONE 'Asia/Kolkata')
@@ -193,6 +200,8 @@ export const getAppointmentsService = async ({
       ${login_user?.branch_id ?? null}::uuid IS NULL
       OR a.branch_id = ${login_user?.branch_id ?? null}::uuid
     )`;
+  } else if (adminBranchId) {
+    whereClause = sql`${whereClause} AND a.branch_id = ${adminBranchId}::uuid`;
   }
 
   // -------------------

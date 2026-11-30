@@ -24,6 +24,7 @@ import { ColumnFilterMenu } from "@/components/ui/column-filter-menu";
 import { useSelector } from "react-redux";
 import { notify as toast } from "@/lib/utils/toasts";
 import { selectUser } from "@/lib/features/auth/authSlice";
+import { selectSelectedBranchId } from "@/lib/features/branch/activeBranchSlice";
 import { homePathForRole } from "@/contants";
 import { resolveImageUrl } from "@/lib/utils/helperFunctions";
 import AssetReportDownload from "./AssetReportDownload";
@@ -100,6 +101,7 @@ export default function AssetManagement() {
   // Delete asset dialog state
   const [assetToDelete, setAssetToDelete] = useState<EmployeeAsset | null>(null);
 
+  const selectedBranchId = useSelector(selectSelectedBranchId);
   const globalSearch = Boolean(search.trim());
   const { data: employeeAssetResponse, isLoading: employeeLoading, isFetching: employeeFetching } =
     useGetEmployeeAssetsQuery(
@@ -107,12 +109,13 @@ export default function AssetManagement() {
         search,
         status: statusFilter === "all" ? undefined : statusFilter,
         page: globalSearch ? employeeAssetPage : page,
+        branch_id: selectedBranchId || undefined,
       },
       { skip: !globalSearch && tab !== "employees" }
     );
   const { data: visitorAssetResponse, isLoading: visitorLoading, isFetching: visitorFetching } =
     useGetVisitorAssetsQuery(
-      { search, page: globalSearch ? visitorAssetPage : page },
+      { search, page: globalSearch ? visitorAssetPage : page, branch_id: selectedBranchId || undefined },
       { skip: !globalSearch && tab !== "visitors" }
     );
   const { data: employeesResponse, isFetching: employeesFetching } = useGetAllEmployeesQuery(

@@ -35,7 +35,7 @@ export interface VehicleListResponse<T> {
     pagination: { page: number; limit: number; total: number; totalPages: number };
   };
 }
-export interface VehicleSearchParams { search?: string; page?: number; limit?: number }
+export interface VehicleSearchParams { search?: string; page?: number; limit?: number; branch_id?: string | null }
 export interface ExportEmployeeVehiclesPayload {
   format?: "xlsx" | "csv";
   search?: string;
@@ -327,7 +327,10 @@ export const employeeApi = api.injectEndpoints({
       },
     }),
     getEmployeeVehicles: builder.query<VehicleListResponse<EmployeeVehicle>, VehicleSearchParams>({
-      query: ({ search = "", page = 1, limit = 50 }) => ({ url: "/api/v1/admin/vehicles/employees", params: { search, page, limit } }),
+      query: ({ search = "", page = 1, limit = 50, branch_id }) => ({
+        url: "/api/v1/admin/vehicles/employees",
+        params: { search, page, limit, ...(branch_id ? { branch_id } : {}) },
+      }),
       providesTags: ["Employees"],
       extraOptions: { skipToast: true },
     }),
@@ -337,7 +340,10 @@ export const employeeApi = api.injectEndpoints({
       extraOptions: { skipToast: true },
     }),
     getVisitorVehicles: builder.query<VehicleListResponse<VisitorVehicle>, VehicleSearchParams>({
-      query: ({ search = "", page = 1, limit = 50 }) => ({ url: "/api/v1/admin/vehicles/visitors", params: { search, page, limit } }),
+      query: ({ search = "", page = 1, limit = 50, branch_id }) => ({
+        url: "/api/v1/admin/vehicles/visitors",
+        params: { search, page, limit, ...(branch_id ? { branch_id } : {}) },
+      }),
       providesTags: ["Appointments"],
       extraOptions: { skipToast: true },
     }),
