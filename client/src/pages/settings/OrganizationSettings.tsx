@@ -177,6 +177,38 @@ export default function OrganizationSettings() {
                   is used in your public visitor
                   {showEmployeePreschedule ? " and employee" : ""} links.
                 </p>
+                {org.slug && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs"
+                      onClick={() => {
+                        const url = `${window.location.origin}/visitor-check-in/${org.slug}`;
+                        void navigator.clipboard.writeText(url);
+                        toast.success("Public Check-In URL copied");
+                      }}
+                    >
+                      Copy Public Check-In URL
+                    </Button>
+                    {showEmployeePreschedule && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() => {
+                          const url = `${window.location.origin}/employee/${org.slug}`;
+                          void navigator.clipboard.writeText(url);
+                          toast.success("Pre-Schedule URL copied");
+                        }}
+                      >
+                        Copy Pre-Schedule URL
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
               <CustomInputField
                 name="email"
