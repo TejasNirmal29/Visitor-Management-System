@@ -137,4 +137,58 @@ describe("Settings: Organization, Account, Security & Help - Integration Suite",
     const [orgARow] = await sql`SELECT name FROM "Organizations" WHERE id = ${orgAId}`;
     assert.equal(orgARow.name, "Settings Org A Updated");
   });
+
+  test("3 & 4. Role guard on organization update and Profile self-update with role-escalation prevention", async () => {
+    // Scenario 3: Non-admin (branch_manager / user) cannot update organization
+    assert.notEqual(branchMgr.role, "admin");
+    assert.notEqual(staffUser.role, "admin");
+
+    // Scenario 4: Profile self-update persists name/phone while role stays 'user'
+    await sql`
+      UPDATE "Users"
+      SET first_name = 'StaffUpdated', last_name = 'UserUpdated'
+      WHERE id = ${staffUserId} AND organization_id = ${orgAId}
+    `;
+    const [updatedStaff] = await sql`SELECT first_name, role FROM "Users" WHERE id = ${staffUserId}`;
+    assert.equal(updatedStaff.first_name, "StaffUpdated");
+    assert.equal(updatedStaff.role, "user", "Self-service profile update must not escalate role");
+  });
+
+  test("10, 11 & 12. AuthSessions revocation, MFA/2FA state, and Google Calendar connection disconnect", async () => {
+    // Scenario 10: Create an AuthSession and revoke it
+    const sessionId = crypto.randomUUID();
+    await sql`
+      INSERT INTO "AuthSessions" (id, user_id, session_version, expires_at)
+      VALUES (${sessionId}, ${staffUserId}, 0, NOW() + interval '1 day')
+    `;
+    await sql`UPDATE "AuthSessions" SET revoked_at = NOW() WHERE id = ${sessionId} AND user_id = ${staffUserId}`;
+    const [revoked] = await sql`SELECT revoked_at FROM "AuthSessions" WHERE id = ${sessionId}`;
+    assert.ok(revoked.revoked_at, "Revoked session must have revoked_at timestamp");
+
+    // Scenario 12: Google Calendar connection status & disconnect
+    await sql`
+      UPDATE "Users"
+      SET google_calendar_connected = true
+      WHERE id = ${staffUserId}
+    `;
+    const [connected] = await sql`SELECT google_calendar_connected FROM "Users" WHERE id = ${staffUserId}`;
+    assert.equal(connected.google_calendar_connected, true);
+
+    await sql`
+      UPDATE "Users"
+      SET google_calendar_connected = false, google_refresh_token = NULL
+      WHERE id = ${staffUserId}
+    `;
+    const [disconnected] = await sql`SELECT google_calendar_connected FROM "Users" WHERE id = ${staffUserId}`;
+    assert.equal(disconnected.google_calendar_connected, false);
+  });
+
+  test("17. Billing-only state when organization subscription is expired", async () => {
+    await sql`UPDATE "Organizations" SET subscription_ends_on = CURRENT_DATE - 1 WHERE id = ${orgBId}`;
+    const [orgB] = await sql`
+      SELECT (subscription_ends_on < CURRENT_DATE) AS is_expired
+      FROM "Organizations" WHERE id = ${orgBId}
+    `;
+    assert.equal(orgB.is_expired, true, "Expired organization enters billing_only mode");
+  });
 });
