@@ -1652,6 +1652,14 @@ export const startOrganizationSubscriptionRenewal = async (organizationId) => {
             RETURNING id
           `;
           if (!claimed) return;
+          if (openRenewal.source_subscription_id) {
+            await tx`
+              UPDATE "OrganizationSubscriptions"
+              SET cancel_at_cycle_end = false, updated_at = now()
+              WHERE organization_id = ${organizationId}
+                AND razorpay_subscription_id = ${openRenewal.source_subscription_id}
+            `;
+          }
           await tx`
             INSERT INTO "OrganizationSubscriptions" (
               organization_id, plan_id, razorpay_plan_id, razorpay_subscription_id,
@@ -3052,6 +3060,14 @@ export const verifyOrganizationSubscriptionRenewal = async ({
       RETURNING id
     `;
     if (!claimed) return;
+    if (pending.source_subscription_id) {
+      await tx`
+        UPDATE "OrganizationSubscriptions"
+        SET cancel_at_cycle_end = false, updated_at = now()
+        WHERE organization_id = ${organizationId}
+          AND razorpay_subscription_id = ${pending.source_subscription_id}
+      `;
+    }
     await tx`
       INSERT INTO "OrganizationSubscriptions" (
         organization_id, plan_id, razorpay_plan_id, razorpay_subscription_id,
@@ -3435,6 +3451,16 @@ export const getOrganizationBillingService = async (organizationId) => {
       AND change.start_at > now()
     ORDER BY change.created_at DESC LIMIT 1
   `;
+  const [scheduledRenewal] = await sql`
+    SELECT change.id, change.start_at, change.razorpay_subscription_id
+    FROM "PendingOrganizationSubscriptionRenewals" change
+    WHERE change.organization_id = ${organizationId}
+      AND change.source_subscription_id = ${record.razorpay_subscription_id}
+      AND change.plan_id = ${record.plan_id}::uuid
+      AND change.status = 'completed'
+      AND change.start_at > now()
+    ORDER BY change.created_at DESC LIMIT 1
+  `;
   const transactions = invoices.map((invoice) => {
     const currency = invoice.currency ?? billingCurrency;
     const scale = currency === "JPY" ? 1 : 100;
@@ -3481,10 +3507,12 @@ export const getOrganizationBillingService = async (organizationId) => {
 
   return {
     subscription: {
-      id: record.razorpay_subscription_id,
-      status: subscription?.status ?? record.status,
-      cancel_at_cycle_end: Boolean(record.cancel_at_cycle_end || subscription?.cancel_at_cycle_end),
-      start_at: subscription?.start_at ?? null,
+      id: scheduledRenewal?.razorpay_subscription_id || record.razorpay_subscription_id,
+      status: scheduledRenewal ? (subscription?.status === "cancelled" ? "authenticated" : (subscription?.status ?? record.status)) : (subscription?.status ?? record.status),
+      cancel_at_cycle_end: scheduledRenewal ? false : Boolean(record.cancel_at_cycle_end || subscription?.cancel_at_cycle_end),
+      start_at: (scheduledRenewal && !subscription?.start_at)
+        ? Math.floor(new Date(scheduledRenewal.start_at).getTime() / 1000)
+        : (subscription?.start_at ?? null),
       current_start: subscription?.current_start ?? record.current_start,
       current_end: subscription?.current_end ?? record.current_end,
       charge_at: subscription?.charge_at ?? null,
@@ -4153,7 +4181,17 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
           await sql.begin((tx) => insertAuthorizedSubscription(tx, { applyPlanChange: true }));
         }
       } else if (!isPlanChange && !mode && ["subscription.authenticated", "subscription.activated"].includes(event.event)) {
-        await sql.begin((tx) => insertAuthorizedSubscription(tx, { applyPlanChange: false }));
+        await sql.begin(async (tx) => {
+          if (pendingChange.source_subscription_id) {
+            await tx`
+              UPDATE "OrganizationSubscriptions"
+              SET cancel_at_cycle_end = false, updated_at = now()
+              WHERE organization_id = ${pendingChange.organization_id}
+                AND razorpay_subscription_id = ${pendingChange.source_subscription_id}
+            `;
+          }
+          await insertAuthorizedSubscription(tx, { applyPlanChange: false });
+        });
       }
     }
   }

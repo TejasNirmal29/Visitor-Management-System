@@ -370,6 +370,7 @@ export default function SubscriptionPage({
       if (checkout.completed) {
         setRenewDialogOpen(false);
         await Promise.all([refetchBilling(), refetchOrg()]);
+        dispatch(authApi.util.invalidateTags(["Auth"]));
         toast.success(`${checkout.plan_name} renewal is already authorized. Billing has been refreshed.`);
         setIsRenewingSubscription(false);
         return;
@@ -403,6 +404,7 @@ export default function SubscriptionPage({
             await verifyRenewal({ renewal_id: checkout.renewal_id, ...response }).unwrap();
             setRenewDialogOpen(false);
             await Promise.all([refetchBilling(), refetchOrg()]);
+            dispatch(authApi.util.invalidateTags(["Auth"]));
             toast.success("Your subscription renewal is authorized.");
           } catch (error) {
             const result = error as { data?: { message?: string } };

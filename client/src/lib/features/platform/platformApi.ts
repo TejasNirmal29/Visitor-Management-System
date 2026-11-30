@@ -1203,6 +1203,7 @@ export const platformApi = api.injectEndpoints({
       void
     >({
       query: () => ({ url: "/api/v1/admin/my-organization/subscription/renew", method: "POST" }),
+      invalidatesTags: ["Organizations"],
       transformResponse: (response: { data: {
         completed: true; already_authorized: true; renewal_id: string; plan_name: string;
       } | {
