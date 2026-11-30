@@ -2,10 +2,10 @@ import {
   AreaChart, Area,
   ResponsiveContainer,
   XAxis, YAxis, CartesianGrid,
-  Tooltip, 
+  Tooltip,
 } from "recharts";
 import {
-  Laptop, Car, BadgeCheck, IdCard, FileCheck,
+  Laptop, Car, BadgeCheck, IdCard, FileCheck, TrendingUp, Lock,
 } from "lucide-react";
 import MetricCard from "@/components/analytics/MetricCard";
 import SectionLabel from "@/components/analytics/SectionLabel";
@@ -18,6 +18,7 @@ import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { selectSelectedBranchId } from "@/lib/features/branch/activeBranchSlice";
 import { homePathForRole } from "@/contants";
+import { Link } from "react-router-dom";
 
 
 // ── Brand colours ─────────────────────────────────────────────────────────────
@@ -104,7 +105,7 @@ const {
   isLoading: graphLoading,
   isFetching: graphFetching,
   isError: graphError,
-  // error: graphErrorData,
+  error: graphErrorData,
 } = useGetAnalyticsGraphQuery({
   year: selectedYear,
   month: selectedMonth,
@@ -115,8 +116,6 @@ const {
 const gLoading = graphLoading || graphFetching;
 
 const graphData = analyticsGraphResponse?.data;
-
-console.log(graphData);
 
 
 const hasLineChartData =
@@ -155,11 +154,10 @@ const totalCategoryVisits = (graphData?.category_distribution ?? []).reduce(
   isLoading: headerLoading,
   isFetching: headerFetching,
   isError: headerError,
-  // error: headerErrorData,
+  error: headerErrorData,
 } = useGetAnalyticsHeaderQuery(selectedBranchId ? { branch_id: selectedBranchId } : undefined);
 
 const todaySummary = analyticsHeaderResponse?.data;
-console.log(todaySummary);
 
 const totalAppts = Number(todaySummary?.total_appointments ?? 0);
 const calcPct = (count: number | string | undefined | null) =>
@@ -173,6 +171,11 @@ const isPageLoading =
 
   const hasError = graphError || headerError;
 
+  // ── Detect plan-gated 403 (smart_reports not on current plan) ─────────────
+  const isPlanGated =
+    hasError &&
+    ((graphErrorData as any)?.status === 403 ||
+      (headerErrorData as any)?.status === 403);
 
 const chartTitle = last15Days
   ? "Daily visits — last 15 days"
@@ -187,6 +190,42 @@ const chartTitle = last15Days
     return <LoadingSpinner/>
   }
 
+  // ── Smart Reports plan gate CTA ───────────────────────────────────────────
+  if (isPlanGated) {
+    const upgradeBase = user?.role === "admin" ? "/org" : "/user";
+    return (
+      <section className="h-[70vh] flex flex-col items-center justify-center gap-5 px-6 text-center">
+        <div className="w-14 h-14 rounded-2xl bg-maroon/10 flex items-center justify-center">
+          <Lock size={26} className="text-maroon" />
+        </div>
+        <div className="space-y-1.5">
+          <h2 className="text-xl font-bold text-foreground">Smart Reports & Analytics</h2>
+          <p className="text-sm text-muted-foreground max-w-sm">
+            Footfall trends, department traffic, approval statistics, and visitor
+            category breakdowns require a plan that includes{" "}
+            <strong className="text-foreground">Smart Reports</strong>.
+          </p>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3 mt-1">
+          {user?.role === "admin" && (
+            <Link
+              to={`${upgradeBase}/upgrade`}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-maroon text-white text-sm font-medium hover:bg-maroon/90 transition-colors"
+            >
+              <TrendingUp size={15} />
+              Upgrade Plan
+            </Link>
+          )}
+          <Link
+            to={homePathForRole(user?.role)}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-border bg-white text-foreground text-sm font-medium hover:bg-muted/50 transition-colors"
+          >
+            Go to Dashboard
+          </Link>
+        </div>
+      </section>
+    );
+  }
 
   if (hasError) {
   return (
@@ -276,10 +315,17 @@ const chartTitle = last15Days
             <select
               value={selectedYear ?? ""}
               onChange={(e) => {
-                const year = Number(e.target.value);
-                setLast15Days(false);
-                setSelectedYear(year);
-                setSelectedMonth(undefined);
+                const raw = e.target.value;
+                if (!raw) {
+                  // User cleared year → reset cleanly to Last 15 Days
+                  setLast15Days(true);
+                  setSelectedYear(undefined);
+                  setSelectedMonth(undefined);
+                } else {
+                  setLast15Days(false);
+                  setSelectedYear(Number(raw));
+                  setSelectedMonth(undefined);
+                }
               }}
               className="h-10 rounded-xl border border-border bg-white px-3 text-xs sm:text-sm outline-none w-full sm:w-36"
             >
