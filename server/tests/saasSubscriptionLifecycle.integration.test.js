@@ -12,6 +12,7 @@ import {
   cancelOrganizationSubscription,
   startOrganizationSubscriptionRenewal,
   verifyOrganizationSubscriptionRenewal,
+  getOrganizationBillingService,
   handleRazorpaySubscriptionWebhook,
 } from "../services/saasSignup.service.js";
 import {
@@ -790,6 +791,18 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
     `;
     assert.equal(subRenewed.cancel_at_cycle_end, false, "Auto-renewal should be restored");
     assert.equal(subRenewed.status, "active");
+
+    const [sourceAfterRenew] = await sql`
+      SELECT cancel_at_cycle_end, status FROM "OrganizationSubscriptions"
+      WHERE organization_id = ${trial.organization_id} AND razorpay_subscription_id = ${subId}
+    `;
+    assert.equal(sourceAfterRenew.cancel_at_cycle_end, false, "Source subscription cancellation should be cleared");
+
+    const orgDetails = await getOrganizationsService(trial.organization_id);
+    assert.equal(orgDetails.subscription_cancel_at_cycle_end, false, "Organization should not show cancellation after renewal");
+
+    const billingDetails = await getOrganizationBillingService(trial.organization_id);
+    assert.equal(billingDetails.subscription.cancel_at_cycle_end, false, "Billing service should not show cancellation after renewal");
   });
 
   // ───────────────────────────────────────────────────────────────────────────
