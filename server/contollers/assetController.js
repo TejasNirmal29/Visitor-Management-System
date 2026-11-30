@@ -230,6 +230,8 @@ export const addEmployeeAsset = asyncHandler(async (req, res) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
     throw new ApiError(400, "Invalid employee identifier");
   }
+  const isOrgAdmin = req.user.role === "admin";
+  const branchId = req.user.branch_id ?? null;
   const { serial_no: serialNo, asset_type: assetType, ...details } = normalizeEmployeeAsset(req.body);
   const asset = await sql.begin(async (tx) => {
     const [userRow] = await tx`
@@ -239,9 +241,15 @@ export const addEmployeeAsset = asyncHandler(async (req, res) => {
         AND u.organization_id = ${req.user.organization_id}
         AND u.role IN ('employee', 'admin', 'user')
         AND u.is_active = true
+        AND (${isOrgAdmin} OR (${branchId}::uuid IS NOT NULL AND (
+          u.role = 'admin' OR EXISTS (
+            SELECT 1 FROM "BranchMemberships" bm
+            WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id AND bm.branch_id = ${branchId}::uuid
+          )
+        )))
       FOR UPDATE
     `;
-    if (!userRow) throw new ApiError(404, "Employee or admin not found in this organization");
+    if (!userRow) throw new ApiError(404, "Employee or admin not found in this organization or branch");
 
     let [employee] = await tx`
       SELECT e.id, e.organization_id
@@ -264,6 +272,18 @@ export const addEmployeeAsset = asyncHandler(async (req, res) => {
         UPDATE "Employee" SET organization_id = ${req.user.organization_id}
         WHERE id = ${employeeId} AND organization_id IS NULL
       `;
+    }
+
+    const [conflict] = await tx`
+      SELECT id FROM "EmployeeAssets"
+      WHERE organization_id = ${req.user.organization_id}
+        AND lower(btrim(serial_no)) = lower(btrim(${serialNo}))
+        AND is_active = true
+        AND status = 'assigned'
+      LIMIT 1
+    `;
+    if (conflict) {
+      throw new ApiError(409, "This asset serial number is already registered and actively assigned in your organization");
     }
 
     try {
@@ -290,6 +310,8 @@ export const updateEmployeeAsset = asyncHandler(async (req, res) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) {
     throw new ApiError(400, "Invalid asset identifier");
   }
+  const isOrgAdmin = req.user.role === "admin";
+  const branchId = req.user.branch_id ?? null;
   const { serial_no: serialNo, asset_type: assetType, ...details } = normalizeEmployeeAsset(req.body);
   const employeeUserId = req.body.employee_user_id || req.body.userId;
 
@@ -298,10 +320,17 @@ export const updateEmployeeAsset = asyncHandler(async (req, res) => {
       SELECT a.*, e.user_id AS employee_user_id
       FROM "EmployeeAssets" a
       LEFT JOIN "Employee" e ON e.id = a.employee_id
+      LEFT JOIN "Users" u ON u.id = e.user_id
       WHERE a.id = ${assetId} AND a.organization_id = ${req.user.organization_id}
+        AND (${isOrgAdmin} OR (${branchId}::uuid IS NOT NULL AND (
+          u.role = 'admin' OR EXISTS (
+            SELECT 1 FROM "BranchMemberships" bm
+            WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${branchId}::uuid
+          )
+        )))
       FOR UPDATE OF a
     `;
-    if (!existing) throw new ApiError(404, "Asset not found");
+    if (!existing) throw new ApiError(404, "Asset not found in your organization or branch");
 
     const [conflict] = await tx`
       SELECT id FROM "EmployeeAssets"
@@ -328,9 +357,15 @@ export const updateEmployeeAsset = asyncHandler(async (req, res) => {
           AND u.organization_id = ${req.user.organization_id}
           AND u.role IN ('employee', 'admin', 'user')
           AND u.is_active = true
+          AND (${isOrgAdmin} OR (${branchId}::uuid IS NOT NULL AND (
+            u.role = 'admin' OR EXISTS (
+              SELECT 1 FROM "BranchMemberships" bm
+              WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id AND bm.branch_id = ${branchId}::uuid
+            )
+          )))
         FOR UPDATE
       `;
-      if (!targetUser) throw new ApiError(404, "Target employee or admin not found in this organization");
+      if (!targetUser) throw new ApiError(404, "Target employee or admin not found in this organization or branch");
 
       let [emp] = await tx`
         SELECT e.id, e.organization_id
@@ -388,6 +423,8 @@ export const returnEmployeeAsset = asyncHandler(async (req, res) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) {
     throw new ApiError(400, "Invalid asset identifier");
   }
+  const isOrgAdmin = req.user.role === "admin";
+  const branchId = req.user.branch_id ?? null;
   const targetStatus = String(req.body.status || "returned").toLowerCase();
   if (!["returned", "assigned"].includes(targetStatus)) {
     throw new ApiError(400, "Invalid status. Must be 'assigned' or 'returned'");
@@ -396,11 +433,20 @@ export const returnEmployeeAsset = asyncHandler(async (req, res) => {
 
   const result = await sql.begin(async (tx) => {
     const [existing] = await tx`
-      SELECT id, serial_no, status FROM "EmployeeAssets"
-      WHERE id = ${assetId} AND organization_id = ${req.user.organization_id} AND is_active = true
-      FOR UPDATE
+      SELECT a.id, a.serial_no, a.status
+      FROM "EmployeeAssets" a
+      LEFT JOIN "Employee" e ON e.id = a.employee_id
+      LEFT JOIN "Users" u ON u.id = e.user_id
+      WHERE a.id = ${assetId} AND a.organization_id = ${req.user.organization_id} AND a.is_active = true
+        AND (${isOrgAdmin} OR (${branchId}::uuid IS NOT NULL AND (
+          u.role = 'admin' OR EXISTS (
+            SELECT 1 FROM "BranchMemberships" bm
+            WHERE bm.user_id = u.id AND bm.organization_id = a.organization_id AND bm.branch_id = ${branchId}::uuid
+          )
+        )))
+      FOR UPDATE OF a
     `;
-    if (!existing) throw new ApiError(404, "Asset not found");
+    if (!existing) throw new ApiError(404, "Asset not found in your organization or branch");
 
     if (targetStatus === "assigned") {
       const [conflict] = await tx`
@@ -438,6 +484,9 @@ export const returnEmployeeAsset = asyncHandler(async (req, res) => {
 });
 
 export const deleteEmployeeAsset = asyncHandler(async (req, res) => {
+  if (req.user.role !== "admin") {
+    throw new ApiError(403, "Only organization administrators can delete asset records. Branch managers should mark assets as returned.");
+  }
   const { assetId } = req.params;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) {
     throw new ApiError(400, "Invalid asset identifier");
@@ -474,6 +523,8 @@ export const exportEmployeeAssets = asyncHandler(async (req, res) => {
   const toDate = req.query.to_date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to_date).trim())
     ? String(req.query.to_date).trim()
     : null;
+  const adminBranchId = getAdminBranchId(req);
+  const effectiveBranchId = adminBranchId ?? req.user.branch_id ?? null;
 
   const rows = await sql`
     SELECT a.id, a.asset_type, a.serial_no, a.make, a.model, a.color,
@@ -549,6 +600,8 @@ export const exportVisitorAssets = asyncHandler(async (req, res) => {
   const toDate = req.query.to_date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to_date).trim())
     ? String(req.query.to_date).trim()
     : null;
+  const adminBranchId = getAdminBranchId(req);
+  const effectiveBranchId = adminBranchId ?? req.user.branch_id ?? null;
 
   const rows = await sql`
     WITH visitor_base AS (
@@ -608,7 +661,7 @@ export const exportVisitorAssets = asyncHandler(async (req, res) => {
       FROM "Visitors" v
       LEFT JOIN "Appointments" a ON a.visitor_id = v.id AND a.organization_id = v.organization_id
       WHERE a.organization_id = ${req.user.organization_id}
-        AND (${req.user.branch_id ?? null}::uuid IS NULL OR a.branch_id = ${req.user.branch_id ?? null}::uuid)
+        AND (${effectiveBranchId}::uuid IS NULL OR a.branch_id = ${effectiveBranchId}::uuid)
         AND (
           a.is_laptop = true
           OR NULLIF(BTRIM(a.serial_no), '') IS NOT NULL
