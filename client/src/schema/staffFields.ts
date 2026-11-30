@@ -27,4 +27,7 @@ export const phoneSchema = indianPhoneSchema;
 export const employeeVehicleNumberSchema = z.string()
   .trim()
   .max(64, "Vehicle registration must be 64 characters or fewer")
-  .regex(/^(?:[A-Z]{2}\s?\d{1,2}\s?[A-Z]{0,3}\s?\d{1,4}|\d{2}\s?BH\s?\d{4}\s?[A-Z]{1,2})$/i, "Enter a valid Indian registration, for example KA01AB1234");
+  .regex(
+    /^(?:[A-Z]{2}[\s\-]*(?:\d{1,2}[\s\-]*)?(?:TEMP|TR|TMP|[A-Z]{0,3})[\s\-]*\d{1,4}[A-Z]?|\d{2}[\s\-]*BH[\s\-]*\d{4}[\s\-]*[A-Z]{1,2}|\d{1,3}[\s\-]*(?:CD|CC|UN)[\s\-]*\d{1,4})$/i,
+    "Enter a valid vehicle registration number, for example KA01AB1234, DL-01-TEMP-1234, or 22BH1234AA"
+  );

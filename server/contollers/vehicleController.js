@@ -134,6 +134,8 @@ export const addEmployeeVehicle = asyncHandler(async (req, res) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
     throw new ApiError(400, "Invalid employee identifier");
   }
+  const isOrgAdmin = req.user.role === "admin";
+  const branchId = req.user.branch_id ?? null;
   const { vehicle_number: vehicleNumber, vehicle_type: vehicleType, ...details } = normalizeEmployeeVehicle(req.body);
   const vehicle = await sql.begin(async (tx) => {
     const [userRow] = await tx`
@@ -143,9 +145,15 @@ export const addEmployeeVehicle = asyncHandler(async (req, res) => {
         AND u.organization_id = ${req.user.organization_id}
         AND u.role IN ('employee', 'admin', 'user')
         AND u.is_active = true
+        AND (${isOrgAdmin} OR (${branchId}::uuid IS NOT NULL AND (
+          u.role = 'admin' OR EXISTS (
+            SELECT 1 FROM "BranchMemberships" bm
+            WHERE bm.user_id = u.id AND bm.organization_id = u.organization_id AND bm.branch_id = ${branchId}::uuid
+          )
+        )))
       FOR UPDATE
     `;
-    if (!userRow) throw new ApiError(404, "Employee or admin not found in this organization");
+    if (!userRow) throw new ApiError(404, "Employee or admin not found in this organization or branch");
 
     let [employee] = await tx`
       SELECT e.id, e.organization_id
@@ -193,10 +201,25 @@ export const archiveEmployeeVehicle = asyncHandler(async (req, res) => {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.params.vehicleId)) {
     throw new ApiError(400, "Invalid vehicle identifier");
   }
+  const isOrgAdmin = req.user.role === "admin";
+  const branchId = req.user.branch_id ?? null;
+
   const [vehicle] = await sql`
-    UPDATE "EmployeeVehicles" SET is_active = false, updated_at = now()
-    WHERE id = ${req.params.vehicleId} AND organization_id = ${req.user.organization_id} AND is_active = true
-    RETURNING id
+    UPDATE "EmployeeVehicles" v
+    SET is_active = false, updated_at = now()
+    FROM "Employee" e
+    JOIN "Users" u ON u.id = e.user_id AND u.organization_id = e.organization_id
+    WHERE v.id = ${req.params.vehicleId}
+      AND v.employee_id = e.id
+      AND v.organization_id = ${req.user.organization_id}
+      AND v.is_active = true
+      AND (${isOrgAdmin} OR (${branchId}::uuid IS NOT NULL AND (
+        u.role = 'admin' OR EXISTS (
+          SELECT 1 FROM "BranchMemberships" bm
+          WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${branchId}::uuid
+        )
+      )))
+    RETURNING v.id
   `;
   if (!vehicle) throw new ApiError(404, "Vehicle not found");
   sendResponse(res, 200, vehicle, "Employee vehicle archived");
@@ -211,6 +234,8 @@ export const exportEmployeeVehicles = asyncHandler(async (req, res) => {
   const toDate = req.query.to_date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to_date).trim())
     ? String(req.query.to_date).trim()
     : null;
+  const adminBranchId = getAdminBranchId(req);
+  const effectiveBranchId = adminBranchId ?? req.user.branch_id ?? null;
 
   const rows = await sql`
     SELECT v.id, v.vehicle_type, v.vehicle_number, v.make, v.model, v.color,
@@ -280,6 +305,8 @@ export const exportVisitorVehicles = asyncHandler(async (req, res) => {
   const toDate = req.query.to_date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to_date).trim())
     ? String(req.query.to_date).trim()
     : null;
+  const adminBranchId = getAdminBranchId(req);
+  const effectiveBranchId = adminBranchId ?? req.user.branch_id ?? null;
 
   const rows = await sql`
     SELECT a.id AS appointment_id, a.vehicle_no AS vehicle_number,

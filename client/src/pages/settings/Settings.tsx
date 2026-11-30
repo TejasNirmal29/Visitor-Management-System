@@ -144,7 +144,7 @@ export default function Settings() {
       });
     }
 
-    if (!isSuperAdmin && !isBillingOnly) {
+    if (!isSuperAdmin) {
       const helpItems: NavItem[] = [
         { key: "feedback", label: "Feedback & Reviews", icon: MessageSquareText },
         { key: "videos", label: "YouTube Videos", icon: Video },

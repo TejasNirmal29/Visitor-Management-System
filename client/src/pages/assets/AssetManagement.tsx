@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Laptop,
   Search,
@@ -13,6 +13,7 @@ import {
   Trash2,
   RotateCcw,
   CheckCircle2,
+  Info,
 } from "lucide-react";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import { Button } from "@/components/ui/button";
@@ -51,6 +52,8 @@ function isVisitorAsset(asset: EmployeeAsset | VisitorAsset): asset is VisitorAs
 export default function AssetManagement() {
   const user = useSelector(selectUser);
   const isAdmin = user?.role === "admin";
+  const isBranchManager = user?.role === "user" && user?.branch_access_role === "branch_admin";
+  const canManageAssets = isAdmin || isBranchManager;
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
   const initialTab = tabParam === "visitors" ? "visitors" : "employees";
@@ -300,7 +303,9 @@ export default function AssetManagement() {
             <div>
               <h2 className="text-xl font-semibold text-slate-900">Assets</h2>
               <p className="mt-1 text-sm text-slate-500">
-                Search by serial number, make, model, or person name.
+                {tab === "visitors"
+                  ? "Visitor equipment and identity documents are automatically cataloged from check-in declarations."
+                  : "Search by serial number, make, model, or person name."}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -310,7 +315,7 @@ export default function AssetManagement() {
                 totalEmployeeAssets={employeeAssetResponse?.data?.pagination.total || 0}
                 totalVisitorAssets={visitorAssetResponse?.data?.pagination.total || 0}
               />
-              {isAdmin && (tab === "employees" || globalSearch) && (
+              {canManageAssets && (tab === "employees" || globalSearch) && (
                 <Button onClick={openAddDialog} className="bg-maroon hover:bg-maroon-dark">
                   <Plus className="mr-2 h-4 w-4" />
                   Add employee / admin asset
@@ -362,6 +367,7 @@ export default function AssetManagement() {
                   assets={employeeAssets}
                   loading={employeeAssetsLoading}
                   isAdmin={isAdmin}
+                  canManageAssets={canManageAssets}
                   page={employeeAssetPage}
                   totalPages={employeeAssetResponse?.data?.pagination.totalPages || 1}
                   total={employeeAssetResponse?.data?.pagination.total || 0}
@@ -386,6 +392,7 @@ export default function AssetManagement() {
                 <VisitorAssetResults
                   assets={visitorAssets}
                   loading={visitorAssetsLoading}
+                  isAdmin={isAdmin}
                   page={visitorAssetPage}
                   totalPages={visitorAssetResponse?.data?.pagination.totalPages || 1}
                   total={visitorAssetResponse?.data?.pagination.total || 0}
@@ -423,6 +430,7 @@ export default function AssetManagement() {
                   assets={employeeAssets}
                   loading={employeeAssetsLoading}
                   isAdmin={isAdmin}
+                  canManageAssets={canManageAssets}
                   page={page}
                   totalPages={employeeAssetResponse?.data?.pagination.totalPages || 1}
                   total={employeeAssetResponse?.data?.pagination.total || 0}
@@ -439,10 +447,15 @@ export default function AssetManagement() {
                   onDelete={handleOpenDelete}
                 />
               </TabsContent>
-              <TabsContent value="visitors" className="mt-0">
+              <TabsContent value="visitors" className="mt-0 space-y-4">
+                <div className="flex items-center gap-2 rounded-lg border border-blue-100 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-800">
+                  <Info className="h-4 w-4 shrink-0 text-blue-600" />
+                  <span>Visitor equipment and identity documents are automatically cataloged from check-in declarations.</span>
+                </div>
                 <VisitorAssetResults
                   assets={visitorAssets}
                   loading={visitorAssetsLoading}
+                  isAdmin={isAdmin}
                   page={page}
                   totalPages={visitorAssetResponse?.data?.pagination.totalPages || 1}
                   total={visitorAssetResponse?.data?.pagination.total || 0}
@@ -1099,6 +1112,9 @@ export default function AssetManagement() {
                 {assetToReturn?.status === "returned"
                   ? `Mark ${assetToReturn?.serial_no} as active / assigned to ${assetToReturn?.employee_name}?`
                   : `Record that ${assetToReturn?.employee_name} has returned this device (${assetToReturn?.serial_no}) to inventory.`}
+                <span className="block mt-2 rounded-md border border-blue-100 bg-blue-50/80 p-2 text-xs text-blue-800">
+                  <strong>Preserve Equipment History:</strong> Marking as Returned preserves equipment handover history and condition notes. The asset can be reassigned to another employee later.
+                </span>
               </DialogDescription>
             </DialogHeader>
             {assetToReturn?.status !== "returned" && (
@@ -1147,8 +1163,8 @@ export default function AssetManagement() {
               </DialogTitle>
               <DialogDescription>
                 Are you sure you want to permanently delete asset <strong className="text-slate-900">{assetToDelete?.serial_no}</strong> assigned to <strong className="text-slate-900">{assetToDelete?.employee_name}</strong>?
-                <span className="block mt-2 text-xs text-red-600 font-medium">
-                  This will permanently remove this asset record from your organization. This action cannot be undone.
+                <span className="block mt-2 rounded-md border border-amber-200 bg-amber-50/90 p-2 text-xs text-amber-900">
+                  <strong>Permanent Inventory Deletion:</strong> Marking as Returned preserves equipment history for audits. Delete should only be used for accidental duplicate entries or mistakes. This action cannot be undone.
                 </span>
               </DialogDescription>
             </DialogHeader>
@@ -1181,6 +1197,7 @@ function EmployeeAssetResults({
   assets,
   loading,
   isAdmin,
+  canManageAssets = isAdmin,
   page,
   totalPages,
   total,
@@ -1195,6 +1212,7 @@ function EmployeeAssetResults({
   assets: EmployeeAsset[];
   loading: boolean;
   isAdmin: boolean;
+  canManageAssets?: boolean;
   page: number;
   totalPages: number;
   total: number;
@@ -1283,7 +1301,7 @@ function EmployeeAssetResults({
                       <Button variant="outline" size="sm" onClick={() => onView(item)}>
                         View
                       </Button>
-                      {isAdmin && (
+                      {canManageAssets && (
                         <>
                           <Button
                             variant="outline"
@@ -1305,16 +1323,18 @@ function EmployeeAssetResults({
                             <RotateCcw className="mr-1 h-3.5 w-3.5" />
                             {item.status === "returned" ? "Reassign" : "Returned"}
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                            onClick={() => onDelete(item)}
-                            title="Delete asset"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span className="sr-only">Delete</span>
-                          </Button>
+                          {isAdmin && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                              onClick={() => onDelete(item)}
+                              title="Delete asset (Admin only)"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span className="sr-only">Delete</span>
+                            </Button>
+                          )}
                         </>
                       )}
                     </div>
@@ -1352,6 +1372,7 @@ function formatDocName(type?: string | null, name?: string | null) {
 function VisitorAssetResults({
   assets,
   loading,
+  isAdmin = false,
   page,
   totalPages,
   total,
@@ -1360,6 +1381,7 @@ function VisitorAssetResults({
 }: {
   assets: VisitorAsset[];
   loading: boolean;
+  isAdmin?: boolean;
   page: number;
   totalPages: number;
   total: number;
@@ -1387,7 +1409,7 @@ function VisitorAssetResults({
                   <div className="flex flex-col items-center justify-center gap-2">
                     <Laptop className="h-8 w-8 text-slate-300" />
                     <p className="font-medium text-slate-700">No matching visitor assets</p>
-                    <p className="text-xs text-slate-500">Try another name or serial number.</p>
+                    <p className="text-xs text-slate-500">Visitor equipment and identity documents are automatically cataloged from check-in declarations.</p>
                   </div>
                 </td>
               </tr>
@@ -1461,9 +1483,25 @@ function VisitorAssetResults({
                   </div>
                 </td>
                 <td className="px-4 py-3">
-                  <Button variant="outline" size="sm" onClick={() => onView(item)}>
-                    View
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    <Button variant="outline" size="sm" onClick={() => onView(item)}>
+                      View
+                    </Button>
+                    {(item.latest_appointment?.appointment_id || item.appointment_id) && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        asChild
+                        className="text-xs text-maroon hover:text-maroon-dark hover:bg-slate-100"
+                        title="View full appointment and visit details"
+                      >
+                        <Link to={`/${isAdmin ? "org" : "user"}/visitors/${item.latest_appointment?.appointment_id || item.appointment_id}`}>
+                          <ExternalLink className="mr-1 h-3.5 w-3.5" />
+                          Visit Details
+                        </Link>
+                      </Button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))

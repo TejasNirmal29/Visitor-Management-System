@@ -99,9 +99,9 @@ const analyticsGraphnService = async ({year, month, last_15_days, branch_id}, lo
       )
     )`;
 
-    const isLast15 = last_15_days === true || last_15_days === "true" || (!year && !month);
-    const parsedYear = year ? Number(year) : null;
-    const parsedMonth = month ? Number(month) : null;
+    const parsedYear = year && Number(year) > 0 ? Number(year) : null;
+    const parsedMonth = month && Number(month) > 0 ? Number(month) : null;
+    const isLast15 = last_15_days === true || last_15_days === "true" || (!parsedYear && !parsedMonth);
 
     // ── Last 15 Days Trend (Default if nothing specified) ──────────
     if (isLast15) {
