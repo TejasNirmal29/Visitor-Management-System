@@ -17,6 +17,7 @@ dist/
 tmp/
 # Ignore VS Code workspace settings
 .vscode/
+/test-results
 
 gooleApis.json
 server/tokens.json
