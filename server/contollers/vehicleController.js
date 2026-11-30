@@ -3,6 +3,7 @@ import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
 import sendResponse from "../utils/sendResponse.js";
 import { normalizeEmployeeVehicle } from "../utils/employeeVehicleValidation.js";
+import { auditService } from "../services/audit.service.js";
 import XLSX from "xlsx";
 
 const searchValue = (value) => String(value || "").trim().slice(0, 100);
@@ -194,6 +195,22 @@ export const addEmployeeVehicle = asyncHandler(async (req, res) => {
       throw error;
     }
   });
+  await auditService({
+    ip: req.ip,
+    action: "employee_vehicle_added",
+    audit_record: {
+      updated_by: req.user,
+      vehicle: {
+        id: vehicle.id,
+        vehicle_number: vehicle.vehicle_number,
+        vehicle_type: vehicle.vehicle_type,
+        make: vehicle.make,
+        model: vehicle.model,
+      },
+      employee_id: userId,
+      message: `Employee vehicle ${vehicle.vehicle_number} registered`,
+    },
+  }, req.user.organization_id);
   sendResponse(res, 201, vehicle, "Employee vehicle added");
 });
 
@@ -219,9 +236,19 @@ export const archiveEmployeeVehicle = asyncHandler(async (req, res) => {
           WHERE bm.user_id = u.id AND bm.organization_id = v.organization_id AND bm.branch_id = ${branchId}::uuid
         )
       )))
-    RETURNING v.id
+    RETURNING v.id, v.vehicle_number
   `;
   if (!vehicle) throw new ApiError(404, "Vehicle not found");
+  await auditService({
+    ip: req.ip,
+    action: "employee_vehicle_archived",
+    audit_record: {
+      updated_by: req.user,
+      vehicle_id: req.params.vehicleId,
+      vehicle_number: vehicle.vehicle_number,
+      message: `Employee vehicle ${vehicle.vehicle_number || req.params.vehicleId} archived`,
+    },
+  }, req.user.organization_id);
   sendResponse(res, 200, vehicle, "Employee vehicle archived");
 });
 

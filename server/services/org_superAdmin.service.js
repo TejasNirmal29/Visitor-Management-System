@@ -1169,7 +1169,7 @@ const deleteOrganizationAdminService = async (id, user) => {
 };
 
 const transferOrganizationOwnershipService = async (targetAdminId, user, ip) => {
-  return sql.begin(async (tx) => {
+  const transferResult = await sql.begin(async (tx) => {
     const [lockedOrganization] = await tx`
       SELECT id, name, org_admin_id
       FROM "Organizations"
@@ -1210,37 +1210,49 @@ const transferOrganizationOwnershipService = async (targetAdminId, user, ip) => 
       RETURNING id, name, org_admin_id, updated_at
     `;
 
-    const audit_data = {
-      ip,
-      action: "organization_admin_ownership_transferred",
-      audit_record: {
-        performed_by: {
-          id: user.id,
-          email: user.email,
-          role: user.role,
-        },
-        previous_org_admin_id: previousAdminId,
-        new_org_admin_id: targetAdmin.id,
-        new_org_admin_name: `${targetAdmin.first_name} ${targetAdmin.last_name}`.trim(),
-        new_org_admin_email: targetAdmin.email,
-        organization_id: user.organization_id,
-        timestamp: new Date().toISOString(),
-      },
-    };
-    try {
-      await auditService(audit_data, user.organization_id);
-    } catch (auditErr) {
-      console.warn("Audit log failed for ownership transfer", auditErr);
-    }
-
-    return {
+    const result = {
       success: true,
       message: `Account ownership successfully transferred to ${targetAdmin.first_name} ${targetAdmin.last_name}`.trim(),
       organization_id: updatedOrg.id,
       new_org_admin_id: updatedOrg.org_admin_id,
       previous_org_admin_id: previousAdminId,
+      targetAdminName: `${targetAdmin.first_name} ${targetAdmin.last_name}`.trim(),
+      targetAdminEmail: targetAdmin.email,
     };
+
+    return result;
   });
+
+  const audit_data = {
+    ip,
+    action: "organization_admin_ownership_transferred",
+    audit_record: {
+      performed_by: {
+        id: user.id,
+        email: user.email,
+        role: user.role,
+      },
+      previous_org_admin_id: transferResult.previous_org_admin_id,
+      new_org_admin_id: transferResult.new_org_admin_id,
+      new_org_admin_name: transferResult.targetAdminName,
+      new_org_admin_email: transferResult.targetAdminEmail,
+      organization_id: user.organization_id,
+      timestamp: new Date().toISOString(),
+    },
+  };
+  try {
+    await auditService(audit_data, user.organization_id);
+  } catch (auditErr) {
+    console.warn("Audit log failed for ownership transfer", auditErr);
+  }
+
+  return {
+    success: transferResult.success,
+    message: transferResult.message,
+    organization_id: transferResult.organization_id,
+    new_org_admin_id: transferResult.new_org_admin_id,
+    previous_org_admin_id: transferResult.previous_org_admin_id,
+  };
 };
 
 const updateUserService = async (
@@ -1617,6 +1629,27 @@ const summarizeAuditDetails = (action, auditRecord) => {
     const hostName = [host.first_name, host.last_name].filter(Boolean).join(" ") || rec.other_person_name;
     if (hostName) parts.push(`Host: ${hostName}`);
     if (rec.purpose) parts.push(`Purpose: ${rec.purpose}`);
+  } else if (act.includes("vehicle")) {
+    const v = rec.vehicle || rec;
+    if (v.vehicle_number) parts.push(`Vehicle: ${v.vehicle_number}`);
+    if (v.vehicle_type) parts.push(`Type: ${v.vehicle_type}`);
+    if (v.make || v.model) parts.push(`Model: ${[v.make, v.model].filter(Boolean).join(" ")}`);
+  } else if (act.includes("asset")) {
+    const a = rec.asset || rec;
+    if (a.asset_type) parts.push(`Asset: ${a.asset_type}`);
+    if (a.serial_no) parts.push(`Serial: ${a.serial_no}`);
+    if (a.status) parts.push(`Status: ${a.status}`);
+    if (rec.return_notes) parts.push(`Return Notes: ${rec.return_notes}`);
+  } else if (act.includes("ownership")) {
+    if (rec.new_org_admin_name || rec.new_org_admin_email) {
+      parts.push(`New Owner: ${[rec.new_org_admin_name, rec.new_org_admin_email ? `(${rec.new_org_admin_email})` : ""].filter(Boolean).join(" ")}`.trim());
+    }
+  } else if (act.includes("branch") || act.includes("gate")) {
+    if (rec.branch?.name) parts.push(`Branch: ${rec.branch.name}`);
+    if (rec.gate?.name) parts.push(`Gate: ${rec.gate.name}`);
+  } else if (act.includes("organization") || act.includes("checkin_rules")) {
+    if (rec.organization?.name) parts.push(`Organization: ${rec.organization.name}`);
+    if (rec.status) parts.push(`Status: ${rec.status}`);
   } else if (act.includes("employee")) {
     const empName = [rec.first_name, rec.last_name].filter(Boolean).join(" ") || rec.name;
     if (empName) parts.push(`Employee: ${empName}`);
@@ -1930,4 +1963,6 @@ export {
   getEmpbySearchService,
   getAllAuditService,
   getAuditExportService,
+  getAuditActorLabel,
+  summarizeAuditDetails,
 };
