@@ -264,6 +264,8 @@ describe("Audit Module — Forensic, Architectural & RBAC Test Suite", () => {
       await sql`DELETE FROM "Branches" WHERE organization_id IN (${orgId}, ${orgNoAuditId})`;
     } catch (err) {
       console.warn("Cleanup warning:", err.message);
+    } finally {
+      await sql.end({ timeout: 5 }).catch(() => {});
     }
   });
 

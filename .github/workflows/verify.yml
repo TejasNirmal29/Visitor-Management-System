@@ -203,6 +203,7 @@ jobs:
             053-compliance-documents-v1
             054-custom-id-types-v1
             055-visitor-categories-v1
+            056-audit-trail-expansion-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"
