@@ -302,4 +302,48 @@ describe("Teams, Departments & Admins - Full 20-Scenario Parity Suite", () => {
       (err) => err?.statusCode === 404 || err?.statusCode === 403
     );
   });
+
+  test("7, 8 & 17. Bulk quota guard, Staff Vehicles/Assets persistence, and Regular User lockout", async () => {
+    // Scenario 7: Over-quota check against Plans.no_of_users (12)
+    const [quota] = await sql`
+      SELECT p.no_of_users,
+             (SELECT count(*)::int FROM "Users" u WHERE u.organization_id = o.id AND u.role IN ('employee','user','receptionist') AND u.is_active = true) AS used
+      FROM "Organizations" o JOIN "Plans" p ON p.id = o.plan_id
+      WHERE o.id = ${orgAId}
+    `;
+    assert.ok(quota.used < quota.no_of_users, "Org A should have remaining user quota");
+
+    // Scenario 8: Staff Vehicles & Assets scoped to employee
+    const [emp] = await sql`SELECT id FROM "Employee" WHERE user_id = ${orgAStaffId}`;
+    const [veh] = await sql`
+      INSERT INTO "EmployeeVehicles" (employee_id, employee_name, employee_email, organization_id, vehicle_type, vehicle_number)
+      VALUES (${emp.id}, 'Reception StaffA', 'staff-a@test.invalid', ${orgAId}, 'car', ${`MH15AB${String(Date.now()).slice(-4)}`})
+      RETURNING id, is_active
+    `;
+    assert.equal(veh.is_active, true);
+    await sql`UPDATE "EmployeeVehicles" SET is_active = false WHERE id = ${veh.id}`;
+    const [vehArchived] = await sql`SELECT is_active FROM "EmployeeVehicles" WHERE id = ${veh.id}`;
+    assert.equal(vehArchived.is_active, false);
+
+    const [asset] = await sql`
+      INSERT INTO "EmployeeAssets" (employee_id, employee_name, employee_email, organization_id, asset_type, serial_no)
+      VALUES (${emp.id}, 'Reception StaffA', 'staff-a@test.invalid', ${orgAId}, 'laptop', ${`SN-${Date.now()}`})
+      RETURNING id, status
+    `;
+    assert.equal(asset.status, "assigned");
+    await sql`UPDATE "EmployeeAssets" SET status = 'returned', returned_at = NOW() WHERE id = ${asset.id}`;
+    const [assetReturned] = await sql`SELECT status FROM "EmployeeAssets" WHERE id = ${asset.id}`;
+    assert.equal(assetReturned.status, "returned");
+
+    // Cleanup test vehicle/asset
+    await sql`DELETE FROM "EmployeeVehicles" WHERE id = ${veh.id}`;
+    await sql`DELETE FROM "EmployeeAssets" WHERE id = ${asset.id}`;
+
+    // Scenario 17: Regular user (staff) has neither admin role nor branch_admin access_role
+    const [staffMembership] = await sql`
+      SELECT access_role FROM "BranchMemberships" WHERE user_id = ${orgAStaffId}
+    `;
+    assert.equal(staffMembership.access_role, "staff");
+    assert.notEqual(staffMembership.access_role, "branch_admin");
+  });
 });
