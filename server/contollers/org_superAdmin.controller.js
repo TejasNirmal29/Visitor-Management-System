@@ -683,11 +683,34 @@ const updateMyOrganizationPaymentMethod = asyncHandler(async (req, res) => {
 
 const updateMyOrganization = asyncHandler(async (req, res) => {
     const organization = await updateMyOrganizationService(req.body, req.user);
+    await auditService({
+        ip: req.ip,
+        action: "organization_updated",
+        audit_record: {
+            updated_by: { id: req.user.id, email: req.user.email, role: req.user.role },
+            organization: {
+                id: organization.id,
+                name: organization.name,
+                email: organization.email,
+                phone: organization.phone,
+            },
+            message: `Organization profile updated`,
+        },
+    }, req.user.organization_id);
     sendResponse(res, 200, organization, "Organization settings updated");
 });
 
 const updateMyOrganizationCheckInConfig = asyncHandler(async (req, res) => {
     const organization = await updateCheckInConfigService(req.body, req.user);
+    await auditService({
+        ip: req.ip,
+        action: "checkin_rules_updated",
+        audit_record: {
+            updated_by: { id: req.user.id, email: req.user.email, role: req.user.role },
+            checkin_form_config: organization.checkin_form_config,
+            message: `Check-in form rules and security policies updated`,
+        },
+    }, req.user.organization_id);
     sendResponse(res, 200, organization, "Check-in form configuration updated");
 });
 
@@ -828,11 +851,11 @@ const setOrganizationAdminStatus = asyncHandler(async (req, res) => {
     const statusLabel = isActive ? "activated" : "deactivated";
     await auditService({
         ip: req.ip,
-        // Reuse the existing audit enum value; status details live in the record.
-        action: "update_organization_admin",
+        action: "set_organization_admin_status",
         audit_record: {
             updated_by: { id: req.user.id, email: req.user.email },
             ...admin,
+            status: isActive ? "active" : "inactive",
             message: `Organization admin ${statusLabel}`,
         },
     }, req.user.organization_id);

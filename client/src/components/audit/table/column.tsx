@@ -109,6 +109,82 @@ const ACTION_STYLES: Record<
   checkout_failed: {
     className: "bg-red-100 text-red-800 border border-red-200",
   },
+
+  organization_admin_ownership_transferred: {
+    className: "bg-purple-100 text-purple-800 border border-purple-200",
+  },
+
+  set_organization_admin_status: {
+    className: "bg-amber-100 text-amber-800 border border-amber-200",
+  },
+
+  update_organization_admin: {
+    className: "bg-amber-100 text-amber-800 border border-amber-200",
+  },
+
+  organization_updated: {
+    className: "bg-teal-100 text-teal-800 border border-teal-200",
+  },
+
+  checkin_rules_updated: {
+    className: "bg-violet-100 text-violet-800 border border-violet-200",
+  },
+
+  employee_vehicle_added: {
+    className: "bg-emerald-100 text-emerald-800 border border-emerald-200",
+  },
+
+  employee_vehicle_archived: {
+    className: "bg-slate-100 text-slate-700 border border-slate-200",
+  },
+
+  employee_asset_added: {
+    className: "bg-sky-100 text-sky-800 border border-sky-200",
+  },
+
+  employee_asset_updated: {
+    className: "bg-blue-100 text-blue-800 border border-blue-200",
+  },
+
+  employee_asset_returned: {
+    className: "bg-orange-100 text-orange-800 border border-orange-200",
+  },
+
+  employee_asset_deleted: {
+    className: "bg-red-100 text-red-800 border border-red-200",
+  },
+
+  branch_created: {
+    className: "bg-cyan-100 text-cyan-800 border border-cyan-200",
+  },
+
+  branch_updated: {
+    className: "bg-sky-100 text-sky-800 border border-sky-200",
+  },
+
+  gate_created: {
+    className: "bg-teal-100 text-teal-800 border border-teal-200",
+  },
+
+  gate_updated: {
+    className: "bg-sky-100 text-sky-800 border border-sky-200",
+  },
+
+  gate_deleted: {
+    className: "bg-rose-100 text-rose-800 border border-rose-200",
+  },
+
+  mfa_enabled: {
+    className: "bg-emerald-100 text-emerald-800 border border-emerald-200",
+  },
+
+  mfa_disabled: {
+    className: "bg-amber-100 text-amber-800 border border-amber-200",
+  },
+
+  sessions_revoked: {
+    className: "bg-slate-100 text-slate-700 border border-slate-200",
+  },
 };
 
 // Format action text
@@ -249,8 +325,11 @@ const getAuditUserInfo = (auditRecord: any) => {
     updatedBy?.email && typeof updatedBy.email === "object"
       ? updatedBy.email
       : updatedBy ||
+        auditRecord?.performed_by ||
+        auditRecord?.actor ||
         auditRecord?.profile ||
-        auditRecord?.login_user;
+        auditRecord?.login_user ||
+        (auditRecord?.email ? { name: auditRecord.name, email: auditRecord.email } : null);
 
   if (!source || typeof source !== "object") return null;
 
@@ -304,7 +383,7 @@ export const auditColumns = [
 
       const setAction = table.options.meta?.setAction;
 
-      // Hardcoded actions for now
+      // Configured action types for audit filtering
       const actions = [
         "signin",
         "signin_failed",
@@ -317,14 +396,33 @@ export const auditColumns = [
         "add_employee",
         "update_employee",
         "delete_employee",
-        "update_profile",
         "employee_bulk_import",
+        "update_profile",
         "failed_update_profile",
         "change_password",
         "change_password_failed",
         "checkin_approval_failed",
         "preschedule_failed",
         "checkout_failed",
+        "organization_admin_ownership_transferred",
+        "set_organization_admin_status",
+        "update_organization_admin",
+        "organization_updated",
+        "checkin_rules_updated",
+        "employee_vehicle_added",
+        "employee_vehicle_archived",
+        "employee_asset_added",
+        "employee_asset_updated",
+        "employee_asset_returned",
+        "employee_asset_deleted",
+        "branch_created",
+        "branch_updated",
+        "gate_created",
+        "gate_updated",
+        "gate_deleted",
+        "mfa_enabled",
+        "mfa_disabled",
+        "sessions_revoked",
       ];
 
       return <ColumnFilterMenu

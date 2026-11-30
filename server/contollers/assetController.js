@@ -3,6 +3,7 @@ import asyncHandler from "../utils/asyncHandler.js";
 import ApiError from "../utils/ApiError.js";
 import sendResponse from "../utils/sendResponse.js";
 import { normalizeEmployeeAsset } from "../utils/employeeAssetValidation.js";
+import { auditService } from "../services/audit.service.js";
 import XLSX from "xlsx";
 
 const searchValue = (value) => String(value || "").trim().slice(0, 100);
@@ -302,6 +303,22 @@ export const addEmployeeAsset = asyncHandler(async (req, res) => {
       throw error;
     }
   });
+  await auditService({
+    ip: req.ip,
+    action: "employee_asset_added",
+    audit_record: {
+      updated_by: req.user,
+      asset: {
+        id: asset.id,
+        asset_type: asset.asset_type,
+        serial_no: asset.serial_no,
+        make: asset.make,
+        model: asset.model,
+      },
+      employee_id: userId,
+      message: `Employee asset ${asset.asset_type} (${asset.serial_no}) assigned`,
+    },
+  }, req.user.organization_id);
   sendResponse(res, 201, asset, "Employee asset added");
 });
 
@@ -415,6 +432,23 @@ export const updateEmployeeAsset = asyncHandler(async (req, res) => {
     return updated;
   });
 
+  await auditService({
+    ip: req.ip,
+    action: "employee_asset_updated",
+    audit_record: {
+      updated_by: req.user,
+      asset: {
+        id: updatedAsset.id,
+        asset_type: updatedAsset.asset_type,
+        serial_no: updatedAsset.serial_no,
+        make: updatedAsset.make,
+        model: updatedAsset.model,
+      },
+      employee_id: employeeUserId || null,
+      message: `Employee asset ${updatedAsset.asset_type} (${updatedAsset.serial_no}) updated`,
+    },
+  }, req.user.organization_id);
+
   sendResponse(res, 200, updatedAsset, "Employee asset updated");
 });
 
@@ -479,6 +513,20 @@ export const returnEmployeeAsset = asyncHandler(async (req, res) => {
     }
   });
 
+  await auditService({
+    ip: req.ip,
+    action: "employee_asset_returned",
+    audit_record: {
+      updated_by: req.user,
+      asset_id: assetId,
+      status: targetStatus,
+      return_notes: returnNotes,
+      message: targetStatus === "returned"
+        ? `Employee asset ${assetId} marked as returned`
+        : `Employee asset ${assetId} marked as assigned`,
+    },
+  }, req.user.organization_id);
+
   const msg = targetStatus === "returned" ? "Employee asset marked as returned" : "Employee asset marked as assigned";
   sendResponse(res, 200, result, msg);
 });
@@ -497,6 +545,15 @@ export const deleteEmployeeAsset = asyncHandler(async (req, res) => {
     RETURNING id
   `;
   if (!asset) throw new ApiError(404, "Asset not found");
+  await auditService({
+    ip: req.ip,
+    action: "employee_asset_deleted",
+    audit_record: {
+      updated_by: req.user,
+      asset_id: assetId,
+      message: `Employee asset record ${assetId} deleted`,
+    },
+  }, req.user.organization_id);
   sendResponse(res, 200, asset, "Employee asset deleted");
 });
 
@@ -510,6 +567,15 @@ export const archiveEmployeeAsset = asyncHandler(async (req, res) => {
     RETURNING id
   `;
   if (!asset) throw new ApiError(404, "Asset not found");
+  await auditService({
+    ip: req.ip,
+    action: "employee_asset_deleted",
+    audit_record: {
+      updated_by: req.user,
+      asset_id: req.params.assetId,
+      message: `Employee asset ${req.params.assetId} archived`,
+    },
+  }, req.user.organization_id);
   sendResponse(res, 200, asset, "Employee asset archived");
 });
 
