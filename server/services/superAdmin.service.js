@@ -1343,7 +1343,9 @@ const updateOrganizationService = async (data, id) => {
 
     const changesPlan = String(planId) !== String(currentOrganization.plan_id);
     const [activePlan] = await sql`
-      SELECT id, type, is_public FROM "Plans" WHERE id = ${planId} AND is_active = true
+      SELECT id, type, is_public, price, trial_days, razorpay_plan_id
+      FROM "Plans"
+      WHERE id = ${planId} AND is_active = true
     `;
     if (!activePlan) throw new ApiError(400, "Select an active subscription plan");
 
@@ -1363,6 +1365,19 @@ const updateOrganizationService = async (data, id) => {
       );
     }
 
+    if (changesPlan && activePlan.is_public === true && Number(activePlan.price) > 0 && subscriptionEndsOn === undefined) {
+      let hasRazorpayMapping = Boolean(activePlan.razorpay_plan_id);
+      if (!hasRazorpayMapping) {
+        const [mapping] = await sql`
+          SELECT 1 AS ok FROM "RazorpayPlanCurrencyMappings" WHERE plan_id = ${activePlan.id} LIMIT 1
+        `;
+        hasRazorpayMapping = Boolean(mapping?.ok);
+      }
+      if (!hasRazorpayMapping) {
+        throw new ApiError(400, "Link a Razorpay plan ID to this paid plan before assigning it to an organization.");
+      }
+    }
+
     if (changesPlan && isForceOverride) {
       if (currentOrganization.active_subscription_id) {
         try {
@@ -1370,17 +1385,23 @@ const updateOrganizationService = async (data, id) => {
         } catch (rzpErr) {
           logSafeError("force_plan_override_rzp_cancel_failed", rzpErr);
         }
-        await sql`
-          UPDATE "OrganizationSubscriptions"
-          SET status = 'cancelled', updated_at = NOW()
-          WHERE organization_id = ${id} AND razorpay_subscription_id = ${currentOrganization.active_subscription_id}
-        `;
       }
+      await sql`
+        UPDATE "OrganizationSubscriptions"
+        SET status = 'cancelled',
+            cancel_at_cycle_end = true,
+            current_end = LEAST(COALESCE(current_end, now()), now() - interval '1 day'),
+            updated_at = NOW()
+        WHERE organization_id = ${id}
+          AND (status IN ('authenticated', 'active', 'pending', 'halted') OR current_end > now())
+      `;
       if (subscriptionEndsOn === undefined) {
         if (Number(activePlan.price) === 0) {
           updateData.subscription_ends_on = (await sql`SELECT (CURRENT_DATE + interval '365 days')::date AS end_date`)[0].end_date;
         } else if (Number(activePlan.trial_days) > 0) {
           updateData.subscription_ends_on = (await sql`SELECT (CURRENT_DATE + ${Number(activePlan.trial_days)}::int)::date AS end_date`)[0].end_date;
+        } else {
+          updateData.subscription_ends_on = null;
         }
       }
     }

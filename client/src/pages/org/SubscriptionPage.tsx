@@ -21,7 +21,6 @@ import {
   useStartMyOrganizationSubscriptionRenewalMutation,
   useStartMyOrganizationSubscriptionMutation,
   useVerifyMyOrganizationSubscriptionStartMutation,
-  useUpdateMyOrganizationPaymentMethodMutation,
   useVerifyMyOrganizationSubscriptionRenewalMutation,
   useStartMyOrganizationPlanUpgradeMutation,
   useVerifyMyOrganizationPlanUpgradePaymentMutation,
@@ -249,7 +248,6 @@ export default function SubscriptionPage({
     effectiveAt: number;
     reason: string;
   } | null>(null);
-  const [isUpdatingPaymentMethod, setIsUpdatingPaymentMethod] = useState(false);
   const [isRenewingSubscription, setIsRenewingSubscription] = useState(false);
   const [isStartingSubscription, setIsStartingSubscription] = useState(false);
   const [isChangingPlan, setIsChangingPlan] = useState(false);
@@ -284,7 +282,6 @@ export default function SubscriptionPage({
   const [verifyUpgradePayment] = useVerifyMyOrganizationPlanUpgradePaymentMutation();
   const [abortPlanUpgrade] = useAbortMyOrganizationPlanUpgradeMutation();
   const [reconcilePlanUpgrade] = useReconcileMyOrganizationPlanUpgradeMutation();
-  const [updatePaymentMethod] = useUpdateMyOrganizationPaymentMethodMutation();
   const [submitEnterpriseQuote, { isLoading: isSubmittingEnterpriseQuote }] =
     useSubmitEnterpriseQuoteRequestMutation();
 
@@ -338,6 +335,7 @@ export default function SubscriptionPage({
     try {
       await cancelSubscription().unwrap();
       setCancelDialogOpen(false);
+      await Promise.all([refetchBilling(), refetchOrg()]);
       toast.success("Auto-renewal cancelled. Access continues through the current billing period.");
     } catch (error) {
       const response = error as { data?: { message?: string } };
@@ -791,52 +789,6 @@ export default function SubscriptionPage({
     }
   };
 
-  const handleUpdatePaymentMethod = async () => {
-    const subscription = billing?.subscription;
-    if (!subscription || !billing?.razorpay_key_id) {
-      toast.error("Payment method updates are unavailable for this subscription.");
-      return;
-    }
-    const loaded = await loadRazorpayCheckout();
-    if (!loaded || !window.Razorpay) {
-      toast.error("Could not load Razorpay Checkout. Please try again.");
-      return;
-    }
-    const checkout = new window.Razorpay({
-      key: billing.razorpay_key_id,
-      subscription_id: subscription.id,
-      subscription_card_change: 1,
-      name: "Iravya",
-      description: `Update payment method for ${subscription.plan_name}`,
-      prefill: {
-        name: subscription.customer.name,
-        email: subscription.customer.email ?? "",
-        contact: subscription.customer.phone ?? "",
-      },
-      theme: { color: "#800d3d" },
-      handler: async (response: RazorpayCheckoutResponse) => {
-        setIsUpdatingPaymentMethod(true);
-        try {
-          await updatePaymentMethod(response).unwrap();
-          await refetchBilling();
-          toast.success("Payment method updated successfully.");
-        } catch (error) {
-          const result = error as { data?: { message?: string } };
-          toast.error(result.data?.message || "Could not verify the payment method update.");
-        } finally {
-          setIsUpdatingPaymentMethod(false);
-        }
-      },
-      modal: { ondismiss: () => setIsUpdatingPaymentMethod(false) },
-    });
-    checkout.on?.("payment.failed", () => {
-      setIsUpdatingPaymentMethod(false);
-      toast.error("Payment method update was not completed. Please try again.");
-    });
-    setIsUpdatingPaymentMethod(true);
-    checkout.open();
-  };
-
   if (!organizationId) {
     return (
       <section>
@@ -899,10 +851,15 @@ export default function SubscriptionPage({
     ?? selfServePlans.find((plan) =>
       subscriptionPlanName && plan.name.trim().toLowerCase() === subscriptionPlanName,
     );
+  const hasCapturedPayment = Boolean(
+    billing?.latest_payment?.status === "captured" ||
+    billing?.transactions?.some((tx) => tx.status === "paid"),
+  );
   const isCurrentPlanTrialEligible = Boolean(
-    org.trial_days != null
+    !hasCapturedPayment &&
+    (org.trial_days != null
       ? Number(org.trial_days) > 0
-      : (Number(currentPlan?.trial_days ?? 0) > 0 || !billing?.subscription)
+      : (Number(currentPlan?.trial_days ?? 0) > 0 || !billing?.subscription))
   );
   const authenticatedTrialStartAt = isCurrentPlanTrialEligible &&
     billing?.subscription?.status === "authenticated" &&
@@ -914,23 +871,37 @@ export default function SubscriptionPage({
   const trialAccessThrough = authenticatedTrialStartAt
     ? formatInvoiceDate(authenticatedTrialStartAt - 24 * 60 * 60)
     : null;
+  const billingCurrentEndTimestamp = Number(billing?.subscription?.current_end ?? 0);
+  const orgCurrentEndDate = org.subscription_current_end
+    ? new Date(org.subscription_current_end)
+    : null;
   const subscriptionEndDate = org.subscription_ends_on
     ? new Date(`${org.subscription_ends_on.slice(0, 10)}T00:00:00Z`)
-    : authenticatedTrialStartAt
-    ? new Date((authenticatedTrialStartAt - 24 * 60 * 60) * 1000)
-    : null;
-  const formattedSubscriptionEndDate = subscriptionEndDate
+    : billingCurrentEndTimestamp > 0
+      ? new Date(billingCurrentEndTimestamp * 1000)
+      : orgCurrentEndDate && !Number.isNaN(orgCurrentEndDate.getTime())
+        ? orgCurrentEndDate
+        : authenticatedTrialStartAt
+          ? new Date((authenticatedTrialStartAt - 24 * 60 * 60) * 1000)
+          : null;
+  const formattedSubscriptionEndDate = org.subscription_ends_on && subscriptionEndDate
     ? new Intl.DateTimeFormat(undefined, {
         dateStyle: "long",
         timeZone: "UTC",
       }).format(subscriptionEndDate)
-    : null;
-  const compactSubscriptionEndDate = subscriptionEndDate
+    : subscriptionEndDate
+      ? new Intl.DateTimeFormat(undefined, { dateStyle: "long" }).format(subscriptionEndDate)
+      : null;
+  const compactSubscriptionEndDate = org.subscription_ends_on && subscriptionEndDate
     ? new Intl.DateTimeFormat(undefined, {
         dateStyle: "medium",
         timeZone: "UTC",
       }).format(subscriptionEndDate)
-    : null;
+    : billingCurrentEndTimestamp > 0
+      ? formatInvoiceDate(billingCurrentEndTimestamp)
+      : subscriptionEndDate
+        ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(subscriptionEndDate)
+        : null;
   const upcomingBillingStartDate = billing?.subscription?.status === "authenticated" &&
     !billing.subscription.current_start &&
     !billing.subscription.current_end &&
@@ -948,19 +919,47 @@ export default function SubscriptionPage({
     : null;
   const todayUtc = new Date();
   todayUtc.setUTCHours(0, 0, 0, 0);
+  const effectiveCancelAtCycleEnd = Boolean(
+    org.subscription_cancel_at_cycle_end || billing?.subscription?.cancel_at_cycle_end,
+  );
+  const subscriptionMatchesOrgPlan = Boolean(
+    billing?.subscription &&
+    (!org.plan_name || billing.subscription.plan_name === org.plan_name) &&
+    (!org.billing_interval || billing.subscription.billing_interval === org.billing_interval),
+  );
+  const currentEndAlreadyPassed = Boolean(
+    billingCurrentEndTimestamp > 0 && billingCurrentEndTimestamp * 1000 < Date.now(),
+  );
+  const effectiveEndAlreadyPassed = org.subscription_ends_on
+    ? Boolean(subscriptionEndDate && subscriptionEndDate < todayUtc)
+    : currentEndAlreadyPassed;
   const cancellationScheduledForFuture = Boolean(
-    org.subscription_cancel_at_cycle_end &&
-    subscriptionEndDate &&
-    subscriptionEndDate >= todayUtc,
+    effectiveCancelAtCycleEnd &&
+    !user?.billing_only &&
+    subscriptionMatchesOrgPlan &&
+    !effectiveEndAlreadyPassed &&
+    (!subscriptionEndDate || subscriptionEndDate >= todayUtc),
   );
   const hasFutureSubscriptionAccess = Boolean(
-    subscriptionEndDate && subscriptionEndDate >= todayUtc,
+    !user?.billing_only &&
+    !effectiveEndAlreadyPassed &&
+    subscriptionEndDate &&
+    subscriptionEndDate >= todayUtc,
   );
   const isAssignedPrivatePlan = Boolean(org.plan_is_public === false);
   const isAssignedPrivateEnterprise = Boolean(
     org.plan_type?.toLowerCase() === "enterprise" && org.plan_is_public === false,
   );
-  const planPriceValue = billing?.subscription?.plan_price ?? org.plan_price;
+  const assignedPlanBasePrice = org.plan_price == null || org.plan_price === ""
+    ? Number.NaN
+    : Number(org.plan_price);
+  const subscriptionCurrency = billing?.subscription?.currency ?? "INR";
+  const assignedPlanPriceBreakdown = (org.plan_is_public === false || !subscriptionMatchesOrgPlan) && Number.isFinite(assignedPlanBasePrice)
+    ? subscriptionTaxBreakdown(assignedPlanBasePrice, subscriptionCurrency, org.country)
+    : null;
+  const planPriceValue = subscriptionMatchesOrgPlan
+    ? billing?.subscription?.plan_price
+    : (assignedPlanPriceBreakdown?.grossAmount ?? org.plan_price);
   const planPrice = planPriceValue == null || planPriceValue === ""
     ? Number.NaN
     : Number(planPriceValue);
@@ -978,6 +977,13 @@ export default function SubscriptionPage({
     !isCustomOrFreePlan &&
     (org.subscription_status === "trial" || Boolean(org.trial_days) || org.plan_type?.toLowerCase() === "basic")
   );
+  const isManualOverridePeriodActive = Boolean(
+    !user?.billing_only &&
+    hasFutureSubscriptionAccess &&
+    Boolean(org.subscription_ends_on) &&
+    !isDirectTrialActive &&
+    (!billing?.subscription || !subscriptionMatchesOrgPlan || ["cancelled", "completed", "expired"].includes(billing.subscription.status)),
+  );
   const isTrialActive = Boolean(
     !isCustomOrFreePlan &&
     isCurrentPlanTrialEligible &&
@@ -986,15 +992,18 @@ export default function SubscriptionPage({
       org.subscription_status === "trial")
   );
   const cancellationPeriodHasEnded = Boolean(
-    org.subscription_cancel_at_cycle_end &&
+    effectiveCancelAtCycleEnd &&
     subscriptionEndDate &&
     subscriptionEndDate < todayUtc,
   );
   const subscriptionAccessHasEnded = Boolean(
-    user?.billing_only && subscriptionEndDate && subscriptionEndDate < todayUtc,
+    user?.billing_only &&
+    (currentEndAlreadyPassed || (subscriptionEndDate && subscriptionEndDate < todayUtc)),
   );
   const cancelledSubscriptionWithAccess = Boolean(
     billing?.subscription &&
+    !user?.billing_only &&
+    subscriptionMatchesOrgPlan &&
     ["cancelled", "completed", "expired"].includes(billing.subscription.status) &&
     hasFutureSubscriptionAccess,
   );
@@ -1003,14 +1012,24 @@ export default function SubscriptionPage({
   );
   const canStartAssignedSubscription = Boolean(
     !isBillingLoading &&
-    (!billing?.subscription || (
+    (!billing?.subscription || !subscriptionMatchesOrgPlan || (
       ["cancelled", "completed", "expired"].includes(billing.subscription.status) &&
-      (!subscriptionEndDate || subscriptionEndDate < todayUtc)
-    ) || (user?.billing_only && (!subscriptionEndDate || subscriptionEndDate < todayUtc))) &&
+      (currentEndAlreadyPassed || !subscriptionEndDate || subscriptionEndDate < todayUtc)
+    ) || (user?.billing_only && (currentEndAlreadyPassed || !subscriptionEndDate || subscriptionEndDate < todayUtc))) &&
     !canRenewScheduledSubscription,
   );
+  const canCancelAutoRenewal = Boolean(
+    billing?.subscription &&
+    org.subscription_status &&
+    !user?.billing_only &&
+    !subscriptionAccessHasEnded &&
+    !cancellationPeriodHasEnded &&
+    !org.subscription_cancel_at_cycle_end &&
+    !billing.subscription.cancel_at_cycle_end &&
+    !["cancelled", "completed", "expired", "trial"].includes(org.subscription_status) &&
+    !["cancelled", "completed", "expired", "trial"].includes(billing.subscription.status),
+  );
   const currentPlanTier = currentPlan?.type.toLowerCase() === "enterprise" ? 3 : currentPlan?.type.toLowerCase() === "business" ? 2 : 1;
-  const subscriptionCurrency = billing?.subscription?.currency ?? "INR";
   const currentTier = currentPlan?.type.toLowerCase() ?? org.plan_type?.toLowerCase() ?? "basic";
   const currentTierPlans = selfServePlans.filter(
     (plan) => plan.type.toLowerCase() === currentTier,
@@ -1090,13 +1109,16 @@ export default function SubscriptionPage({
           billing.subscription.start_at ??
           (org.subscription_ends_on ? Math.floor(new Date(`${org.subscription_ends_on.slice(0, 10)}T23:59:59Z`).getTime() / 1000) : 0)
         );
+        const sourceCycleDays = billing.subscription.billing_interval === "year" ? 365 : 30;
         const periodStart = billing.subscription.current_start
           ? Number(billing.subscription.current_start)
+          : !billing.subscription.current_end
+          ? (periodEnd - sourceCycleDays * secondsPerDay)
           : billing.subscription.activated_at
           ? Number(billing.subscription.activated_at)
           : org.created_at
           ? Math.floor(new Date(org.created_at).getTime() / 1000)
-          : (periodEnd - (billing.subscription.billing_interval === "year" ? 365 : 30) * secondsPerDay);
+          : (periodEnd - sourceCycleDays * secondsPerDay);
         const now = Math.floor(Date.now() / 1000);
         if (!periodEnd || periodEnd <= now || !periodStart || periodStart >= periodEnd) return null;
 
@@ -1194,13 +1216,16 @@ export default function SubscriptionPage({
           billing.subscription.start_at ??
           (org.subscription_ends_on ? Math.floor(new Date(`${org.subscription_ends_on.slice(0, 10)}T23:59:59Z`).getTime() / 1000) : 0)
         );
+        const sourceCycleDays = billing.subscription.billing_interval === "year" ? 365 : 30;
         const periodStart = billing.subscription.current_start
           ? Number(billing.subscription.current_start)
+          : !billing.subscription.current_end
+          ? (periodEnd - sourceCycleDays * secondsPerDay)
           : billing.subscription.activated_at
           ? Number(billing.subscription.activated_at)
           : org.created_at
           ? Math.floor(new Date(org.created_at).getTime() / 1000)
-          : (periodEnd - (billing.subscription.billing_interval === "year" ? 365 : 30) * secondsPerDay);
+          : (periodEnd - sourceCycleDays * secondsPerDay);
         const now = Math.floor(Date.now() / 1000);
         if (!periodEnd || periodEnd <= now || !periodStart || periodStart >= periodEnd) return null;
 
@@ -1252,13 +1277,18 @@ export default function SubscriptionPage({
     Boolean(currentPlan) &&
     billing?.subscription &&
     ["active", "authenticated"].includes(billing.subscription.status) &&
-    Boolean(billing.subscription.current_end || authenticatedTrialStartAt) &&
+    Boolean(
+      billing.subscription.current_end ||
+      billing.subscription.charge_at ||
+      billing.subscription.start_at ||
+      authenticatedTrialStartAt
+    ) &&
     !billing.subscription.cancel_at_cycle_end &&
     !org.subscription_cancel_at_cycle_end,
   );
   const renewalStartAt = billing?.subscription?.status === "cancelled"
     ? billing.subscription.start_at
-    : billing?.subscription?.current_end ?? authenticatedTrialStartAt;
+    : billing?.subscription?.current_end ?? billing?.subscription?.charge_at ?? billing?.subscription?.start_at ?? authenticatedTrialStartAt;
   const renewalStartDate = renewalStartAt ? formatInvoiceDate(renewalStartAt) : compactSubscriptionEndDate;
   const isBillingView = view === "billing";
   const isUpgradeView = view === "upgrade";
@@ -1275,7 +1305,9 @@ export default function SubscriptionPage({
       if (rankA !== rankB) return rankA - rankB;
       return Number(a.price || 0) - Number(b.price || 0);
     });
-  const billingInterval = org.billing_interval === "year" ? "year" : "month";
+  const billingInterval = subscriptionMatchesOrgPlan && billing?.subscription?.billing_interval
+    ? (billing.subscription.billing_interval === "year" ? "year" : "month")
+    : (org.billing_interval === "year" ? "year" : "month");
   const formattedPlanPrice = Number.isFinite(planPrice)
     ? (isFreePlan
         ? "Free / Complimentary access"
@@ -1284,12 +1316,6 @@ export default function SubscriptionPage({
             currency: billing?.subscription?.currency ?? "INR",
             maximumFractionDigits: billing?.subscription?.currency === "JPY" ? 0 : 2,
           }).format(planPrice))
-    : null;
-  const assignedPlanBasePrice = org.plan_price == null || org.plan_price === ""
-    ? Number.NaN
-    : Number(org.plan_price);
-  const assignedPlanPriceBreakdown = isAssignedPrivatePlan && Number.isFinite(assignedPlanBasePrice)
-    ? subscriptionTaxBreakdown(assignedPlanBasePrice, subscriptionCurrency, org.country)
     : null;
   const currentSubscription = billing?.subscription ?? null;
   const scheduledPlanChange = billing?.scheduled_plan_change ?? null;
@@ -1319,10 +1345,12 @@ export default function SubscriptionPage({
       ? "Authorization required"
     : subscriptionAccessHasEnded
       ? "Ended"
-    : isDirectTrialActive || org.subscription_status === "trial"
+    : isDirectTrialActive || org.subscription_status === "trial" || Boolean(authenticatedTrialStartAt)
       ? (isFreePlan ? "Free Plan" : "Trial")
     : isCustomOrFreePlan && (hasFutureSubscriptionAccess || org.subscription_status === "active")
       ? (isFreePlan ? "Free Plan" : "Custom Plan")
+    : isManualOverridePeriodActive
+      ? "Active"
     : org.subscription_status === "authenticated" && !authenticatedTrialStartAt && (hasFutureSubscriptionAccess || billing?.latest_payment?.status === "captured")
       ? "Active"
     : org.subscription_status
@@ -1472,6 +1500,8 @@ export default function SubscriptionPage({
                                 ? (isFreePlan ? "Access through" : "Trial ends")
                               : isCustomOrFreePlan && hasFutureSubscriptionAccess
                                 ? "Access through"
+                              : isManualOverridePeriodActive
+                                ? "Access through"
                               : subscriptionAccessHasEnded || cancellationPeriodHasEnded ? "Plan ended" : "Next renewal"}
                         </dt>
                         <dd className="mt-1 font-medium text-gray-900">
@@ -1484,6 +1514,8 @@ export default function SubscriptionPage({
                             : isTrialActive
                             ? compactSubscriptionEndDate ?? "End of trial"
                             : isCustomOrFreePlan && hasFutureSubscriptionAccess
+                            ? compactSubscriptionEndDate ?? "Active"
+                            : isManualOverridePeriodActive
                             ? compactSubscriptionEndDate ?? "Active"
                             : subscriptionAccessHasEnded || cancellationPeriodHasEnded
                               ? compactSubscriptionEndDate ?? "Expired"
@@ -1500,7 +1532,7 @@ export default function SubscriptionPage({
                 {!isUpgradeView && <>
                 <p className="text-sm font-medium text-gray-900">
                   {cancelledSubscriptionWithAccess
-                    ? `Your Basic trial remains available through ${compactSubscriptionEndDate ?? "the end of the trial"}.`
+                    ? `Your ${org.plan_name ?? "current"} ${isTrialActive ? "trial" : "plan"} remains available through ${compactSubscriptionEndDate ?? "the end of the period"}.`
                     : cancellationScheduledForFuture
                     ? `Your plan is scheduled to end${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the current billing period"}.`
                     : subscriptionAccessHasEnded || cancellationPeriodHasEnded
@@ -1509,6 +1541,8 @@ export default function SubscriptionPage({
                         : `Your plan ended${compactSubscriptionEndDate ? ` on ${compactSubscriptionEndDate}` : " at the end of the billing period"}. Choose a plan to restore access.`
                     : isCustomOrFreePlan && hasFutureSubscriptionAccess
                       ? `Your ${org.plan_name ?? "custom"} plan is active through ${compactSubscriptionEndDate ?? "the end of the period"}.`
+                    : isManualOverridePeriodActive
+                      ? `Your ${org.plan_name ?? "current"} plan is active through ${compactSubscriptionEndDate ?? "the end of the period"}.`
                     : isDirectTrialActive
                       ? `Your ${org.plan_name ?? "current"} ${isFreePlan ? "plan" : "trial"} is active through ${compactSubscriptionEndDate ?? "the end of the period"}.`
                     : trialAccessThrough
@@ -1530,6 +1564,8 @@ export default function SubscriptionPage({
                           : "Your organization is limited to billing. Previous invoices and payment records remain available."
                     : isCustomOrFreePlan && hasFutureSubscriptionAccess
                       ? `You have full access to all features included in your ${org.plan_name ?? "custom"} plan. You can switch to a standard plan or upgrade anytime.`
+                    : isManualOverridePeriodActive
+                      ? `You have full access to all features included in your ${org.plan_name ?? "current"} plan. Activate recurring billing below or choose a different plan anytime.`
                     : isDirectTrialActive
                       ? `You have full access to all features included in your ${org.plan_name ?? "package"}. Upgrade to any paid plan to start your recurring subscription immediately.`
                     : upcomingBillingStartDate
@@ -1593,7 +1629,17 @@ export default function SubscriptionPage({
                           <><Loader2 className="mr-2 size-4 animate-spin" />Opening checkout…</>
                         ) : isDirectTrialActive ? (
                           isAssignedPrivatePlan && org.plan_razorpay_plan_id ? "Authorize recurring billing" : `Activate ${org.plan_name || "assigned"} plan`
-                        ) : isAssignedPrivateEnterprise ? (
+                        ) : cancellationScheduledForFuture ? (
+                      <>
+                        <h3 className="font-semibold text-gray-900">Auto-renewal is cancelled</h3>
+                        <p className="mt-2">
+                          Your {org.plan_name ?? "current"} plan remains active through {compactSubscriptionEndDate ?? "the end of the current billing period"}. Renew your plan in Billing to restore automatic renewal before making plan changes, or choose a new plan after your current period ends.
+                        </p>
+                        <Button className="mt-3" size="sm" variant="outline" onClick={() => navigate("/org/settings?section=billing")}>
+                          View Billing details
+                        </Button>
+                      </>
+                    ) : isAssignedPrivateEnterprise ? (
                           "Authorize Enterprise subscription"
                         ) : (
                           `Activate ${org.plan_name || "Assigned"} subscription`
@@ -1748,7 +1794,7 @@ export default function SubscriptionPage({
                                     void handleStartSubscription(plan.id);
                                   }}
                                 >
-                                  {isStartingSubscription && selectedPlanId === plan.id ? <><Loader2 className="mr-2 size-3.5 animate-spin" />Opening checkout…</> : `${billing?.subscription ? "Restart" : "Choose"} ${plan.name}`}
+                                  {isStartingSubscription && selectedPlanId === plan.id ? <><Loader2 className="mr-2 size-3.5 animate-spin" />Opening checkout…</> : `${subscriptionMatchesOrgPlan && billing?.subscription ? "Restart" : "Choose"} ${plan.name}`}
                                 </Button>
                               )}
                             </article>
@@ -1769,13 +1815,11 @@ export default function SubscriptionPage({
                     ) : null}
                   </div>
                 )}
-                {!isUpgradeView && user?.role === "admin" && isOwner && billing?.subscription && org.subscription_status &&
-                  !org.subscription_cancel_at_cycle_end &&
-                  !["cancelled", "completed", "expired", "trial"].includes(org.subscription_status) && (
-                    <Button className="mt-3" variant="outline" size="sm" onClick={() => setCancelDialogOpen(true)}>
-                      Cancel auto-renewal
-                    </Button>
-                  )}
+                {!isUpgradeView && user?.role === "admin" && isOwner && canCancelAutoRenewal && (
+                  <Button className="mt-3" variant="outline" size="sm" onClick={() => setCancelDialogOpen(true)}>
+                    Cancel auto-renewal
+                  </Button>
+                )}
                 {!isUpgradeView && user?.role === "admin" && isOwner && canRenewScheduledSubscription && !billing?.scheduled_plan_change && (
                   <Button className="mt-3" size="sm" disabled={isRenewingSubscription} onClick={() => setRenewDialogOpen(true)}>
                     Renew plan
@@ -1834,10 +1878,14 @@ export default function SubscriptionPage({
                           )}
                         </div>
                         <div className="mt-3 flex flex-wrap items-baseline gap-x-1 border-b pb-2">
-                          {isCurrentPlanDifferentInterval && selectedCurrentPrice ? (
+                          {selectedCurrentPlan && selectedCurrentPrice ? (
                             <>
-                              <span className="text-lg font-bold text-maroon">{formatSubscriptionAmount(selectedCurrentPrice.grossAmount, subscriptionCurrency)}</span>
-                              <span className="text-xs text-muted-foreground">/ organization / {selectedCurrentPlan.billing_interval === "year" ? "year" : "month"}</span>
+                              <span className={isCurrentPlanDifferentInterval ? "text-lg font-bold text-maroon" : "text-base font-bold text-gray-900"}>
+                                {formatSubscriptionAmount(selectedCurrentPrice.grossAmount, subscriptionCurrency)}
+                              </span>
+                              <span className="ml-1 text-xs font-normal text-muted-foreground">
+                                / organization / {selectedCurrentPlan.billing_interval === "year" ? "year" : "month"}
+                              </span>
                               <span className="w-full text-xs text-muted-foreground">
                                 Base {formatSubscriptionAmount(selectedCurrentPrice.taxableAmount, subscriptionCurrency)}
                                 {selectedCurrentPrice.taxRateBps > 0
@@ -2341,13 +2389,39 @@ export default function SubscriptionPage({
                           View Billing details
                         </Button>
                       </>
+                    ) : cancellationScheduledForFuture ? (
+                      <>
+                        <h3 className="font-semibold text-gray-900">Auto-renewal is cancelled</h3>
+                        <p className="mt-2">
+                          Your {org.plan_name ?? "current"} plan remains active through {compactSubscriptionEndDate ?? "the end of the current billing period"}. Renew your plan in Billing to restore automatic renewal before making plan changes, or choose a new plan after your current period ends.
+                        </p>
+                        <Button className="mt-3" size="sm" variant="outline" onClick={() => navigate("/org/settings?section=billing")}>
+                          View Billing details
+                        </Button>
+                      </>
+                    ) : billing?.subscription && ["pending", "halted"].includes(billing.subscription.status) ? (
+                      <>
+                        <h3 className="font-semibold text-gray-900">Subscription payment needs attention</h3>
+                        <p className="mt-2">
+                          Your current subscription is {billing.subscription.status}. Resolve the payment status in Billing before changing or upgrading your plan.
+                        </p>
+                        <Button className="mt-3" size="sm" variant="outline" onClick={() => navigate("/org/settings?section=billing")}>
+                          View Billing details
+                        </Button>
+                      </>
                     ) : isAssignedPrivateEnterprise ? (
                       <>
                         <h3 className="font-semibold text-gray-900">Your Enterprise package is active</h3>
                         <p className="mt-2">Your Enterprise plan is active with custom limits and dedicated support.</p>
                       </>
                     ) : (
-                      "Plan changes aren’t available right now. Check your subscription status in Billing."
+                      <>
+                        <h3 className="font-semibold text-gray-900">Plan changes aren’t available right now</h3>
+                        <p className="mt-2">Check your subscription status in Billing to manage or renew your plan.</p>
+                        <Button className="mt-3" size="sm" variant="outline" onClick={() => navigate("/org/settings?section=billing")}>
+                          View Billing details
+                        </Button>
+                      </>
                     )}
                   </div>
                 )}
@@ -2472,12 +2546,6 @@ export default function SubscriptionPage({
                   <h3 className="font-semibold text-gray-800">Payment methods</h3>
                   <p className="mt-1 text-xs text-muted-foreground">Payment credentials remain securely with Razorpay.</p>
                 </div>
-                {isOwner && billing?.subscription && ["authenticated", "active", "pending", "halted"].includes(billing.subscription.status) &&
-                  (!billing.payment_method?.method || billing.payment_method.method === "card") && (
-                    <Button size="sm" variant="outline" disabled={isUpdatingPaymentMethod || isBillingLoading} onClick={handleUpdatePaymentMethod}>
-                      {isUpdatingPaymentMethod ? <><Loader2 className="mr-2 size-4 animate-spin" />Opening Razorpay…</> : billing.payment_method?.method ? "Change card" : "Add card"}
-                    </Button>
-                  )}
               </div>
               {isBillingLoading ? (
                 <p className="mt-3 text-sm text-muted-foreground">Loading saved payment method…</p>
@@ -2507,7 +2575,7 @@ export default function SubscriptionPage({
                   No saved payment method details are available for this subscription.
                 </div>
               )}
-              {billing?.payment_method?.method && billing.payment_method.method !== "card" && billing.subscription && ["active", "authenticated"].includes(billing.subscription.status) && (
+              {billing?.payment_method?.method && billing.payment_method.method !== "card" && billing.subscription && ["active", "authenticated"].includes(billing.subscription.status) && !user?.billing_only && !subscriptionAccessHasEnded && !cancellationPeriodHasEnded && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   Razorpay does not support changing an existing {paymentMethodLabel(billing.payment_method.method)} mandate in place. Replacing it requires a new authorization and coordinated subscription change; contact platform support so billing is not interrupted or duplicated.
                 </p>
@@ -2533,7 +2601,7 @@ export default function SubscriptionPage({
                       ? `Plan ends on ${compactSubscriptionEndDate}`
                       : "No subscription end date is set."}
               </p>
-              {org.subscription_cancel_at_cycle_end && (
+              {cancellationScheduledForFuture && (
                 <p className="mt-1 text-xs font-medium text-amber-700">
                   Auto-renewal is cancelled. Access remains available through the date above.
                 </p>

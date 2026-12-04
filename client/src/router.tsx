@@ -52,6 +52,8 @@ const CreateAdminPage = lazy(() => import("@/pages/platform/CreateAdminPage"));
 const EditAdminPage = lazy(() => import("@/pages/platform/EditAdminPage"));
 const FeedbackPage = lazy(() => import("@/pages/platform/FeedbackPage"));
 const SubscriptionPage = lazy(() => import("@/pages/org/SubscriptionPage"));
+const TermsOfServicePage = lazy(() => import("@/pages/legal/TermsOfServicePage"));
+const PrivacyPolicyPage = lazy(() => import("@/pages/legal/PrivacyPolicyPage"));
 const NotFoundPage = lazy(() => import("@/pages/NotFoundPage"));
 const RouteErrorPage = lazy(() => import("@/pages/RouteErrorPage"));
 
@@ -93,6 +95,18 @@ const router = createBrowserRouter([
         ],
       },
     ],
+  },
+
+  // Public Legal Pages (accessible to both logged-out and logged-in users)
+  {
+    path: "/terms",
+    element: <TermsOfServicePage />,
+    errorElement: <RouteErrorPage />,
+  },
+  {
+    path: "/privacy",
+    element: <PrivacyPolicyPage />,
+    errorElement: <RouteErrorPage />,
   },
 
   // Platform Super Admin (SaaS)

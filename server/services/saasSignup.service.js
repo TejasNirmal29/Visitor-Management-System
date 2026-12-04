@@ -1404,7 +1404,9 @@ export const verifyOrganizationSubscriptionStart = async ({ organizationId, star
 export const cancelOrganizationSubscription = async (organizationId) => {
   const [record] = await sql`
     SELECT os.razorpay_subscription_id, os.status, os.cancel_at_cycle_end,
-           os.start_at, p.trial_days, o.subscription_ends_on AS local_access_ends_on
+           os.start_at, os.current_end, p.trial_days,
+           o.subscription_ends_on AS local_access_ends_on,
+           (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS local_access_ended
     FROM "OrganizationSubscriptions" os
     JOIN "Plans" p ON p.id = os.plan_id
     JOIN "Organizations" o ON o.id = os.organization_id
@@ -1417,6 +1419,12 @@ export const cancelOrganizationSubscription = async (organizationId) => {
     LIMIT 1
   `;
   if (!record) throw new ApiError(404, "No online subscription is linked to this organization.");
+  if (
+    record.local_access_ended &&
+    (!record.current_end || new Date(record.current_end).getTime() < Date.now())
+  ) {
+    throw new ApiError(409, "This subscription has already ended.");
+  }
   const current = await fetchRazorpaySubscription(record.razorpay_subscription_id);
   if (["cancelled", "completed", "expired"].includes(current.status ?? record.status)) {
     throw new ApiError(409, "This subscription has already ended.");
@@ -2043,9 +2051,9 @@ export const startOrganizationPlanUpgrade = async (
     } else {
     const paidTrialSourceCycleSeconds = (sourceBillingInterval === "year" ? 365 : 30) * 24 * 60 * 60;
     let periodStart = Number(current.current_start ?? Math.floor(new Date(source.local_current_start ?? 0).getTime() / 1000));
-    if (paidReplacementStartedDuringTrial) {
-      // The predecessor is a trial authorization with no paid-cycle start.
-      // Use the current plan's normal cycle length for interval comparisons.
+    if (paidReplacementStartedDuringTrial || (!current.current_start && !current.current_end)) {
+      // A pre-cycle replacement subscription (no Razorpay current_start/current_end yet)
+      // has not started its recurring cycle; use the source plan's normal cycle length.
       periodStart = effectiveAt - paidTrialSourceCycleSeconds;
     } else if ((!Number.isFinite(periodStart) || periodStart <= 0 || periodStart >= effectiveAt) &&
         hasPaidReplacementForCurrentPeriod && paidReplacementPeriodStart > 0) {
@@ -3580,7 +3588,8 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
   const [change] = await sql`
     SELECT change.id, change.source_subscription_id, change.razorpay_subscription_id,
            change.razorpay_payment_id, change.start_at, change.plan_id, target.name AS plan_name,
-           target.type AS target_plan_type, source_plan.type AS source_plan_type,
+           target.type AS target_plan_type, source.plan_id AS source_plan_id,
+           source_plan.type AS source_plan_type,
            source_plan.name AS source_plan_name, source_plan.trial_days AS source_trial_days,
            source.start_at AS source_start_at, source.current_start AS source_current_start,
            source.current_end AS source_current_end,
@@ -3742,7 +3751,7 @@ export const verifyOrganizationPaymentMethodUpdate = async ({
     SELECT razorpay_subscription_id
     FROM "OrganizationSubscriptions"
     WHERE organization_id = ${organizationId}
-    ORDER BY created_at DESC
+      AND razorpay_subscription_id = ${subscriptionId}
     LIMIT 1
   `;
   if (!record || record.razorpay_subscription_id !== subscriptionId) {
