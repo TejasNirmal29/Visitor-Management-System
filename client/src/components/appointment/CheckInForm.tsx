@@ -182,7 +182,12 @@ export default function CheckInForm({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:items-start">
                 <div>
                   <h3 className="font-semibold text-sm mb-1">
-                    Whom To Meet <span className="text-red-500">*</span>
+                    Whom To Meet{" "}
+                    {checkinConfig?.require_host !== false ? (
+                      <span className="text-red-500">*</span>
+                    ) : (
+                      <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
+                    )}
                   </h3>
 
                   <EmployeeSearchSelect<WalkinFormValues>
@@ -204,14 +209,19 @@ export default function CheckInForm({
 
                 <div>
                   <label htmlFor="purpose" className="block font-semibold text-sm mb-1">
-                    Purpose of visit <span className="text-red-500">*</span>
+                    Purpose of visit{" "}
+                    {checkinConfig?.require_purpose !== false ? (
+                      <span className="text-red-500">*</span>
+                    ) : (
+                      <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
+                    )}
                   </label>
 
                   <CustomInputField<WalkinFormValues>
                     name="purpose"
                     placeholder="Meeting with local clients"
                     control={control}
-                    required={true}
+                    required={checkinConfig?.require_purpose !== false}
                   />
                 </div>
               </div>

@@ -1017,20 +1017,25 @@ function CurrentVisitFields({
             </div>
           </div>
         )}
-        {!values.employee_id && (
+        {!values.employee_id && checkinConfig?.require_host !== false && (
           <p className="text-xs text-amber-800">
             Choose a host before check-in.
           </p>
         )}
       </div>
       <label className="block space-y-1 text-sm font-medium">
-        Purpose of visit <span className="text-red-600">*</span>
+        Purpose of visit{" "}
+        {checkinConfig?.require_purpose !== false ? (
+          <span className="text-red-600">*</span>
+        ) : (
+          <span className="font-normal text-muted-foreground">(optional)</span>
+        )}
         <Input
           value={values.purpose}
           onChange={(e) => update("purpose", e.target.value)}
           className="bg-slate-50 border border-slate-150 rounded-md"
           maxLength={500}
-          required
+          required={checkinConfig?.require_purpose !== false}
         />
       </label>
       <label className="block space-y-1 text-sm font-medium">
@@ -1548,17 +1553,19 @@ export default function ReceptionistQuickCheckIn({
       notify.error("Select an active branch before checking in.");
       return;
     }
+    const isHostRequired = effectiveConfig?.require_host !== false;
+    const isPurposeRequired = effectiveConfig?.require_purpose !== false;
     if (
       mode === "returning" &&
-      (!visitFields.employee_id ||
+      ((isHostRequired && !visitFields.employee_id) ||
         (visitFields.employee_id === "other" &&
           !(
             visitFields.other_person_name.trim() &&
             visitFields.other_person_phone.trim()
           )) ||
-        !visitFields.purpose.trim())
+        (isPurposeRequired && !visitFields.purpose.trim()))
     ) {
-      notify.error("Choose a host and enter required host details.");
+      notify.error("Choose a host and enter required visit details.");
       return;
     }
     const isCompanyRequired = effectiveConfig?.require_company !== false;

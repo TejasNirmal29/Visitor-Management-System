@@ -218,6 +218,8 @@ export type CheckInFormConfig = {
   require_vehicle?: boolean;
   require_email?: boolean;
   require_phone?: boolean;
+  require_host?: boolean;
+  require_purpose?: boolean;
   require_disclaimer?: boolean;
   disclaimer_text?: string;
   require_compliance_documents?: boolean;

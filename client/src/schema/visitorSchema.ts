@@ -43,7 +43,7 @@ export const visitorFieldsSchema = z.object({
   id_document_type: z.enum(["none", "passport", "aadhaar", "pan", "driving_license", "other"]).optional(),
   id_document_name: z.string().trim().max(100, "Document name must be 100 characters or fewer").optional(),
   id_document_number: z.string().trim().max(100, "Document number must be 100 characters or fewer").optional(),
-  employee_id: z.string().min(1, "Employee is required"),
+  employee_id: z.string().trim(),
   other_person_name: z.string().optional(),
   other_person_phone: z.string().optional(),
   other_person_email: z.string().optional().refine((value) => !value?.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()), "Enter a valid email"),
@@ -76,7 +76,7 @@ export const visitorSchema = visitorFieldsSchema
   .transform(normalizeOtherHost);
 
 export const walkinSchema = visitorFieldsSchema.extend({
-  purpose: z.string().min(1, "Purpose is required"),
+  purpose: z.string().trim().max(255, "Purpose must be 255 characters or fewer").optional(),
 })
   .superRefine((values, context) => {
     validateOtherHost(values, context);

@@ -950,6 +950,8 @@ const updateCheckInConfigService = async (config, user) => {
     require_vehicle: Boolean(config?.require_vehicle),
     require_email: config?.require_email !== false,
     require_phone: config?.require_phone !== false,
+    require_host: config?.require_host !== false,
+    require_purpose: config?.require_purpose !== false,
     require_disclaimer: Boolean(config?.require_disclaimer),
     disclaimer_text: typeof config?.disclaimer_text === "string" && config.disclaimer_text.trim()
       ? config.disclaimer_text.trim().slice(0, 1000)

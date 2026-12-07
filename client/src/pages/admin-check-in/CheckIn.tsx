@@ -158,7 +158,7 @@
 //                 formData.append("company", data.company || "");
 //                 formData.append("position", data.position || "");
 
-//                 formData.append("employee_id", data.employee_id);
+//                 formData.append("employee_id", data.employee_id || "");
 
 //                 /* IMPORTANT */
 //                 formData.append(
@@ -958,6 +958,7 @@ export default function CheckIn() {
             email: "",
             position: "",
             company: "",
+            visitor_category: "guest",
             purpose: "",
             is_laptop: false,
             make: "",
@@ -1132,6 +1133,16 @@ export default function CheckIn() {
             toast.error("Company name is required by organization policy.");
             return;
         }
+        const isHostRequired = checkinConfig?.require_host !== false;
+        if (isHostRequired && !data.employee_id) {
+            toast.error("Please select whom to meet.");
+            return;
+        }
+        const isPurposeRequired = checkinConfig?.require_purpose !== false;
+        if (isPurposeRequired && !data.purpose?.trim()) {
+            toast.error("Purpose of meeting is required by organization policy.");
+            return;
+        }
         const hasSavedDocOnFile = Boolean(
             savedProfile?.id_document_url &&
             data.id_document_type &&
@@ -1227,8 +1238,9 @@ export default function CheckIn() {
             formData.append("phone", data.phone || "");
             formData.append("purpose", data.purpose || "");
             formData.append("company", data.company || "");
+            formData.append("visitor_category", data.visitor_category || checkinConfig?.default_visitor_category || "guest");
             formData.append("position", data.position || "");
-            formData.append("employee_id", data.employee_id);
+            formData.append("employee_id", data.employee_id || "");
             formData.append("visitor_otp", visitorOtp.join(""));
             if (data.employee_id === "other") {
                 formData.append("other_person_name", data.other_person_name?.trim() || "");

@@ -351,11 +351,15 @@ export default function VisitorForm({
     const isCompanyRequired = checkinConfig?.require_company !== false;
     const isEmailRequired = checkinConfig?.require_email !== false;
     const isPhoneRequired = checkinConfig?.require_phone !== false;
+    const isHostRequired = checkinConfig?.require_host !== false;
+    const isPurposeRequired = checkinConfig?.require_purpose !== false;
 
     const fieldMap: Record<number, (keyof VisitorFormValues)[]> = {
-      0: isOtherHost
-        ? ["employee_id", "purpose", "other_person_name", "other_person_phone", "other_person_email"]
-        : ["employee_id", "purpose"],
+      0: [
+        ...(isHostRequired ? ["employee_id" as const] : []),
+        ...(isPurposeRequired ? ["purpose" as const] : []),
+        ...(isOtherHost ? (["other_person_name", "other_person_phone", "other_person_email"] as const) : []),
+      ],
       1: isReturningLookup
         ? ["email"]
         : [
@@ -468,6 +472,16 @@ export default function VisitorForm({
       toast.error("Company name is required by organization policy.");
       return;
     }
+    const isHostRequired = checkinConfig?.require_host !== false;
+    if (isHostRequired && !data.employee_id) {
+      toast.error("Please select whom to meet.");
+      return;
+    }
+    const isPurposeRequired = checkinConfig?.require_purpose !== false;
+    if (isPurposeRequired && !data.purpose?.trim()) {
+      toast.error("Purpose of meeting is required by organization policy.");
+      return;
+    }
     const hasSavedDocOnFile = Boolean(
       existingVisitor?.id_document_url &&
       data.id_document_type &&
@@ -563,7 +577,7 @@ export default function VisitorForm({
       );
 
       // Employee
-      formData.append("employee_id", data.employee_id);
+      formData.append("employee_id", data.employee_id || "");
       if (isOtherHost) {
         formData.append("other_person_name", data.other_person_name?.trim() || "");
         formData.append("other_person_phone", data.other_person_phone?.trim() || "");
@@ -909,7 +923,10 @@ export default function VisitorForm({
 
                 <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
                   <div className="space-y-1.5">
-                    <label className="text-sm font-medium">Host <span className="text-destructive">*</span></label>
+                    <label className="text-sm font-medium">
+                      {checkinConfig?.require_host !== false ? "Host" : "Host (Optional)"}{" "}
+                      {checkinConfig?.require_host !== false && <span className="text-destructive">*</span>}
+                    </label>
                     <EmployeeSearchSelect<VisitorFormValues>
                       employees={employees}
                       isLoading={isLoading}
@@ -930,10 +947,10 @@ export default function VisitorForm({
                   </div>
                   <CustomInputField<VisitorFormValues>
                     name="purpose"
-                    label="Purpose of visit"
+                    label={checkinConfig?.require_purpose !== false ? "Purpose of visit" : "Purpose of visit (Optional)"}
                     placeholder="e.g. Project meeting"
                     control={control}
-                    required={false}
+                    required={checkinConfig?.require_purpose !== false}
                   />
                 </div>
                 {isOtherHost && (
