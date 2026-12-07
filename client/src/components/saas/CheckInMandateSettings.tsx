@@ -19,6 +19,8 @@ import {
   Sparkles,
   X,
   Users,
+  UserCheck,
+  ClipboardList,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,6 +72,18 @@ const CORE_MANDATE_ITEMS: MandateItem[] = [
     key: "require_company",
     title: "Company Name",
     icon: Building2,
+    is_recommended: true,
+  },
+  {
+    key: "require_host",
+    title: "Whom to Meet",
+    icon: UserCheck,
+    is_recommended: true,
+  },
+  {
+    key: "require_purpose",
+    title: "Purpose of Meeting",
+    icon: ClipboardList,
     is_recommended: true,
   },
 ];
@@ -138,6 +152,8 @@ export default function CheckInMandateSettings({
     require_vehicle: Boolean(organization.checkin_form_config?.require_vehicle),
     require_email: organization.checkin_form_config?.require_email !== false,
     require_phone: organization.checkin_form_config?.require_phone !== false,
+    require_host: organization.checkin_form_config?.require_host !== false,
+    require_purpose: organization.checkin_form_config?.require_purpose !== false,
     require_disclaimer: Boolean(organization.checkin_form_config?.require_disclaimer),
     disclaimer_text: organization.checkin_form_config?.disclaimer_text || DEFAULT_DISCLAIMER_TEXT,
     require_compliance_documents: Boolean(organization.checkin_form_config?.require_compliance_documents),
@@ -177,6 +193,8 @@ export default function CheckInMandateSettings({
         require_vehicle: Boolean(organization.checkin_form_config.require_vehicle),
         require_email: organization.checkin_form_config.require_email !== false,
         require_phone: organization.checkin_form_config.require_phone !== false,
+        require_host: organization.checkin_form_config.require_host !== false,
+        require_purpose: organization.checkin_form_config.require_purpose !== false,
         require_disclaimer: Boolean(organization.checkin_form_config.require_disclaimer),
         disclaimer_text: organization.checkin_form_config.disclaimer_text || DEFAULT_DISCLAIMER_TEXT,
         require_compliance_documents: Boolean(organization.checkin_form_config.require_compliance_documents),
@@ -417,6 +435,8 @@ export default function CheckInMandateSettings({
     config.require_vehicle !== currentConfig.require_vehicle ||
     config.require_email !== currentConfig.require_email ||
     config.require_phone !== currentConfig.require_phone ||
+    config.require_host !== currentConfig.require_host ||
+    config.require_purpose !== currentConfig.require_purpose ||
     config.require_disclaimer !== currentConfig.require_disclaimer ||
     config.disclaimer_text !== currentConfig.disclaimer_text ||
     config.require_compliance_documents !== currentConfig.require_compliance_documents ||

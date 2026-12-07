@@ -69,8 +69,8 @@ export default function Header() {
 
   return (
     <div className={`${isDashboardHome ? "" : "animate-header-slide-down"} sticky top-0 z-50`}>
-      <nav className="flex h-16 w-full items-center justify-between bg-maroon px-4 lg:px-6">
-        <div className="flex items-center gap-3">
+      <nav className="flex h-16 w-full items-center justify-between gap-2 bg-maroon px-3 sm:px-4 lg:px-6">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <img
             src={getPublicAssetUrl("/app.png")}
             alt="Visit MI logo"
@@ -78,22 +78,22 @@ export default function Header() {
             height={40}
             loading="eager"
             decoding="async"
-            className="text-center mx-auto bg-white rounded-full"
+            className="size-9 shrink-0 rounded-full bg-white text-center sm:size-10"
           />
 
           <Link
             to={homePathForRole(user?.role)}
-            className="flex flex-col leading-tight"
+            className="flex shrink-0 flex-col whitespace-nowrap leading-tight"
           >
-            <span className="font-bold text-white text-xl sm:text-lg">Visit MI</span>
-            <p className="text-start text-[11px] font-semibold text-white/85 sm:text-[10px]">
+            <span className="text-base font-bold text-white sm:text-lg">Visit MI</span>
+            <p className="text-start text-[10px] font-semibold text-white/85">
               Powered by
               <span className="text-gold"> Iravya</span>
             </p>
           </Link>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           {user && user.role !== "super_admin" && <BranchSelectorDropdown />}
           {user?.role === "admin" && user?.is_trial && user?.trial_days_remaining != null && (
             <Link

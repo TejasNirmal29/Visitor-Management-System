@@ -72,7 +72,7 @@ export default function DashHome() {
       {role === "admin" && <FirstLoginUpgradeModal />}
 
       {(role === "admin" || role === "user") && (
-        <div className="fixed bottom-4 left-4 sm:left-6 z-20">
+        <div className="mt-6 flex justify-start sm:fixed sm:bottom-4 sm:left-6 sm:mt-0 z-20">
           <Link
             to={role === "admin" ? "/org/help" : "/user/help"}
             className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-white/90 transition border border-white/15 bg-white/10 backdrop-blur-md shadow-sm hover:bg-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"

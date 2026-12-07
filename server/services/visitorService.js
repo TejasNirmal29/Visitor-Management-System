@@ -96,6 +96,14 @@ export const sendCheckInApprovalNotification = async ({
       return { success: true, skipped: true };
     }
     const isOtherPerson = input.employee_id === "other";
+    const hasNoHost = !input.employee_id;
+    if (hasNoHost) {
+      return { success: true, skipped: true };
+    }
+    const routeToDeskOrAdmin = isOtherPerson;
+    if (!routeToDeskOrAdmin && !created.employee?.email) {
+      return { success: false };
+    }
     const appointment = Array.isArray(created.appointment) ? created.appointment[0] : created.appointment;
     const appointmentId = appointment.id;
     let location;
@@ -109,9 +117,9 @@ export const sendCheckInApprovalNotification = async ({
         LIMIT 1
       `;
     }
-    let approvalRecipient = isOtherPerson ? org_plan.organization_admin_email : created.employee.email;
-    let approvalFirstName = isOtherPerson ? org_plan.organization_admin_first_name || "Admin" : created.employee.first_name;
-    if (isOtherPerson && appointment.branch_id) {
+    let approvalRecipient = routeToDeskOrAdmin ? org_plan.organization_admin_email : created.employee.email;
+    let approvalFirstName = routeToDeskOrAdmin ? org_plan.organization_admin_first_name || "Admin" : created.employee.first_name;
+    if (routeToDeskOrAdmin && appointment.branch_id) {
       const [branchManager] = await sql`
         SELECT u.email, u.first_name
         FROM "BranchMemberships" bm
@@ -128,6 +136,9 @@ export const sendCheckInApprovalNotification = async ({
         approvalRecipient = branchManager.email;
         approvalFirstName = branchManager.first_name || "Branch manager";
       }
+    }
+    if (!approvalRecipient) {
+      return { success: false };
     }
 
     // The appointment must be committed before token insertion because token
@@ -469,6 +480,11 @@ const checkInService = async (
   if (checkinConfig.require_company !== false && !company?.trim()) {
     throw new ApiError(400, "Company name is required by organization policy");
   }
+  const normalizedPurpose = purpose ? String(purpose).trim() : null;
+  if (checkinConfig.require_purpose !== false && !normalizedPurpose) {
+    throw new ApiError(400, "Purpose of meeting is required by organization policy");
+  }
+  purpose = normalizedPurpose;
   const isLaptopRequired = Boolean(checkinConfig?.require_laptop);
   if (isLaptopRequired) {
     if (declaredNoLaptop) {
@@ -611,11 +627,25 @@ const checkInService = async (
     throw new ApiError(400, "A valid visitor profile reference is required");
   }
   const date_time = new Date();
-  const isOtherPerson = employee_id === "other";
+  const isHostRequired = checkinConfig.require_host !== false;
+  const normalizedEmployeeId = employee_id ? String(employee_id).trim() : null;
+  if (isHostRequired && !normalizedEmployeeId) {
+    throw new ApiError(400, "Please select whom to meet");
+  }
+  const isOtherPerson = normalizedEmployeeId === "other";
+  const isNoHost = !normalizedEmployeeId;
   let normalizedOtherPersonName = other_person_name;
   let normalizedOtherPersonPhone = other_person_phone;
   let employee
-  if (isOtherPerson) {
+  if (isNoHost) {
+    employee = {
+      employee_id: null,
+      first_name: null,
+      last_name: "",
+      email: null,
+      phone: null,
+    };
+  } else if (isOtherPerson) {
     normalizedOtherPersonName = normalizePersonName(other_person_name, "Person to meet");
     normalizedOtherPersonPhone = normalizeIndianPhone(other_person_phone);
     if (other_person_email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(other_person_email.trim())) {
@@ -677,7 +707,7 @@ const checkInService = async (
   }
   }
 
-  const isUserOnlyHost = !isOtherPerson && !employee.employee_id;
+  const isUserOnlyHost = !isOtherPerson && !isNoHost && !employee.employee_id;
 
   const createAppointment = async (tx) => {
     const [branch] = branch_id
@@ -703,7 +733,7 @@ const checkInService = async (
       `;
       if (!branchMembership) throw new ApiError(403, "You do not have access to check in visitors at this branch.");
     }
-    if (!isOtherPerson && employee?.user_id && employee.account_role !== "admin") {
+    if (!isOtherPerson && !isNoHost && employee?.user_id && employee.account_role !== "admin") {
       const [hostMembership] = await tx`
         SELECT 1 FROM "BranchMemberships"
         WHERE user_id = ${employee.user_id}

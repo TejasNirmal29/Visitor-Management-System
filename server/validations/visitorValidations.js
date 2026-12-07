@@ -88,10 +88,11 @@ const checkInValidations = [
     .isLength({ max: 255 }).withMessage("Purpose must be 255 characters or fewer"),
 
   body("employee_id")
+    .optional({ nullable: true, checkFalsy: true })
     .isString().withMessage("Select an employee to meet")
     .bail()
     .trim()
-    .custom((value) => value === "other" || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value))
+    .custom((value) => !value || value === "other" || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value))
     .withMessage("Select a valid employee"),
 
   body("other_person_name")
