@@ -83,9 +83,9 @@ export default function BranchSelectorDropdown() {
           role="combobox"
           aria-expanded={open}
           aria-label="Filter by branch location"
-          className="h-8.5 gap-2 rounded-md border border-white/20 bg-white/10 px-3 text-xs font-medium text-white shadow-none hover:bg-white/20 hover:text-white"
+          className="h-8.5 min-w-0 gap-1 sm:gap-2 rounded-md border border-white/20 bg-white/10 px-2 sm:px-3 text-xs font-medium text-white shadow-none hover:bg-white/20 hover:text-white"
         >
-          <span className="max-w-32 sm:max-w-44 truncate">
+          <span className="max-w-24 sm:max-w-44 truncate">
             {selectedBranchId ? selectedBranchName : "All Locations"}
           </span>
           <ChevronsUpDown className="size-3.5 shrink-0 opacity-75" />

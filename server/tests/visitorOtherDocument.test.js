@@ -32,6 +32,7 @@ describe("Visitor Government ID Other Document Type Validation", () => {
       phone: "9876543210",
       company: "Acme Corp",
       employee_id: "other",
+      purpose: "Client Meeting",
       other_person_name: "Host Person",
       other_person_phone: "9123456789",
     };
