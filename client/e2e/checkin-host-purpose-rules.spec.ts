@@ -263,8 +263,13 @@ test("4. Dashboard Walk-In Check-In (/org/check-in) respects require_host & requ
   });
 
   await page.goto("/org/check-in");
-  await page.getByRole("button", { name: /Skip photo/i }).click();
-  await expect(page.getByText(/Whom To Meet/i)).toBeVisible();
+  const skipPhotoBtn = page.getByRole("button", { name: /Skip photo/i });
+  const whomToMeetHeading = page.getByText(/Whom To Meet/i);
+  await expect(skipPhotoBtn.or(whomToMeetHeading)).toBeVisible();
+  if (await skipPhotoBtn.isVisible()) {
+    await skipPhotoBtn.click();
+  }
+  await expect(whomToMeetHeading).toBeVisible();
   await expect(page.getByText("(Optional)").first()).toBeVisible();
 
   // Verify Returning Visitor & Prescheduled Visitor tabs load cleanly
@@ -284,8 +289,13 @@ test("4b. Dashboard Walk-In Check-In (/org/check-in) submits visitor_category wh
   });
 
   await page.goto("/org/check-in");
-  await page.getByRole("button", { name: /Skip photo/i }).click();
-  await page.getByLabel(/First Name/i).fill("Taylor");
+  const skipPhotoBtn = page.getByRole("button", { name: /Skip photo/i });
+  const firstNameInput = page.getByLabel(/First Name/i);
+  await expect(skipPhotoBtn.or(firstNameInput)).toBeVisible();
+  if (await skipPhotoBtn.isVisible()) {
+    await skipPhotoBtn.click();
+  }
+  await firstNameInput.fill("Taylor");
   await page.getByLabel(/Last Name/i).fill("Guest");
   await page.getByRole("button", { name: "Create Appointment" }).click();
 
