@@ -586,6 +586,7 @@ test("public returning visitor confirms the verified profile and skips repeated 
   await page.getByRole("combobox", { name: "Search and select a host" }).click();
   await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");
   await page.getByRole("option", { name: /Asha Host/ }).click();
+  await page.getByLabel(/Purpose of visit/i).fill("Client Meeting");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel("Email Address").fill("visitor@example.com");
   await page.getByRole("button", { name: "Verify", exact: true }).click();
@@ -1210,6 +1211,7 @@ test("public check-in with all mandatory rules submits successfully with photo a
   await page.getByRole("combobox", { name: "Search and select a host" }).click();
   await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");
   await page.getByRole("option", { name: /Asha Host/ }).click();
+  await page.getByLabel(/Purpose of visit/i).fill("Client Meeting");
   await page.getByRole("button", { name: "Continue" }).click();
 
   // Step 1: Personal Contact Details & Email Verification

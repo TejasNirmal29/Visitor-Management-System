@@ -384,6 +384,17 @@ export default function VisitorForm({
       if (!valid) return;
     }
 
+    if (step === 0) {
+      if (isHostRequired && !getValues("employee_id")?.trim()) {
+        toast.error("Please select whom you are meeting.");
+        return;
+      }
+      if (isPurposeRequired && !getValues("purpose")?.trim()) {
+        toast.error("Purpose of visit is required.");
+        return;
+      }
+    }
+
     if (step === 1 && !isReturningLookup && isPhoneRequired) {
       if (!getValues("phone")?.trim()) {
         toast.error("Phone number is required.");
