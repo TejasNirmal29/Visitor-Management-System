@@ -670,7 +670,8 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     assert.equal(await page.getByRole("button", { name: /Alex Synthetic/ }).count(), 1);
     assert.equal(await page.getByRole("button", { name: /Jordan Synthetic/ }).count(), 1, "shared phone matches must remain separate profiles");
     await page.getByRole("button", { name: /Alex Synthetic/ }).click();
-    await page.getByRole("checkbox").check();
+    await page.getByRole("checkbox", { name: /I confirm the visitor in front of me/i }).check();
+    await page.locator("#receptionist-platform-terms-checkbox").check();
     await page.getByRole("button", { name: "Send verification code" }).click();
     await page.getByText(/A code was sent to/).waitFor({ state: "visible" });
     await submitOtp(latestOtp());
@@ -717,7 +718,8 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     await page.getByLabel("Visit pass ID").fill("VIS-SYNTHETIC-123");
     await page.getByRole("button", { name: "Find appointment" }).click();
     await page.getByText("Appointment:").waitFor({ state: "visible" });
-    await page.getByRole("checkbox").check();
+    await page.getByRole("checkbox", { name: /I confirm the visitor in front of me/i }).check();
+    await page.locator("#receptionist-platform-terms-checkbox").check();
     await page.getByRole("button", { name: "Send verification code" }).click();
     await page.getByText(/A code was sent to/).waitFor({ state: "visible" });
     await submitOtp(latestOtp());
@@ -745,6 +747,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     await page.getByRole("button", { name: "Verify Email" }).click();
     await page.getByRole("group", { name: "Six-digit verification code" }).waitFor({ state: "visible" });
     await submitOtp(latestOtp());
+    await page.locator("#walkin-platform-terms-checkbox").check();
     await page.getByRole("button", { name: "Create Appointment" }).click();
     await page.locator("[data-sonner-toast]").filter({ hasText: "Visitor check-in completed." }).waitFor({ state: "visible" });
 
