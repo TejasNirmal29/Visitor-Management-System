@@ -86,7 +86,7 @@ export default function BranchSelectorDropdown() {
           className="h-8.5 min-w-0 gap-1 sm:gap-2 rounded-md border border-white/20 bg-white/10 px-2 sm:px-3 text-xs font-medium text-white shadow-none hover:bg-white/20 hover:text-white"
         >
           <span className="max-w-24 sm:max-w-44 truncate">
-            {selectedBranchId ? selectedBranchName : "All Locations"}
+            {selectedBranchId ? selectedBranchName : "All Branches"}
           </span>
           <ChevronsUpDown className="size-3.5 shrink-0 opacity-75" />
         </Button>
@@ -115,11 +115,11 @@ export default function BranchSelectorDropdown() {
         </div>
 
         <div className="max-h-64 overflow-y-auto p-1">
-          {(!searchTerm.trim() || "all locations".includes(searchTerm.trim().toLowerCase())) && (
+          {(!searchTerm.trim() || "all branches".includes(searchTerm.trim().toLowerCase())) && (
             <button
               type="button"
               onClick={() => {
-                dispatch(setActiveBranch({ id: null, name: "All Locations" }));
+                dispatch(setActiveBranch({ id: null, name: "All Branches" }));
                 setOpen(false);
               }}
               className={`flex w-full items-center gap-2 rounded-sm px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted ${
@@ -131,7 +131,7 @@ export default function BranchSelectorDropdown() {
                   !selectedBranchId ? "opacity-100 text-maroon" : "opacity-0"
                 }`}
               />
-              <span className="truncate">All Locations</span>
+              <span className="truncate">All Branches</span>
             </button>
           )}
 
@@ -161,7 +161,7 @@ export default function BranchSelectorDropdown() {
 
           {filteredBranches.length === 0 &&
             searchTerm.trim() &&
-            !"all locations".includes(searchTerm.trim().toLowerCase()) && (
+            !"all branches".includes(searchTerm.trim().toLowerCase()) && (
               <div className="px-3 py-6 text-center text-xs text-muted-foreground">
                 No branches found
               </div>

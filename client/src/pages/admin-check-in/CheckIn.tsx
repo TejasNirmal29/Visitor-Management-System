@@ -820,6 +820,7 @@ import { useGetOrganizationBranchesQuery } from "@/lib/features/branch/branchApi
 import { selectSelectedBranchId } from "@/lib/features/branch/activeBranchSlice";
 import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
 import { compressImageFile } from "@/lib/utils/imageCompressor";
+import { PlatformTermsConsent, PLATFORM_TERMS_VERSION } from "@/components/visitor/PlatformTermsConsent";
 
 // type AppointmentFormValues = z.infer<
 //     typeof visitorSchema
@@ -1203,6 +1204,10 @@ export default function CheckIn() {
             toast.error("Please review and accept the visitor declaration and safety policy before check-in.");
             return;
         }
+        if (!data.platform_terms_accepted) {
+            toast.error("Please read and accept Visit MI's Terms & Conditions before check-in.");
+            return;
+        }
         if (checkinConfig?.require_compliance_documents && checkinConfig.compliance_documents?.length) {
             for (const slot of checkinConfig.compliance_documents) {
                 if (slot.is_mandatory) {
@@ -1287,6 +1292,8 @@ export default function CheckIn() {
             formData.append("branch_id", branchId);
             if (gateId) formData.append("gate_id", gateId);
             formData.append("disclaimer_accepted", String(Boolean(data.disclaimer_accepted)));
+            formData.append("platform_terms_accepted", String(Boolean(data.platform_terms_accepted)));
+            formData.append("platform_terms_version", PLATFORM_TERMS_VERSION);
 
             if (hasValidLaptopDetails) {
                 formData.append("make", (data.make ?? "").trim());
@@ -1774,6 +1781,19 @@ export default function CheckIn() {
                                                 {errors.disclaimer_accepted.message || "Please accept the agreement to continue."}
                                             </p>
                                         )}
+                                    </div>
+                                )}
+
+                                {walkinStep === "form" && (
+                                    <div className="max-w-3xl">
+                                        <PlatformTermsConsent
+                                            id="walkin-platform-terms-checkbox"
+                                            checked={Boolean(watch("platform_terms_accepted"))}
+                                            onCheckedChange={(checked) =>
+                                                setValue("platform_terms_accepted", checked, { shouldValidate: true })
+                                            }
+                                            organizationName={myOrg?.name || user?.organization_name}
+                                        />
                                     </div>
                                 )}
 

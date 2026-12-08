@@ -147,7 +147,7 @@ export default function DashHomeCard({ tasks = [] }: DashHomeCardProp) {
 
   return (
     <main className="flex-1 flex flex-col items-center justify-start pt-3 sm:pt-6 gap-5 sm:gap-6 lg:px-6 pb-6 w-full max-w-5xl mx-auto">
-      <div ref={searchContainerRef} className="animate-dashboard-rise relative w-full max-w-xl z-30">
+      <div ref={searchContainerRef} className="animate-dashboard-rise relative w-full max-w-170 z-30">
         <div className="relative w-full">
           <Search
             aria-hidden="true"

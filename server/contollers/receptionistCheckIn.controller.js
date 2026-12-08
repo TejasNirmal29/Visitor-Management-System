@@ -242,6 +242,14 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
       throw new ApiError(400, "Please review and accept the visitor safety declaration before check-in");
     }
 
+    if (req.body.platform_terms_accepted === false || String(req.body.platform_terms_accepted ?? "").toLowerCase() === "false") {
+      throw new ApiError(400, "Please read and accept Visit MI's Terms & Conditions before check-in");
+    }
+    const isPlatformTermsAccepted = req.body.platform_terms_accepted === true || String(req.body.platform_terms_accepted ?? "").toLowerCase() === "true";
+    const platformTermsVersion = isPlatformTermsAccepted
+      ? String(req.body.platform_terms_version || "1.0").trim().slice(0, 32) || "1.0"
+      : null;
+
     const isComplianceDocsEnabled = Boolean(checkinConfig.require_compliance_documents);
     const configuredComplianceSlots = Array.isArray(checkinConfig.compliance_documents)
       ? checkinConfig.compliance_documents
@@ -379,6 +387,8 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
           equipment,
           idDocument,
           disclaimerAccepted: isDisclaimerAccepted,
+          platformTermsAccepted: isPlatformTermsAccepted,
+          platformTermsVersion,
           complianceDocuments: finalComplianceDocs,
           fileSizeBytes,
           idempotencyKey: requestIdentity.key,
@@ -397,6 +407,8 @@ export const checkInPrescheduledAppointment = asyncHandler(async (req, res) => {
         equipment,
         idDocument,
         disclaimerAccepted: isDisclaimerAccepted,
+        platformTermsAccepted: isPlatformTermsAccepted,
+        platformTermsVersion,
         complianceDocuments: finalComplianceDocs,
         fileSizeBytes,
         idempotencyKey: requestIdentity.key,

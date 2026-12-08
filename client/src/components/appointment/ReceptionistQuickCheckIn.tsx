@@ -23,6 +23,7 @@ import { Check, Car, Laptop, Pencil, Search, UserRoundCheck, FileText, Trash2, U
 import { resolveImageUrl } from "@/lib/utils/urlConfig";
 import { compressImageFile } from "@/lib/utils/imageCompressor";
 import { useGetMyOrganizationQuery, type CheckInFormConfig } from "@/lib/features/platform/platformApi";
+import { PlatformTermsConsent, PLATFORM_TERMS_VERSION } from "@/components/visitor/PlatformTermsConsent";
 import {
   Dialog,
   DialogContent,
@@ -1263,6 +1264,7 @@ export default function ReceptionistQuickCheckIn({
     vehicle_no: "",
   });
   const [disclaimerAccepted, setDisclaimerAccepted] = useState(false);
+  const [platformTermsAccepted, setPlatformTermsAccepted] = useState(false);
   const [prescheduledCategory, setPrescheduledCategory] = useState<string>("guest");
   const [complianceFiles, setComplianceFiles] = useState<Record<string, File>>({});
   const [compliancePreviews, setCompliancePreviews] = useState<Record<string, string>>({});
@@ -1618,6 +1620,10 @@ export default function ReceptionistQuickCheckIn({
       notify.error("Please review and accept the visitor safety declaration before check-in.");
       return;
     }
+    if (!platformTermsAccepted) {
+      notify.error("Please read and accept Visit MI's Terms & Conditions before check-in.");
+      return;
+    }
     if (effectiveConfig?.require_compliance_documents && effectiveConfig.compliance_documents?.length) {
       for (const slot of effectiveConfig.compliance_documents) {
         if (slot.is_mandatory) {
@@ -1634,6 +1640,8 @@ export default function ReceptionistQuickCheckIn({
     lock.current = true;
     const formData = new FormData();
     formData.append("disclaimer_accepted", String(Boolean(disclaimerAccepted)));
+    formData.append("platform_terms_accepted", String(Boolean(platformTermsAccepted)));
+    formData.append("platform_terms_version", PLATFORM_TERMS_VERSION);
     if (mode !== "returning" && otp.join("").trim()) formData.append("visitor_otp", otp.join(""));
     if (capturedFile) {
       formData.append("visitor_photo", capturedFile);
@@ -1751,6 +1759,7 @@ export default function ReceptionistQuickCheckIn({
       setIsVehicle(false);
       setVehicleNo("");
       setDisclaimerAccepted(false);
+      setPlatformTermsAccepted(false);
       setComplianceFiles({});
       setCompliancePreviews({});
       setOtp(["", "", "", "", "", ""]);
@@ -2401,6 +2410,12 @@ export default function ReceptionistQuickCheckIn({
               </label>
             </div>
           )}
+          <PlatformTermsConsent
+            id="receptionist-platform-terms-checkbox"
+            checked={platformTermsAccepted}
+            onCheckedChange={setPlatformTermsAccepted}
+            organizationName={user?.organization_name}
+          />
           <Button
             type="button"
             onClick={() => void submit()}
@@ -2410,7 +2425,8 @@ export default function ReceptionistQuickCheckIn({
               (effectiveConfig?.require_email !== false && !verified) ||
               (effectiveConfig?.require_visitor_photo !== false && !capturedFile) ||
               (mode === "prescheduled" && !appointment?.check_in_eligible) ||
-              (effectiveConfig?.require_disclaimer && !disclaimerAccepted)
+              (effectiveConfig?.require_disclaimer && !disclaimerAccepted) ||
+              !platformTermsAccepted
             }
           >
             {busy ? "Checking in…" : "Complete check-in"}

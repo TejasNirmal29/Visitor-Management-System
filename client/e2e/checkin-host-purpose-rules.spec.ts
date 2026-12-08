@@ -153,7 +153,7 @@ async function setupCheckinHarness(page: Page, initialConfig: Partial<CheckInCon
     if ((path === "/api/v1/visitor/check-in" || path === "/api/v1/visitors/check-in/test-org" || path.endsWith("/check-in")) && method === "POST") {
       const postData = req.postDataBuffer()?.toString("utf8") ?? "";
       const parsed: Record<string, string> = {};
-      for (const field of ["employee_id", "purpose", "first_name", "last_name", "visitor_category"]) {
+      for (const field of ["employee_id", "purpose", "first_name", "last_name", "visitor_category", "platform_terms_accepted", "platform_terms_version"]) {
         const match = postData.match(new RegExp(`name="${field}"\\r\\n\\r\\n([^\\r]*)`));
         if (match) parsed[field] = match[1];
       }
@@ -226,7 +226,8 @@ test("2. Public Check-In shows Optional labels and submits without host or purpo
   // Step 2 -> Continue to review/submit
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // Step 3 -> Submit Check-In
+  // Step 3 -> Accept Visit MI Terms & Conditions and Submit Check-In
+  await page.locator("#visitor-platform-terms-checkbox").check();
   await page.getByRole("button", { name: /Complete Check-In|Submit|Confirm Check-In|Check In/i }).click();
   await expect.poll(() => harness.getLastCheckInPayload()).not.toBeNull();
   expect(harness.getLastCheckInPayload()?.employee_id ?? "").toBe("");
@@ -297,6 +298,7 @@ test("4b. Dashboard Walk-In Check-In (/org/check-in) submits visitor_category wh
   }
   await firstNameInput.fill("Taylor");
   await page.getByLabel(/Last Name/i).fill("Guest");
+  await page.locator("#walkin-platform-terms-checkbox").check();
   await page.getByRole("button", { name: "Create Appointment" }).click();
 
   await expect.poll(() => harness.getLastCheckInPayload()).not.toBeNull();
@@ -329,4 +331,41 @@ test("6. Public Pre-Schedule form (/employee/test-org) loads cleanly and keeps H
 
   await page.goto("/employee/test-org");
   await expect(page.getByText(/Schedule|Pre-?Schedule|Appointment/i).first()).toBeVisible();
+});
+
+test("7. Visit MI Terms & Conditions modal opens, displays clauses, and records acceptance on check-in", async ({ page }) => {
+  const harness = await setupCheckinHarness(page, {
+    require_host: false,
+    require_purpose: false,
+    require_visitor_photo: false,
+    require_phone: false,
+    require_email: false,
+    require_company: false,
+  });
+
+  await page.goto("/visitor-check-in/test-org");
+  await page.getByRole("button", { name: "Start Check-In" }).click();
+  await page.getByRole("button", { name: /Skip photo/i }).click();
+  await page.getByRole("button", { name: /I’m a new visitor/i }).click();
+
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByLabel(/First Name/i).fill("Taylor");
+  await page.getByLabel(/Last Name/i).fill("Terms");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  // Clicking Terms & Conditions opens modal with full clauses
+  await page.getByRole("button", { name: /Terms & Conditions/i }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Visit MI — Visitor Terms & Conditions")).toBeVisible();
+  await expect(dialog.getByText(/Role of Visit MI/i)).toBeVisible();
+  await expect(dialog.getByText(/Purpose & Data Collection/i)).toBeVisible();
+  await dialog.getByRole("button", { name: "Accept & Close" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#visitor-platform-terms-checkbox")).toBeChecked();
+
+  await page.getByRole("button", { name: /Complete Check-In|Submit|Confirm Check-In|Check In/i }).click();
+  await expect.poll(() => harness.getLastCheckInPayload()).not.toBeNull();
+  expect(harness.getLastCheckInPayload()?.platform_terms_accepted).toBe("true");
+  expect(harness.getLastCheckInPayload()?.platform_terms_version).toBe("1.0");
 });

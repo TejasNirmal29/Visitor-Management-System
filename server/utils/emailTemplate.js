@@ -97,7 +97,7 @@ export const buildBrandedEmail = ({
               <td class="email-pad" style="padding:20px 32px;border-top:1px solid #f1f5f9;background-color:#fafafa;color:#64748b;font-size:12px;line-height:1.6;">
                 <p style="margin:0 0 6px;">${escapeHtml(footer)}</p>
                 <p style="margin:0;font-size:11px;color:#94a3b8;">
-                  © ${new Date().getFullYear()} Visit MI · Secured by Iravya Technologies.
+                  © ${new Date().getFullYear()} Visit MI · Secured by Iravya.
                 </p>
               </td>
             </tr>
