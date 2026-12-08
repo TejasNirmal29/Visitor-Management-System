@@ -468,6 +468,7 @@ test("visitor check-in form verifies email and creates an appointment", async ({
   await expect(page.getByLabel("First Name")).toHaveValue("Taylor");
   await expect(page.getByLabel("Last Name")).toHaveValue("Visitor");
   await expect(page.getByLabel("Company Name")).toHaveValue("Synthetic Co");
+  await page.locator("#walkin-platform-terms-checkbox").check();
   await createAppointment.evaluate((button) => {
     (button as HTMLButtonElement).click();
     (button as HTMLButtonElement).click();
@@ -543,6 +544,7 @@ test("approved prescheduled visitor check-in uses existing appointment, OTP, pho
     name: "synthetic-arrival.jpg", mimeType: "image/jpeg", buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
   });
   await page.getByRole("button", { name: "Use this photo" }).click();
+  await page.locator("#receptionist-platform-terms-checkbox").check();
   await page.getByRole("button", { name: "Complete check-in" }).click();
   await expect(page.getByText("Prescheduled visitor checked in.")).toBeVisible();
   const submission = calls.find((call) => call.pathname === `/api/v1/receptionist/appointments/${appointmentId}/check-in`);
@@ -602,6 +604,7 @@ test("public returning visitor confirms the verified profile and skips repeated 
   await expect(page.getByLabel("Company Name")).toHaveValue("Synthetic Co");
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Additional Details" })).toBeVisible();
+  await page.locator("#visitor-platform-terms-checkbox").check();
   await page.getByRole("button", { name: "Complete check-in" }).evaluate((button) => {
     (button as HTMLButtonElement).click();
     (button as HTMLButtonElement).click();
@@ -1162,6 +1165,7 @@ test("dashboard check-in with all mandatory rules submits successfully with phot
   // Vehicle details
   await page.locator('input[name="vehicle_no"]').fill("MH12AB1234");
 
+  await page.locator("#walkin-platform-terms-checkbox").check();
   const createAppointment = page.getByRole("button", { name: "Create Appointment" });
   await createAppointment.click();
   await expect(page.getByText("Visitor check-in completed.")).toBeVisible();
@@ -1251,6 +1255,7 @@ test("public check-in with all mandatory rules submits successfully with photo a
   await page.locator('input[name="is_vehicle"]').check();
   await page.locator('input[name="vehicle_no"]').fill("KA05CD5678");
 
+  await page.locator("#visitor-platform-terms-checkbox").check();
   await page.getByRole("button", { name: "Complete check-in" }).click();
   await expect(page.getByText("Check-in request submitted")).toBeVisible();
 

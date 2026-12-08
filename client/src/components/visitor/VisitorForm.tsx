@@ -22,6 +22,7 @@ import {
 // import { format } from "date-fns"
 import { Button } from "../ui/button";
 import { CustomInputField } from "../form/FormFields";
+import { PlatformTermsConsent, PLATFORM_TERMS_VERSION } from "./PlatformTermsConsent";
 // import { Calendar } from "@/components/ui/calendar"
 import {
   useVisitorCheckInMutation,
@@ -192,6 +193,7 @@ export default function VisitorForm({
   const isIndividual = useWatch({ control, name: "is_individual" });
   const idDocType = useWatch({ control, name: "id_document_type" });
   const idDocName = useWatch({ control, name: "id_document_name" });
+  const platformTermsAccepted = useWatch({ control, name: "platform_terms_accepted" });
   const isIdDocRequired = Boolean(checkinConfig?.require_id_document || checkinConfig?.require_id_document_upload);
   const isDocUploadRequired = Boolean(checkinConfig?.require_id_document_upload);
   const hasIdDoc = Boolean(isIdDocRequired || (idDocType && idDocType !== "none"));
@@ -538,6 +540,10 @@ export default function VisitorForm({
       toast.error("Please review and accept the visitor declaration and safety policy before check-in.");
       return;
     }
+    if (!data.platform_terms_accepted) {
+      toast.error("Please read and accept Visit MI's Terms & Conditions before check-in.");
+      return;
+    }
     if (checkinConfig?.require_compliance_documents && checkinConfig.compliance_documents?.length) {
       for (const slot of checkinConfig.compliance_documents) {
         if (slot.is_mandatory) {
@@ -662,6 +668,11 @@ export default function VisitorForm({
         "disclaimer_accepted",
         String(Boolean(data.disclaimer_accepted)),
       );
+      formData.append(
+        "platform_terms_accepted",
+        String(Boolean(data.platform_terms_accepted)),
+      );
+      formData.append("platform_terms_version", PLATFORM_TERMS_VERSION);
       formData.append(
         "update_visitor_profile",
         String(visitorType === "new" || (returningVisitorFound && updateReturningProfile)),
@@ -2000,6 +2011,19 @@ export default function VisitorForm({
                       )}
                     </div>
                   )}
+
+                  <PlatformTermsConsent
+                    id="visitor-platform-terms-checkbox"
+                    checked={Boolean(platformTermsAccepted)}
+                    onCheckedChange={(checked) =>
+                      setValue("platform_terms_accepted", checked, { shouldValidate: true })
+                    }
+                    error={
+                      !platformTermsAccepted && errors.platform_terms_accepted
+                        ? errors.platform_terms_accepted.message || "Please accept Visit MI's Terms & Conditions."
+                        : undefined
+                    }
+                  />
                 </div>
               </motion.div>
             )}

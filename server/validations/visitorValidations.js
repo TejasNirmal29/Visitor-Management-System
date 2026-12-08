@@ -173,6 +173,16 @@ const checkInValidations = [
     .optional({ nullable: true })
     .isIn(["true", "false", true, false])
     .withMessage("Disclaimer acceptance must be true or false"),
+
+  body("platform_terms_accepted")
+    .optional({ nullable: true })
+    .isIn(["true", "false", true, false])
+    .withMessage("Platform terms acceptance must be true or false"),
+
+  body("platform_terms_version")
+    .optional({ nullable: true, checkFalsy: true })
+    .isString().trim().isLength({ max: 32 })
+    .withMessage("Platform terms version must be 32 characters or fewer"),
 ];
 
 export { checkInValidations };

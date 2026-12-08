@@ -383,6 +383,8 @@ const checkInService = async (
     id_document_number = null,
     id_document_url = null,
     disclaimer_accepted = false,
+    platform_terms_accepted = undefined,
+    platform_terms_version = "1.0",
     compliance_files = [],
     existing_compliance_documents = null,
     loggedin_user,
@@ -535,6 +537,15 @@ const checkInService = async (
   if (isDisclaimerRequired && !isDisclaimerAccepted) {
     throw new ApiError(400, "You must review and accept the visitor safety and security disclaimer before check-in.");
   }
+
+  if (platform_terms_accepted === false || String(platform_terms_accepted).toLowerCase() === "false") {
+    throw new ApiError(400, "Please read and accept Visit MI's Terms & Conditions before check-in.");
+  }
+  const isPlatformTermsAccepted = platform_terms_accepted === true || String(platform_terms_accepted).toLowerCase() === "true";
+  const normalizedPlatformTermsVersion = isPlatformTermsAccepted
+    ? String(platform_terms_version || "1.0").trim().slice(0, 32) || "1.0"
+    : null;
+  const platformTermsAcceptedAt = isPlatformTermsAccepted ? new Date() : null;
 
   const isComplianceDocsEnabled = Boolean(checkinConfig?.require_compliance_documents);
   const configuredComplianceSlots = Array.isArray(checkinConfig?.compliance_documents)
@@ -893,7 +904,8 @@ const checkInService = async (
         "other_person_name", "other_department", "other_person_phone", "other_person_email",
         "branch_id", "gate_id",
         "id_document_type", "id_document_name", "id_document_number", "id_document_url",
-        "disclaimer_accepted", "compliance_documents", "visitor_category"
+        "disclaimer_accepted", "platform_terms_accepted", "platform_terms_accepted_at", "platform_terms_version",
+        "compliance_documents", "visitor_category"
       ) VALUES (
         ${employee.employee_id}, ${visitor.id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
@@ -903,7 +915,8 @@ const checkInService = async (
         ${isOtherPerson ? normalizedOtherPersonPhone : isUserOnlyHost ? String(employee.phone ?? "") : null}, ${isOtherPerson ? (other_person_email?.trim() || null) : isUserOnlyHost ? employee.email : null},
         ${branch.id}, ${gate_id || null},
         ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null},
-        ${isDisclaimerAccepted}, ${JSON.stringify(finalComplianceDocs)}::jsonb,
+        ${isDisclaimerAccepted}, ${isPlatformTermsAccepted}, ${platformTermsAcceptedAt}, ${normalizedPlatformTermsVersion},
+        ${JSON.stringify(finalComplianceDocs)}::jsonb,
         ${effectiveCategory}
       )
       RETURNING *

@@ -18,9 +18,9 @@ const getInitialBranchId = (): string | null => {
 
 const getInitialBranchName = (): string => {
   try {
-    return localStorage.getItem(STORAGE_NAME_KEY) || "All Locations";
+    return localStorage.getItem(STORAGE_NAME_KEY) || "All Branches";
   } catch {
-    return "All Locations";
+    return "All Branches";
   }
 };
 
@@ -53,7 +53,7 @@ const activeBranchSlice = createSlice({
     },
     resetActiveBranch: (state) => {
       state.selectedBranchId = null;
-      state.selectedBranchName = "All Locations";
+      state.selectedBranchName = "All Branches";
       try {
         localStorage.removeItem(STORAGE_ID_KEY);
         localStorage.removeItem(STORAGE_NAME_KEY);

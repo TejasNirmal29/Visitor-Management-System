@@ -274,6 +274,8 @@ export const checkInPrescheduledAppointmentService = async (tx, {
   equipment,
   idDocument = null,
   disclaimerAccepted = false,
+  platformTermsAccepted = false,
+  platformTermsVersion = null,
   complianceDocuments = null,
   fileSizeBytes,
   fileSizeMb,
@@ -321,6 +323,9 @@ export const checkInPrescheduledAppointmentService = async (tx, {
         id_document_number = COALESCE(${idDocument?.number || null}, id_document_number),
         id_document_url = COALESCE(${idDocument?.url || null}, id_document_url),
         disclaimer_accepted = COALESCE(${disclaimerAccepted !== undefined && disclaimerAccepted !== null ? Boolean(disclaimerAccepted) : null}, disclaimer_accepted),
+        platform_terms_accepted = COALESCE(${platformTermsAccepted !== undefined && platformTermsAccepted !== null ? Boolean(platformTermsAccepted) : null}, platform_terms_accepted),
+        platform_terms_accepted_at = CASE WHEN ${Boolean(platformTermsAccepted)} THEN NOW() ELSE platform_terms_accepted_at END,
+        platform_terms_version = COALESCE(${platformTermsVersion ?? null}, platform_terms_version),
         compliance_documents = COALESCE(${complianceDocuments ? JSON.stringify(complianceDocuments) : null}::jsonb, compliance_documents)
     WHERE id = ${appointmentId}
       AND organization_id = ${organizationId}
