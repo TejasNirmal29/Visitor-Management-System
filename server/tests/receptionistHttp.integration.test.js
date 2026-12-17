@@ -1,4 +1,5 @@
 import test, { before, after } from "node:test";
+import { captureTestPhoto, installTestCamera } from "../../client/e2e/liveCamera.js";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
@@ -238,6 +239,7 @@ before(async () => {
     id uuid PRIMARY KEY, organization_id uuid REFERENCES "Organizations"(id), first_name text, last_name text,
     email text UNIQUE, phone text, password text, role text, is_active boolean NOT NULL DEFAULT true,
     session_version bigint NOT NULL DEFAULT 0, last_login timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+    mfa_enrollment_required boolean NOT NULL DEFAULT false,
     birth_date date, google_calendar_connected boolean NOT NULL DEFAULT false,
     is_2fa_enabled boolean NOT NULL DEFAULT false, is_otp_authentication_email boolean NOT NULL DEFAULT false,
     recovery_email text, recovery_phone text,
@@ -616,6 +618,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
       return route.continue();
     });
     const page = await context.newPage();
+    await installTestCamera(page);
     const observedRequests = [];
     page.on("request", (item) => observedRequests.push({ url: item.url(), method: item.method() }));
     const diagnosticCorrelationId = `returning-checkin-${crypto.randomUUID()}`;
@@ -640,13 +643,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
       }
       console.error(`[returning-checkin-browser:${diagnosticCorrelationId}] response: ${request.method()} ${request.url()} status=${response.status()} body=${body}`);
     });
-    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/ZuoAAAAASUVORK5CYII=", "base64");
-    const uploadPhoto = async () => {
-      await page.getByLabel("Choose a visitor photo").setInputFiles({
-        name: "synthetic-checkin.png", mimeType: "image/png", buffer: png,
-      });
-      await page.getByRole("button", { name: "Use this photo" }).click();
-    };
+    const capturePhoto = () => captureTestPhoto(page);
     const submitOtp = async (code) => {
       for (let digit = 0; digit < 6; digit += 1) {
         await page.getByLabel(`Verification code digit ${digit + 1} of 6`).fill(code[digit]);
@@ -679,7 +676,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     await page.getByText(/A code was sent to/).waitFor({ state: "visible" });
     await submitOtp(latestOtp());
     assert.equal(await page.getByRole("button", { name: "Complete check-in" }).isDisabled(), true, "photo remains mandatory after OTP verification");
-    await uploadPhoto();
+    await capturePhoto();
     await page.getByLabel("Host to meet").fill("Synthetic Host");
     await page.getByRole("option", { name: /Synthetic Host/ }).click();
     await page.getByLabel("Purpose of visit").fill("Returning browser workflow");
@@ -726,7 +723,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     await page.getByRole("button", { name: "Send verification code" }).click();
     await page.getByText(/A code was sent to/).waitFor({ state: "visible" });
     await submitOtp(latestOtp());
-    await uploadPhoto();
+    await capturePhoto();
     await page.getByRole("button", { name: "Complete check-in" }).click();
     await page.locator("[data-sonner-toast]").filter({ hasText: "Prescheduled visitor checked in." }).waitFor({ state: "visible" });
     const [prescheduledPass] = await db`SELECT pass_id FROM "Appointments" WHERE id = ${ids.appointment} AND organization_id = ${ids.orgA}`;
@@ -737,7 +734,7 @@ test("real Playwright browser completes new, returning and prescheduled check-in
     assert.equal(await page.getByRole("button", { name: "Complete check-in" }).isDisabled(), true, "an arrived appointment must be blocked on a fresh lookup");
 
     await page.getByRole("tab", { name: "New Visitor" }).click();
-    await uploadPhoto();
+    await capturePhoto();
     await page.getByRole("combobox", { name: "Search and select a host" }).click();
     await page.getByLabel("Search by name, email, or phone…").fill("Synthetic Host");
     await page.getByRole("option", { name: /Synthetic Host/ }).click();

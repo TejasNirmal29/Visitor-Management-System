@@ -30,6 +30,7 @@ const AdminsSettings = lazy(() => import("./AdminsSettings"));
 const CheckInRulesPage = lazy(() => import("./CheckInRulesPage"));
 const BranchManagement = lazy(() => import("./BranchManagement"));
 const AuthenticatorSettings = lazy(() => import("./AuthenticatorSettings"));
+const MfaRecoveryRequests = lazy(() => import("./MfaRecoveryRequests"));
 const DeviceSessionsSettings = lazy(() => import("./DeviceSessionsSettings"));
 const FeedbackReviewsPage = lazy(() => import("./FeedbackReviewsPage"));
 const YouTubeVideosPage = lazy(() => import("./YouTubeVideosPage"));
@@ -52,6 +53,7 @@ type SectionKey =
   | "password"
   | "calendar"
   | "authentication"
+  | "mfa-recovery"
   | "devices"
   | "billing"
   | "usage"
@@ -80,7 +82,7 @@ export default function Settings() {
   const isOrgAdmin = role === "admin";
   const isSuperAdmin = role === "super_admin";
   const isBranchManager = role === "user" && user?.branch_access_role === "branch_admin";
-  const isBillingOnly = isOrgAdmin && user?.billing_only === true;
+  const isBillingOnly = isOrgAdmin && user?.billing_only === true && !user?.mfa_enrollment_required;
 
   const settingsGroups = useMemo((): SettingsGroup[] => {
     const groups: SettingsGroup[] = [];
@@ -137,6 +139,8 @@ export default function Settings() {
       ];
       if (!isSuperAdmin) {
         securityItems.push({ key: "calendar", label: "Google Calendar", icon: CalendarDays });
+      } else {
+        securityItems.push({ key: "mfa-recovery", label: "Authenticator recovery", icon: ShieldAlert });
       }
       groups.push({
         label: isSuperAdmin ? "Security" : "Security & connections",
@@ -157,7 +161,7 @@ export default function Settings() {
     return groups;
   }, [isBillingOnly, isBranchManager, isOrgAdmin, isSuperAdmin, user?.branch_id]);
 
-  const initialSection = isBillingOnly
+  const initialSection = user?.mfa_enrollment_required ? "authentication" : isBillingOnly
     ? "billing"
     : searchParams.get("section") === "upgrade" && isOrgAdmin
       ? "upgrade"
@@ -189,6 +193,7 @@ export default function Settings() {
     password: <ChangePassword />,
     calendar: <GoogleCalendarSettings />,
     authentication: <AuthenticatorSettings />,
+    "mfa-recovery": <MfaRecoveryRequests />,
     devices: <DeviceSessionsSettings />,
     billing: <SubscriptionPage embedded view="billing" onUpgradeClick={() => { setActive("upgrade"); setSearchParams({ section: "upgrade" }); }} />,
     usage: <SubscriptionPage embedded view="usage" onUpgradeClick={() => { setActive("upgrade"); setSearchParams({ section: "upgrade" }); }} />,

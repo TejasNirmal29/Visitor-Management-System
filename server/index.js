@@ -14,6 +14,8 @@ const PORT = Number(process.env.PORT ?? 5000);
 
 const { default: app }      = await import("./app.js");
 const { initSocket }        = await import("./config/socket.js");
+const { deliverSecurityNotifications, cleanExpiredRecoveryRecords } = await import("./services/accountRecoverySecurity.service.js");
+let securityWorker, cleanupWorker;
 
 const server = http.createServer(app);
 initSocket(server);
@@ -21,6 +23,8 @@ initSocket(server);
 // ─── Graceful Shutdown ────────────────────────────────────────────────────────
 
 const shutdown = async (signal) => {
+  clearInterval(securityWorker);
+  clearInterval(cleanupWorker);
   console.log(`${signal} received — shutting down gracefully`);
 
   server.close(async () => {
@@ -70,6 +74,22 @@ async function startServer() {
       server.listen(PORT, "0.0.0.0", () => {
         console.log(`✅ Server running on port ${PORT} [${process.env.NODE_ENV ?? "development"}]`);
       });
+      let delivering = false;
+      const deliver = async () => {
+        if (delivering) return;
+        delivering = true;
+        try { await deliverSecurityNotifications(); }
+        catch (err) { logSafeError("security_notification_worker_failed", err, { operation: "deliver_security_notifications" }); }
+        finally { delivering = false; }
+      };
+      securityWorker = setInterval(deliver, 30000);
+      securityWorker.unref();
+      void deliver();
+      const cleanup = () => cleanExpiredRecoveryRecords().catch(err =>
+        logSafeError("recovery_cleanup_failed", err, { operation: "clean_expired_recovery_records" }));
+      cleanupWorker = setInterval(cleanup, 60 * 60 * 1000);
+      cleanupWorker.unref();
+      void cleanup();
       return;
     } catch (err) {
       logSafeError("database_connection_failed", err, { operation: "startup", attempt });

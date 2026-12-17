@@ -93,6 +93,7 @@ before(async () => {
     first_name text, last_name text, email text, phone text, password text,
     role text, is_active boolean NOT NULL DEFAULT true, last_login timestamptz,
     session_version bigint NOT NULL DEFAULT 0,
+    mfa_enrollment_required boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now(), birth_date date,
     google_calendar_connected boolean NOT NULL DEFAULT false,
     is_2fa_enabled boolean NOT NULL DEFAULT false,

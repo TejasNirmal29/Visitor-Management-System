@@ -20,7 +20,7 @@ export const createSocketAuthMiddleware = ({
 
     const decoded = jwt.verify(token, jwtSecret);
     const user = await getUserById(decoded);
-    if (!user || !user.is_active) return next(new Error("Account is inactive or missing"));
+    if (!user || !user.is_active || user.mfa_enrollment_required) return next(new Error("Account is inactive or requires enrollment"));
     if (!sessionVersionMatches(decoded.sessionVersion, user.session_version)) {
       return next(new Error("Session has been revoked"));
     }

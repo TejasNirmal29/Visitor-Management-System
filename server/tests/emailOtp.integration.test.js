@@ -80,12 +80,17 @@ before(async () => {
   await db`CREATE TABLE "Plans" (id uuid PRIMARY KEY, is_active boolean DEFAULT true)`;
   await db`CREATE TABLE "Users" (
     id uuid PRIMARY KEY, organization_id uuid, is_active boolean NOT NULL DEFAULT true,
+    email text, recovery_email text, is_recovery_email_verified boolean DEFAULT false,
+    mfa_enrollment_required boolean NOT NULL DEFAULT false,
     is_2fa_enabled boolean NOT NULL DEFAULT false,
     totp_secret text, totp_secret_enc text, totp_attempts integer NOT NULL DEFAULT 0,
     totp_pending_secret_enc text, totp_pending_expires_at timestamptz,
     session_version bigint NOT NULL DEFAULT 0,
     totp_locked_until timestamptz, totp_last_verified_step bigint
   )`;
+  await db`CREATE TABLE "SecurityNotifications" (recipient text NOT NULL, event text NOT NULL)`;
+  await db`CREATE TABLE "AuthSessions" (user_id uuid, revoked_at timestamptz)`;
+  await db`CREATE TABLE "MfaBackupCodes" (user_id uuid, code_hash text)`;
   await db`
     CREATE TABLE "TotpLoginChallenges" (
       challenge_hash character(64) PRIMARY KEY,

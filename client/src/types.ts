@@ -97,6 +97,7 @@ export interface User {
     birth_date?: string;
     google_calendar_connected?: boolean;
     is_2fa_enabled?: boolean;
+    mfa_enrollment_required?: boolean;
     is_otp_authentication_email?: boolean;
     recovery_email?: string | null;
     recovery_phone?: string | null;

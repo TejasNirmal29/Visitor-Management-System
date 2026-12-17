@@ -38,6 +38,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { notify as toast } from "@/lib/utils/toasts";
+import BackupCodesPanel, { BackupCodesDisplay } from "./BackupCodesPanel";
 
 type SetupDetails = {
   qrCode: string;
@@ -58,6 +59,7 @@ export default function AuthenticatorSettings() {
   const [reauthPassword, setReauthPassword] = useState("");
   const [showReauthPassword, setShowReauthPassword] = useState(false);
   const [authError, setAuthError] = useState("");
+  const [backupCodes, setBackupCodes] = useState<string[]>([]);
 
   // Keep user-driven edits locally while the server remains the initial source.
   const [mfaCheckedOverride, setMfaCheckedOverride] = useState<boolean | null>(null);
@@ -75,7 +77,7 @@ export default function AuthenticatorSettings() {
   const [setAuthWays, { isLoading: issettigAuth }] = useSetAuthWaysMutation();
 
   const isEnabled = Boolean(user?.is_2fa_enabled || enabledThisSession);
-  const mfaAllowed = user?.role === "super_admin" || user?.features?.mfa_security === true;
+  const mfaAllowed = user?.role === "super_admin" || user?.features?.mfa_security === true || user?.mfa_enrollment_required === true;
 
   const handleMfaToggle = () => {
     if (!mfaAllowed && !isEnabled) return;
@@ -166,14 +168,15 @@ export default function AuthenticatorSettings() {
 
     try {
       // 1. Verify the OTP with the authenticator service
-      await enableAuthenticator({ otp: code }).unwrap();
+      const result = await enableAuthenticator({ otp: code }).unwrap();
+      setBackupCodes(result.data.backupCodes);
 
       setEnabledThisSession(true);
       setSetupDetails(null);
       setCode("");
       setAuthError("");
       if (user) {
-        dispatch(updateUserProfile({ ...user, is_2fa_enabled: true }));
+        dispatch(updateUserProfile({ ...user, is_2fa_enabled: true, mfa_enrollment_required: false }));
       }
       setMfaCheckedOverride(true);
       toast.success("Authenticator app enabled successfully");
@@ -230,6 +233,8 @@ export default function AuthenticatorSettings() {
 
   return (
     <div className="bg-muted/30 rounded-xl max-w-5xl space-y-6">
+      {backupCodes.length > 0 && <BackupCodesDisplay codes={backupCodes} onDismiss={() => setBackupCodes([])} />}
+      {isEnabled && !backupCodes.length && <BackupCodesPanel />}
       <div>
         <p className="text-lg text-muted-foreground mt-1">
           Choose how you want to protect your account and verify your identity

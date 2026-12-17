@@ -2,6 +2,7 @@ import Webcam from "react-webcam";
 import type * as FaceApi from "@vladmandic/face-api";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
+import { CAMERA_PREVIEW_ASPECT_RATIO, cameraCoverCrop } from "./cameraCover";
 import {
     Camera,
     Check,
@@ -109,12 +110,13 @@ export default function FaceCapture({
             }
             try {
                 if (!context || !faceApiRef.current) throw new Error("Photo guidance unavailable");
-                const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
-                const width = Math.round(video.videoWidth * scale);
-                const height = Math.round(video.videoHeight * scale);
+                const crop = cameraCoverCrop(video.videoWidth, video.videoHeight);
+                const scale = Math.min(1, 640 / Math.max(crop.width, crop.height));
+                const width = Math.max(1, Math.round(crop.width * scale));
+                const height = Math.max(1, Math.round(crop.height * scale));
                 if (frame.width !== width) frame.width = width;
                 if (frame.height !== height) frame.height = height;
-                context.drawImage(video, 0, 0, width, height);
+                context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
                 const detection =
                     await faceApiRef.current.detectSingleFace(
                         frame,
@@ -169,15 +171,16 @@ export default function FaceCapture({
                 setCameraError("The live camera is not ready. Start the camera or try again.");
                 return;
             }
-            const scale = Math.min(1, 1200 / Math.max(video.videoWidth, video.videoHeight));
+            const crop = cameraCoverCrop(video.videoWidth, video.videoHeight);
+            const scale = Math.min(1, 1200 / Math.max(crop.width, crop.height));
             const canvas = document.createElement("canvas");
-            canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-            canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+            canvas.width = Math.max(1, Math.round(crop.width * scale));
+            canvas.height = Math.max(1, Math.round(crop.height * scale));
             const context = canvas.getContext("2d");
             if (!context) throw new Error("Canvas unavailable");
             context.translate(canvas.width, 0);
             context.scale(-1, 1);
-            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
             const blob = await new Promise<Blob>((resolve, reject) => {
                 canvas.toBlob((result) => result ? resolve(result) : reject(new Error("Photo encoding failed")), "image/jpeg", 0.9);
             });
@@ -268,8 +271,10 @@ export default function FaceCapture({
     `}
                 >
                     <div
+                        data-testid="camera-preview-frame"
+                        style={{ aspectRatio: CAMERA_PREVIEW_ASPECT_RATIO }}
                         className={`
-        relative overflow-hidden rounded-3xl bg-black shadow-xl w-full max-w-sm
+        relative isolate overflow-hidden rounded-3xl bg-black shadow-xl w-full max-w-sm
     
     `}
                     >
@@ -281,11 +286,8 @@ export default function FaceCapture({
                             playsInline
                             muted
                             mirrored
-                            className="
-    h-full
-    w-full
-    object-cover
-"
+                            className="absolute inset-0 block h-full w-full object-cover object-center"
+                            style={{ objectFit: "cover", objectPosition: "center" }}
                             videoConstraints={{
                                 facingMode: "user",
                             }}
@@ -304,13 +306,13 @@ export default function FaceCapture({
                         />
 
                         {/* Dark overlay */}
-                        <div className="absolute inset-0 bg-black/30" />
+                        <div className="pointer-events-none absolute inset-0 z-10 bg-black/30" />
 
                         {/* Face guide */}
                         <div
                             className={`
                                 absolute left-1/2 top-1/2
-                                h-80 md:h-70 w-70
+                                z-10 h-[70%] w-[80%]
                                 -translate-x-1/2 -translate-y-1/2
                                 rounded-[100px]
                                 border-2
@@ -323,7 +325,7 @@ export default function FaceCapture({
                         />
 
                         {/* Status badge */}
-                        <div className="absolute bottom-4 left-1/2 -translate-x-1/2">
+                        <div className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2">
                             <div
                                 className={`
                                     rounded-full px-3 py-1 text-xs font-medium backdrop-blur
@@ -341,7 +343,7 @@ export default function FaceCapture({
 
                         {/* Loading */}
                         {!cameraReady && !modelsLoaded && !modelError && (
-                            <div className="absolute inset-0 flex items-center justify-center bg-black/70">
+                            <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70">
                                 <div className="flex items-center gap-2 text-white">
                                     <Loader2 className="h-5 w-5 animate-spin" />
                                     Loading photo capture…

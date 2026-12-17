@@ -1,212 +1,174 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import bcrypt from "bcryptjs";
+import { authenticator } from "@otplib/preset-default";
 import sql from "../db/database.js";
-import {
-  getRecoveryContacts,
-  sendRecoveryContactOtp,
-  verifyRecoveryContactOtp,
-} from "../services/recoveryContact.service.js";
+import { getRecoveryContacts, sendRecoveryContactOtp, verifyRecoveryContactOtp } from "../services/recoveryContact.service.js";
+import { requestPasswordRecovery, createBackupCodes, regenerateBackupCodes } from "../services/accountRecoverySecurity.service.js";
+import { getMeService, resetPasswordService } from "../services/auth.service.js";
+import { issueTotpLoginChallenge } from "../services/totpLoginChallenge.service.js";
+import { loginWithBackupCode, requestMfaRecovery, approveMfaRecovery } from "../services/mfaRecovery.service.js";
 
-test("Recovery Contacts and Admin Mandate Full Lifecycle", async (t) => {
-  // Setup temporary test entities
-  const timestamp = Date.now();
-  const testOrgAdminEmail = `admin.${timestamp}@test-recovery.org`;
-  const testBranchAdminEmail = `branch.admin.${timestamp}@test-recovery.org`;
-  const testRegularUserEmail = `regular.user.${timestamp}@test-recovery.org`;
-
-  // 1. Create a test organization
-  const [testOrg] = await sql`
-    INSERT INTO "Organizations" (name, slug, is_active)
-    VALUES ('Recovery Test Org', ${'recovery-test-' + timestamp}, true)
-    RETURNING id;
-  `;
-
-  // 2. Create a test branch
-  const [testBranch] = await sql`
-    INSERT INTO "Branches" (organization_id, name, address, is_active)
-    VALUES (${testOrg.id}, 'Test Recovery Branch', 'Test Address', true)
-    RETURNING id;
-  `;
-
-  // 3. Create Org Admin user
-  const [orgAdmin] = await sql`
-    INSERT INTO "Users" (first_name, last_name, email, phone, role, password, organization_id, is_active)
-    VALUES ('Org', 'Admin', ${testOrgAdminEmail}, '+919900000001', 'admin', 'Password123!', ${testOrg.id}, true)
-    RETURNING id, email, role;
-  `;
-
-  // 4. Create Branch Admin user (role='user' with branch_admin membership)
-  const [branchAdmin] = await sql`
-    INSERT INTO "Users" (first_name, last_name, email, phone, role, password, organization_id, is_active)
-    VALUES ('Branch', 'Manager', ${testBranchAdminEmail}, '+919900000002', 'user', 'Password123!', ${testOrg.id}, true)
-    RETURNING id, email, role;
-  `;
-
-  await sql`
-    INSERT INTO "BranchMemberships" (organization_id, branch_id, user_id, access_role)
-    VALUES (${testOrg.id}, ${testBranch.id}, ${branchAdmin.id}, 'branch_admin');
-  `;
-
-  // 5. Create Regular Staff user (role='user' without branch_admin)
-  const [regularUser] = await sql`
-    INSERT INTO "Users" (first_name, last_name, email, phone, role, password, organization_id, is_active)
-    VALUES ('Regular', 'Staff', ${testRegularUserEmail}, '+919900000003', 'user', 'Password123!', ${testOrg.id}, true)
-    RETURNING id, email, role;
-  `;
-
-  await sql`
-    INSERT INTO "BranchMemberships" (organization_id, branch_id, user_id, access_role)
-    VALUES (${testOrg.id}, ${testBranch.id}, ${regularUser.id}, 'staff');
-  `;
-
+test("secure account recovery lifecycle", async t => {
+  const url = process.env.POSTGRES_URL ? new URL(process.env.POSTGRES_URL) : null;
+  const host = process.env.POSTGRES_HOST || process.env.DB_HOST || url?.hostname;
+  const database = process.env.POSTGRES_DB || process.env.DB_NAME || url?.pathname.slice(1);
+  assert.equal(process.env.NODE_ENV, "test", "Recovery tests require NODE_ENV=test");
+  assert.ok(["localhost", "127.0.0.1", "::1"].includes(host) &&
+    /^(visitmi_fresh_ci_|visitmi_recovery_test$)/.test(database ?? ""),
+    "Recovery tests require an explicitly named local disposable database");
+  const tag = randomUUID();
+  const password = "CurrentPass123!";
+  const hash = await bcrypt.hash(password, 10);
+  const [plan] = await sql`SELECT id FROM "Plans" WHERE is_active = true LIMIT 1`;
+  assert.ok(plan, "test database needs an active plan");
+  const orgs = [];
+  const users = [];
+  const addresses = [];
+  const makeOrg = async suffix => {
+    const [org] = await sql`INSERT INTO "Organizations" (name, slug, is_active, plan_id)
+      VALUES (${suffix}, ${tag + suffix}, true, ${plan.id}) RETURNING id`;
+    orgs.push(org.id); return org.id;
+  };
+  const makeUser = async (suffix, org, role = "user") => {
+    const email = suffix + "." + tag + "@example.test"; addresses.push(email);
+    const [user] = await sql`INSERT INTO "Users" (first_name, last_name, email, password, role, organization_id, is_active)
+      VALUES ('Test', ${suffix}, ${email}, ${hash}, ${role}, ${org}, true) RETURNING *`;
+    users.push(user.id); return user;
+  };
   t.after(async () => {
-    await sql`DELETE FROM "RecoveryOtps" WHERE user_id IN (${orgAdmin.id}, ${branchAdmin.id}, ${regularUser.id})`;
-    await sql`DELETE FROM "BranchMemberships" WHERE organization_id = ${testOrg.id}`;
-    await sql`DELETE FROM "Gates" WHERE branch_id IN (SELECT id FROM "Branches" WHERE organization_id = ${testOrg.id})`;
-    await sql`DELETE FROM "Branches" WHERE organization_id = ${testOrg.id}`;
-    await sql`DELETE FROM "Users" WHERE id IN (${orgAdmin.id}, ${branchAdmin.id}, ${regularUser.id})`;
-    await sql`DELETE FROM "Organizations" WHERE id = ${testOrg.id}`;
+    await sql`DELETE FROM "SecurityNotifications" WHERE recipient = ANY(${sql.array(addresses, 25)}::text[])`;
+    await sql`DELETE FROM "MfaRecoveryRequests" WHERE user_id = ANY(${sql.array(users, 2950)}::uuid[])`;
+    await sql`DELETE FROM "Users" WHERE id = ANY(${sql.array(users, 2950)}::uuid[])`;
+    await sql`DELETE FROM "Gates" WHERE branch_id IN (SELECT id FROM "Branches" WHERE organization_id = ANY(${sql.array(orgs, 2950)}::uuid[]))`;
+    await sql`DELETE FROM "Branches" WHERE organization_id = ANY(${sql.array(orgs, 2950)}::uuid[])`;
+    await sql`DELETE FROM "Organizations" WHERE id = ANY(${sql.array(orgs, 2950)}::uuid[])`;
+    await sql.end();
   });
+  const org1 = await makeOrg("one"), org2 = await makeOrg("two");
+  const user = await makeUser("admin", org1, "admin");
+  const other = await makeUser("other", org2);
+  const sessionId = randomUUID();
+  const recovery = "recovery." + tag + "@example.test"; addresses.push(recovery);
+  let code;
+  const deliverCode = async mail => { code = mail.text.match(/\b\d{6}\b/)[0]; return { success: true }; };
+  const send = value => sendRecoveryContactOtp(user.id, { type: "email", value, password, sessionId }, { deliver: deliverCode });
+  const verify = (value, otp, sid = sessionId) => verifyRecoveryContactOtp(user.id, { type: "email", value, otp, sessionId: sid });
+  assert.equal((await getRecoveryContacts(user.id)).recovery_mandate_pending, true);
 
-  await t.test("mandate calculation: Org Admin requires recovery mandate", async () => {
-    const status = await getRecoveryContacts(orgAdmin.id);
-    assert.equal(status.is_admin_mandate, true);
-    assert.equal(status.recovery_mandate_pending, true);
-    assert.equal(status.is_recovery_email_verified, false);
-    assert.equal(status.is_recovery_phone_verified, false);
+  await t.test("reauthentication and session binding protect email replacement", async () => {
+    await assert.rejects(sendRecoveryContactOtp(user.id, { value: recovery, password: "wrong", sessionId }, { deliver: deliverCode }));
+    await send(recovery);
+    assert.equal((await getRecoveryContacts(user.id)).is_recovery_email_verified, false);
+    await assert.rejects(verify(recovery, code, randomUUID()));
+    const attempts = await Promise.allSettled([verify(recovery, code), verify(recovery, code)]);
+    assert.equal(attempts.filter(x => x.status === "fulfilled").length, 1);
+    assert.equal((await getRecoveryContacts(user.id)).recovery_mandate_pending, false);
+    await assert.rejects(verify(recovery, code));
   });
-
-  await t.test("mandate calculation: Branch Manager requires recovery mandate", async () => {
-    const status = await getRecoveryContacts(branchAdmin.id);
-    assert.equal(status.is_admin_mandate, true);
-    assert.equal(status.recovery_mandate_pending, true);
-    assert.equal(status.is_recovery_email_verified, false);
-    assert.equal(status.is_recovery_phone_verified, false);
+  await t.test("expired codes and attempt limits preserve the old verified address", async () => {
+    const replacement = "replacement." + tag + "@example.test"; addresses.push(replacement);
+    await sql`UPDATE "RecoveryEmailChallenges" SET created_at = now() - interval '40 seconds' WHERE user_id = ${user.id}`;
+    await send(replacement);
+    for (let i = 0; i < 5; i++) await assert.rejects(verify(replacement, code === "000000" ? "000001" : "000000"));
+    await assert.rejects(verify(replacement, code));
+    await sql`UPDATE "RecoveryEmailChallenges" SET created_at = now() - interval '40 seconds' WHERE user_id = ${user.id}`;
+    await send(replacement);
+    await sql`UPDATE "RecoveryEmailChallenges" SET expires_at = now() - interval '1 second' WHERE user_id = ${user.id}`;
+    await assert.rejects(verify(replacement, code));
+    assert.equal((await getRecoveryContacts(user.id)).recovery_email, recovery);
   });
-
-  await t.test("mandate calculation: Regular staff is NOT subject to admin mandate", async () => {
-    const status = await getRecoveryContacts(regularUser.id);
-    assert.equal(status.is_admin_mandate, false);
-    assert.equal(status.recovery_mandate_pending, false);
+  await t.test("replacement alerts the previous verified address after confirmation", async () => {
+    const first = "old." + tag + "@example.test", next = "new." + tag + "@example.test";
+    addresses.push(first, next);
+    const sendOther = value => sendRecoveryContactOtp(other.id, { value, password, sessionId }, { deliver: deliverCode });
+    await sendOther(first);
+    await verifyRecoveryContactOtp(other.id, { value: first, otp: code, sessionId });
+    await sql`UPDATE "RecoveryEmailChallenges" SET created_at = now() - interval '40 seconds' WHERE user_id = ${other.id}`;
+    await sendOther(next);
+    assert.equal((await getRecoveryContacts(other.id)).recovery_email, first);
+    await verifyRecoveryContactOtp(other.id, { value: next, otp: code, sessionId });
+    const alerts = await sql`SELECT recipient FROM "SecurityNotifications" WHERE event = 'recovery_email_changed'
+      AND recipient IN (${first}, ${next})`;
+    assert.ok(alerts.some(a => a.recipient === first));
+    assert.ok(alerts.some(a => a.recipient === next));
   });
-
-  await t.test("email isolation: rejects recovery email matching primary login email", async () => {
-    await assert.rejects(
-      async () => {
-        await sendRecoveryContactOtp(orgAdmin.id, {
-          type: "email",
-          value: testOrgAdminEmail,
-        });
-      },
-      {
-        message: "Recovery email must be different from your primary account email",
-      }
-    );
+  const captured = [];
+  const deliver = async mail => { captured.push(mail); return { success: true }; };
+  await t.test("only primary and verified recovery addresses receive reset links", async () => {
+    await requestPasswordRecovery("unknown." + tag + "@example.test", { deliver });
+    await requestPasswordRecovery("replacement." + tag + "@example.test", { deliver });
+    assert.equal(captured.length, 0);
+    await requestPasswordRecovery(recovery.toUpperCase(), { deliver });
+    assert.equal(captured[0].to, recovery);
+    await sql`UPDATE "PasswordRecoveryTokens" SET created_at = now() - interval '40 seconds' WHERE user_id = ${user.id}`;
+    await requestPasswordRecovery(user.email, { deliver });
+    assert.equal(captured[1].to, user.email);
   });
-
-  let generatedEmailOtp;
-  await t.test("issues 6-digit OTP and stores HMAC-SHA256 in RecoveryOtps", async () => {
-    const res = await sendRecoveryContactOtp(orgAdmin.id, {
-      type: "email",
-      value: "emergency.admin@backup.test",
-    });
-    assert.equal(res.success, true);
-    assert.ok(res.preview_code);
-    assert.match(res.preview_code, /^\d{6}$/);
-    generatedEmailOtp = res.preview_code;
-
-    // Verify row in RecoveryOtps
-    const [row] = await sql`
-      SELECT type, target_value, otp_hash, attempts
-      FROM "RecoveryOtps"
-      WHERE user_id = ${orgAdmin.id} AND type = 'email'
-    `;
-    assert.ok(row);
-    assert.equal(row.type, "email");
-    assert.equal(row.target_value, "emergency.admin@backup.test");
-    assert.equal(row.attempts, 0);
+  await t.test("reset is single use, revokes sessions, preserves MFA and sends alerts", async () => {
+    await sql`UPDATE "Users" SET is_2fa_enabled = true, totp_secret = 'TESTONLY' WHERE id = ${user.id}`;
+    await sql`INSERT INTO "AuthSessions" (id, user_id, session_version, expires_at)
+      VALUES (${sessionId}, ${user.id}, 0, now() + interval '1 day')`;
+    const input = { token: captured[0].token, newPassword: "NewPassword123!", confirmPassword: "NewPassword123!" };
+    const result = await resetPasswordService(input);
+    assert.equal(result.user.id, user.id);
+    await assert.rejects(resetPasswordService(input));
+    await assert.rejects(resetPasswordService({ ...input, token: captured[1].token }));
+    const [updated] = await sql`SELECT * FROM "Users" WHERE id = ${user.id}`;
+    assert.equal(updated.is_2fa_enabled, true);
+    assert.equal(await bcrypt.compare(input.newPassword, updated.password), true);
+    assert.ok(updated.session_version > 0);
+    const [session] = await sql`SELECT revoked_at FROM "AuthSessions" WHERE id = ${sessionId}`;
+    assert.ok(session.revoked_at);
+    const alerts = await sql`SELECT recipient FROM "SecurityNotifications" WHERE event = 'password_reset'
+      AND recipient IN (${user.email}, ${recovery})`;
+    assert.equal(alerts.length, 2);
   });
-
-  await t.test("cooldown: blocks immediate second send within 30 seconds", async () => {
-    await assert.rejects(
-      async () => {
-        await sendRecoveryContactOtp(orgAdmin.id, {
-          type: "email",
-          value: "emergency.admin@backup.test",
-        });
-      },
-      /wait 30 seconds/
-    );
+  await t.test("expired, cross-organization and suspended-account tokens fail", async () => {
+    await requestPasswordRecovery(other.email, { deliver });
+    const token = captured.at(-1).token;
+    await sql`UPDATE "PasswordRecoveryTokens" SET organization_id = ${org1} WHERE user_id = ${other.id}`;
+    const input = { token, newPassword: "NewPassword123!", confirmPassword: "NewPassword123!" };
+    await assert.rejects(resetPasswordService(input));
+    await sql`UPDATE "PasswordRecoveryTokens" SET organization_id = ${org2}, expires_at = now() - interval '1 second'
+      WHERE user_id = ${other.id}`;
+    await assert.rejects(resetPasswordService(input));
+    await sql`UPDATE "PasswordRecoveryTokens" SET expires_at = now() + interval '1 minute' WHERE user_id = ${other.id}`;
+    await sql`UPDATE "Organizations" SET is_active = false WHERE id = ${org2}`;
+    await assert.rejects(resetPasswordService(input));
+    await sql`UPDATE "Organizations" SET is_active = true WHERE id = ${org2}`;
   });
-
-  await t.test("verification: rejects incorrect OTP and increments attempts counter", async () => {
-    await assert.rejects(
-      async () => {
-        await verifyRecoveryContactOtp(orgAdmin.id, {
-          type: "email",
-          value: "emergency.admin@backup.test",
-          otp: "000000",
-        });
-      },
-      /Invalid verification code/
-    );
-
-    const [row] = await sql`
-      SELECT attempts FROM "RecoveryOtps"
-      WHERE user_id = ${orgAdmin.id} AND type = 'email'
-    `;
-    assert.equal(row.attempts, 1);
-  });
-
-  await t.test("verification: successfully verifies recovery email and fulfills mandate", async () => {
-    const updated = await verifyRecoveryContactOtp(orgAdmin.id, {
-      type: "email",
-      value: "emergency.admin@backup.test",
-      otp: generatedEmailOtp,
-    });
-    assert.equal(updated.is_recovery_email_verified, true);
-    assert.equal(updated.recovery_email, "emergency.admin@backup.test");
-    // Recovery email verified -> mandate is completely fulfilled!
-    assert.equal(updated.recovery_mandate_pending, false);
-
-    // Verify OTP record was deleted
-    const [row] = await sql`
-      SELECT id FROM "RecoveryOtps"
-      WHERE user_id = ${orgAdmin.id} AND type = 'email'
-    `;
-    assert.equal(row, undefined);
-  });
-
-  await t.test("rejects phone recovery requests (email-only system)", async () => {
-    await assert.rejects(
-      async () => {
-        await sendRecoveryContactOtp(orgAdmin.id, {
-          type: "phone",
-          value: "+919876543210",
-        });
-      },
-      /email only/
-    );
-  });
-
-  await t.test("rate limit: blocks more than 3 requests in 10 minutes", async () => {
-    await sql`UPDATE "RecoveryOtps" SET created_at = now() - interval '40 seconds' WHERE user_id = ${branchAdmin.id}`;
-
-    await sendRecoveryContactOtp(branchAdmin.id, { type: "email", value: "branch.backup1@test.com" });
-    await sql`UPDATE "RecoveryOtps" SET created_at = now() - interval '40 seconds' WHERE user_id = ${branchAdmin.id}`;
-
-    await sendRecoveryContactOtp(branchAdmin.id, { type: "email", value: "branch.backup2@test.com" });
-    await sql`UPDATE "RecoveryOtps" SET created_at = now() - interval '40 seconds' WHERE user_id = ${branchAdmin.id}`;
-
-    await sendRecoveryContactOtp(branchAdmin.id, { type: "email", value: "branch.backup3@test.com" });
-    await sql`UPDATE "RecoveryOtps" SET created_at = now() - interval '40 seconds' WHERE user_id = ${branchAdmin.id}`;
-
-    // 4th request must be rejected by rate limiter
-    await assert.rejects(
-      async () => {
-        await sendRecoveryContactOtp(branchAdmin.id, { type: "email", value: "branch.backup4@test.com" });
-      },
-      /max 3 requests per 10 minutes/
-    );
+  await t.test("backup codes are single-use and recovery needs an authorized approver", async () => {
+    const secret = authenticator.generateSecret();
+    await sql`UPDATE "Users" SET totp_secret = ${secret} WHERE id = ${user.id}`;
+    await assert.rejects(sendRecoveryContactOtp(user.id, { value: "blocked@example.test",
+      password: "NewPassword123!", authenticatorCode: authenticator.generate(secret) === "000000" ? "000001" : "000000", sessionId }, { deliver: deliverCode }));
+    const regenerated = await regenerateBackupCodes(user.id, "NewPassword123!", authenticator.generate(secret));
+    assert.equal(regenerated.length, 8);
+    await assert.rejects(regenerateBackupCodes(user.id, "NewPassword123!", authenticator.generate(secret)));
+    const [current] = await sql`SELECT * FROM "Users" WHERE id = ${user.id}`;
+    const codes = await sql.begin(tx => createBackupCodes(tx, user.id));
+    const challenge1 = await issueTotpLoginChallenge(current);
+    const challenge2 = await issueTotpLoginChallenge(current);
+    const attempts = await Promise.allSettled([loginWithBackupCode(challenge1, codes[0]), loginWithBackupCode(challenge2, codes[0])]);
+    assert.equal(attempts.filter(x => x.status === "fulfilled").length, 1);
+    await assert.rejects(regenerateBackupCodes(user.id, "wrong", "000000"));
+    const challenge3 = await issueTotpLoginChallenge(current);
+    await requestMfaRecovery(challenge3);
+    const [request] = await sql`SELECT id FROM "MfaRecoveryRequests" WHERE user_id = ${user.id} AND status = 'pending'`;
+    assert.ok(request);
+    await assert.rejects(approveMfaRecovery(other.id, request.id, { password, otp: "000000", identityVerified: true, reference: "CASE-123" }));
+    const admin = await makeUser("platform", null, "super_admin");
+    const adminSecret = authenticator.generateSecret();
+    await sql`UPDATE "Users" SET is_2fa_enabled = true, totp_secret = ${adminSecret} WHERE id = ${admin.id}`;
+    await assert.rejects(approveMfaRecovery(admin.id, request.id, { password, otp: authenticator.generate(adminSecret), identityVerified: false, reference: "CASE-123" }));
+    await approveMfaRecovery(admin.id, request.id, { password, otp: authenticator.generate(adminSecret), identityVerified: true, reference: "CASE-123" });
+    const [reset] = await sql`SELECT * FROM "Users" WHERE id = ${user.id}`;
+    assert.equal(reset.is_2fa_enabled, false);
+    assert.equal(reset.mfa_enrollment_required, true);
+    assert.equal((await getMeService(user.id))[0].mfa_enrollment_required, true);
+    await assert.rejects(approveMfaRecovery(admin.id, request.id, { password, otp: authenticator.generate(adminSecret), identityVerified: true, reference: "CASE-123" }));
+    await assert.rejects(loginWithBackupCode(challenge3, codes[1]));
   });
 });
