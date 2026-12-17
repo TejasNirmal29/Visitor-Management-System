@@ -707,6 +707,71 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
     // Current plan remains Business Monthly
     const [orgAfterCancel] = await sql`SELECT plan_id FROM "Organizations" WHERE id = ${trial.organization_id}`;
     assert.equal(orgAfterCancel.plan_id, businessMonthlyPlan.id);
+
+    // Re-schedule. Razorpay may report the target plan when it accepts a
+    // cycle-end change, but the old entitlement must remain until its provider
+    // billing period actually starts. Then simulate the renewal event while
+    // the local clock is still a few minutes before the saved boundary.
+    await startOrganizationPlanUpgrade(trial.organization_id, enterpriseMonthlyPlan.id, "renewal");
+    const [clockBoundaryChange] = await sql`
+      SELECT id FROM "PendingOrganizationSubscriptionRenewals"
+      WHERE organization_id = ${trial.organization_id}
+        AND source_subscription_id = ${subId} AND status = 'completed'
+      ORDER BY created_at DESC LIMIT 1
+    `;
+    assert.ok(clockBoundaryChange);
+    const effectiveEpoch = Math.floor((Date.now() + 5 * 60 * 1000) / 1000);
+    await sql`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET start_at = ${new Date(effectiveEpoch * 1000)}
+      WHERE id = ${clockBoundaryChange.id}::uuid
+    `;
+    const providerSubscription = mockRazorpaySubscriptions.get(subId);
+    const targetProviderPlanId = providerSubscription?.scheduled_plan_id;
+    assert.ok(targetProviderPlanId, "Razorpay accepted the cycle-end plan change");
+
+    const earlyPlanEvent = Buffer.from(JSON.stringify({
+      id: `evt_plan_change_early_${timestamp}`,
+      event: "subscription.updated",
+      created_at: Math.floor(Date.now() / 1000),
+      payload: { subscription: { entity: {
+        id: subId,
+        plan_id: targetProviderPlanId,
+        status: "active",
+        quantity: 1,
+        current_start: Math.floor(Date.now() / 1000) - 86400,
+        current_end: renewalEpoch,
+        cancel_at_cycle_end: false,
+        notes: { visitmi_subscription_start_id: checkout.start_id },
+      } } },
+    }));
+    await handleRazorpaySubscriptionWebhook(earlyPlanEvent, signWebhookPayload(earlyPlanEvent));
+    const [orgBeforeProviderBoundary] = await sql`SELECT plan_id FROM "Organizations" WHERE id = ${trial.organization_id}`;
+    assert.equal(orgBeforeProviderBoundary.plan_id, businessMonthlyPlan.id,
+      "a target plan reported before the new provider billing period starts does not grant the target tier early");
+
+    providerSubscription.plan_id = targetProviderPlanId;
+    providerSubscription.has_scheduled_changes = false;
+    providerSubscription.current_start = effectiveEpoch;
+    const scheduledPlanEvent = Buffer.from(JSON.stringify({
+      id: `evt_plan_change_${timestamp}`,
+      event: "subscription.updated",
+      created_at: Math.floor(Date.now() / 1000),
+      payload: { subscription: { entity: {
+        id: subId,
+        plan_id: targetProviderPlanId,
+        status: "active",
+        quantity: 1,
+        current_start: effectiveEpoch,
+        current_end: renewalEpoch,
+        cancel_at_cycle_end: false,
+        notes: { visitmi_subscription_start_id: checkout.start_id },
+      } } },
+    }));
+    await handleRazorpaySubscriptionWebhook(scheduledPlanEvent, signWebhookPayload(scheduledPlanEvent));
+    const [orgAfterProviderSwitch] = await sql`SELECT plan_id FROM "Organizations" WHERE id = ${trial.organization_id}`;
+    assert.equal(orgAfterProviderSwitch.plan_id, enterpriseMonthlyPlan.id,
+      "Razorpay's target plan and effective cycle start apply target entitlements even though local now() is earlier");
   });
 
   // ───────────────────────────────────────────────────────────────────────────
