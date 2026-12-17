@@ -1,7 +1,6 @@
 import Webcam from "react-webcam";
 import type * as FaceApi from "@vladmandic/face-api";
 import { useEffect, useRef, useState } from "react";
-import { compressImageFile } from "@/lib/utils/imageCompressor";
 import { Button } from "../ui/button";
 import {
     Camera,
@@ -24,31 +23,21 @@ interface Props {
     onSkip?: () => void;
 }
 
-// iOS may return HEIC/HEIF or omit the MIME type for a camera photo.
-// Convert those files to JPEG before sending them to the API.
-function convertPhotoToJpeg(file: File): Promise<File> {
-    return new Promise((resolve, reject) => {
-        const url = URL.createObjectURL(file);
-        const image = new Image();
-        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Photo could not be opened")); };
-        image.onload = () => {
-            URL.revokeObjectURL(url);
-            try {
-                const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
-                const canvas = document.createElement("canvas");
-                canvas.width = Math.round(image.naturalWidth * scale);
-                canvas.height = Math.round(image.naturalHeight * scale);
-                const context = canvas.getContext("2d");
-                if (!context || !canvas.width || !canvas.height) throw new Error("Invalid photo");
-                context.drawImage(image, 0, 0, canvas.width, canvas.height);
-                canvas.toBlob((blob) => {
-                    if (!blob) { reject(new Error("Photo could not be converted")); return; }
-                    resolve(new File([blob], `visitor-${Date.now()}.jpg`, { type: "image/jpeg" }));
-                }, "image/jpeg", 0.85);
-            } catch (error) { reject(error); }
-        };
-        image.src = url;
-    });
+let faceModelPromise: Promise<typeof FaceApi> | null = null;
+
+function loadFaceModel() {
+    if (!faceModelPromise) {
+        faceModelPromise = import("@vladmandic/face-api").then(async (faceapi) => {
+            if (!faceapi.nets.tinyFaceDetector.isLoaded) {
+                await faceapi.nets.tinyFaceDetector.loadFromUri("/models");
+            }
+            return faceapi;
+        }).catch((error) => {
+            faceModelPromise = null;
+            throw error;
+        });
+    }
+    return faceModelPromise;
 }
 
 export default function FaceCapture({
@@ -68,6 +57,7 @@ export default function FaceCapture({
     const [capturedFile, setCapturedFile] = useState<File | null>(null);
 
     const [cameraReady, setCameraReady] = useState(false);
+    const [streamAvailable, setStreamAvailable] = useState(false);
     const [cameraError, setCameraError] = useState<string | null>(null);
     const [modelError, setModelError] = useState<string | null>(null);
     const [guidanceError, setGuidanceError] = useState<string | null>(null);
@@ -81,11 +71,10 @@ export default function FaceCapture({
         let cancelled = false;
         const loadModels = async () => {
             try {
-                const faceapi = await import("@vladmandic/face-api");
+                const faceapi = await loadFaceModel();
+                if (cancelled) return;
                 faceApiRef.current = faceapi;
-                await faceapi.nets.tinyFaceDetector.loadFromUri("/models");
-
-                if (!cancelled) setModelsLoaded(true);
+                setModelsLoaded(true);
             } catch {
                 if (!cancelled) setModelError("Photo guidance could not load. Retry, or capture a photo manually.");
             }
@@ -94,6 +83,12 @@ export default function FaceCapture({
         loadModels();
         return () => { cancelled = true; };
     }, [modelAttempt]);
+
+    useEffect(() => {
+        if (!cameraReady || modelsLoaded || modelError) return;
+        const timer = setTimeout(() => setGuidanceStalled(true), 10000);
+        return () => clearTimeout(timer);
+    }, [cameraReady, modelsLoaded, modelError]);
 
     // Live streams may stay at HAVE_CURRENT_DATA on iOS. Wait for a usable
     // frame, and run one detection at a time so slow devices do not queue work.
@@ -151,79 +146,53 @@ export default function FaceCapture({
     }, [modelsLoaded, cameraReady, capturedImage, guidanceError]);
 
     const updateCameraReady = (video: HTMLVideoElement) => {
-        setCameraReady(video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0);
+        setCameraReady(!video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0);
+    };
+
+    const startPlayback = () => {
+        const video = webcamRef.current?.video;
+        if (!video) return;
+        video.muted = true;
+        video.playsInline = true;
+        void video.play().catch(() => {
+            setCameraReady(false);
+            setCameraError("Tap Start camera to enable the live preview.");
+        });
     };
 
     const capture = async () => {
         if (!cameraReady || (!faceInside && !modelError && !guidanceError && !manualCapture)) return;
-
         try {
             const video = webcamRef.current?.video;
-            if (!video?.videoWidth || !video.videoHeight) {
-                setCameraError("The camera frame is not ready. Try again or choose a photo file.");
+            if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight || video.paused) {
+                setCameraReady(false);
+                setCameraError("The live camera is not ready. Start the camera or try again.");
                 return;
             }
             const scale = Math.min(1, 1200 / Math.max(video.videoWidth, video.videoHeight));
-            const imageSrc = webcamRef.current?.getScreenshot({
-                width: Math.max(1, Math.round(video.videoWidth * scale)),
-                height: Math.max(1, Math.round(video.videoHeight * scale)),
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+            canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+            const context = canvas.getContext("2d");
+            if (!context) throw new Error("Canvas unavailable");
+            context.translate(canvas.width, 0);
+            context.scale(-1, 1);
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const blob = await new Promise<Blob>((resolve, reject) => {
+                canvas.toBlob((result) => result ? resolve(result) : reject(new Error("Photo encoding failed")), "image/jpeg", 0.9);
             });
-            if (!imageSrc) {
-                setCameraError("The camera frame is not ready. Try again or choose a photo file.");
-                return;
-            }
-            const response = await fetch(imageSrc);
-
-            const blob = await response.blob();
-
-            const file = new File(
-                [blob],
-                `visitor-${Date.now()}.jpg`,
-                {
-                    type: "image/jpeg",
-                }
-            );
-
-            setCapturedImage(imageSrc);
-
-            setCapturedFile(file);
-
-        } catch {
-            setCameraError("The photo could not be prepared. Please try again or choose a photo file.");
-        }
-    };
-
-    const handlePhotoFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
-        const rawFile = event.currentTarget.files?.[0];
-        event.currentTarget.value = "";
-        if (!rawFile) return;
-        let file = rawFile;
-        if (!["image/jpeg", "image/png", "image/webp"].includes(rawFile.type)) {
-            if (!/\.(heic|heif|jpe?g|png|webp)$/i.test(rawFile.name) && !["image/heic", "image/heif"].includes(rawFile.type)) {
-                setCameraError("Choose a JPG, PNG, WebP or HEIC photo.");
-                return;
-            }
-            try { file = await convertPhotoToJpeg(rawFile); }
-            catch { setCameraError("This photo could not be opened. Choose a JPG or take another photo."); return; }
-        }
-        try {
-            file = await compressImageFile(file, 1200, 0.85);
-        } catch {
-            // Keep the original or converted photo if compression fails.
-        }
-        if (file.size > 5 * 1024 * 1024) {
-            setCameraError("Choose a photo smaller than 5 MB.");
-            return;
-        }
-        const reader = new FileReader();
-        reader.onerror = () => setCameraError("The selected photo could not be opened. Choose another file.");
-        reader.onload = () => {
-            if (typeof reader.result !== "string") return;
-            setCapturedFile(file);
-            setCapturedImage(reader.result);
+            const preview = await new Promise<string>((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Photo preview failed"));
+                reader.onerror = () => reject(new Error("Photo preview failed"));
+                reader.readAsDataURL(blob);
+            });
+            setCapturedFile(new File([blob], "visitor-" + Date.now() + ".jpg", { type: "image/jpeg" }));
+            setCapturedImage(preview);
             setCameraError(null);
-        };
-        reader.readAsDataURL(file);
+        } catch {
+            setCameraError("The live photo could not be captured. Please try the camera again.");
+        }
     };
 
     const recapture = () => {
@@ -231,6 +200,7 @@ export default function FaceCapture({
         setCapturedFile(null);
         setFaceInside(false);
         setCameraReady(false);
+        setStreamAvailable(false);
         setCameraError(null);
         setManualCapture(false);
         setGuidanceStalled(false);
@@ -321,13 +291,15 @@ export default function FaceCapture({
                             }}
                             onLoadedData={(event) => updateCameraReady(event.currentTarget)}
                             onCanPlay={(event) => updateCameraReady(event.currentTarget)}
-                            onPlaying={(event) => updateCameraReady(event.currentTarget)}
-                            onUserMedia={() => setCameraError(null)}
+                            onPlaying={(event) => { updateCameraReady(event.currentTarget); setCameraError(null); }}
+                            onPause={() => setCameraReady(false)}
+                            onUserMedia={() => { setStreamAvailable(true); setCameraError(null); startPlayback(); }}
                             onUserMediaError={() => {
                                 setCameraReady(false);
+                                setStreamAvailable(false);
                                 setCameraError(!window.isSecureContext
-                                    ? "Camera access requires HTTPS. Open this page securely or choose a photo file."
-                                    : "Camera access was blocked or is unavailable. Allow camera access, try again, or choose a photo file.");
+                                    ? "Camera access requires HTTPS. Open this page securely."
+                                    : "Camera access was blocked or is unavailable. Allow camera access and try again.");
                             }}
                         />
 
@@ -368,7 +340,7 @@ export default function FaceCapture({
                         </div>
 
                         {/* Loading */}
-                        {!modelsLoaded && !modelError && (
+                        {!cameraReady && !modelsLoaded && !modelError && (
                             <div className="absolute inset-0 flex items-center justify-center bg-black/70">
                                 <div className="flex items-center gap-2 text-white">
                                     <Loader2 className="h-5 w-5 animate-spin" />
@@ -423,15 +395,14 @@ export default function FaceCapture({
                                 Enable manual capture
                             </Button>
                         )}
-                        <Button type="button" variant="outline" onClick={() => { setCameraError(null); setCameraReady(false); setFaceInside(false); setGuidanceError(null); setGuidanceStalled(false); setManualCapture(false); setCameraAttempt((value) => value + 1); }}>
+                        {streamAvailable && !cameraReady && (
+                            <Button type="button" variant="outline" onClick={startPlayback}>Start camera</Button>
+                        )}
+                        <Button type="button" variant="outline" onClick={() => { setCameraError(null); setCameraReady(false); setStreamAvailable(false); setFaceInside(false); setGuidanceError(null); setGuidanceStalled(false); setManualCapture(false); setCameraAttempt((value) => value + 1); }}>
                             Try camera again
                         </Button>
-                        <label className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-lg border bg-white px-4 text-sm font-medium text-foreground hover:bg-muted focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
-                            Choose a photo
-                            <input type="file" accept="image/*" capture="user" onChange={handlePhotoFile} className="sr-only" aria-label="Choose a visitor photo" />
-                        </label>
                     </div>
-                    <p className="max-w-md text-xs text-muted-foreground">A visitor photo is required. If the camera is unavailable, choose a clear photo (up to 5 MB after conversion).</p>
+                    <p className="max-w-md text-xs text-muted-foreground">Capture a live photo using the camera.</p>
                 </div>
             ) : (
                 <div className="space-y-4">
