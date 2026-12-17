@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { captureTestPhoto, installTestCamera } from "./liveCamera.js";
 
 const organizationId = "41000000-0000-4000-8000-000000000001";
 const departmentId = "41000000-0000-4000-8000-000000000071";
@@ -273,6 +274,7 @@ async function installApiMocks(page: Page, signedInUser = admin) {
     department_name: "Admin",
   }]));
 
+  await installTestCamera(page);
   return {
     calls,
     externalRequests,
@@ -446,12 +448,7 @@ test("visitor check-in form verifies email and creates an appointment", async ({
   const retakeButton = page.getByRole("button", { name: "Retake Photo" });
   await expect(retakeButton).toBeVisible();
   await retakeButton.click();
-  await page.getByLabel("Choose a visitor photo").setInputFiles({
-    name: "synthetic-visitor.jpg",
-    mimeType: "image/jpeg",
-    buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
-  });
-  await page.getByRole("button", { name: "Use this photo" }).click();
+  await captureTestPhoto(page);
   await page.getByRole("combobox", { name: "Search and select a host" }).click();
   await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");
   await page.getByRole("option", { name: /Asha Host/ }).click();
@@ -540,10 +537,7 @@ test("approved prescheduled visitor check-in uses existing appointment, OTP, pho
   await expect(page.getByText("A code was sent to the saved email address. The address is not shown here.")).toBeVisible();
   for (let index = 0; index < 6; index += 1) await page.locator(`#otp-${index}`).fill(String(index + 1));
   await page.getByRole("button", { name: "Verify" }).click();
-  await page.getByLabel("Choose a visitor photo").setInputFiles({
-    name: "synthetic-arrival.jpg", mimeType: "image/jpeg", buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
-  });
-  await page.getByRole("button", { name: "Use this photo" }).click();
+  await captureTestPhoto(page);
   await page.locator("#receptionist-platform-terms-checkbox").check();
   await page.getByRole("button", { name: "Complete check-in" }).click();
   await expect(page.getByText("Prescheduled visitor checked in.")).toBeVisible();
@@ -578,12 +572,7 @@ test("public returning visitor confirms the verified profile and skips repeated 
 
   await page.goto("/visitor-check-in/example-org");
   await page.getByRole("button", { name: "Start Check-In" }).click();
-  await page.getByLabel("Choose a visitor photo").setInputFiles({
-    name: "synthetic-returning-visitor.jpg",
-    mimeType: "image/jpeg",
-    buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
-  });
-  await page.getByRole("button", { name: "Use this photo" }).click();
+  await captureTestPhoto(page);
   await page.getByRole("button", { name: /I’ve visited before/ }).click();
   await page.getByRole("combobox", { name: "Search and select a host" }).click();
   await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");
@@ -1126,12 +1115,7 @@ test("dashboard check-in with all mandatory rules submits successfully with phot
   const retakeButton = page.getByRole("button", { name: "Retake Photo" });
   await expect(retakeButton).toBeVisible();
   await retakeButton.click();
-  await page.getByLabel("Choose a visitor photo").setInputFiles({
-    name: "synthetic-visitor.jpg",
-    mimeType: "image/jpeg",
-    buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
-  });
-  await page.getByRole("button", { name: "Use this photo" }).click();
+  await captureTestPhoto(page);
   await page.getByRole("combobox", { name: "Search and select a host" }).click();
   await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");
   await page.getByRole("option", { name: /Asha Host/ }).click();
@@ -1203,12 +1187,7 @@ test("public check-in with all mandatory rules submits successfully with photo a
 
   await page.goto("/visitor-check-in/example-org");
   await page.getByRole("button", { name: "Start Check-In" }).click();
-  await page.getByLabel("Choose a visitor photo").setInputFiles({
-    name: "synthetic-public-visitor.jpg",
-    mimeType: "image/jpeg",
-    buffer: Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==", "base64"),
-  });
-  await page.getByRole("button", { name: "Use this photo" }).click();
+  await captureTestPhoto(page);
   await page.getByRole("button", { name: /I’m a new visitor/ }).click();
 
   // Step 1: Host and Basic Details
