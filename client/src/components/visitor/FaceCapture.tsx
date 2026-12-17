@@ -1,6 +1,5 @@
 import Webcam from "react-webcam";
 import type * as FaceApi from "@vladmandic/face-api";
-// import * as faceapi from "face-api.js";
 import { useEffect, useRef, useState } from "react";
 import { compressImageFile } from "@/lib/utils/imageCompressor";
 import { Button } from "../ui/button";
@@ -25,6 +24,33 @@ interface Props {
     onSkip?: () => void;
 }
 
+// iOS may return HEIC/HEIF or omit the MIME type for a camera photo.
+// Convert those files to JPEG before sending them to the API.
+function convertPhotoToJpeg(file: File): Promise<File> {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const image = new Image();
+        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Photo could not be opened")); };
+        image.onload = () => {
+            URL.revokeObjectURL(url);
+            try {
+                const scale = Math.min(1, 1200 / Math.max(image.naturalWidth, image.naturalHeight));
+                const canvas = document.createElement("canvas");
+                canvas.width = Math.round(image.naturalWidth * scale);
+                canvas.height = Math.round(image.naturalHeight * scale);
+                const context = canvas.getContext("2d");
+                if (!context || !canvas.width || !canvas.height) throw new Error("Invalid photo");
+                context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                canvas.toBlob((blob) => {
+                    if (!blob) { reject(new Error("Photo could not be converted")); return; }
+                    resolve(new File([blob], `visitor-${Date.now()}.jpg`, { type: "image/jpeg" }));
+                }, "image/jpeg", 0.85);
+            } catch (error) { reject(error); }
+        };
+        image.src = url;
+    });
+}
+
 export default function FaceCapture({
     onComplete,
     centered = false,
@@ -41,97 +67,111 @@ export default function FaceCapture({
 
     const [capturedFile, setCapturedFile] = useState<File | null>(null);
 
-    const [isDetecting, setIsDetecting] = useState(false);
+    const [cameraReady, setCameraReady] = useState(false);
     const [cameraError, setCameraError] = useState<string | null>(null);
     const [modelError, setModelError] = useState<string | null>(null);
+    const [guidanceError, setGuidanceError] = useState<string | null>(null);
+    const [guidanceStalled, setGuidanceStalled] = useState(false);
+    const [manualCapture, setManualCapture] = useState(false);
     const [cameraAttempt, setCameraAttempt] = useState(0);
     const [modelAttempt, setModelAttempt] = useState(0);
 
     // Load face-api model
     useEffect(() => {
+        let cancelled = false;
         const loadModels = async () => {
             try {
                 const faceapi = await import("@vladmandic/face-api");
                 faceApiRef.current = faceapi;
                 await faceapi.nets.tinyFaceDetector.loadFromUri("/models");
 
-                setModelsLoaded(true);
+                if (!cancelled) setModelsLoaded(true);
             } catch {
-                setModelError("Photo guidance could not load. You can retry or choose a photo file instead.");
+                if (!cancelled) setModelError("Photo guidance could not load. Retry, or capture a photo manually.");
             }
         };
 
         loadModels();
+        return () => { cancelled = true; };
     }, [modelAttempt]);
 
-    // Face detection loop
+    // Live streams may stay at HAVE_CURRENT_DATA on iOS. Wait for a usable
+    // frame, and run one detection at a time so slow devices do not queue work.
     useEffect(() => {
-        if (!modelsLoaded) return;
-
-        const interval = setInterval(async () => {
-            if (capturedImage) return;
-
-            if (isDetecting) return;
-
+        if (!modelsLoaded || !cameraReady || capturedImage || guidanceError) return;
+        let cancelled = false;
+        let timer: ReturnType<typeof setTimeout>;
+        let emptyDetections = 0;
+        // face-api waits for video readyState >= 3. A canvas also works when
+        // Safari has a drawable frame but the stream stays at readyState 2.
+        const frame = document.createElement("canvas");
+        const context = frame.getContext("2d");
+        const detect = async () => {
             const video = webcamRef.current?.video;
-
-            if (!video || video.readyState !== 4) return;
-
+            if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) {
+                if (!cancelled) timer = setTimeout(detect, 500);
+                return;
+            }
             try {
-                setIsDetecting(true);
-
+                if (!context || !faceApiRef.current) throw new Error("Photo guidance unavailable");
+                const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+                const width = Math.round(video.videoWidth * scale);
+                const height = Math.round(video.videoHeight * scale);
+                if (frame.width !== width) frame.width = width;
+                if (frame.height !== height) frame.height = height;
+                context.drawImage(video, 0, 0, width, height);
                 const detection =
-                    await faceApiRef.current?.detectSingleFace(
-                        video,
+                    await faceApiRef.current.detectSingleFace(
+                        frame,
                         new faceApiRef.current.TinyFaceDetectorOptions()
                     );
 
+                if (cancelled) return;
                 if (!detection) {
                     setFaceInside(false);
-                    return;
+                    if (++emptyDetections >= 10) setGuidanceStalled(true);
+                } else {
+                    emptyDetections = 0;
+                    setGuidanceStalled(false);
+                    const box = detection.box;
+                    const centerX = box.x + box.width / 2;
+                    const centerY = box.y + box.height / 2;
+                    const inside = centerX > width * 0.25 && centerX < width * 0.75 &&
+                        centerY > height * 0.18 && centerY < height * 0.82;
+                    setFaceInside(inside);
                 }
-
-                const box = detection.box;
-
-                const centerX = box.x + box.width / 2;
-                const centerY = box.y + box.height / 2;
-
-                const videoWidth = video.videoWidth;
-                const videoHeight = video.videoHeight;
-
-                // Guide area
-                const guideLeft = videoWidth * 0.25;
-                const guideRight = videoWidth * 0.75;
-
-                const guideTop = videoHeight * 0.18;
-                const guideBottom = videoHeight * 0.82;
-
-                const inside =
-                    centerX > guideLeft &&
-                    centerX < guideRight &&
-                    centerY > guideTop &&
-                    centerY < guideBottom;
-
-                setFaceInside(inside);
             } catch {
-                setCameraError("The camera could not read the video. Choose a photo file or try the camera again.");
-            } finally {
-                setIsDetecting(false);
+                if (!cancelled) setGuidanceError("Face guidance is unavailable. Check the preview and capture manually, or retry guidance.");
+                return;
             }
-        }, 500);
+            if (!cancelled) timer = setTimeout(detect, 500);
+        };
+        timer = setTimeout(detect, 500);
+        return () => { cancelled = true; clearTimeout(timer); };
+    }, [modelsLoaded, cameraReady, capturedImage, guidanceError]);
 
-        return () => clearInterval(interval);
-    }, [modelsLoaded, capturedImage, isDetecting]);
+    const updateCameraReady = (video: HTMLVideoElement) => {
+        setCameraReady(video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0);
+    };
 
     const capture = async () => {
-        if (!faceInside) return;
-
-        const imageSrc =
-            webcamRef.current?.getScreenshot();
-
-        if (!imageSrc) return;
+        if (!cameraReady || (!faceInside && !modelError && !guidanceError && !manualCapture)) return;
 
         try {
+            const video = webcamRef.current?.video;
+            if (!video?.videoWidth || !video.videoHeight) {
+                setCameraError("The camera frame is not ready. Try again or choose a photo file.");
+                return;
+            }
+            const scale = Math.min(1, 1200 / Math.max(video.videoWidth, video.videoHeight));
+            const imageSrc = webcamRef.current?.getScreenshot({
+                width: Math.max(1, Math.round(video.videoWidth * scale)),
+                height: Math.max(1, Math.round(video.videoHeight * scale)),
+            });
+            if (!imageSrc) {
+                setCameraError("The camera frame is not ready. Try again or choose a photo file.");
+                return;
+            }
             const response = await fetch(imageSrc);
 
             const blob = await response.blob();
@@ -157,15 +197,19 @@ export default function FaceCapture({
         const rawFile = event.currentTarget.files?.[0];
         event.currentTarget.value = "";
         if (!rawFile) return;
-        if (!["image/jpeg", "image/png", "image/webp"].includes(rawFile.type)) {
-            setCameraError("Choose a JPG, PNG or WebP photo.");
-            return;
-        }
         let file = rawFile;
+        if (!["image/jpeg", "image/png", "image/webp"].includes(rawFile.type)) {
+            if (!/\.(heic|heif|jpe?g|png|webp)$/i.test(rawFile.name) && !["image/heic", "image/heif"].includes(rawFile.type)) {
+                setCameraError("Choose a JPG, PNG, WebP or HEIC photo.");
+                return;
+            }
+            try { file = await convertPhotoToJpeg(rawFile); }
+            catch { setCameraError("This photo could not be opened. Choose a JPG or take another photo."); return; }
+        }
         try {
-            file = await compressImageFile(rawFile, 1200, 0.85);
+            file = await compressImageFile(file, 1200, 0.85);
         } catch {
-            file = rawFile;
+            // Keep the original or converted photo if compression fails.
         }
         if (file.size > 5 * 1024 * 1024) {
             setCameraError("Choose a photo smaller than 5 MB.");
@@ -184,7 +228,12 @@ export default function FaceCapture({
 
     const recapture = () => {
         setCapturedImage(null);
+        setCapturedFile(null);
         setFaceInside(false);
+        setCameraReady(false);
+        setCameraError(null);
+        setManualCapture(false);
+        setGuidanceStalled(false);
     };
 
     return (
@@ -258,6 +307,9 @@ export default function FaceCapture({
                             key={cameraAttempt}
                             ref={webcamRef}
                             screenshotFormat="image/jpeg"
+                            forceScreenshotSourceSize
+                            playsInline
+                            muted
                             mirrored
                             className="
     h-full
@@ -267,8 +319,16 @@ export default function FaceCapture({
                             videoConstraints={{
                                 facingMode: "user",
                             }}
+                            onLoadedData={(event) => updateCameraReady(event.currentTarget)}
+                            onCanPlay={(event) => updateCameraReady(event.currentTarget)}
+                            onPlaying={(event) => updateCameraReady(event.currentTarget)}
                             onUserMedia={() => setCameraError(null)}
-                            onUserMediaError={() => setCameraError("Camera access was blocked or is unavailable. Allow camera access, try again, or choose a photo file.")}
+                            onUserMediaError={() => {
+                                setCameraReady(false);
+                                setCameraError(!window.isSecureContext
+                                    ? "Camera access requires HTTPS. Open this page securely or choose a photo file."
+                                    : "Camera access was blocked or is unavailable. Allow camera access, try again, or choose a photo file.");
+                            }}
                         />
 
                         {/* Dark overlay */}
@@ -301,7 +361,7 @@ export default function FaceCapture({
                                     }
                                 `}
                             >
-                                {faceInside
+                                {modelError || guidanceError || manualCapture ? "Check photo manually" : faceInside
                                     ? "Face aligned"
                                     : "Align face properly"}
                             </div>
@@ -318,10 +378,11 @@ export default function FaceCapture({
                         )}
                     </div>
 
-                    {(cameraError || modelError) && (
+                    {(cameraError || modelError || guidanceError) && (
                         <div role="alert" className="w-full max-w-md rounded-lg border border-amber-300 bg-amber-50 p-3 text-left text-sm text-amber-950">
-                            <p>{cameraError || modelError}</p>
+                            <p>{cameraError || modelError || guidanceError}</p>
                             {modelError && <Button type="button" variant="link" className="mt-1 h-auto px-0 text-maroon" onClick={() => { setModelError(null); setModelAttempt((value) => value + 1); }}>Retry photo guidance</Button>}
+                            {guidanceError && <Button type="button" variant="link" className="mt-1 h-auto px-0 text-maroon" onClick={() => { setFaceInside(false); setGuidanceError(null); }}>Retry face guidance</Button>}
                         </div>
                     )}
 
@@ -345,7 +406,7 @@ export default function FaceCapture({
 
                         <Button
                             type="button"
-                            disabled={!faceInside || !modelsLoaded}
+                            disabled={!cameraReady || (!faceInside && !modelError && !guidanceError && !manualCapture)}
                             onClick={capture}
                             className="
                                 rounded-full bg-maroon
@@ -357,15 +418,20 @@ export default function FaceCapture({
                             <Camera className="mr-0.5 h-4 w-4" />
                             Capture
                         </Button>
-                        <Button type="button" variant="outline" onClick={() => { setCameraError(null); setCameraAttempt((value) => value + 1); }}>
+                        {guidanceStalled && !manualCapture && (
+                            <Button type="button" variant="outline" onClick={() => setManualCapture(true)}>
+                                Enable manual capture
+                            </Button>
+                        )}
+                        <Button type="button" variant="outline" onClick={() => { setCameraError(null); setCameraReady(false); setFaceInside(false); setGuidanceError(null); setGuidanceStalled(false); setManualCapture(false); setCameraAttempt((value) => value + 1); }}>
                             Try camera again
                         </Button>
                         <label className="inline-flex min-h-10 cursor-pointer items-center justify-center rounded-lg border bg-white px-4 text-sm font-medium text-foreground hover:bg-muted focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
                             Choose a photo
-                            <input type="file" accept="image/jpeg,image/png,image/webp" capture="user" onChange={handlePhotoFile} className="sr-only" aria-label="Choose a visitor photo" />
+                            <input type="file" accept="image/*" capture="user" onChange={handlePhotoFile} className="sr-only" aria-label="Choose a visitor photo" />
                         </label>
                     </div>
-                    <p className="max-w-md text-xs text-muted-foreground">A visitor photo is required. If the camera is unavailable, choose a clear JPG, PNG or WebP photo (up to 5 MB).</p>
+                    <p className="max-w-md text-xs text-muted-foreground">A visitor photo is required. If the camera is unavailable, choose a clear photo (up to 5 MB after conversion).</p>
                 </div>
             ) : (
                 <div className="space-y-4">
