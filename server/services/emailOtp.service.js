@@ -253,7 +253,8 @@ export const consumeVerifiedEmailOtp = async (email, organizationId = null, purp
 export const extendEmailOtp = (email, otp, organizationId = null, purpose, options = {}) =>
   verifyEmailOtp(email, otp, organizationId, purpose, options);
 
-const TOTP_PURPOSES = new Set(["totp_login", "totp_setup", "totp_disable", "totp_revoke", "totp_revoke_all_devices"]);
+const TOTP_PURPOSES = new Set(["totp_login", "totp_setup", "totp_disable", "totp_revoke", "totp_revoke_all_devices",
+  "totp_recovery_change", "totp_backup_regenerate", "totp_recovery_approve"]);
 const TOTP_MAX_ATTEMPTS = 5;
 const TOTP_LOCK_SECONDS = 5 * 60;
 const TOTP_STEP_SECONDS = 30;
@@ -270,18 +271,18 @@ export const verifyAuthenticatorOtp = async (userId, enteredOtp, purpose, onVeri
 
   const result = await sql.begin(async (tx) => {
     const [user] = await tx`
-      SELECT id, organization_id, session_version, is_2fa_enabled, totp_secret, totp_secret_enc,
+      SELECT id, email, recovery_email, is_recovery_email_verified, is_active, organization_id, session_version, is_2fa_enabled, totp_secret, totp_secret_enc,
              totp_pending_secret_enc, totp_pending_expires_at,
              totp_attempts, totp_locked_until, totp_last_verified_step
       FROM "Users"
       WHERE id = ${userId}
       FOR UPDATE
     `;
-    if (!user) return { status: "NOT_FOUND" };
+    if (!user || !user.is_active) return { status: "NOT_FOUND" };
     if (user.totp_locked_until && new Date(user.totp_locked_until) > new Date()) {
       return { status: "LOCKED" };
     }
-    if ((purpose === "totp_login" || purpose === "totp_disable" || purpose === "totp_revoke" || purpose === "totp_revoke_all_devices") && !user.is_2fa_enabled) {
+    if (purpose !== "totp_setup" && !user.is_2fa_enabled) {
       return { status: "NOT_ENABLED" };
     }
     if (purpose === "totp_setup" && user.is_2fa_enabled) {
@@ -309,6 +310,13 @@ export const verifyAuthenticatorOtp = async (userId, enteredOtp, purpose, onVeri
               ELSE NULL END
         WHERE id = ${user.id}
       `;
+      if (locked) {
+        const recipients = new Set([user.email, user.is_recovery_email_verified ? user.recovery_email : null]
+          .filter(Boolean).map(value => value.trim().toLowerCase()));
+        for (const recipient of recipients) {
+          await tx`INSERT INTO "SecurityNotifications" (recipient, event) VALUES (${recipient}, 'authenticator_locked')`;
+        }
+      }
       return { status: locked ? "LOCKED" : "INVALID", remaining: TOTP_MAX_ATTEMPTS - attempts };
     }
 

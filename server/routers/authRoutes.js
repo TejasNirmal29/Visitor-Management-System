@@ -46,6 +46,14 @@ import {
     sendRecoveryOtp,
     verifyRecoveryOtp,
 } from "../contollers/recoveryContact.controller.js";
+import { backupLogin, lostAuthenticator, regenerateCodes, listRecoveryRequests, approveRecovery } from "../contollers/mfaRecovery.controller.js";
+
+const recoveryLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, max: 40, standardHeaders: true, legacyHeaders: false,
+    message: { message: "Too many recovery attempts. Please try again later." },
+});
+const limitPasswordRecovery = (req, res, next) =>
+    req.body?.type === "reset" ? recoveryLimiter(req, res, next) : next();
 
 const signupCheckoutLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -94,7 +102,7 @@ router.put(
     validate,
     updateMe,
 )
-router.post("/send-otp", sendOtp)
+router.post("/send-otp", limitPasswordRecovery, sendOtp)
 router.post("/verify-otp", verifyOtp)
 
 router.post(
@@ -105,7 +113,7 @@ router.post(
 );
 
 const requireMfaFeature = (req, res, next) => {
-    if (req.user?.role === "super_admin") return next();
+    if (req.user?.role === "super_admin" || req.user?.mfa_enrollment_required) return next();
     return requirePlanFeature("mfa_security")(req, res, next);
 };
 
@@ -130,11 +138,16 @@ router.post(
     "/login/verify",
     verifyAuthenticator
 )
+router.post("/login/backup-code", recoveryLimiter, backupLogin);
+router.post("/login/mfa-recovery", recoveryLimiter, lostAuthenticator);
+router.post("/mfa/backup-codes", protect, regenerateCodes);
+router.get("/mfa/recovery-requests", protect, listRecoveryRequests);
+router.post("/mfa/recovery-requests/:id/approve", protect, approveRecovery);
 
 router.post("/ask-auth-ways", askAuthenticationWays)
 
 router.post("/mfa/disable", protect, authorize("super_admin", "admin", "user", "employee", "receptionist"), disableMFA)
-router.put("/reset-password", resetPassValidation, validate, resetPassword)
+router.put("/reset-password", recoveryLimiter, resetPassValidation, validate, resetPassword)
 router.patch("/set-authentication-ways/:user_id", protect, setAuthWaysValidation, validate, setAuthenticationWays)
 
 router.get("/recovery-contacts", protect, getRecoveryContacts);

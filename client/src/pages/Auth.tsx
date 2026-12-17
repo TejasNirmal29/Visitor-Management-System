@@ -10,12 +10,15 @@ import {
   useSignInMutation,
   useVerifyAuthenticatorMutation,
   useVerifyOtpMutation,
+  useBackupLoginMutation,
+  useRequestMfaRecoveryMutation,
 } from "@/lib/features/auth/authApi";
 import { useDispatch } from "react-redux";
 import { setUser } from "@/lib/features/auth/authSlice";
 import { homePathForRole } from "@/contants";
 import type { User } from "@/types";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { CustomInputField } from "@/components/form/FormFields";
 import { Spinner } from "@/components/ui/spinner";
 import { signInSchema } from "@/schema/signInSchema";
@@ -50,6 +53,11 @@ export default function Auth() {
 
   const [resendTimer, setResendTimer] = useState(30);
   const [loginToken, setLoginToken] = useState("");
+  const [backupMode, setBackupMode] = useState(false);
+  const [backupCode, setBackupCode] = useState("");
+  const [recoveryRequested, setRecoveryRequested] = useState(false);
+  const [backupLogin, { isLoading: backupLoading }] = useBackupLoginMutation();
+  const [requestRecovery, { isLoading: recoveryLoading }] = useRequestMfaRecoveryMutation();
 
   // API
   const [login, { isLoading }] = useSignInMutation();
@@ -436,7 +444,16 @@ export default function Auth() {
               </p>
             </div>
 
-            <OTPVerification
+            {backupMode ? <div className="space-y-3">
+              <Input placeholder="Backup code" autoComplete="off" value={backupCode} onChange={e => setBackupCode(e.target.value)} />
+              <Button className="w-full bg-maroon text-white" disabled={!backupCode || backupLoading} onClick={async () => {
+                try {
+                  const result = await backupLogin({ loginToken, code: backupCode }).unwrap();
+                  dispatch(setUser(result.data.user));
+                  navigate(getDestinationPath(result.data.user.role), { replace: true });
+                } catch { toast.error("Backup code is invalid, expired or already used. Sign in again if needed."); }
+              }}>Sign in with backup code</Button>
+            </div> : <OTPVerification
               otp={otp}
               setOtp={setOtp}
               handleVerifyOtp={handleVerifyAuthenticator}
@@ -444,7 +461,21 @@ export default function Auth() {
               verifyOtpLoading={authenticatorLoading}
               showResend={false}
               className="border-0 p-0 justify-center text-center"
-            />
+            />}
+
+            <div className="space-y-2 text-center">
+              <button type="button" className="block mx-auto text-sm text-maroon hover:underline"
+                onClick={() => { setBackupMode(!backupMode); setBackupCode(""); }}>
+                {backupMode ? "Use authenticator code" : "Use a backup code"}
+              </button>
+              {recoveryRequested ? <p className="text-sm text-muted-foreground">Contact VisitMi support to complete identity verification. Your authenticator remains enabled until approval.</p> :
+                <button type="button" disabled={recoveryLoading} className="text-sm text-maroon hover:underline" onClick={async () => {
+                  try { await requestRecovery({ loginToken }).unwrap(); setRecoveryRequested(true); }
+                  catch { toast.error("Could not request recovery. Sign in again or contact support."); }
+                }}>Lost authenticator?</button>}
+            </div>
+
+
 
             <button
               type="button"
@@ -452,6 +483,9 @@ export default function Auth() {
                 setStep("login");
                 setOtp(["", "", "", "", "", ""]);
                 setLoginToken("");
+                setBackupMode(false);
+                setBackupCode("");
+                setRecoveryRequested(false);
               }}
               className="block mx-auto text-xs font-medium text-maroon hover:underline"
             >

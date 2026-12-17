@@ -24,13 +24,20 @@ export default function ProtectedRoute({ allowedRoles, requiredBranchAccessRole 
         return <Navigate to={`/${redirectTo}`} replace />
     }
 
+    if (user.mfa_enrollment_required) {
+        const settingsPath = user.role === "super_admin" ? "/admin/settings" : user.role === "admin" ? "/org/settings" : "/user/settings";
+        if (location.pathname !== settingsPath || new URLSearchParams(location.search).get("section") !== "authentication") {
+            return <Navigate to={settingsPath + "?section=authentication"} replace />;
+        }
+    }
+
     if (allowedRoles && !allowedRoles.includes(user.role)) {
         return <Navigate to="/" replace />
     }
     if (requiredBranchAccessRole && user.branch_access_role !== requiredBranchAccessRole) {
         return <Navigate to={user.role === "admin" ? "/org" : "/user"} replace />
     }
-    if (user.role === "admin" && user.billing_only &&
+    if (user.role === "admin" && user.billing_only && !user.mfa_enrollment_required &&
         !["/org/settings", "/org/subscription", "/org/upgrade", "/org/team"].includes(location.pathname)) {
         return <Navigate to="/org/settings?section=billing" replace />
     }

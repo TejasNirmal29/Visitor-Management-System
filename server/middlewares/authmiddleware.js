@@ -18,7 +18,7 @@ const protect = asyncHandler(async (req, res, next) => {
   }
 
   const users = await sql`
-        SELECT u."id", u."first_name", u."last_name", u."last_login", u."phone", u."email", u."created_at", u."role", u."organization_id", u."is_active", u.session_version,
+        SELECT u."id", u."first_name", u."last_name", u."last_login", u."phone", u."email", u."created_at", u."role", u."organization_id", u."is_active", u.session_version, u.mfa_enrollment_required,
                o.is_active AS organization_is_active, o.subscription_ends_on, o.org_admin_id,
                (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
                (
@@ -95,6 +95,13 @@ const protect = asyncHandler(async (req, res, next) => {
   if (users[0].organization_id && !users[0].organization_is_active) {
     throw new ApiError(403, "Organization access is unavailable");
   }
+  const enrollmentRequest = req.baseUrl === "/api/v1/auth" && (
+    (req.method === "GET" && req.path === "/me") ||
+    (req.method === "POST" && ["/signout", "/2fa/reauthenticate", "/2fa/setup", "/2fa/enable", "/2fa/cancel-setup"].includes(req.path))
+  );
+  if (users[0].mfa_enrollment_required && !enrollmentRequest) {
+    throw new ApiError(403, "Set up your authenticator before accessing your account.");
+  }
   const isBillingSetupRequest = users[0].role === "admin" && (
     (req.baseUrl === "/api/v1/auth" && req.method === "GET" && req.path === "/me") ||
     (req.baseUrl === "/api/v1/auth" && req.method === "POST" && req.path === "/signout") ||
@@ -128,7 +135,7 @@ const protect = asyncHandler(async (req, res, next) => {
       "/my-organization/billing/payment-method/verify",
     ].includes(req.path))
   );
-  if (users[0].billing_only && !isBillingSetupRequest) {
+  if (users[0].billing_only && !isBillingSetupRequest && !(users[0].mfa_enrollment_required && enrollmentRequest)) {
     throw new ApiError(403, "Your organization needs an active subscription. Complete billing setup to continue.");
   }
 
@@ -156,7 +163,7 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
 
   const [user] = await sql`
     SELECT u.id, u.first_name, u.last_name, u.last_login, u.phone, u.email,
-           u.created_at, u.role, u.organization_id, u.is_active, u.session_version,
+           u.created_at, u.role, u.organization_id, u.is_active, u.session_version, u.mfa_enrollment_required,
            o.is_active AS organization_is_active, o.subscription_ends_on, o.org_admin_id,
            (o.subscription_ends_on IS NOT NULL AND o.subscription_ends_on < CURRENT_DATE) AS subscription_expired,
            p.is_active AS plan_is_active,
@@ -179,7 +186,7 @@ const optionalAuth = asyncHandler(async (req, res, next) => {
     ) branch_admin ON true
     WHERE u.id = ${decoded.id} AND u.is_active = true
   `;
-  if (!user) return next();
+  if (!user || user.mfa_enrollment_required) return next();
   if (Number(decoded.sessionVersion ?? 0) !== Number(user.session_version ?? 0)) return next();
   if (!decoded.sessionId || !user.session_active) return next();
   if (user.organization_id && !user.organization_is_active) {

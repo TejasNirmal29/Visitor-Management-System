@@ -1160,6 +1160,7 @@ test("dashboard check-in with all mandatory rules submits successfully with phot
 });
 
 test("public check-in with all mandatory rules submits successfully with photo and ID document", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const { calls, externalRequests } = await installApiMocks(page);
   let submittedCheckInBody: string | null = null;
   await page.route("**/api/v1/appointments/check-slug/example-org", async (route) => json(route, {
@@ -1186,7 +1187,6 @@ test("public check-in with all mandatory rules submits successfully with photo a
   });
 
   await page.goto("/visitor-check-in/example-org");
-  await page.getByRole("button", { name: "Start Check-In" }).click();
   await captureTestPhoto(page);
   await page.getByRole("button", { name: /I’m a new visitor/ }).click();
 

@@ -239,6 +239,7 @@ before(async () => {
     id uuid PRIMARY KEY, organization_id uuid REFERENCES "Organizations"(id), first_name text, last_name text,
     email text UNIQUE, phone text, password text, role text, is_active boolean NOT NULL DEFAULT true,
     session_version bigint NOT NULL DEFAULT 0, last_login timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
+    mfa_enrollment_required boolean NOT NULL DEFAULT false,
     birth_date date, google_calendar_connected boolean NOT NULL DEFAULT false,
     is_2fa_enabled boolean NOT NULL DEFAULT false, is_otp_authentication_email boolean NOT NULL DEFAULT false,
     recovery_email text, recovery_phone text,

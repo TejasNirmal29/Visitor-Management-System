@@ -37,6 +37,9 @@ before(async () => {
   db = (await import("../db/database.js")).default;
   ({ changePasswordService } = await import("../services/auth.service.js"));
   await db`CREATE TABLE "Users" (id uuid PRIMARY KEY, password text NOT NULL, first_name text, last_name text, email text, phone text, session_version bigint NOT NULL DEFAULT 0)`;
+  await db`CREATE TABLE "AuthSessions" (id uuid, user_id uuid, revoked_at timestamptz)`;
+  await db`CREATE TABLE "PasswordRecoveryTokens" (user_id uuid)`;
+  await db`CREATE TABLE "SecurityNotifications" (recipient text, event text)`;
   await db`CREATE TABLE "Audits" (id uuid DEFAULT gen_random_uuid(), ip_address text, audit_record jsonb, action text, organization_id uuid)`;
   currentHash = await bcrypt.hash(currentPassword, 4);
   await db`INSERT INTO "Users"(id,password,first_name,last_name,email,phone) VALUES (${userId},${currentHash},'Test','User','password-user@example.invalid','9876543210')`;

@@ -95,8 +95,21 @@ export interface RecoveryContactsResponse {
 }
 
 export interface SendRecoveryOtpPayload {
-    type: "email" | "phone";
+    type: "email";
     value: string;
+    password: string;
+    authenticatorCode?: string;
+}
+
+export interface MfaRecoveryRequest {
+    id: string;
+    created_at: string;
+    expires_at: string;
+    email: string;
+    first_name: string;
+    last_name: string;
+    role: string;
+    organization_name: string | null;
 }
 
 export interface VerifyRecoveryOtpPayload {
@@ -426,7 +439,7 @@ export const authApi = api.injectEndpoints({
             query: () => ({ url: "/api/v1/auth/2fa/cancel-setup", method: "POST" }),
         }),
 
-        enableAuthenticator: builder.mutation<unknown, { otp: string }>({
+        enableAuthenticator: builder.mutation<AuthApiResponse<{ backupCodes: string[] }>, { otp: string }>({
             query: (body) => ({
                 url: "/api/v1/auth/2fa/enable",
                 method: "POST",
@@ -454,6 +467,26 @@ export const authApi = api.injectEndpoints({
                 body,
             }),
             extraOptions: { skipToast: true },
+            invalidatesTags: ["Auth"],
+        }),
+        backupLogin: builder.mutation<AuthApiResponse<{ user: User }>, { loginToken: string; code: string }>({
+            query: body => ({ url: "/api/v1/auth/login/backup-code", method: "POST", body }),
+            extraOptions: { skipToast: true },
+            invalidatesTags: ["Auth"],
+        }),
+        requestMfaRecovery: builder.mutation<unknown, { loginToken: string }>({
+            query: body => ({ url: "/api/v1/auth/login/mfa-recovery", method: "POST", body }),
+            extraOptions: { skipToast: true },
+        }),
+        regenerateBackupCodes: builder.mutation<AuthApiResponse<{ backupCodes: string[] }>, { password: string; otp: string }>({
+            query: body => ({ url: "/api/v1/auth/mfa/backup-codes", method: "POST", body }),
+        }),
+        getMfaRecoveryRequests: builder.query<AuthApiResponse<MfaRecoveryRequest[]>, void>({
+            query: () => "/api/v1/auth/mfa/recovery-requests",
+            providesTags: ["Auth"],
+        }),
+        approveMfaRecovery: builder.mutation<unknown, { id: string; password: string; otp: string; identityVerified: boolean; reference: string }>({
+            query: ({ id, ...body }) => ({ url: `/api/v1/auth/mfa/recovery-requests/${id}/approve`, method: "POST", body }),
             invalidatesTags: ["Auth"],
         }),
 
@@ -547,6 +580,11 @@ export const {
     useEnableAuthenticatorMutation,
     useDisableMFAMutation,
     useVerifyAuthenticatorMutation,
+    useBackupLoginMutation,
+    useRequestMfaRecoveryMutation,
+    useRegenerateBackupCodesMutation,
+    useGetMfaRecoveryRequestsQuery,
+    useApproveMfaRecoveryMutation,
     useLazyGetMeQuery,
     useForgotPasswordMutation,
     useResetPasswordMutation,

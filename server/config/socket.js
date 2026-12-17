@@ -24,7 +24,7 @@ const initSocket = (server) => {
   io.use(createSocketAuthMiddleware({
     getUserById: async (decoded) => {
       const [user] = await sql`
-        SELECT u.id, u.organization_id, u.role, u.is_active, u.session_version,
+        SELECT u.id, u.organization_id, u.role, u.is_active, u.session_version, u.mfa_enrollment_required,
                o.is_active AS organization_is_active,
                p.is_active AS plan_is_active
         FROM "Users" u

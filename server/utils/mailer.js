@@ -197,10 +197,6 @@ export const sendEmail = async ({ to, subject, text, html, attachments }) => {
     };
   } catch (error) {
     logSafeError("email_delivery_failed", error, { operation: "send_email" });
-    if (process.env.NODE_ENV !== "production") {
-      console.error("[Email Delivery Error]:", error);
-    }
-
     return {
       success: false,
       error: error?.message || "Email delivery failed",

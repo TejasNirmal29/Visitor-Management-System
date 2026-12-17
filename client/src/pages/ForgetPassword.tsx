@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { CheckCircle2, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { useForm } from "react-hook-form";
@@ -47,6 +47,14 @@ export default function ForgetPassword() {
   const tokenIsWellFormed = /^[A-Za-z0-9_-]{43}$/.test(initialToken);
   const [step, setStep] = useState<RecoveryStep>(initialToken ? "reset" : "email");
   const [token, setToken] = useState(tokenIsWellFormed ? initialToken : "");
+  useEffect(() => {
+    if (initialToken) {
+      setSearchParams(previous => {
+        previous.delete("token");
+        return previous;
+      }, { replace: true });
+    }
+  }, [initialToken, setSearchParams]);
   const [email, setEmail] = useState("");
   const [error, setError] = useState(initialToken && !tokenIsWellFormed ? "This reset link is invalid. Request a new one." : "");
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -103,7 +111,7 @@ export default function ForgetPassword() {
         {step === "email" && <>
           <div>
             <h1 className="text-center text-xl font-semibold">Forgot your password?</h1>
-            <p className="mt-1 text-center text-sm text-muted-foreground">Enter the email address associated with your Visit MI account. If it is eligible, we’ll email you a secure reset link.</p>
+            <p className="mt-1 text-center text-sm text-muted-foreground">Enter your primary or verified recovery email. If eligible, you’ll receive a secure reset link.</p>
           </div>
           <form className="space-y-4" onSubmit={submitEmail(({ email: address }) => sendResetLink(address))} noValidate>
             <CustomInputField<EmailValues> name="email" label="Email" type="email" autoComplete="email" placeholder="name@example.com" control={emailControl} icon={Mail} />

@@ -66,6 +66,7 @@ test("local initialization and deployment apply the same transactional migration
     "056_audit_trail_expansion.sql",
     "057_checkin_host_and_purpose_rules.sql",
     "058_platform_terms_consent.sql",
+    "059_secure_account_recovery.sql",
   ];
 
   let lastInitIndex = -1;
@@ -102,7 +103,7 @@ test("PostgreSQL verification derives all ledger assertions from one canonical m
   const listMatch = workflow.match(/EXPECTED_MIGRATIONS=\(([\s\S]*?)\n\s*\)/);
   assert.ok(listMatch, "verify workflow must declare its canonical expected migration IDs");
   const expectedIds = listMatch[1].match(/[A-Za-z0-9][A-Za-z0-9-]*-v1/g) ?? [];
-  assert.equal(expectedIds.length, 59, "the baseline and migration ledger through 058 must be verified");
+  assert.equal(expectedIds.length, 60, "the baseline and migration ledger through 059 must be verified");
   assert.equal(new Set(expectedIds).size, expectedIds.length, "expected migration IDs must be unique");
   assert.match(workflow, /expected_migration_count="\$\{#EXPECTED_MIGRATIONS\[@\]\}"/,
     "expected ledger count must be derived from the canonical list");

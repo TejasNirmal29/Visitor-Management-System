@@ -33,6 +33,8 @@ export default function RecoveryAccountSettings() {
   const [isEditingEmail, setIsEditingEmail] = useState(false);
   const [emailOtpSent, setEmailOtpSent] = useState(false);
   const [emailOtpCode, setEmailOtpCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [authenticatorCode, setAuthenticatorCode] = useState("");
   const [emailCooldown, setEmailCooldown] = useState(0);
 
   // Cooldown ticker
@@ -60,7 +62,13 @@ export default function RecoveryAccountSettings() {
     }
 
     try {
-      const res = await sendOtp({ type: "email", value: val }).unwrap();
+      if (!password || (user?.is_2fa_enabled && !/^\d{6}$/.test(authenticatorCode))) {
+        toast.error("Enter your password and current authenticator code if enabled.");
+        return;
+      }
+      const res = await sendOtp({ type: "email", value: val, password, authenticatorCode }).unwrap();
+      setPassword("");
+      setAuthenticatorCode("");
       toast.success(res.message || "Verification code sent to your recovery email");
       setEmailOtpSent(true);
       setEmailCooldown(30);
@@ -113,7 +121,7 @@ export default function RecoveryAccountSettings() {
           Recover your account
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Set up and verify a separate recovery email address. If you lose access to your primary email or two-factor authenticator, this email will be used to verify your identity and restore access.
+          Use a separate verified email for password reset links and account security alerts. Authenticator recovery requires a backup code or independent identity verification.
         </p>
       </div>
 
@@ -125,14 +133,14 @@ export default function RecoveryAccountSettings() {
             <div>
               <div className="flex items-center gap-2">
                 <p className="text-sm font-semibold text-amber-900">
-                  Mandatory Security Requirement for Administrators
+                  Administrator recovery reminder
                 </p>
                 <Badge variant="outline" className="border-amber-300 bg-amber-100 text-amber-800 text-[11px]">
-                  Action required
+                  Not verified
                 </Badge>
               </div>
               <p className="mt-1 text-xs leading-relaxed text-amber-800">
-                Because this account has administrative privileges (Owner, Co-Admin, or Branch Manager), organizational security policy mandates a verified recovery email for emergency account access and identity verification.
+                Administrators and branch managers are reminded to verify a recovery email for password resets and security alerts.
               </p>
             </div>
           </div>
@@ -142,14 +150,14 @@ export default function RecoveryAccountSettings() {
             <div>
               <div className="flex items-center gap-2">
                 <p className="text-sm font-semibold text-emerald-900">
-                  Account Recovery Compliant
+                  Recovery email verified
                 </p>
                 <Badge variant="outline" className="border-emerald-300 bg-emerald-100 text-emerald-800 text-[11px]">
                   Satisfied
                 </Badge>
               </div>
               <p className="mt-1 text-xs leading-relaxed text-emerald-800">
-                Your recovery email is active and verified. Your administrator account meets all security and recovery requirements.
+                Your verified recovery email is active for password resets and security alerts.
               </p>
             </div>
           </div>
@@ -178,7 +186,7 @@ export default function RecoveryAccountSettings() {
               )}
             </div>
             <CardDescription className="text-xs text-muted-foreground mt-1">
-              Secondary email for password reset links and emergency verification. Must differ from your primary login email ({user?.email || "your account email"}).
+              Secondary email for password reset links and security alerts. Must differ from your primary login email ({user?.email || "your account email"}).
             </CardDescription>
           </CardHeader>
           <CardContent className="pt-2">
@@ -224,13 +232,23 @@ export default function RecoveryAccountSettings() {
                         We will send a 6-digit confirmation code to this address.
                       </p>
                     </div>
+                    <div className="space-y-2">
+                      <label className="text-xs font-medium">Current password</label>
+                      <Input type="password" autoComplete="current-password" value={password}
+                        onChange={e => setPassword(e.target.value)} />
+                      {user?.is_2fa_enabled && <>
+                        <label className="text-xs font-medium">Current authenticator code</label>
+                        <Input inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+                          value={authenticatorCode} onChange={e => setAuthenticatorCode(e.target.value.replace(/\D/g, ""))} />
+                      </>}
+                    </div>
                     <div className="flex items-center gap-2">
                       <Button
                         type="button"
                         size="sm"
                         className="bg-maroon hover:bg-maroon-dark text-white flex-1 text-xs"
-                        disabled={isSendingOtp || !emailValue.trim()}
-                        onClick={handleSendEmailOtp}
+                        disabled={isSendingOtp || !emailValue.trim() || !password}
+                        onClick={() => { setEmailOtpSent(false); setEmailOtpCode(""); }}
                       >
                         {isSendingOtp ? (
                           <><Loader2 className="mr-1.5 size-3.5 animate-spin" /> Sending code…</>
@@ -321,7 +339,7 @@ export default function RecoveryAccountSettings() {
           <span>How does account recovery work?</span>
         </div>
         <p className="leading-relaxed">
-          If you ever forget your password or lose access to your authenticator application, the password reset and account unlock procedures will send verification prompts to this verified recovery email. Ensure it is kept up to date and belongs to a secure account that only you control.
+          Enter your primary or verified recovery email on Forgot Password to receive a reset link. Your recovery email also receives security alerts. MFA stays enabled after a password reset. Keep backup codes safe to recover authenticator access.
         </p>
       </div>
     </div>

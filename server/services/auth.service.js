@@ -9,7 +9,8 @@ import { sendEmail } from "../utils/mailer.js";
 import { getPublicAppUrl } from "../config/runtimeUrls.js";
 import { buildBrandedEmail, emailButton, emailDetailsTable } from "../utils/emailTemplate.js";
 import { encryptSecret, decryptSecret } from "../utils/cryptoSecrets.js";
-import { consumePasswordResetToken, verifyAuthenticatorOtp } from "./emailOtp.service.js";
+import { verifyAuthenticatorOtp } from "./emailOtp.service.js";
+import { consumeRecoveryToken, createBackupCodes, clearBackupCodes, enqueueSecurityNotice, takeSecurityAttempt } from "./accountRecoverySecurity.service.js";
 import { logSafeError } from "../utils/safeLogger.js";
 import { assertPasswordPolicy } from "../utils/passwordPolicy.js";
 
@@ -34,6 +35,7 @@ const getMeService = async (id) => {
             (u.role = 'admin' AND o.org_admin_id = u.id) AS is_main_admin,
             o.name AS organization_name,
             u.is_2fa_enabled,
+            u.mfa_enrollment_required,
             u.is_otp_authentication_email,
             u.recovery_email,
             u.recovery_phone,
@@ -329,6 +331,7 @@ const loginUserService = async (email, password, ip) => {
         u.organization_id,
         o.name AS organization_name,
         u.session_version,
+        u.mfa_enrollment_required,
         u.is_2fa_enabled,
         u.is_otp_authentication_email,
         u.recovery_email,
@@ -497,12 +500,16 @@ const changePasswordService = async ({ old_pass, new_pass }, user, ip) => {
 
   const hashedPassword = await bcrypt.hash(new_pass, 10);
 
-  const user__ = await sql`
-        UPDATE "Users"
-        SET password = ${hashedPassword}, session_version = session_version + 1
-        WHERE id = ${user.id}
-        RETURNING "first_name", "last_name", "email", "phone", session_version
-    `;
+  const user__ = await sql.begin(async tx => {
+    const [locked] = await tx`SELECT * FROM "Users" WHERE id = ${user.id} FOR UPDATE`;
+    if (!locked || locked.password !== user_[0].password) throw new ApiError(401, "Sign in again");
+    const updated = await tx`UPDATE "Users" SET password = ${hashedPassword}, session_version = session_version + 1
+      WHERE id = ${user.id} RETURNING "first_name", "last_name", "email", "phone", session_version`;
+    await tx`UPDATE "AuthSessions" SET revoked_at = now() WHERE user_id = ${user.id} AND id IS DISTINCT FROM ${user.session_id ?? null}::uuid AND revoked_at IS NULL`;
+    await tx`DELETE FROM "PasswordRecoveryTokens" WHERE user_id = ${user.id}`;
+    await enqueueSecurityNotice(tx, locked, "password_changed");
+    return updated;
+  });
   return user__;
 };
 
@@ -651,6 +658,7 @@ export const verifySetupService = async (userId, otp) => {
       const [enabled] = await tx`
         UPDATE "Users"
         SET is_2fa_enabled = true,
+            mfa_enrollment_required = false,
             totp_secret_enc = totp_pending_secret_enc,
             totp_pending_secret_enc = NULL,
             totp_pending_expires_at = NULL,
@@ -660,7 +668,11 @@ export const verifySetupService = async (userId, otp) => {
         RETURNING id, session_version
       `;
       if (!enabled) throw new ApiError(409, "Authenticator setup is no longer available");
-      return { sessionVersion: Number(enabled.session_version) };
+      await tx`UPDATE "AuthSessions" SET revoked_at = now() WHERE user_id = ${user.id} AND revoked_at IS NULL`;
+      const [account] = await tx`SELECT * FROM "Users" WHERE id = ${user.id}`;
+      const backupCodes = await createBackupCodes(tx, user.id);
+      await enqueueSecurityNotice(tx, account, "mfa_enabled");
+      return { sessionVersion: Number(enabled.session_version), backupCodes };
     });
     return result.value;
 };
@@ -676,12 +688,13 @@ export const cancelAuthenticatorSetupService = async (userId) => {
 // }
 
 const disableMFAService = async (userId, password, otp) => {
+    await takeSecurityAttempt(userId, "mfa_disable_password");
     if (!password || typeof password !== "string") {
         throw new ApiError(401, "Invalid password");
     }
 
     const [user] = await sql`
-        SELECT id, password
+        SELECT id, password, session_version
         FROM "Users"
         WHERE id=${userId}
     `;
@@ -700,6 +713,7 @@ const disableMFAService = async (userId, password, otp) => {
     }
 
     const result = await verifyAuthenticatorOtp(userId, otp, "totp_disable", async (tx, currentUser) => {
+      if (Number(currentUser.session_version) !== Number(user.session_version)) throw new ApiError(401, "Sign in again");
       const [disabled] = await tx`
         UPDATE "Users"
         SET
@@ -713,6 +727,10 @@ const disableMFAService = async (userId, password, otp) => {
         RETURNING id, session_version
       `;
       if (!disabled) throw new ApiError(409, "Authenticator is already disabled");
+      await tx`UPDATE "AuthSessions" SET revoked_at = now() WHERE user_id = ${currentUser.id} AND revoked_at IS NULL`;
+      await clearBackupCodes(tx, currentUser.id);
+      const [account] = await tx`SELECT * FROM "Users" WHERE id = ${currentUser.id}`;
+      await enqueueSecurityNotice(tx, account, "mfa_disabled");
       return { sessionVersion: Number(disabled.session_version) };
     });
 
@@ -766,102 +784,22 @@ const resetPasswordService = async (data) => {
     throw new ApiError(400, "Passwords do not match");
   }
 
-  const result = await consumePasswordResetToken(token, async (tx, link) => {
-      const [user] = await tx`
-        SELECT id, email, organization_id
-        FROM "Users"
-        WHERE LOWER(BTRIM(email)) = ${String(link.email).trim().toLowerCase()}
-          AND organization_id IS NOT DISTINCT FROM ${link.organization_id}
-          AND is_active = true
-        LIMIT 1
-      `;
-      if (!user) throw new ApiError(400, "This reset link is invalid or expired. Request a new one.");
-      const hashedPassword = await bcrypt.hash(newPassword, 10);
-      const [updatedUser] = await tx`
-      UPDATE "Users"
-      SET password = ${hashedPassword},
-          session_version = session_version + 1
-      WHERE id = ${user.id} AND is_active = true
-      RETURNING id, session_version
-    `;
-      if (!updatedUser) throw new ApiError(400, "This reset link is invalid or expired. Request a new one.");
-      return { ...user, session_version: updatedUser.session_version };
-  });
-  if (!result) throw new ApiError(400, "This reset link is invalid, expired, or already used. Request a new one.");
-
-  return {
-    user: result.value,
-    message: "Password reset successfully",
-  };
+  const passwordHash = await bcrypt.hash(newPassword, 10);
+  const user = await consumeRecoveryToken(token, passwordHash);
+  return { user, message: "Password reset successfully" };
 };
 
 
 
-const setAuthenticationWaysService = async (data, user_id) => {
-  const {
-    is_2fa_enabled,
-    is_otp_authentication_email,
-  } = data;
-
-  // Empty request: do not update anything
-  if (
-    is_2fa_enabled === undefined &&
-    is_otp_authentication_email === undefined
-  ) {
-    return null;
+const setAuthenticationWaysService = async (data, userId) => {
+  if (data.is_2fa_enabled !== undefined) {
+    throw new ApiError(400, "Use authenticator setup or disable to change authenticator MFA");
   }
-
-  let updatedUser;
-
-  // Both fields provided
-  if (
-    is_2fa_enabled !== undefined &&
-    is_otp_authentication_email !== undefined
-  ) {
-    [updatedUser] = await sql`
-      UPDATE "Users"
-      SET
-        is_2fa_enabled = ${is_2fa_enabled},
-        is_otp_authentication_email = ${is_otp_authentication_email}
-      WHERE id = ${user_id}
-      RETURNING
-        id,
-        is_2fa_enabled,
-        is_otp_authentication_email
-    `;
-  }
-
-  // Only 2FA provided
-  else if (is_2fa_enabled !== undefined) {
-    [updatedUser] = await sql`
-      UPDATE "Users"
-      SET is_2fa_enabled = ${is_2fa_enabled}
-      WHERE id = ${user_id}
-      RETURNING
-        id,
-        is_2fa_enabled,
-        is_otp_authentication_email
-    `;
-  }
-
-  // Only email OTP provided
-  else if (is_otp_authentication_email !== undefined) {
-    [updatedUser] = await sql`
-      UPDATE "Users"
-      SET is_otp_authentication_email = ${is_otp_authentication_email}
-      WHERE id = ${user_id}
-      RETURNING
-        id,
-        is_2fa_enabled,
-        is_otp_authentication_email
-    `;
-  }
-
-  if (!updatedUser) {
-    throw new ApiError(404, "User not found");
-  }
-
-  return updatedUser;
+  if (data.is_otp_authentication_email === undefined) return null;
+  const [updated] = await sql`UPDATE "Users" SET is_otp_authentication_email = ${data.is_otp_authentication_email}
+    WHERE id = ${userId} RETURNING id, is_2fa_enabled, is_otp_authentication_email`;
+  if (!updated) throw new ApiError(404, "User not found");
+  return updated;
 };
 
 export {
