@@ -210,6 +210,9 @@ before(async () => {
     is_rejected boolean DEFAULT false,
     date_time timestamptz,
     disclaimer_accepted boolean NOT NULL DEFAULT false,
+    platform_terms_accepted boolean NOT NULL DEFAULT false,
+    platform_terms_accepted_at timestamptz,
+    platform_terms_version text,
     compliance_documents jsonb DEFAULT '[]'::jsonb,
     visitor_category varchar(100) DEFAULT 'guest',
     UNIQUE (id, organization_id)

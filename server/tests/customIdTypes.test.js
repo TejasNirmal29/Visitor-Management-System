@@ -248,6 +248,9 @@ describe("Customizable Government ID Types & Regional ID Catalog", () => {
         id_document_url text,
         compliance_documents jsonb DEFAULT '[]'::jsonb,
         disclaimer_accepted boolean NOT NULL DEFAULT false,
+        platform_terms_accepted boolean NOT NULL DEFAULT false,
+        platform_terms_accepted_at timestamptz,
+        platform_terms_version text,
         visitor_category varchar(100) DEFAULT 'guest',
         created_at timestamptz DEFAULT now()
       );

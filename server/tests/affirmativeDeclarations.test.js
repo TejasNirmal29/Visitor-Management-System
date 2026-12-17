@@ -236,6 +236,9 @@ describe("Affirmative 'I Don\\'t Have Any' Declarations for Mandatory Check-In R
         id_document_url text,
         compliance_documents jsonb DEFAULT '[]'::jsonb,
         disclaimer_accepted boolean NOT NULL DEFAULT false,
+        platform_terms_accepted boolean NOT NULL DEFAULT false,
+        platform_terms_accepted_at timestamptz,
+        platform_terms_version text,
         visitor_category varchar(100) DEFAULT 'guest',
         created_at timestamptz DEFAULT now(),
         UNIQUE (id, organization_id)

@@ -204,6 +204,8 @@ jobs:
             054-custom-id-types-v1
             055-visitor-categories-v1
             056-audit-trail-expansion-v1
+            057-checkin-host-and-purpose-rules-v1
+            058-platform-terms-consent-v1
           )
           expected_migration_count="${#EXPECTED_MIGRATIONS[@]}"
           expected_migration_ids_sql="$(printf "'%s'," "${EXPECTED_MIGRATIONS[@]}")"

@@ -3989,14 +3989,16 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
   }
 
   // A scheduled in-place plan change keeps the same Razorpay subscription.
-  // Apply the new VisitMI limits only when Razorpay reports that subscription
-  // running on the target plan at/after the scheduled billing boundary.
+  // Apply the target tier only after Razorpay reports both the target plan and
+  // a provider billing period that has started at the scheduled boundary. Do
+  // not compare that boundary to the app/database wall clock: provider and
+  // local clocks can differ at renewal.
   if (
     ["subscription.updated", "subscription.activated", "subscription.charged"].includes(event.event) &&
     subscription.plan_id
   ) {
     const [scheduledChange] = await sql`
-      SELECT change.id, change.organization_id, change.plan_id,
+      SELECT change.id, change.organization_id, change.plan_id, change.start_at,
              COALESCE(tax_plan.razorpay_plan_id, currency_plan.razorpay_plan_id,
                       target.razorpay_plan_id) AS razorpay_plan_id
       FROM "PendingOrganizationSubscriptionRenewals" change
@@ -4010,14 +4012,17 @@ export const handleRazorpaySubscriptionWebhook = async (rawBody, signature) => {
       JOIN "Organizations" organization ON organization.id = change.organization_id
       WHERE change.source_subscription_id = ${subscription.id}
         AND change.status = 'completed'
-        AND change.start_at <= now()
         AND COALESCE(tax_plan.razorpay_plan_id, currency_plan.razorpay_plan_id,
                      target.razorpay_plan_id) = ${subscription.plan_id}
         AND organization.plan_id <> change.plan_id
       ORDER BY change.created_at DESC
       LIMIT 1
     `;
-    if (scheduledChange) {
+    const providerPeriodStart = Number(subscription.current_start);
+    const effectiveBoundary = scheduledChange ? new Date(scheduledChange.start_at).getTime() : NaN;
+    const providerConfirmsEffectivePeriod = Number.isSafeInteger(providerPeriodStart) && providerPeriodStart > 0 &&
+      Number.isFinite(effectiveBoundary) && providerPeriodStart * 1000 >= effectiveBoundary - 1000;
+    if (scheduledChange && providerConfirmsEffectivePeriod) {
       await sql.begin(async (tx) => {
         await tx`
           UPDATE "OrganizationSubscriptions"
