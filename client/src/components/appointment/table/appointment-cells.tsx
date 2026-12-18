@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { X, Check, LogOut, Car, Laptop, Eye, Printer, Ban } from "lucide-react";
 import type { AppointmentRow } from "@/types";
 import type { Row, Table } from "@tanstack/react-table";
+import VisitorBlacklistAction from "../VisitorBlacklistAction";
 // ── Helpers ───────────────────────────────────────────────────────────────────
 // const AVATAR_COLORS = [
 //   "bg-violet-500", "bg-cyan-600", "bg-amber-600",
@@ -95,8 +96,8 @@ export function ActionsCell({
           }}
         >
           <Eye size={12} />
-          View
         </Button>
+        <VisitorBlacklistAction appointment={appt} />
 
         {appt.is_approve && !appt.is_rejected && hasPassId && (
           <Button
@@ -206,6 +207,7 @@ export function VisitorCell({ row }: { row: Row<AppointmentRow> }) {
       </div>
       <div className="-space-y-0.5">
         <p className="font-medium text-sm">{name}</p>
+        {appt.is_blacklisted && <span role="alert" className="inline-block rounded bg-red-700 px-2 py-0.5 text-xs font-bold text-white">{appt.check_out ? "Currently blacklisted" : "Blacklisted · Do not allow entry"}</span>}
         <p className="text-xs text-gray-400">
           {appt.company ? `${appt.company} · ${appt.visitor_position} - ` : ""}
           {appt.visitor_phone}

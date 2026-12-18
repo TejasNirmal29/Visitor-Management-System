@@ -168,6 +168,7 @@ export const getAppointmentsService = async ({
   search = "",
   is_approve = null,
   is_preschedule = null,
+  is_blacklisted = null,
   date = null,
   branch_id = null,
 },login_user) => {
@@ -269,6 +270,13 @@ export const getAppointmentsService = async ({
   // -------------------
   // FILTERS (ONLY APPLY IF PASSED)
   // -------------------
+  if (typeof is_blacklisted === "boolean") {
+    whereClause = sql`${whereClause} AND EXISTS (
+      SELECT 1 FROM "VisitorBlacklist" filter_bl
+      WHERE filter_bl.organization_id = a.organization_id
+        AND filter_bl.visitor_id = a.visitor_id AND filter_bl.revoked_at IS NULL
+    ) = ${is_blacklisted}`;
+  }
   if (is_approve !== null) {
     whereClause = sql`
       ${whereClause}
@@ -308,6 +316,9 @@ export const getAppointmentsService = async ({
       a.is_approve,
       a.is_rejected,
       a.pass_id,
+      a.entry_decision, a.entry_decided_by, a.entry_decided_at, a.blacklisted_at_check_in,
+      (bl.visitor_id IS NOT NULL) AS is_blacklisted,
+      bl.reason AS blacklist_reason,
       COALESCE(a.visitor_img, v.photo) AS visitor_img,
       COALESCE(a.id_document_type, v.id_document_type) AS id_document_type,
       COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
@@ -364,6 +375,7 @@ export const getAppointmentsService = async ({
     LEFT JOIN "Employee" e ON e.id = a.employee_id
       AND EXISTS (SELECT 1 FROM "Users" employee_user WHERE employee_user.id = e.user_id AND employee_user.organization_id = a.organization_id)
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+    LEFT JOIN "VisitorBlacklist" bl ON bl.visitor_id = v.id AND bl.organization_id = a.organization_id AND bl.revoked_at IS NULL
     LEFT JOIN "Organizations" o ON o.id = a.organization_id
     LEFT JOIN "Branches" b ON b.id = a.branch_id AND b.organization_id = a.organization_id
     LEFT JOIN "Gates" g ON g.id = a.gate_id AND g.organization_id = a.organization_id AND g.branch_id = a.branch_id
@@ -417,6 +429,9 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
       a.is_approve,
       a.is_rejected,
       a.pass_id,
+      a.entry_decision, a.entry_decided_by, a.entry_decided_at, a.blacklisted_at_check_in,
+      (bl.visitor_id IS NOT NULL) AS is_blacklisted,
+      bl.reason AS blacklist_reason,
       COALESCE(a.visitor_img, v.photo) AS visitor_img,
       COALESCE(a.id_document_type, v.id_document_type) AS id_document_type,
       COALESCE(a.id_document_name, v.id_document_name) AS id_document_name,
@@ -469,6 +484,7 @@ export const getAppointmentByIdService = async (appointmentId, loginUser) => {
           AND employee_user.organization_id = a.organization_id
       )
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+    LEFT JOIN "VisitorBlacklist" bl ON bl.visitor_id = v.id AND bl.organization_id = a.organization_id AND bl.revoked_at IS NULL
     LEFT JOIN "Organizations" o ON o.id = a.organization_id
     LEFT JOIN "Branches" b ON b.id = a.branch_id AND b.organization_id = a.organization_id
     LEFT JOIN "Gates" g ON g.id = a.gate_id AND g.organization_id = a.organization_id AND g.branch_id = a.branch_id

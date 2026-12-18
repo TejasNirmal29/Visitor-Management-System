@@ -269,6 +269,9 @@ describe("Customizable Visitor Categories & Role Classification System", () => {
       );
     `);
 
+    await db`CREATE TABLE "VisitorBlacklist" (organization_id uuid NOT NULL, visitor_id uuid NOT NULL, reason text, revoked_at timestamptz, PRIMARY KEY (organization_id, visitor_id))`;
+    await db`ALTER TABLE "Appointments" ADD COLUMN entry_decision text NOT NULL DEFAULT 'pending', ADD COLUMN entry_decided_by uuid, ADD COLUMN entry_decided_at timestamptz, ADD COLUMN blacklisted_at_check_in boolean NOT NULL DEFAULT false`;
+
     await db`
       INSERT INTO "Plans" (id, name, price_monthly, price_annual, is_active, features)
       VALUES (${planId}, 'Enterprise', 100, 1000, true, '{"pre_schedule_check_in": true}'::jsonb)

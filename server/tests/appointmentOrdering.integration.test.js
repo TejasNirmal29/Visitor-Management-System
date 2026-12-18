@@ -66,6 +66,8 @@ before(async () => {
   await db`CREATE TABLE "Organizations" (id uuid PRIMARY KEY, name text)`;
   await db`CREATE TABLE "Branches" (id uuid PRIMARY KEY, organization_id uuid, name text, is_active boolean DEFAULT true)`;
   await db`CREATE TABLE "Gates" (id uuid PRIMARY KEY, organization_id uuid, branch_id uuid, name text, is_active boolean DEFAULT true)`;
+  await db`CREATE TABLE "VisitorBlacklist" (organization_id uuid NOT NULL, visitor_id uuid NOT NULL, reason text, revoked_at timestamptz, PRIMARY KEY (organization_id, visitor_id))`;
+  await db`ALTER TABLE "Appointments" ADD COLUMN entry_decision text NOT NULL DEFAULT 'pending', ADD COLUMN entry_decided_by uuid, ADD COLUMN entry_decided_at timestamptz, ADD COLUMN blacklisted_at_check_in boolean NOT NULL DEFAULT false`;
   await db`INSERT INTO "Organizations"(id, name) VALUES (${organizationId}, 'Synthetic Organization')`;
   await db`INSERT INTO "Users" VALUES ('43000000-0000-4000-8000-000000000011','Host','One','host@example.invalid','9876543210',${organizationId})`;
   await db`INSERT INTO "Employee" VALUES ('43000000-0000-4000-8000-000000000021','Host',NULL,'43000000-0000-4000-8000-000000000011',${organizationId})`;

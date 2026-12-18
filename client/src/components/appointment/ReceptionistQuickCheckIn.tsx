@@ -1872,6 +1872,7 @@ export default function ReceptionistQuickCheckIn({
                       <strong className="block break-words">
                         {visitor.first_name} {visitor.last_name}
                       </strong>
+                      {visitor.is_blacklisted && <span role="alert" className="block text-xs font-bold text-red-700">Blacklisted · Do not allow entry</span>}
                       <span className="block break-words text-sm text-muted-foreground">
                         Phone {visitor.phone_masked || visitor.phone}{visitor.email ? ` · ${visitor.email}` : ""} · {visitor.last_appointment_status.replaceAll("_", " ")}
                       </span>
@@ -1963,6 +1964,11 @@ export default function ReceptionistQuickCheckIn({
 
       {(identity || scheduledIdentity) && (
         <>
+          {(identity?.is_blacklisted || scheduledIdentity?.is_blacklisted) && <div role="alert" className="rounded-lg border-2 border-red-700 bg-red-50 p-4 text-red-950">
+            <p className="font-bold">Blacklisted visitor — do not allow entry</p>
+            <p className="text-sm">{identity?.blacklist_reason || scheduledIdentity?.blacklist_reason}</p>
+            <p className="mt-1 text-xs">Complete check-in and record the entry decision in the dashboard.</p>
+          </div>}
           <section className="flex items-center gap-4 rounded-lg border bg-white p-4">
             {resolveImageUrl(photo) ? (
               <img

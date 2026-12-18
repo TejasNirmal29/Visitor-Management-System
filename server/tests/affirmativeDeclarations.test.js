@@ -244,6 +244,16 @@ describe("Affirmative 'I Don\\'t Have Any' Declarations for Mandatory Check-In R
         UNIQUE (id, organization_id)
       );
 
+      CREATE TABLE "VisitorBlacklist" (
+        organization_id uuid NOT NULL, visitor_id uuid NOT NULL,
+        reason text NOT NULL, created_by uuid NOT NULL, revoked_at timestamptz,
+        PRIMARY KEY (organization_id, visitor_id)
+      );
+      ALTER TABLE "Appointments" ADD COLUMN entry_decision text NOT NULL DEFAULT 'pending';
+      ALTER TABLE "Appointments" ADD COLUMN entry_decided_by uuid;
+      ALTER TABLE "Appointments" ADD COLUMN entry_decided_at timestamptz;
+      ALTER TABLE "Appointments" ADD COLUMN blacklisted_at_check_in boolean NOT NULL DEFAULT false;
+
       CREATE TABLE "VisitorCheckInIdempotency" (
         organization_id uuid NOT NULL,
         idempotency_key uuid NOT NULL,

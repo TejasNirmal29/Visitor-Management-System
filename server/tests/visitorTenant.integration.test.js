@@ -43,6 +43,9 @@ let searchReceptionistVisitorsService;
 let getReceptionistAppointmentService;
 let checkInPrescheduledAppointmentService;
 let lookupCheckInIdempotencyService;
+let setVisitorBlacklist;
+let removeVisitorBlacklist;
+let setPassIdService;
 let testDatabase;
 const organizationA = "30000000-0000-4000-8000-000000000001";
 const organizationB = "30000000-0000-4000-8000-000000000002";
@@ -65,6 +68,8 @@ before(async () => {
   db = (await import("../db/database.js")).default;
   ({ checkInService, getEmployeesService } = await import("../services/visitorService.js"));
   ({ checkOutService } = await import("../services/receptionist.service.js"));
+  ({ setPassIdService } = await import("../services/receptionist.service.js"));
+  ({ setVisitorBlacklist, removeVisitorBlacklist } = await import("../services/visitorBlacklist.service.js"));
   ({ canAccessVisitorPhotoService } = await import("../services/visitorService.js"));
   ({ loginUserService } = await import("../services/auth.service.js"));
   ({ getEmpbySearchService } = await import("../services/org_superAdmin.service.js"));
@@ -113,6 +118,10 @@ before(async () => {
     is_active boolean NOT NULL DEFAULT true, created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()
   )`;
+  await db`CREATE TABLE "Gates" (
+    id uuid PRIMARY KEY, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
+    name text, is_active boolean NOT NULL DEFAULT true
+  )`;
   await db`CREATE TABLE "BranchMemberships" (
     user_id uuid NOT NULL, organization_id uuid NOT NULL, branch_id uuid NOT NULL,
     access_role text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
@@ -126,7 +135,20 @@ before(async () => {
     id_document_type varchar(50) DEFAULT NULL, id_document_name varchar(100) DEFAULT NULL, id_document_number varchar(100) DEFAULT NULL,
     id_document_url text DEFAULT NULL,
     compliance_documents jsonb DEFAULT '[]'::jsonb,
-    visitor_category varchar(100) DEFAULT 'guest'
+    visitor_category varchar(100) DEFAULT 'guest',
+    UNIQUE (id, organization_id)
+  )`;
+  await db`CREATE TABLE "VisitorBlacklist" (
+    organization_id uuid NOT NULL, visitor_id uuid NOT NULL,
+    reason text NOT NULL, created_by uuid NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+    revoked_by uuid, revoked_at timestamptz,
+    PRIMARY KEY (organization_id, visitor_id),
+    FOREIGN KEY (visitor_id, organization_id) REFERENCES "Visitors" (id, organization_id)
+  )`;
+  await db`CREATE TABLE "VisitorBlacklistEvents" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL,
+    visitor_id uuid NOT NULL, action text NOT NULL, reason text,
+    actor_id uuid NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
   )`;
   await db`CREATE TABLE "Appointments" (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), created_at timestamptz NOT NULL DEFAULT now(),
@@ -148,6 +170,9 @@ before(async () => {
     platform_terms_version text,
     compliance_documents jsonb DEFAULT '[]'::jsonb,
     visitor_category varchar(100) DEFAULT 'guest',
+    entry_decision text NOT NULL DEFAULT 'pending',
+    entry_decided_by uuid, entry_decided_at timestamptz,
+    blacklisted_at_check_in boolean NOT NULL DEFAULT false,
     UNIQUE (id, organization_id)
   )`;
   await db`CREATE TABLE "AppointmentApprovalTokens" (
@@ -414,6 +439,10 @@ test("approved prescheduled check-in is tenant scoped, preserves pass ID, and is
   assert.equal(found.status, "approved");
   assert.equal(found.visitor_phone_masked, "••••••3219");
   assert.equal(Object.hasOwn(found, "phone"), false);
+  await setVisitorBlacklist({ id: userA, role: "admin", organization_id: organizationA }, visitor.id, "Review on arrival");
+  const flagged = await getReceptionistAppointmentService(appointment.id, organizationA);
+  assert.equal(flagged.is_blacklisted, true);
+  assert.equal(flagged.blacklist_reason, "Review on arrival");
 
   const idempotencyKey = "53000000-0000-4000-8000-000000000001";
   const args = {
@@ -434,6 +463,8 @@ test("approved prescheduled check-in is tenant scoped, preserves pass ID, and is
   assert.equal(attempts.filter((item) => item.status === "rejected").length, 1);
   const replay = await lookupCheckInIdempotencyService(organizationA, idempotencyKey, "f".repeat(64));
   assert.equal(replay, appointment.id);
+  const [prescheduled] = await db`SELECT blacklisted_at_check_in FROM "Appointments" WHERE id = ${appointment.id}`;
+  assert.equal(prescheduled.blacklisted_at_check_in, true);
   await assert.rejects(
     db.begin((tx) => checkInPrescheduledAppointmentService(tx, args)),
     (error) => error.statusCode === 409,
@@ -555,4 +586,46 @@ test("approval capabilities are decision-bound, one-time and atomic under concur
   const rejection = await consumeAppointmentApproval({ appointmentId: rejectedAppointmentId, token: rejectToken, decision: false });
   assert.equal(rejection.amp.is_rejected, true);
   assert.equal(rejection.amp.pass_id, null);
+});
+
+test("blacklisted visitor can check in while staff see the warning", async () => {
+  const first = await submitCheckIn(organizationA, employeeA, { email: "blacklist-test@example.com" });
+  const visitorId = first.visitor[0].id;
+  const adminUser = { id: userA, organization_id: organizationA, role: "admin" };
+  const otherAdmin = { id: userB, organization_id: organizationB, role: "admin" };
+  await assert.rejects(setVisitorBlacklist(otherAdmin, visitorId, "Foreign visitor"), /Visitor not found/);
+  await setVisitorBlacklist(adminUser, visitorId, "Security review required");
+  const { getAppointmentByIdService, getAppointmentsService } = await import("../services/appointmentService.js");
+  const priorVisit = await getAppointmentByIdService(first.appointment[0].id, adminUser);
+  assert.equal(priorVisit.is_blacklisted, true);
+  assert.equal(priorVisit.blacklisted_at_check_in, false);
+  await assert.rejects(setVisitorBlacklist({ ...adminUser, role: "user" }, visitorId, "Unauthorized"), /admin access required/);
+  await assert.rejects(setVisitorBlacklist(adminUser, visitorId, "Again"), /already blacklisted/);
+
+  const repeat = await submitCheckIn(organizationA, employeeA, { email: "blacklist-test@example.com" });
+  const appointmentId = repeat.appointment[0].id;
+  assert.equal(repeat.visitor[0].id, visitorId);
+  assert.equal(repeat.appointment[0].blacklisted_at_check_in, true);
+  const detail = await getAppointmentByIdService(appointmentId, adminUser);
+  assert.equal(detail.is_blacklisted, true);
+  assert.equal(detail.blacklist_reason, "Security review required");
+  const flaggedPage = await getAppointmentsService({ is_blacklisted: true, search: "blacklist-test@example.com", limit: 1 }, adminUser);
+  assert.equal(flaggedPage.pagination.total, 2);
+  assert.equal(flaggedPage.data.length, 1);
+  assert.ok(flaggedPage.data.every((row) => row.is_blacklisted));
+  const unflagged = await getAppointmentsService({ is_blacklisted: false, limit: 100 }, adminUser);
+  assert.ok(unflagged.data.every((row) => !row.is_blacklisted));
+  const search = await searchReceptionistVisitorsService({ search: "Taylor", page: 1, limit: 20, user: adminUser });
+  assert.equal(search.data.find((row) => row.visitor_id === visitorId)?.is_blacklisted, true);
+  const approvalToken = await issueAppointmentApprovalToken(appointmentId, organizationA, true);
+  const approval = await consumeAppointmentApproval({ appointmentId, token: approvalToken, decision: true });
+  assert.equal(approval.amp.is_approve, true);
+  assert.match(approval.amp.pass_id, /^VIS-/);
+  await removeVisitorBlacklist(adminUser, visitorId);
+  const afterRemoval = await getAppointmentByIdService(appointmentId, adminUser);
+  assert.equal(afterRemoval.is_blacklisted, false);
+  const [historical] = await db`SELECT blacklisted_at_check_in FROM "Appointments" WHERE id = ${appointmentId}`;
+  assert.equal(historical.blacklisted_at_check_in, true);
+  const [eventCount] = await db`SELECT count(*)::int AS total FROM "VisitorBlacklistEvents" WHERE visitor_id = ${visitorId}`;
+  assert.equal(eventCount.total, 2);
 });

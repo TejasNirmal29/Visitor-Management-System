@@ -67,6 +67,7 @@ export const getAppointments = asyncHandler(async (req, res) => {
     search = "",
     is_approve,
     is_preschedule,
+    is_blacklisted,
     date,
     branch_id = null,
   } = req.query;
@@ -88,6 +89,7 @@ export const getAppointments = asyncHandler(async (req, res) => {
         : is_preschedule === "false"
         ? false
         : null,
+    is_blacklisted: is_blacklisted === "true" ? true : is_blacklisted === "false" ? false : null,
     date,
     branch_id,
   }, req.user);

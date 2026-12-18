@@ -111,6 +111,7 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
   `;
   const rows = await sql`
     SELECT v.id AS visitor_id, v.first_name, v.last_name, v.phone, v.email, v.photo,
+           (bl.visitor_id IS NOT NULL) AS is_blacklisted, bl.reason AS blacklist_reason,
            v.company, v.position, COALESCE(v.visitor_category, 'guest') AS visitor_category,
            v.id_document_type, v.id_document_name, v.id_document_number, v.id_document_url,
            recent.created_at AS last_visit_at,
@@ -123,6 +124,7 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
              ELSE 'no_visits'
            END AS last_appointment_status
     FROM "Visitors" v
+    LEFT JOIN "VisitorBlacklist" bl ON bl.visitor_id = v.id AND bl.organization_id = v.organization_id AND bl.revoked_at IS NULL
     LEFT JOIN LATERAL (
       SELECT a.id, a.created_at, a.check_in, a.check_out, a.is_approve, a.is_rejected
       FROM "Appointments" a
@@ -165,6 +167,8 @@ export const searchReceptionistVisitorsService = async ({ search, page, limit, u
   `;
   const data = rows.map((row) => ({
     visitor_id: row.visitor_id,
+    is_blacklisted: row.is_blacklisted,
+    blacklist_reason: row.blacklist_reason,
     first_name: row.first_name,
     last_name: row.last_name,
     phone_masked: maskPhone(row.phone),
@@ -188,6 +192,7 @@ export const getReceptionistVisitorService = async (visitorId, organizationId, u
   }
   const [visitor] = await sql`
     SELECT id, lower(btrim(email)) AS email, first_name, last_name, phone, company, position, photo,
+           EXISTS (SELECT 1 FROM "VisitorBlacklist" bl WHERE bl.organization_id = "Visitors".organization_id AND bl.visitor_id = "Visitors".id AND bl.revoked_at IS NULL) AS is_blacklisted,
            COALESCE(visitor_category, 'guest') AS visitor_category,
            id_document_type, id_document_name, id_document_number, id_document_url
     FROM "Visitors"
@@ -213,6 +218,8 @@ export const getReceptionistAppointmentService = async (reference, organizationI
   if (!value || value.length > 255) throw new ApiError(400, "Appointment reference is required");
   const matches = await sql`
     SELECT a.id AS appointment_id, a.organization_id, a.visitor_id, a.date_time,
+           (bl.visitor_id IS NOT NULL) AS is_blacklisted, bl.reason AS blacklist_reason,
+           a.entry_decision, a.blacklisted_at_check_in,
            a.check_in, a.check_out, a.is_approve, a.is_rejected, a.is_preschedule,
            a.pass_id, COALESCE(a.visitor_img, v.photo) AS visitor_photo, a.is_laptop, a.make, a.model, a.serial_no,
            a.is_vehicle, a.vehicle_no, a.branch_id, a.gate_id,
@@ -224,6 +231,7 @@ export const getReceptionistAppointmentService = async (reference, organizationI
            v.first_name, v.last_name, v.phone, v.photo, v.company, v.position, v.email
     FROM "Appointments" a
     JOIN "Visitors" v ON v.id = a.visitor_id AND v.organization_id = a.organization_id
+    LEFT JOIN "VisitorBlacklist" bl ON bl.visitor_id = v.id AND bl.organization_id = a.organization_id AND bl.revoked_at IS NULL
     JOIN "Branches" b ON b.id = a.branch_id AND b.organization_id = a.organization_id AND b.is_active IS TRUE
     WHERE a.organization_id = ${organizationId}
       AND a.is_preschedule IS TRUE
@@ -310,6 +318,11 @@ export const checkInPrescheduledAppointmentService = async (tx, {
   const [updated] = await tx`
     UPDATE "Appointments"
     SET check_in = NOW(),
+        blacklisted_at_check_in = EXISTS (
+          SELECT 1 FROM "VisitorBlacklist" bl
+          WHERE bl.organization_id = "Appointments".organization_id
+            AND bl.visitor_id = "Appointments".visitor_id AND bl.revoked_at IS NULL
+        ),
         gate_id = COALESCE(${gateId}, gate_id),
         visitor_img = ${photoUrl},
         is_laptop = ${Boolean(equipment?.is_laptop)},

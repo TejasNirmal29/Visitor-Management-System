@@ -144,6 +144,12 @@ export interface AppointmentRow {
   is_rejected: boolean;
   /** Per-appointment visit pass identifier. API/database field name retained for compatibility. */
   pass_id: string | null;
+  is_blacklisted?: boolean;
+  blacklist_reason?: string | null;
+  blacklisted_at_check_in?: boolean;
+  entry_decision?: "pending" | "allowed" | "denied";
+  entry_decided_by?: string | null;
+  entry_decided_at?: string | null;
   organization_name?: string | null;
   branch_name?: string | null;
   gate_name?: string | null;

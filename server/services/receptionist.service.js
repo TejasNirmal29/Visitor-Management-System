@@ -38,7 +38,8 @@ const setPassIdService = async (appointment_id, data, user) => {
   // The conditional UPDATE is atomic: concurrent assignments cannot replace
   // the first saved pass ID. Distinguish stale clients from missing/foreign rows.
   const [current] = await sql`
-    SELECT a.id, a.pass_id, a.is_approve, a.is_rejected, a.check_out
+    SELECT a.id, a.pass_id, a.is_approve, a.is_rejected, a.check_out, a.entry_decision,
+      EXISTS (SELECT 1 FROM "VisitorBlacklist" bl WHERE bl.organization_id = a.organization_id AND bl.visitor_id = a.visitor_id AND bl.revoked_at IS NULL) AS is_blacklisted
     FROM "Appointments" a
     WHERE a.id = ${appointment_id}
       AND a.organization_id = ${user.organization_id}

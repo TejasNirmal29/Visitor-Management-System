@@ -99,6 +99,7 @@ const auditTrailExpansionMigrationFilePath = path.resolve("db/migrations/056_aud
 const checkinHostAndPurposeMigrationFilePath = path.resolve("db/migrations/057_checkin_host_and_purpose_rules.sql");
 const platformTermsConsentMigrationFilePath = path.resolve("db/migrations/058_platform_terms_consent.sql");
 const secureAccountRecoveryMigrationFilePath = path.resolve("db/migrations/059_secure_account_recovery.sql");
+const visitorBlacklistMigrationFilePath = path.resolve("db/migrations/060_visitor_blacklist.sql");
 const schemaSql = fs.readFileSync(schemaFilePath, "utf8");
 const migrationSql = fs.readFileSync(migrationFilePath, "utf8");
 const securityMigrationSql = fs.readFileSync(securityMigrationFilePath, "utf8");
@@ -159,6 +160,7 @@ const auditTrailExpansionMigrationSql = fs.readFileSync(auditTrailExpansionMigra
 const checkinHostAndPurposeMigrationSql = fs.readFileSync(checkinHostAndPurposeMigrationFilePath, "utf8");
 const platformTermsConsentMigrationSql = fs.readFileSync(platformTermsConsentMigrationFilePath, "utf8");
 const secureAccountRecoveryMigrationSql = fs.readFileSync(secureAccountRecoveryMigrationFilePath, "utf8");
+const visitorBlacklistMigrationSql = fs.readFileSync(visitorBlacklistMigrationFilePath, "utf8");
 
 const run = async () => {
   let client;
@@ -283,6 +285,7 @@ const run = async () => {
     await client.query(checkinHostAndPurposeMigrationSql);
     await client.query(platformTermsConsentMigrationSql);
     await client.query(secureAccountRecoveryMigrationSql);
+    await client.query(visitorBlacklistMigrationSql);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO visitmi_app`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO visitmi_app`);
     await applyConcurrentIndexes(client);

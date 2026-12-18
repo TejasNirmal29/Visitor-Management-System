@@ -26,6 +26,12 @@ import { lookupCheckInIdempotencyService } from "../services/receptionistCheckIn
 import { getAppointmentByIdService } from "../services/appointmentService.js";
 import { notifyAppointmentStakeholders } from "../services/inAppNotification.service.js";
 
+const publicAppointment = (row) => {
+  const { is_blacklisted, blacklist_reason, blacklisted_at_check_in, entry_decision,
+    entry_decided_by, entry_decided_at, ...safe } = row;
+  return safe;
+};
+
 const sendOtp = asyncHandler(async (req, res) => {
   const email = String(req.body.email || "").trim().toLowerCase();
   const slug = String(req.body.slug || "").trim().toLowerCase();
@@ -150,7 +156,7 @@ const checkIn = asyncHandler(async (req, res) => {
       if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
       const replayed = await getAppointmentByIdService(replayAppointmentId, req.user);
       if (!replayed) throw new ApiError(404, "Appointment not found");
-      return sendResponse(res, 200, { appointment: [replayed], idempotent_replay: true }, "Check-in request already completed");
+      return sendResponse(res, 200, { appointment: [publicAppointment(replayed)], idempotent_replay: true }, "Check-in request already completed");
     }
     req.body.idempotency_key = requestIdentity.key;
     req.body.request_fingerprint = requestIdentity.fingerprint;
@@ -200,14 +206,14 @@ const checkIn = asyncHandler(async (req, res) => {
       ).catch(() => null);
       if (replayAppointmentId) {
         const replayed = await getAppointmentByIdService(replayAppointmentId, req.user);
-        if (replayed) return sendResponse(res, 200, { appointment: [replayed], idempotent_replay: true }, "Check-in request already completed");
+        if (replayed) return sendResponse(res, 200, { appointment: [publicAppointment(replayed)], idempotent_replay: true }, "Check-in request already completed");
       }
     }
     throw error;
   }
 
   if (appointment?.idempotent_replay) {
-    return sendResponse(res, 200, { appointment: appointment.appointment, idempotent_replay: true }, "Check-in request already completed");
+    return sendResponse(res, 200, { appointment: appointment.appointment.map(publicAppointment), idempotent_replay: true }, "Check-in request already completed");
   }
 
   const notificationResult = await sendCheckInApprovalNotification({
@@ -245,7 +251,7 @@ const checkIn = asyncHandler(async (req, res) => {
     emitToOrganization(org_plan.organization_id, "appointment_updated", {
       type: "walkin_created",
     });
-    sendResponse(res, 200, appointment, "check-in successful");
+    sendResponse(res, 200, { ...appointment, appointment: appointment.appointment.map(publicAppointment) }, "check-in successful");
   } else {
     await auditService({
       ip: req.ip,

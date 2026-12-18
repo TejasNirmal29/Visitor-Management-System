@@ -32,6 +32,7 @@ export interface GetAppointmentsParams {
   search?: string;
   is_approve?: boolean | null;
   is_preschedule?: boolean | null;
+  is_blacklisted?: boolean | null;
   date?: string | null;
   branch_id?: string | null;
 }
@@ -63,6 +64,14 @@ interface AppointmentActionResponse {
 
 export const appointmentApi = api.injectEndpoints({
   endpoints: (builder) => ({
+    blacklistVisitor: builder.mutation<unknown, { visitorId: string; reason: string }>({
+      query: ({ visitorId, reason }) => ({ url: `/api/v1/appointments/visitors/${visitorId}/blacklist`, method: "POST", body: { reason } }),
+      invalidatesTags: ["Appointments"],
+    }),
+    unblacklistVisitor: builder.mutation<unknown, string>({
+      query: (visitorId) => ({ url: `/api/v1/appointments/visitors/${visitorId}/blacklist`, method: "DELETE" }),
+      invalidatesTags: ["Appointments"],
+    }),
 
     getAppointmentById: builder.query<AppointmentDetailsResponse, string>({
       query: (appointmentId) => ({
@@ -86,6 +95,7 @@ export const appointmentApi = api.injectEndpoints({
         search = "",
         is_approve = null,
         is_preschedule = null,
+        is_blacklisted = null,
         date = null,
         branch_id = null,
       }) => {
@@ -108,6 +118,9 @@ export const appointmentApi = api.injectEndpoints({
 
         if (is_preschedule !== null) {
           params.set("is_preschedule", String(is_preschedule));
+        }
+        if (is_blacklisted !== null) {
+          params.set("is_blacklisted", String(is_blacklisted));
         }
 
         if (date) {
@@ -230,6 +243,8 @@ export const appointmentApi = api.injectEndpoints({
 });
 
 export const {
+  useBlacklistVisitorMutation,
+  useUnblacklistVisitorMutation,
   useGetAppointmentByIdQuery,
   useGetAppointmentsQuery,
   // useGetWalkInAppointmentsQuery,

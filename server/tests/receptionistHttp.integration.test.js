@@ -308,6 +308,15 @@ before(async () => {
     visitor_category varchar(100) DEFAULT 'guest',
     UNIQUE (id, organization_id)
   )`;
+  await db`CREATE TABLE "VisitorBlacklist" (
+    organization_id uuid NOT NULL, visitor_id uuid NOT NULL,
+    reason text NOT NULL, created_by uuid NOT NULL, revoked_at timestamptz,
+    PRIMARY KEY (organization_id, visitor_id)
+  )`;
+  await db`ALTER TABLE "Appointments" ADD COLUMN entry_decision text NOT NULL DEFAULT 'pending'`;
+  await db`ALTER TABLE "Appointments" ADD COLUMN entry_decided_by uuid`;
+  await db`ALTER TABLE "Appointments" ADD COLUMN entry_decided_at timestamptz`;
+  await db`ALTER TABLE "Appointments" ADD COLUMN blacklisted_at_check_in boolean NOT NULL DEFAULT false`;
   await db`CREATE TABLE "AppointmentApprovalTokens" (
     token_hash character(64) PRIMARY KEY, appointment_id uuid NOT NULL, organization_id uuid NOT NULL,
     decision boolean NOT NULL, expires_at timestamptz NOT NULL, used_at timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
@@ -490,6 +499,8 @@ test("real HTTP OTP, returning check-in photo validation and idempotent retry", 
     WHERE email = 'alex@visitor.example.invalid' AND organization_id = ${ids.orgA}`;
   assert.equal(retainedOtp.count, 1, "OTP consumption must roll back with a failed database transaction");
   await db`UPDATE "Organizations" SET storage_used = 0 WHERE id = ${ids.orgA}`;
+  await db`INSERT INTO "VisitorBlacklist" (organization_id, visitor_id, reason, created_by)
+    VALUES (${ids.orgA}, ${ids.visitor}, 'Staff-only security reason', ${ids.admin})`;
 
   const concurrentIdentical = await Promise.all([
     request(`/api/v1/receptionist/visitors/${ids.visitor}/check-in`, {
@@ -502,6 +513,8 @@ test("real HTTP OTP, returning check-in photo validation and idempotent retry", 
   assert.deepEqual(concurrentIdentical.map((response) => response.status).sort(), [200, 200]);
   const replayBodies = await Promise.all(concurrentIdentical.map((response) => response.json()));
   assert.equal(replayBodies.filter((body) => body.data.idempotent_replay).length, 1);
+  assert.ok(replayBodies.every((body) => body.data.appointment.every((item) =>
+    !Object.hasOwn(item, "is_blacklisted") && !Object.hasOwn(item, "blacklist_reason") && !Object.hasOwn(item, "blacklisted_at_check_in"))));
   const changedPayload = await request(`/api/v1/receptionist/visitors/${ids.visitor}/check-in`, {
     method: "POST", form: multipart({ ...fields, purpose: "Changed details" }), headers: { "Idempotency-Key": key },
   });
