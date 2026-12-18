@@ -96,6 +96,7 @@ export function ActionsCell({
           }}
         >
           <Eye size={12} />
+          View
         </Button>
         <VisitorBlacklistAction appointment={appt} />
 
