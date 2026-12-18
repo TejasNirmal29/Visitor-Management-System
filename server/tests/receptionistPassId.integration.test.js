@@ -50,6 +50,7 @@ before(async () => {
     branch_id uuid,
     employee_id uuid,
     visitor_id uuid,
+    entry_decision text NOT NULL DEFAULT 'pending',
     pass_id text,
     is_approve boolean DEFAULT false,
     is_rejected boolean DEFAULT false,
@@ -80,6 +81,10 @@ before(async () => {
     company text, position text, user_id uuid, organization_id uuid,
     compliance_documents jsonb DEFAULT '[]'::jsonb,
     visitor_category varchar(100) DEFAULT 'guest'
+  )`;
+  await db`CREATE TABLE "VisitorBlacklist" (
+    organization_id uuid NOT NULL, visitor_id uuid NOT NULL, revoked_at timestamptz,
+    PRIMARY KEY (organization_id, visitor_id)
   )`;
   await db`INSERT INTO "Users" (id, first_name, last_name, email, phone, organization_id)
     VALUES ('d6100000-0000-4000-8000-000000000020', 'Host', 'User', 'host@example.test', '9000000000', ${orgId})`;

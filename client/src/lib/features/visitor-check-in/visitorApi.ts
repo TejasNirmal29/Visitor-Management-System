@@ -165,6 +165,8 @@ export interface ExistingVisitorProfile {
 }
 
 export interface ReceptionistVisitorMatch {
+  is_blacklisted?: boolean;
+  blacklist_reason?: string | null;
   visitor_id: string;
   first_name: string;
   last_name: string;
@@ -189,6 +191,8 @@ export interface ReceptionistVisitorSearchResponse {
 }
 
 export interface PrescheduledCheckInMatch {
+  is_blacklisted?: boolean;
+  blacklist_reason?: string | null;
   appointment_id: string;
   branch_id: string;
   gate_id: string | null;

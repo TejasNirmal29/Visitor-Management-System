@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import VisitorBlacklistAction from "../VisitorBlacklistAction";
 import { Button } from "@/components/ui/button";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, Clock, Copy, Eye, Printer } from "lucide-react";
 import { format, parseISO } from "date-fns";
@@ -130,10 +131,22 @@ export function CategoryBadge({ category }: { category?: string | null }) {
 // ════════════════════════════════════════════════════════════════════════════
 // WALK-IN COLUMNS
 // ════════════════════════════════════════════════════════════════════════════
+function VisitorFilterHeader({ table }: { table: import("@tanstack/react-table").Table<AppointmentRow> }) {
+  const current = String(table.getState().columnFilters.find((filter) => filter.id === "is_blacklisted")?.value ?? "all");
+  return <ColumnFilterMenu label="Visitor" value={current} options={[
+    { value: "all", label: "All visitors" },
+    { value: "true", label: "Show blacklisted" },
+    { value: "false", label: "Show non blacklisted" },
+  ]} onValueChange={(value) => table.setColumnFilters((previous) => [
+    ...previous.filter((filter) => filter.id !== "is_blacklisted"),
+    ...(value === "all" ? [] : [{ id: "is_blacklisted", value }]),
+  ])} contentClassName="w-48" />;
+}
+
 export const walkInColumns: ColumnDef<AppointmentRow>[] = [
   {
     accessorKey: "visitor_first_name",
-    header: "Visitor",
+    header: ({ table }) => <VisitorFilterHeader table={table} />,
     cell: ({ row }) => <VisitorCell row={row} />,
   },
   {
@@ -233,7 +246,7 @@ export const walkInColumns: ColumnDef<AppointmentRow>[] = [
 export const preScheduleColumns: ColumnDef<AppointmentRow>[] = [
   {
     accessorKey: "visitor_first_name",
-    header: "Visitor",
+    header: ({ table }) => <VisitorFilterHeader table={table} />,
     cell: ({ row }) => <VisitorCell row={row} />,
   },
   {
@@ -348,7 +361,7 @@ export const preScheduleColumns: ColumnDef<AppointmentRow>[] = [
 export const pastColumns: ColumnDef<AppointmentRow>[] = [
   {
     accessorKey: "visitor_first_name",
-    header: "Visitor",
+    header: ({ table }) => <VisitorFilterHeader table={table} />,
     cell: ({ row }) => <VisitorCell row={row} />,
   },
   {
@@ -472,6 +485,7 @@ export const pastColumns: ColumnDef<AppointmentRow>[] = [
           <Eye size={12} />
           View
         </Button>
+        <VisitorBlacklistAction appointment={appointment} />
         {canPrintPass && (
           <Button
             size="sm"

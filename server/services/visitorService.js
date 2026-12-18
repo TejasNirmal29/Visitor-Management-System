@@ -905,7 +905,7 @@ const checkInService = async (
         "branch_id", "gate_id",
         "id_document_type", "id_document_name", "id_document_number", "id_document_url",
         "disclaimer_accepted", "platform_terms_accepted", "platform_terms_accepted_at", "platform_terms_version",
-        "compliance_documents", "visitor_category"
+        "compliance_documents", "visitor_category", "blacklisted_at_check_in"
       ) VALUES (
         ${employee.employee_id}, ${visitor.id}, ${date_time}, ${date_time},
         ${is_laptop}, ${make}, ${model}, ${serial_no},
@@ -917,7 +917,8 @@ const checkInService = async (
         ${normalizedDocType}, ${normalizedDocName}, ${normalizedDocNumber}, ${effectiveDocUrl || null},
         ${isDisclaimerAccepted}, ${isPlatformTermsAccepted}, ${platformTermsAcceptedAt}, ${normalizedPlatformTermsVersion},
         ${JSON.stringify(finalComplianceDocs)}::jsonb,
-        ${effectiveCategory}
+        ${effectiveCategory},
+        EXISTS (SELECT 1 FROM "VisitorBlacklist" bl WHERE bl.organization_id = ${org_plan.organization_id} AND bl.visitor_id = ${visitor.id} AND bl.revoked_at IS NULL)
       )
       RETURNING *
     `;

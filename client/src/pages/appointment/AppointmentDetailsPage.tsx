@@ -1,4 +1,6 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useDispatch } from "react-redux";
+import { getSocket } from "@/lib/utils/socket";
 import { useLocation, useParams } from "react-router-dom";
 import { useReactToPrint } from "react-to-print";
 import { Building2, CalendarDays, Car, CheckCircle2, Clock3, ExternalLink, FileText, IdCard, Laptop, LoaderCircle, Mail, Phone, Printer, RefreshCw, UserRound, type LucideIcon } from "lucide-react";
@@ -9,7 +11,7 @@ import AdminSubHeader from "@/components/AdminSubHeader";
 import SetPassIdDialog from "@/components/appointment/SetPassIdDialog";
 import VisitorPassCard, { VISITOR_PASS_PRINT_PAGE_STYLE } from "@/components/appointment/VisitorPassCard";
 import { CategoryBadge } from "@/components/appointment/table/column";
-import { useGetAppointmentByIdQuery } from "@/lib/features/appointment/appointmentApi";
+import { appointmentApi, useGetAppointmentByIdQuery } from "@/lib/features/appointment/appointmentApi";
 import { resolveImageUrl } from "@/lib/utils/helperFunctions";
 
 function InfoCard({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
@@ -38,6 +40,14 @@ export default function AppointmentDetailsPage() {
   const location = useLocation();
   const listPath = location.pathname.replace(/\/[^/]+\/?$/, "");
   const { data, isLoading, isError, refetch } = useGetAppointmentByIdQuery(appointmentId, { skip: !appointmentId });
+  const dispatch = useDispatch();
+  useEffect(() => {
+    const socket = getSocket();
+    const refresh = () => { dispatch(appointmentApi.util.invalidateTags(["Appointments"])); };
+    socket.on("appointment_updated", refresh);
+    socket.on("appointment_created", refresh);
+    return () => { socket.off("appointment_updated", refresh); socket.off("appointment_created", refresh); };
+  }, [dispatch]);
   const [isPassDialogOpen, setIsPassDialogOpen] = useState(false);
   const passCardRef = useRef<HTMLDivElement>(null);
   const appointment = data?.data;
@@ -101,6 +111,16 @@ export default function AppointmentDetailsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Badge className={statusClass}>{status}</Badge>
       </div>
+      {appointment.is_blacklisted && (
+        <section role="alert" className="rounded-xl border-2 border-red-700 bg-red-50 p-5 text-red-950">
+          <h2 className="text-lg font-bold">{appointment.check_out ? "Currently blacklisted visitor" : "Blacklisted visitor — do not allow entry"}</h2>
+          <p className="mt-1 text-sm">{appointment.blacklist_reason}</p>
+          <p className="mt-2 text-xs">Current blacklist status. This does not change the historical check-in record.</p>
+        </section>
+      )}
+      {appointment.blacklisted_at_check_in && !appointment.is_blacklisted && (
+        <p className="rounded border border-amber-300 bg-amber-50 p-3 text-sm">This visitor was blacklisted when this check-in occurred and has since been removed from the blacklist.</p>
+      )}
 
       <div className="grid items-start gap-5 lg:grid-cols-[1.15fr_0.85fr]">
         <div className="order-2 space-y-5 lg:order-1">

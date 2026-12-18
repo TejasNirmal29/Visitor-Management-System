@@ -171,6 +171,7 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
 
     return {
       is_approve: getFilterValue("is_approve"),
+      is_blacklisted: getFilterValue("is_blacklisted"),
 
       is_preschedule:
         type === "past"
@@ -200,6 +201,7 @@ export default function AppointmentTable({ type, initialSearch = "" }: Props) {
     is_approve: filters.is_approve as
       | boolean
       | undefined,
+    is_blacklisted: filters.is_blacklisted === "true" ? true : filters.is_blacklisted === "false" ? false : undefined,
     is_preschedule: filters.is_preschedule as
       | boolean
       | undefined,
