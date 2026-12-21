@@ -445,9 +445,6 @@ test("visitor check-in form verifies email and creates an appointment", async ({
   }));
   await signInAsAdmin(page);
   await page.goto("/org/check-in");
-  const retakeButton = page.getByRole("button", { name: "Retake Photo" });
-  await expect(retakeButton).toBeVisible();
-  await retakeButton.click();
   await captureTestPhoto(page);
   await page.getByRole("combobox", { name: "Search and select a host" }).click();
   await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");
@@ -1112,9 +1109,6 @@ test("dashboard check-in with all mandatory rules submits successfully with phot
   }));
   await signInAsAdmin(page);
   await page.goto("/org/check-in");
-  const retakeButton = page.getByRole("button", { name: "Retake Photo" });
-  await expect(retakeButton).toBeVisible();
-  await retakeButton.click();
   await captureTestPhoto(page);
   await page.getByRole("combobox", { name: "Search and select a host" }).click();
   await page.getByPlaceholder("Search by name, email, or phone…").fill("Asha");

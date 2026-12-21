@@ -1,5 +1,5 @@
 import Webcam from "react-webcam";
-import type * as FaceApi from "@vladmandic/face-api";
+import type { FaceDetector } from "@mediapipe/tasks-vision";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { CAMERA_PREVIEW_ASPECT_RATIO, cameraCoverCrop } from "./cameraCover";
@@ -24,23 +24,6 @@ interface Props {
     onSkip?: () => void;
 }
 
-let faceModelPromise: Promise<typeof FaceApi> | null = null;
-
-function loadFaceModel() {
-    if (!faceModelPromise) {
-        faceModelPromise = import("@vladmandic/face-api").then(async (faceapi) => {
-            if (!faceapi.nets.tinyFaceDetector.isLoaded) {
-                await faceapi.nets.tinyFaceDetector.loadFromUri("/models");
-            }
-            return faceapi;
-        }).catch((error) => {
-            faceModelPromise = null;
-            throw error;
-        });
-    }
-    return faceModelPromise;
-}
-
 export default function FaceCapture({
     onComplete,
     centered = false,
@@ -48,7 +31,7 @@ export default function FaceCapture({
     onSkip,
 }: Props) {
     const webcamRef = useRef<Webcam>(null);
-    const faceApiRef = useRef<typeof FaceApi | null>(null);
+    const faceDetectorRef = useRef<FaceDetector | null>(null);
     const [modelsLoaded, setModelsLoaded] = useState(false);
 
     const [faceInside, setFaceInside] = useState(false);
@@ -67,14 +50,27 @@ export default function FaceCapture({
     const [cameraAttempt, setCameraAttempt] = useState(0);
     const [modelAttempt, setModelAttempt] = useState(0);
 
-    // Load face-api model
+    // Each capture view owns its detector and releases it when unmounted.
     useEffect(() => {
         let cancelled = false;
+        let detector: FaceDetector | null = null;
         const loadModels = async () => {
             try {
-                const faceapi = await loadFaceModel();
+                const { FaceDetector, FilesetResolver } = await import("@mediapipe/tasks-vision");
+                const assetBase = `${import.meta.env.BASE_URL}mediapipe`;
+                const fileset = await FilesetResolver.forVisionTasks(`${assetBase}/wasm`);
                 if (cancelled) return;
-                faceApiRef.current = faceapi;
+                detector = await FaceDetector.createFromOptions(fileset, {
+                    baseOptions: { modelAssetPath: `${assetBase}/blaze_face_short_range.tflite` },
+                    runningMode: "VIDEO",
+                    minDetectionConfidence: 0.5,
+                });
+                if (cancelled) {
+                    detector.close();
+                    detector = null;
+                    return;
+                }
+                faceDetectorRef.current = detector;
                 setModelsLoaded(true);
             } catch {
                 if (!cancelled) setModelError("Photo guidance could not load. Retry, or capture a photo manually.");
@@ -82,7 +78,11 @@ export default function FaceCapture({
         };
 
         loadModels();
-        return () => { cancelled = true; };
+        return () => {
+            cancelled = true;
+            if (faceDetectorRef.current === detector) faceDetectorRef.current = null;
+            detector?.close();
+        };
     }, [modelAttempt]);
 
     useEffect(() => {
@@ -98,18 +98,17 @@ export default function FaceCapture({
         let cancelled = false;
         let timer: ReturnType<typeof setTimeout>;
         let emptyDetections = 0;
-        // face-api waits for video readyState >= 3. A canvas also works when
-        // Safari has a drawable frame but the stream stays at readyState 2.
+        // A canvas also works when Safari has a drawable frame at readyState 2.
         const frame = document.createElement("canvas");
         const context = frame.getContext("2d");
-        const detect = async () => {
+        const detect = () => {
             const video = webcamRef.current?.video;
             if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) {
                 if (!cancelled) timer = setTimeout(detect, 500);
                 return;
             }
             try {
-                if (!context || !faceApiRef.current) throw new Error("Photo guidance unavailable");
+                if (!context || !faceDetectorRef.current) throw new Error("Photo guidance unavailable");
                 const crop = cameraCoverCrop(video.videoWidth, video.videoHeight);
                 const scale = Math.min(1, 640 / Math.max(crop.width, crop.height));
                 const width = Math.max(1, Math.round(crop.width * scale));
@@ -117,22 +116,18 @@ export default function FaceCapture({
                 if (frame.width !== width) frame.width = width;
                 if (frame.height !== height) frame.height = height;
                 context.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
-                const detection =
-                    await faceApiRef.current.detectSingleFace(
-                        frame,
-                        new faceApiRef.current.TinyFaceDetectorOptions()
-                    );
+                const detection = faceDetectorRef.current.detectForVideo(frame, performance.now()).detections[0];
 
                 if (cancelled) return;
-                if (!detection) {
+                if (!detection?.boundingBox) {
                     setFaceInside(false);
                     if (++emptyDetections >= 10) setGuidanceStalled(true);
                 } else {
                     emptyDetections = 0;
                     setGuidanceStalled(false);
-                    const box = detection.box;
-                    const centerX = box.x + box.width / 2;
-                    const centerY = box.y + box.height / 2;
+                    const box = detection.boundingBox;
+                    const centerX = box.originX + box.width / 2;
+                    const centerY = box.originY + box.height / 2;
                     const inside = centerX > width * 0.25 && centerX < width * 0.75 &&
                         centerY > height * 0.18 && centerY < height * 0.82;
                     setFaceInside(inside);
