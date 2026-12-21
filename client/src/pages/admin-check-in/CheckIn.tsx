@@ -885,9 +885,7 @@ export default function CheckIn() {
     const [complianceFiles, setComplianceFiles] = useState<Record<string, File>>({});
     const [compliancePreviews, setCompliancePreviews] = useState<Record<string, string>>({});
     const complianceInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
-    const [walkinStep, setWalkinStep] = useState<"camera" | "form">(
-        import.meta.env.MODE === "e2e" ? "form" : "camera",
-    );
+    const [walkinStep, setWalkinStep] = useState<"camera" | "form">("camera");
     const [visitorOtp, setVisitorOtp] = useState(["", "", "", "", "", ""]);
     const [visitorOtpSent, setVisitorOtpSent] = useState(false);
     const [visitorEmailVerified, setVisitorEmailVerified] = useState(false);

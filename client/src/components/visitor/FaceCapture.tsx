@@ -214,37 +214,20 @@ export default function FaceCapture({
                 }
     `}
         >
-            {(onBack || onSkip) && (
-    <div className={centered ? "w-full flex justify-between items-center px-2 max-w-md mx-auto" : "flex justify-between items-center"}>
-        {onBack ? (
-            <Button
-                type="button"
-                variant="outline"
-                onClick={onBack}
-                className="
-                    rounded-full border-gray-300
-                    px-4 py-2 text-sm text-gray-700
-                    hover:bg-gray-50
-                    flex items-center gap-2
-                "
-            >
-                <ArrowLeft className="h-4 w-4" />
-                Scan QR
-                <QrCode className="h-4 w-4" />
-            </Button>
-        ) : <div />}
-        {onSkip && (
-            <Button
-                type="button"
-                variant="ghost"
-                onClick={onSkip}
-                className="rounded-full text-xs text-gray-500 hover:text-gray-900"
-            >
-                Skip photo &rarr;
-            </Button>
-        )}
-    </div>
-)}
+            {onBack && (
+                <div className={centered ? "w-full max-w-md px-2 mx-auto text-left" : "text-left"}>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={onBack}
+                        className="rounded-full border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                    >
+                        <ArrowLeft className="h-4 w-4" />
+                        Scan QR
+                        <QrCode className="h-4 w-4" />
+                    </Button>
+                </div>
+            )}
 
             {/* Header */}
             <div className={centered ? "text-center" : ""}>
@@ -398,6 +381,11 @@ export default function FaceCapture({
                         <Button type="button" variant="outline" onClick={() => { setCameraError(null); setCameraReady(false); setStreamAvailable(false); setFaceInside(false); setGuidanceError(null); setGuidanceStalled(false); setManualCapture(false); setCameraAttempt((value) => value + 1); }}>
                             Try camera again
                         </Button>
+                        {onSkip && (
+                            <Button type="button" variant="outline" onClick={onSkip}>
+                                Skip photo
+                            </Button>
+                        )}
                     </div>
                     <p className="max-w-md text-xs text-muted-foreground">Capture a live photo using the camera.</p>
                 </div>
