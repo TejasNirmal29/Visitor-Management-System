@@ -28,7 +28,7 @@ export async function installTestCamera(page) {
     });
   });
   // Exercise the live capture fallback when face guidance is unavailable.
-  await page.route("**/models/tiny_face_detector_model*", (route) => route.abort());
+  await page.route("**/mediapipe/blaze_face_short_range.tflite", (route) => route.abort());
 }
 
 export async function captureTestPhoto(page) {
