@@ -72,6 +72,14 @@ export const appointmentApi = api.injectEndpoints({
       query: (visitorId) => ({ url: `/api/v1/appointments/visitors/${visitorId}/blacklist`, method: "DELETE" }),
       invalidatesTags: ["Appointments"],
     }),
+    setEntryDecision: builder.mutation<unknown, { appointmentId: string; entry_decision: "pending" | "allowed" | "denied" }>({
+      query: ({ appointmentId, entry_decision }) => ({
+        url: `/api/v1/appointments/appointments/${appointmentId}/entry-decision`,
+        method: "POST",
+        body: { entry_decision },
+      }),
+      invalidatesTags: ["Appointments"],
+    }),
 
     getAppointmentById: builder.query<AppointmentDetailsResponse, string>({
       query: (appointmentId) => ({
@@ -245,6 +253,7 @@ export const appointmentApi = api.injectEndpoints({
 export const {
   useBlacklistVisitorMutation,
   useUnblacklistVisitorMutation,
+  useSetEntryDecisionMutation,
   useGetAppointmentByIdQuery,
   useGetAppointmentsQuery,
   // useGetWalkInAppointmentsQuery,

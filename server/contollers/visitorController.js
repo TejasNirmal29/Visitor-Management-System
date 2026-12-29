@@ -180,21 +180,26 @@ const checkIn = asyncHandler(async (req, res) => {
         org_plan,
         tx,
     );
-    const verifiedOtp = await consumeVerifiedEmailOtp(
-      email,
-      org_plan.organization_id,
-      purpose,
-      onVerified,
-    );
-    if (!verifiedOtp) {
-      throw new ApiError(
-        401,
-        req.body.visitor_profile_id
-          ? "Visitor email verification expired. Send and verify a new code to continue check-in."
-          : "Email verification expired. Request and verify a new code to continue check-in.",
+    const requireEmail = org_plan.checkin_form_config?.require_email !== false;
+    if (!requireEmail && !email) {
+      appointment = await sql.begin((tx) => onVerified(tx));
+    } else {
+      const verifiedOtp = await consumeVerifiedEmailOtp(
+        email,
+        org_plan.organization_id,
+        purpose,
+        onVerified,
       );
+      if (!verifiedOtp) {
+        throw new ApiError(
+          401,
+          req.body.visitor_profile_id
+            ? "Visitor email verification expired. Send and verify a new code to continue check-in."
+            : "Email verification expired. Request and verify a new code to continue check-in.",
+        );
+      }
+      appointment = verifiedOtp.value;
     }
-    appointment = verifiedOtp.value;
   } catch (error) {
     if (req.file?.path) await fs.unlink(req.file.path).catch(() => {});
     if (req.idDocumentFile?.path) await fs.unlink(req.idDocumentFile.path).catch(() => {});

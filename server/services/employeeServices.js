@@ -238,7 +238,8 @@ const preScheduleService = async (
           AND u.is_active = true
           AND u.role IN ('employee', 'admin', 'user', 'receptionist')
           AND (
-            ${hostBranchId}::uuid IS NULL
+            u.role = 'admin'
+            OR ${hostBranchId}::uuid IS NULL
             OR EXISTS (
               SELECT 1 FROM "BranchMemberships" host_membership
               WHERE host_membership.user_id = u.id

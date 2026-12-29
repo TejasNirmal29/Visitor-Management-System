@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useDispatch } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { getSocket } from "@/lib/utils/socket";
 import { useLocation, useParams } from "react-router-dom";
 import { useReactToPrint } from "react-to-print";
@@ -9,10 +9,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import AdminSubHeader from "@/components/AdminSubHeader";
 import SetPassIdDialog from "@/components/appointment/SetPassIdDialog";
+import VisitorBlacklistAction from "@/components/appointment/VisitorBlacklistAction";
 import VisitorPassCard, { VISITOR_PASS_PRINT_PAGE_STYLE } from "@/components/appointment/VisitorPassCard";
 import { CategoryBadge } from "@/components/appointment/table/column";
-import { appointmentApi, useGetAppointmentByIdQuery } from "@/lib/features/appointment/appointmentApi";
+import { appointmentApi, useGetAppointmentByIdQuery, useSetEntryDecisionMutation } from "@/lib/features/appointment/appointmentApi";
+import { selectUser } from "@/lib/features/auth/authSlice";
 import { resolveImageUrl } from "@/lib/utils/helperFunctions";
+import { notify } from "@/lib/utils/toasts";
 
 function InfoCard({ title, children, className = "" }: { title: string; children: React.ReactNode; className?: string }) {
   return (
@@ -50,12 +53,16 @@ export default function AppointmentDetailsPage() {
   }, [dispatch]);
   const [isPassDialogOpen, setIsPassDialogOpen] = useState(false);
   const passCardRef = useRef<HTMLDivElement>(null);
+  const user = useSelector(selectUser);
+  const isAdmin = user?.role === "admin";
+  const [setEntryDecision, { isLoading: updatingEntryDecision }] = useSetEntryDecisionMutation();
   const appointment = data?.data;
   const visitorName = [appointment?.visitor_first_name, appointment?.visitor_last_name].filter(Boolean).join(" ") || "Visitor";
   const hostName = appointment?.other_person_name || [appointment?.employee_first_name, appointment?.employee_last_name].filter(Boolean).join(" ") || "—";
   const passId = appointment?.pass_id?.trim() || "";
-  const canPrintPass = Boolean(appointment?.is_approve && !appointment.is_rejected && passId);
-  const canAssignPass = Boolean(appointment?.is_approve && !appointment.is_rejected && !appointment.check_out && !passId);
+  const blockedByBlacklist = Boolean(appointment?.is_blacklisted && appointment?.entry_decision !== "allowed");
+  const canPrintPass = Boolean(appointment?.is_approve && !appointment.is_rejected && passId && !blockedByBlacklist);
+  const canAssignPass = Boolean(appointment?.is_approve && !appointment.is_rejected && !appointment.check_out && !passId && !blockedByBlacklist);
   const photoUrl = appointment?.visitor_img ? resolveImageUrl(appointment.visitor_img) : "";
   const hasRegisteredItems = Boolean(
     (appointment?.id_document_type && appointment.id_document_type !== "none") ||
@@ -99,6 +106,16 @@ export default function AppointmentDetailsPage() {
   const status = appointment.check_out ? "Checked out" : appointment.is_rejected ? "Rejected" : appointment.is_approve ? "Approved" : "Pending";
   const statusClass = appointment.check_out ? "bg-gray-100 text-gray-700" : appointment.is_rejected ? "bg-red-100 text-red-800" : appointment.is_approve ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900";
 
+  const entryDecision = appointment.entry_decision || "pending";
+  const handleEntryDecision = async (decision: "pending" | "allowed" | "denied") => {
+    try {
+      await setEntryDecision({ appointmentId: appointment.appointment_id, entry_decision: decision }).unwrap();
+      notify.success(`Entry decision set to ${decision}`);
+    } catch {
+      notify.error("Could not update entry decision");
+    }
+  };
+
   return (
     <>
       <AdminSubHeader
@@ -109,13 +126,31 @@ export default function AppointmentDetailsPage() {
       />
       <main className="mx-auto max-w-7xl space-y-5 p-4 pb-10 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Badge className={statusClass}>{status}</Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge className={statusClass}>{status}</Badge>
+          {entryDecision !== "pending" && (
+            <Badge className={entryDecision === "allowed" ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}>
+              Entry: {entryDecision === "allowed" ? "Allowed" : "Denied"}
+            </Badge>
+          )}
+        </div>
+        <VisitorBlacklistAction appointment={appointment} />
       </div>
       {appointment.is_blacklisted && (
         <section role="alert" className="rounded-xl border-2 border-red-700 bg-red-50 p-5 text-red-950">
           <h2 className="text-lg font-bold">{appointment.check_out ? "Currently blacklisted visitor" : "Blacklisted visitor — do not allow entry"}</h2>
           <p className="mt-1 text-sm">{appointment.blacklist_reason}</p>
           <p className="mt-2 text-xs">Current blacklist status. This does not change the historical check-in record.</p>
+          {isAdmin && (
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-red-200 pt-3">
+              <span className="text-xs font-semibold uppercase tracking-wide text-red-900">Entry decision: {entryDecision}</span>
+              <Button size="sm" variant={entryDecision === "allowed" ? "default" : "outline"} disabled={updatingEntryDecision || entryDecision === "allowed"} onClick={() => void handleEntryDecision("allowed")}>Allow entry</Button>
+              <Button size="sm" variant={entryDecision === "denied" ? "destructive" : "outline"} disabled={updatingEntryDecision || entryDecision === "denied"} onClick={() => void handleEntryDecision("denied")}>Deny entry</Button>
+              {entryDecision !== "pending" && (
+                <Button size="sm" variant="ghost" disabled={updatingEntryDecision} onClick={() => void handleEntryDecision("pending")}>Reset pending</Button>
+              )}
+            </div>
+          )}
         </section>
       )}
       {appointment.blacklisted_at_check_in && !appointment.is_blacklisted && (
@@ -288,7 +323,11 @@ export default function AppointmentDetailsPage() {
               <>
                 <VisitorPassCard appointment={appointment} cardRef={passCardRef} />
                 <p className="break-all rounded-md bg-muted px-3 py-2 text-sm"><span className="font-semibold">Visit pass ID: </span>{passId}</p>
-                {canPrintPass && <Button variant="outline" onClick={printPass}><Printer className="size-4" />Print visitor pass</Button>}
+                {blockedByBlacklist ? (
+                  <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-xs font-medium text-red-900">Pass printing is blocked while this visitor is blacklisted unless an organization admin explicitly allows entry.</p>
+                ) : (
+                  canPrintPass && <Button variant="outline" onClick={printPass}><Printer className="size-4" />Print visitor pass</Button>
+                )}
               </>
             )}
           </InfoCard>
