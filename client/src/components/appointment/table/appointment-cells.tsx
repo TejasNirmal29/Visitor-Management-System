@@ -100,7 +100,7 @@ export function ActionsCell({
         </Button>
         <VisitorBlacklistAction appointment={appt} />
 
-        {appt.is_approve && !appt.is_rejected && hasPassId && (
+        {appt.is_approve && !appt.is_rejected && hasPassId && !(appt.is_blacklisted && appt.entry_decision !== "allowed") && (
           <Button
             size="sm"
             variant="outline"

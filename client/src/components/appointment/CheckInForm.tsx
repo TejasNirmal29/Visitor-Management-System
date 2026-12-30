@@ -166,7 +166,7 @@ export default function CheckInForm({
   const { data, isLoading: empSearchLoading } = useSearchEmployeesQuery(
     {search: debounced, slug: org_slug},
     {
-      skip: !debounced.trim(),
+      skip: debounced.trim().length < 2,
     },
   );
 

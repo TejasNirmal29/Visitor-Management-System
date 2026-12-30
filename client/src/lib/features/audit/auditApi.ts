@@ -69,12 +69,25 @@ export const auditApi = api.injectEndpoints({
       providesTags: ["Audit"],
     }),
 
-    downloadAudits: builder.mutation<Blob, DownloadAuditsPayload>({
+    downloadAudits: builder.mutation<{ ok: true; filename: string }, DownloadAuditsPayload>({
       query: ({ from_date, to_date, format }) => ({
         url: "/api/v1/admin/audits/export",
         method: "GET",
         params: { from_date, to_date, format },
-        responseHandler: async (response) => response.blob(),
+        responseHandler: async (response) => {
+          if (!response.ok) throw new Error(`Export failed (${response.status})`);
+          const blob = await response.blob();
+          const filename = `audit-trail-${from_date}-to-${to_date}.${format}`;
+          const url = window.URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = filename;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          window.URL.revokeObjectURL(url);
+          return { ok: true as const, filename };
+        },
       }),
       extraOptions: { skipToast: true },
     }),

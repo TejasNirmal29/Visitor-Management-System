@@ -148,7 +148,7 @@ export default function PreScheduleForm() {
     const { data: employeeData, isLoading: empSearchLoading } = useSearchEmployeesQuery({
         search: debounced, slug: user?.slug ?? null
     }, {
-        skip: !debounced.trim(),
+        skip: debounced.trim().length < 2,
     });
 
     const employees = employeeData?.data || [];

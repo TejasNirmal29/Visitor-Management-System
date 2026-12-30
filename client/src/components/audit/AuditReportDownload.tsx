@@ -42,19 +42,11 @@ export default function AuditReportDownload() {
   const onSubmit = async (values: AuditExportValues) => {
     setError("");
     try {
-      const blob = await downloadAudits({
+      await downloadAudits({
         from_date: format(values.fromDate, "yyyy-MM-dd"),
         to_date: format(values.toDate, "yyyy-MM-dd"),
         format: values.format,
       }).unwrap();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `audit-trail-${format(values.fromDate, "yyyy-MM-dd")}-to-${format(values.toDate, "yyyy-MM-dd")}.${values.format}`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
       reset({ fromDate: undefined, toDate: undefined, format: "xlsx" });
     } catch {
       setError("The audit export could not be created. Check the dates and try again.");

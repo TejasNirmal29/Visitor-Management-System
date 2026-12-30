@@ -267,7 +267,7 @@ export default function CreateOrganizationPage() {
               }
             />
             <p className="sm:col-span-2 text-[11px] text-muted-foreground -mt-1">
-              At least 6 characters, one uppercase letter, and one special
+              At least 8 characters, one uppercase letter, and one special
               character (!@#$%^&*).
             </p>
           </div>

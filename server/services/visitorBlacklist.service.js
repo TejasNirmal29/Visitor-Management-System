@@ -81,3 +81,30 @@ export const getBlacklistEvents = async (user, visitorId) => {
   `;
 };
 
+const VALID_ENTRY_DECISIONS = new Set(["pending", "allowed", "denied"]);
+
+export const setAppointmentEntryDecision = async (user, appointmentId, decision) => {
+  requireAdmin(user);
+  requireUuid(appointmentId);
+  const cleanDecision = String(decision ?? "").trim().toLowerCase();
+  if (!VALID_ENTRY_DECISIONS.has(cleanDecision)) {
+    throw new ApiError(400, "Entry decision must be pending, allowed, or denied");
+  }
+  const [updated] = await sql`
+    UPDATE "Appointments"
+    SET entry_decision = ${cleanDecision},
+        entry_decided_by = ${cleanDecision === "pending" ? null : user.id},
+        entry_decided_at = ${cleanDecision === "pending" ? null : sql`now()`}
+    WHERE id = ${appointmentId}
+      AND organization_id = ${user.organization_id}
+    RETURNING id, entry_decision, entry_decided_by, entry_decided_at
+  `;
+  if (!updated) throw new ApiError(404, "Appointment not found");
+  emitToOrganization(user.organization_id, "appointment_updated", {
+    type: "entry_decision_changed",
+    appointment_id: appointmentId,
+    entry_decision: cleanDecision,
+  });
+  return updated;
+};
+
