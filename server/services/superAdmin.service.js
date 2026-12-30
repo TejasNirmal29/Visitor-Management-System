@@ -1839,7 +1839,21 @@ const getOrganizationsService = async (id) => {
           WHEN o.subscription_ends_on >= CURRENT_DATE
                AND p.is_public IS TRUE
                AND COALESCE(p.price, 0) > 0
-               AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic') THEN 'trial'
+               AND EXISTS (
+                 SELECT 1 FROM "PendingOrganizationSignups" trial_signup
+                 WHERE trial_signup.organization_id = o.id
+                   AND trial_signup.plan_id = o.plan_id
+                   AND trial_signup.status = 'completed'
+                   AND (
+                     trial_signup.details @> '{"is_free_trial": true}'::jsonb
+                     OR COALESCE(trial_signup.details->>'trial_days_for_checkout', '0') ~ '^[1-9][0-9]*$'
+                   )
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM "OrganizationSubscriptions" active_subscription
+                 WHERE active_subscription.organization_id = o.id
+                   AND active_subscription.status IN ('active', 'authenticated')
+               ) THEN 'trial'
           WHEN o.subscription_ends_on >= CURRENT_DATE THEN 'active'
           WHEN o.subscription_ends_on < CURRENT_DATE THEN 'expired'
           ELSE NULL

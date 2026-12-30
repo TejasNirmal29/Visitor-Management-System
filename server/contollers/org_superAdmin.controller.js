@@ -599,7 +599,9 @@ const cancelMyOrganizationScheduledPlanChange = asyncHandler(async (req, res) =>
 });
 
 const startMyOrganizationSubscriptionRenewal = asyncHandler(async (req, res) => {
-    const checkout = await startOrganizationSubscriptionRenewal(req.user.organization_id);
+    const checkout = await startOrganizationSubscriptionRenewal(req.user.organization_id, {
+        restoreScheduledPlanChangeId: req.body?.restore_scheduled_plan_change_id ?? null,
+    });
     sendResponse(res, 200, checkout, "Renewal checkout started");
 });
 

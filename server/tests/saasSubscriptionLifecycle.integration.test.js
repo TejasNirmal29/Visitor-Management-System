@@ -43,6 +43,10 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
   let mockRazorpayOrders = new Map();
   let mockRazorpayPayments = new Map();
   let mockRazorpayPlans = new Map();
+  let mockRazorpayInvoices = new Map();
+  let failNextCancelForSubscriptionId = null;
+  let cancelAtCycleEndModeBySubscriptionId = new Map();
+  let subscriptionCancelRequests = [];
 
   before(async () => {
     // Sanitize any invalid legacy plan IDs from prior runs
@@ -104,6 +108,10 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
     mockRazorpaySubscriptions.clear();
     mockRazorpayOrders.clear();
     mockRazorpayPayments.clear();
+    mockRazorpayInvoices.clear();
+    failNextCancelForSubscriptionId = null;
+    cancelAtCycleEndModeBySubscriptionId.clear();
+    subscriptionCancelRequests = [];
 
     globalThis.fetch = async (url, options = {}) => {
       const urlStr = String(url);
@@ -199,12 +207,30 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
       const cancelMatch = urlStr.match(/https:\/\/api\.razorpay\.com\/v1\/subscriptions\/([a-zA-Z0-9_]+)\/cancel$/);
       if (cancelMatch && method === "POST") {
         const subId = cancelMatch[1];
+        if (failNextCancelForSubscriptionId === subId) {
+          failNextCancelForSubscriptionId = null;
+          return Response.json({ error: { description: "Injected provider interruption" } }, { status: 503 });
+        }
         const existing = mockRazorpaySubscriptions.get(subId) || { id: subId };
         const atCycleEnd = body.cancel_at_cycle_end !== false;
+        subscriptionCancelRequests.push({ id: subId, body });
+        const cycleEndMode = cancelAtCycleEndModeBySubscriptionId.get(subId);
+        if (atCycleEnd && cycleEndMode === "reject") {
+          existing.cancel_at_cycle_end = false;
+          mockRazorpaySubscriptions.set(subId, existing);
+          return Response.json(existing);
+        }
         existing.cancel_at_cycle_end = atCycleEnd;
         existing.status = atCycleEnd ? "active" : "cancelled";
+        if (atCycleEnd && cycleEndMode === "omit") delete existing.cancel_at_cycle_end;
         mockRazorpaySubscriptions.set(subId, existing);
         return Response.json(existing);
+      }
+
+      const invoiceListMatch = urlStr.match(/https:\/\/api\.razorpay\.com\/v1\/invoices\?subscription_id=([^&]+)(?:&|$)/);
+      if (invoiceListMatch && method === "GET") {
+        const subscriptionId = decodeURIComponent(invoiceListMatch[1]);
+        return Response.json({ items: mockRazorpayInvoices.get(subscriptionId) ?? [] });
       }
 
       // 4. Cancel Scheduled Changes: POST /v1/subscriptions/:id/cancel_scheduled_changes
@@ -434,6 +460,8 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
     // 1st login
     const login1 = await loginUserService(email, password, "127.0.0.1");
     assert.equal(login1.is_first_login, true, "First login should report is_first_login = true");
+    assert.equal(login1.is_trial, true, "a self-service signup trial remains clearly identified as a trial");
+    assert.ok(login1.trial_days_remaining > 0);
 
     // 2nd login
     const login2 = await loginUserService(email, password, "127.0.0.1");
@@ -674,11 +702,33 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
     const schedUpgrade = await startOrganizationPlanUpgrade(
       trial.organization_id,
       enterpriseMonthlyPlan.id,
-      "renewal"
+      "renewal",
+      { allowReplacement: true },
     );
 
     assert.equal(schedUpgrade.mode, "renewal");
     assert.equal(schedUpgrade.proration_amount, 0, "No upfront charge for scheduled upgrade");
+    assert.ok(schedUpgrade.subscription_id, "replacement upgrade subscription is created");
+    const upgradeProviderSubscription = mockRazorpaySubscriptions.get(schedUpgrade.subscription_id);
+    upgradeProviderSubscription.status = "authenticated";
+    mockRazorpaySubscriptions.set(schedUpgrade.subscription_id, upgradeProviderSubscription);
+    const upgradePaymentId = `pay_sched_upgrade_${timestamp}`;
+    const upgradeEvent = Buffer.from(JSON.stringify({
+      id: `evt_sched_upgrade_${timestamp}`,
+      event: "subscription.authenticated",
+      created_at: Math.floor(Date.now() / 1000),
+      payload: {
+        subscription: { entity: upgradeProviderSubscription },
+        payment: { entity: { id: upgradePaymentId } },
+      },
+    }));
+    cancelAtCycleEndModeBySubscriptionId.set(subId, "omit");
+    await handleRazorpaySubscriptionWebhook(upgradeEvent, signWebhookPayload(upgradeEvent));
+    assert.equal(
+      subscriptionCancelRequests.some((request) => request.id === subId && request.body.cancel_at_cycle_end === true),
+      true,
+      "the source subscription must receive a cycle-end cancellation request before the replacement is finalized",
+    );
 
     // Current plan in DB must STILL be Business Monthly!
     const [org] = await sql`SELECT plan_id FROM "Organizations" WHERE id = ${trial.organization_id}`;
@@ -686,17 +736,96 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
 
     // Pending renewal record should be completed and queued
     const [pendingChange] = await sql`
-      SELECT id, status, plan_id FROM "PendingOrganizationSubscriptionRenewals"
+      SELECT id, status, plan_id, razorpay_subscription_id FROM "PendingOrganizationSubscriptionRenewals"
       WHERE organization_id = ${trial.organization_id} AND status = 'completed'
+        AND plan_id = ${enterpriseMonthlyPlan.id}
     `;
     assert.ok(pendingChange);
     assert.equal(pendingChange.plan_id, enterpriseMonthlyPlan.id);
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // SCENARIO 7: Cancel Scheduled Plan Change before it happens
-    // ─────────────────────────────────────────────────────────────────────────
-    const cancelChangeResult = await cancelOrganizationScheduledPlanChange(trial.organization_id);
-    assert.equal(cancelChangeResult.cancelled, true);
+    const billingBeforeRestore = await getOrganizationBillingService(trial.organization_id);
+    assert.equal(
+      billingBeforeRestore.scheduled_plan_change.id,
+      pendingChange.id,
+      "billing details expose the scheduled change ID needed by self-service restoration",
+    );
+
+    // Authorize a current-plan replacement. Repeated starts reuse the same
+    // checkout, and interruption while cancelling the upgrade remains resumable.
+    const restoreCheckout = await startOrganizationSubscriptionRenewal(trial.organization_id, {
+      restoreScheduledPlanChangeId: pendingChange.id,
+    });
+    assert.ok(restoreCheckout.subscription_id);
+    assert.equal(restoreCheckout.start_at, renewalEpoch);
+    const repeatedRestoreCheckout = await startOrganizationSubscriptionRenewal(trial.organization_id, {
+      restoreScheduledPlanChangeId: pendingChange.id,
+    });
+    assert.equal(repeatedRestoreCheckout.renewal_id, restoreCheckout.renewal_id);
+    assert.equal(repeatedRestoreCheckout.subscription_id, restoreCheckout.subscription_id);
+
+    const restoredProviderSubscription = mockRazorpaySubscriptions.get(restoreCheckout.subscription_id);
+    restoredProviderSubscription.status = "authenticated";
+    mockRazorpaySubscriptions.set(restoreCheckout.subscription_id, restoredProviderSubscription);
+    const restorePaymentId = `pay_restore_${timestamp}`;
+    const restoreWebhook = Buffer.from(JSON.stringify({
+      id: `evt_restore_${timestamp}`,
+      event: "subscription.authenticated",
+      created_at: Math.floor(Date.now() / 1000),
+      payload: {
+        subscription: { entity: restoredProviderSubscription },
+        payment: { entity: { id: restorePaymentId } },
+      },
+    }));
+    failNextCancelForSubscriptionId = schedUpgrade.subscription_id;
+    await assert.rejects(
+      handleRazorpaySubscriptionWebhook(restoreWebhook, signWebhookPayload(restoreWebhook)),
+      /Injected provider interruption/,
+    );
+    const [stillPendingRestore] = await sql`
+      SELECT status, restores_renewal_id FROM "PendingOrganizationSubscriptionRenewals"
+      WHERE id = ${restoreCheckout.renewal_id}::uuid
+    `;
+    assert.equal(stillPendingRestore.status, "pending", "failed provider cancellation keeps restoration retryable");
+    assert.equal(stillPendingRestore.restores_renewal_id, pendingChange.id);
+    assert.equal(mockRazorpaySubscriptions.get(schedUpgrade.subscription_id).status, "authenticated");
+
+    const restored = await handleRazorpaySubscriptionWebhook(restoreWebhook, signWebhookPayload(restoreWebhook));
+    assert.equal(restored.received, true);
+    assert.equal(mockRazorpaySubscriptions.get(schedUpgrade.subscription_id).status, "cancelled");
+    const duplicateRestoreWebhook = await handleRazorpaySubscriptionWebhook(restoreWebhook, signWebhookPayload(restoreWebhook));
+    assert.equal(duplicateRestoreWebhook.duplicate, true, "a repeated provider event is ignored");
+    const callbackResult = await verifyOrganizationSubscriptionRenewal({
+      organizationId: trial.organization_id,
+      renewalId: restoreCheckout.renewal_id,
+      paymentId: restorePaymentId,
+      subscriptionId: restoreCheckout.subscription_id,
+      signature: signSubscriptionCheckout(restorePaymentId, restoreCheckout.subscription_id),
+    });
+    assert.equal(callbackResult.restored_scheduled_plan_change, true, "a repeated checkout callback returns the completed result");
+
+    const repeatedCompletedRestore = await startOrganizationSubscriptionRenewal(trial.organization_id, {
+      restoreScheduledPlanChangeId: pendingChange.id,
+    });
+    assert.equal(repeatedCompletedRestore.completed, true);
+    assert.equal(repeatedCompletedRestore.renewal_id, restoreCheckout.renewal_id);
+    const [restorationRecord] = await sql`
+      SELECT status, restores_renewal_id FROM "PendingOrganizationSubscriptionRenewals"
+      WHERE id = ${restoreCheckout.renewal_id}::uuid
+    `;
+    const [cancelledChangeRecord] = await sql`
+      SELECT status FROM "PendingOrganizationSubscriptionRenewals"
+      WHERE id = ${pendingChange.id}::uuid
+    `;
+    const [restoredSubRow] = await sql`
+      SELECT plan_id, cancel_at_cycle_end FROM "OrganizationSubscriptions"
+      WHERE organization_id = ${trial.organization_id}
+        AND razorpay_subscription_id = ${restoreCheckout.subscription_id}
+    `;
+    assert.equal(restorationRecord.status, "completed");
+    assert.equal(restorationRecord.restores_renewal_id, pendingChange.id);
+    assert.equal(cancelledChangeRecord.status, "cancelled");
+    assert.equal(restoredSubRow.plan_id, businessMonthlyPlan.id);
+    assert.equal(restoredSubRow.cancel_at_cycle_end, false);
 
     const [cancelledRecord] = await sql`
       SELECT status FROM "PendingOrganizationSubscriptionRenewals"
@@ -712,11 +841,20 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
     // cycle-end change, but the old entitlement must remain until its provider
     // billing period actually starts. Then simulate the renewal event while
     // the local clock is still a few minutes before the saved boundary.
+    const [currentRestoredSubscription] = await sql`
+      SELECT razorpay_subscription_id FROM "OrganizationSubscriptions"
+      WHERE organization_id = ${trial.organization_id}
+        AND plan_id = ${businessMonthlyPlan.id}
+        AND cancel_at_cycle_end = false
+      ORDER BY created_at DESC LIMIT 1
+    `;
+    assert.ok(currentRestoredSubscription?.razorpay_subscription_id);
+    const restoredSourceId = currentRestoredSubscription.razorpay_subscription_id;
     await startOrganizationPlanUpgrade(trial.organization_id, enterpriseMonthlyPlan.id, "renewal");
     const [clockBoundaryChange] = await sql`
       SELECT id FROM "PendingOrganizationSubscriptionRenewals"
       WHERE organization_id = ${trial.organization_id}
-        AND source_subscription_id = ${subId} AND status = 'completed'
+        AND source_subscription_id = ${restoredSourceId} AND status = 'completed'
       ORDER BY created_at DESC LIMIT 1
     `;
     assert.ok(clockBoundaryChange);
@@ -726,7 +864,7 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
       SET start_at = ${new Date(effectiveEpoch * 1000)}
       WHERE id = ${clockBoundaryChange.id}::uuid
     `;
-    const providerSubscription = mockRazorpaySubscriptions.get(subId);
+    const providerSubscription = mockRazorpaySubscriptions.get(restoredSourceId);
     const targetProviderPlanId = providerSubscription?.scheduled_plan_id;
     assert.ok(targetProviderPlanId, "Razorpay accepted the cycle-end plan change");
 
@@ -735,7 +873,7 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
       event: "subscription.updated",
       created_at: Math.floor(Date.now() / 1000),
       payload: { subscription: { entity: {
-        id: subId,
+        id: restoredSourceId,
         plan_id: targetProviderPlanId,
         status: "active",
         quantity: 1,
@@ -758,7 +896,7 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
       event: "subscription.updated",
       created_at: Math.floor(Date.now() / 1000),
       payload: { subscription: { entity: {
-        id: subId,
+        id: restoredSourceId,
         plan_id: targetProviderPlanId,
         status: "active",
         quantity: 1,
@@ -772,6 +910,80 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
     const [orgAfterProviderSwitch] = await sql`SELECT plan_id FROM "Organizations" WHERE id = ${trial.organization_id}`;
     assert.equal(orgAfterProviderSwitch.plan_id, enterpriseMonthlyPlan.id,
       "Razorpay's target plan and effective cycle start apply target entitlements even though local now() is earlier");
+  });
+
+  test("A failed source cancellation cancels the replacement mandate and prevents overlapping charges", async () => {
+    const timestamp = Date.now();
+    const trial = await startOrganizationTrial({
+      name: `No Overlap Org ${timestamp}`,
+      slug: `no-overlap-${timestamp}`,
+      email: `contact.${timestamp}@no-overlap.example`,
+      phone: "9876543210",
+      country: "India",
+      admin_first_name: "No",
+      admin_last_name: "Overlap",
+      admin_email: `admin.${timestamp}@no-overlap.example`,
+      admin_phone: "9876543210",
+      admin_password: "ValidPassword123!",
+    });
+    createdOrgIds.add(trial.organization_id);
+
+    const checkout = await startOrganizationSubscription(trial.organization_id, businessMonthlyPlan.id, "INR");
+    const sourceId = checkout.subscription_id;
+    const source = mockRazorpaySubscriptions.get(sourceId);
+    source.status = "active";
+    source.current_start = Math.floor(Date.now() / 1000);
+    source.current_end = Math.floor(Date.now() / 1000) + 30 * 86400;
+    source.notes = { visitmi_subscription_start_id: checkout.start_id };
+    mockRazorpaySubscriptions.set(sourceId, source);
+    const sourcePaymentId = `pay_no_overlap_source_${timestamp}`;
+    await verifyOrganizationSubscriptionStart({
+      organizationId: trial.organization_id,
+      startId: checkout.start_id,
+      paymentId: sourcePaymentId,
+      subscriptionId: sourceId,
+      signature: signSubscriptionCheckout(sourcePaymentId, sourceId),
+    });
+
+    const change = await startOrganizationPlanUpgrade(
+      trial.organization_id,
+      enterpriseMonthlyPlan.id,
+      "renewal",
+      { allowReplacement: true },
+    );
+    const replacement = mockRazorpaySubscriptions.get(change.subscription_id);
+    replacement.status = "authenticated";
+    mockRazorpaySubscriptions.set(change.subscription_id, replacement);
+    const authorizationPaymentId = `pay_no_overlap_upgrade_${timestamp}`;
+    const event = Buffer.from(JSON.stringify({
+      id: `evt_no_overlap_${timestamp}`,
+      event: "subscription.authenticated",
+      created_at: Math.floor(Date.now() / 1000),
+      payload: {
+        subscription: { entity: replacement },
+        payment: { entity: { id: authorizationPaymentId } },
+      },
+    }));
+
+    failNextCancelForSubscriptionId = sourceId;
+    await assert.rejects(
+      handleRazorpaySubscriptionWebhook(event, signWebhookPayload(event)),
+      /Injected provider interruption/,
+    );
+
+    assert.equal(mockRazorpaySubscriptions.get(sourceId).status, "active", "the original subscription remains authoritative");
+    assert.equal(mockRazorpaySubscriptions.get(change.subscription_id).status, "cancelled", "the replacement cannot charge if source cancellation failed");
+    const [pendingChange] = await sql`
+      SELECT status FROM "PendingOrganizationSubscriptionRenewals"
+      WHERE id = ${change.renewal_id}::uuid
+    `;
+    assert.equal(pendingChange.status, "failed");
+    const [replacementRecord] = await sql`
+      SELECT id FROM "OrganizationSubscriptions"
+      WHERE organization_id = ${trial.organization_id}
+        AND razorpay_subscription_id = ${change.subscription_id}
+    `;
+    assert.equal(replacementRecord, undefined, "a failed source cancellation must not finalize a second subscription row");
   });
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -814,9 +1026,26 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
       signature: signSubscriptionCheckout(paymentId, subId),
     });
 
-    // 8. Cancel Subscription
+    // Razorpay may omit this flag from a successful cycle-end cancellation
+    // response. An explicit false is contradictory and must not be accepted.
+    cancelAtCycleEndModeBySubscriptionId.set(subId, "reject");
+    await assert.rejects(
+      cancelOrganizationSubscription(trial.organization_id),
+      /Razorpay did not confirm the scheduled cancellation/,
+    );
+    const [notCancelledLocally] = await sql`
+      SELECT cancel_at_cycle_end FROM "OrganizationSubscriptions"
+      WHERE organization_id = ${trial.organization_id}
+        AND razorpay_subscription_id = ${subId}
+    `;
+    assert.equal(notCancelledLocally.cancel_at_cycle_end, false, "a contradictory provider response must not be stored as cancelled");
+
+    // Retry with the provider's successful response shape, which omits the
+    // flag from both response and subsequent GET.
+    cancelAtCycleEndModeBySubscriptionId.set(subId, "omit");
     const cancelResult = await cancelOrganizationSubscription(trial.organization_id);
     assert.equal(cancelResult.cancel_at_cycle_end, true);
+    assert.equal(subscriptionCancelRequests.at(-1)?.body.cancel_at_cycle_end, true);
 
     const [subRecord] = await sql`
       SELECT cancel_at_cycle_end, status FROM "OrganizationSubscriptions"
@@ -911,6 +1140,37 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
     const [adminDetails] = await getMeService(created.org_admin.id);
     assert.equal(adminDetails.is_trial, false);
     assert.equal(adminDetails.billing_only, false);
+  });
+
+  test("Platform-assigned paid plan with trial metadata is not presented as a self-service trial", async () => {
+    const timestamp = Date.now();
+    const originalTrialDays = Number(businessMonthlyPlan.trial_days ?? 0);
+    await sql`UPDATE "Plans" SET trial_days = 30 WHERE id = ${businessMonthlyPlan.id}::uuid`;
+    try {
+      const created = await addOrganizationService({
+        name: `Platform Assigned ${timestamp}`,
+        slug: `platform-assigned-${timestamp}`,
+        phone: "9876543210",
+        email: `platform-assigned.${timestamp}@test.org`,
+        planId: businessMonthlyPlan.id,
+        admin_first_name: "Platform",
+        admin_last_name: "Assigned",
+        admin_email: `admin.${timestamp}@platform-assigned.test`,
+        admin_phone: "9876543210",
+        admin_password: "ValidPassword123!",
+      });
+      createdOrgIds.add(created.organization.id);
+      if (created.org_admin?.id) createdUserIds.add(created.org_admin.id);
+
+      const orgDetails = await getOrganizationsService(created.organization.id);
+      const [adminDetails] = await getMeService(created.org_admin.id);
+      assert.equal(orgDetails.subscription_status, "active");
+      assert.equal(adminDetails.is_trial, false);
+      assert.equal(adminDetails.trial_days_remaining, null);
+      assert.equal(adminDetails.billing_only, false, "platform-granted access remains usable");
+    } finally {
+      await sql`UPDATE "Plans" SET trial_days = ${originalTrialDays} WHERE id = ${businessMonthlyPlan.id}::uuid`;
+    }
   });
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -1164,5 +1424,127 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
       created.organization.id
     );
     assert.equal(updated.plan_id, planB.id);
+  });
+
+  test("Billing history keeps per-payment GST snapshots after the active plan changes", async () => {
+    const timestamp = Date.now();
+    const trial = await startOrganizationTrial({
+      name: `GST History Org ${timestamp}`,
+      slug: `gst-history-${timestamp}`,
+      email: `contact.${timestamp}@gst-history.example`,
+      phone: "9876543210",
+      country: "India",
+      admin_first_name: "GST",
+      admin_last_name: "History",
+      admin_email: `admin.${timestamp}@gst-history.example`,
+      admin_phone: "9876543210",
+      admin_password: "ValidPassword123!",
+    });
+    createdOrgIds.add(trial.organization_id);
+
+    const checkout = await startOrganizationSubscription(trial.organization_id, businessMonthlyPlan.id, "INR");
+    const subscriptionId = checkout.subscription_id;
+    const authorizationPaymentId = `pay_gst_auth_${timestamp}`;
+    const providerSubscription = mockRazorpaySubscriptions.get(subscriptionId);
+    providerSubscription.status = "active";
+    providerSubscription.current_start = Math.floor(Date.now() / 1000);
+    providerSubscription.current_end = Math.floor(Date.now() / 1000) + 30 * 86400;
+    providerSubscription.notes = { visitmi_subscription_start_id: checkout.start_id };
+    mockRazorpaySubscriptions.set(subscriptionId, providerSubscription);
+    await verifyOrganizationSubscriptionStart({
+      organizationId: trial.organization_id,
+      startId: checkout.start_id,
+      paymentId: authorizationPaymentId,
+      subscriptionId,
+      signature: signSubscriptionCheckout(authorizationPaymentId, subscriptionId),
+    });
+
+    const recurringPaymentId = `pay_gst_recurring_${timestamp}`;
+    const recurringTax = {
+      taxable: Number(checkout.taxable_amount),
+      tax: Number(checkout.tax_amount),
+      gross: Number(checkout.gross_amount),
+    };
+    await sql`
+      INSERT INTO "OrganizationSubscriptionCharges" (
+        razorpay_event_id, razorpay_payment_id, razorpay_subscription_id, organization_id, currency,
+        tax_jurisdiction, tax_rate_bps, taxable_amount, tax_amount, gross_amount,
+        amount_charged, tax_collected, charged_at
+      ) VALUES (
+        ${`evt_gst_${timestamp}`}, ${recurringPaymentId}, ${subscriptionId}, ${trial.organization_id}, 'INR',
+        ${checkout.tax_jurisdiction}, ${checkout.tax_rate_bps}, ${recurringTax.taxable}, ${recurringTax.tax},
+        ${recurringTax.gross}, ${recurringTax.gross}, true, now() - interval '30 days'
+      )
+    `;
+
+    const prorationPaymentId = `pay_gst_proration_${timestamp}`;
+    const prorationTax = { taxable: 2500, tax: 450, gross: 2950 };
+    await sql`
+      INSERT INTO "PendingOrganizationSubscriptionRenewals" (
+        organization_id, source_subscription_id, plan_id, quantity, start_at,
+        proration_payment_id, status, currency, taxable_amount, tax_rate_bps,
+        tax_amount, gross_amount, tax_jurisdiction
+      ) VALUES (
+        ${trial.organization_id}, ${subscriptionId}, ${enterpriseMonthlyPlan.id}, 1,
+        now() + interval '30 days', ${prorationPaymentId}, 'completed', 'INR',
+        ${prorationTax.taxable}, 1800, ${prorationTax.tax}, ${prorationTax.gross}, 'IN_GST'
+      )
+    `;
+
+    const scale = 100;
+    mockRazorpayInvoices.set(subscriptionId, [
+      {
+        id: `inv_recurring_${timestamp}`,
+        subscription_id: subscriptionId,
+        payment_id: recurringPaymentId,
+        invoice_number: `INV-R-${timestamp}`,
+        status: "paid",
+        currency: "INR",
+        amount: Math.round(recurringTax.gross * scale),
+        amount_paid: Math.round(recurringTax.gross * scale),
+        issued_at: Math.floor(Date.now() / 1000) - 86400,
+        paid_at: Math.floor(Date.now() / 1000) - 86400,
+      },
+      {
+        id: `inv_proration_${timestamp}`,
+        subscription_id: subscriptionId,
+        payment_id: prorationPaymentId,
+        invoice_number: `INV-P-${timestamp}`,
+        status: "paid",
+        currency: "INR",
+        amount: Math.round(prorationTax.gross * scale),
+        amount_paid: Math.round(prorationTax.gross * scale),
+        issued_at: Math.floor(Date.now() / 1000),
+        paid_at: Math.floor(Date.now() / 1000),
+      },
+    ]);
+
+    // Simulate a later plan change overwriting the current subscription tax
+    // snapshot. Historical invoice rows must use their payment-level records.
+    await sql`
+      UPDATE "OrganizationSubscriptions"
+      SET plan_id = ${enterpriseMonthlyPlan.id},
+          price = ${Number(enterpriseMonthlyPlan.price)},
+          taxable_amount = ${Number(enterpriseMonthlyPlan.price)},
+          tax_rate_bps = 1800,
+          tax_amount = ${Math.round(Number(enterpriseMonthlyPlan.price) * 18) / 100},
+          gross_amount = ${Math.round(Number(enterpriseMonthlyPlan.price) * 118) / 100},
+          tax_jurisdiction = 'IN_GST'
+      WHERE organization_id = ${trial.organization_id}
+        AND razorpay_subscription_id = ${subscriptionId}
+    `;
+    await sql`UPDATE "Organizations" SET plan_id = ${enterpriseMonthlyPlan.id} WHERE id = ${trial.organization_id}`;
+
+    const billing = await getOrganizationBillingService(trial.organization_id);
+    const recurringInvoice = billing.transactions.find((item) => item.payment_id === recurringPaymentId);
+    const prorationInvoice = billing.transactions.find((item) => item.payment_id === prorationPaymentId);
+    assert.equal(recurringInvoice?.taxable_amount, Math.round(recurringTax.taxable * scale));
+    assert.equal(recurringInvoice?.tax_amount, Math.round(recurringTax.tax * scale));
+    assert.equal(recurringInvoice?.tax_rate_bps, Number(checkout.tax_rate_bps));
+    assert.equal(recurringInvoice?.tax_collected, true);
+    assert.equal(prorationInvoice?.taxable_amount, prorationTax.taxable * scale);
+    assert.equal(prorationInvoice?.tax_amount, prorationTax.tax * scale);
+    assert.equal(prorationInvoice?.tax_rate_bps, 1800);
+    assert.equal(prorationInvoice?.tax_collected, true);
   });
 });

@@ -480,6 +480,21 @@ async function setupSaasHarness(page: Page, state: HarnessState) {
       const targetPlan = PLANS.find((p) => p.id === body.plan_id) ?? PLANS[3];
       const tax = Math.round(targetPlan.price * 0.18 * 100) / 100;
       const effectiveAt = state.subscription?.current_end ?? Math.floor(Date.now() / 1000) + 30 * 86400;
+      if (state.planId === PLAN_IDS.basicMonth && targetPlan.id === PLAN_IDS.businessMonth) {
+        await json(route, {
+          renewal_id: "ren_business_replacement_1",
+          replacement_required: true,
+          replacement_reason: "Razorpay requires a new subscription authorization for this payment method.",
+          mode: body.mode,
+          plan_name: targetPlan.name,
+          plan_id: targetPlan.id,
+          proration_amount: 2950,
+          currency: "INR",
+          tax_rate_bps: 1800,
+          start_at: effectiveAt,
+        });
+        return;
+      }
       if (body.mode === "renewal") {
         state.scheduledPlanChange = {
           id: "sched_1",
@@ -704,6 +719,31 @@ test("4. Compare plans & upgrade: Monthly vs Annual Business tab & fixed-price E
   // Cross-interval prorated breakdown (Business Monthly -> Enterprise Annual)
   await page.getByRole("button", { name: /Annual · ₹67,246\.55/ }).click();
   await expect(page.getByText("₹2,578.29")).toBeVisible();
+});
+
+test("Business replacement authorization confirmation keeps the selected plan name", async ({ page }) => {
+  await setupSaasHarness(page, {
+    role: "admin",
+    userId: ownerId,
+    isMainAdmin: true,
+    billingOnly: false,
+    planId: PLAN_IDS.basicMonth,
+    subscriptionStatus: "active",
+    subscriptionEndsOn: null,
+    subscriptionCancelAtCycleEnd: false,
+    subscription: makeSubscriptionForPlan(PLAN_IDS.basicMonth),
+    scheduledPlanChange: null,
+    paymentMethod: { method: "card", card: { network: "Visa", last4: "1111" } },
+  });
+
+  await page.goto("/org/upgrade");
+  await page.getByRole("radio", { name: /At renewal Keep today’s limits and features/i }).check();
+  await page.getByRole("button", { name: "Continue with Business" }).click();
+  await expect(page.getByRole("heading", { name: "Razorpay requires a new subscription authorization" })).toBeVisible();
+  const authorizationDialog = page.getByRole("dialog");
+  await expect(authorizationDialog.getByText("No Business plan charge is collected today.")).toBeVisible();
+  await expect(authorizationDialog.getByText(/recurring Business billing for/i)).toBeVisible();
+  await expect(authorizationDialog.getByText(/Enterprise/)).toHaveCount(0);
 });
 
 test("5. Scheduled upgrade at renewal shows banner and cancels cleanly", async ({ page }) => {

@@ -101,24 +101,24 @@ export const notifyOrganizationPlanAlerts = async () => {
            (o.subscription_ends_on - CURRENT_DATE)::int AS subscription_days_remaining,
            p.name AS plan_name, p.trial_days, p.no_of_users, p.no_of_admins,
            (
-             (
-               o.subscription_ends_on IS NOT NULL
-               AND o.subscription_ends_on >= CURRENT_DATE
-               AND p.is_public IS TRUE
-               AND COALESCE(p.price, 0) > 0
-               AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
-               AND NOT EXISTS (
-                 SELECT 1 FROM "OrganizationSubscriptions" os
-                 WHERE os.organization_id = o.id
-                   AND os.status = 'active'
-               )
+             o.subscription_ends_on IS NOT NULL
+             AND o.subscription_ends_on >= CURRENT_DATE
+             AND p.is_public IS TRUE
+             AND COALESCE(p.price, 0) > 0
+             AND EXISTS (
+               SELECT 1 FROM "PendingOrganizationSignups" trial_signup
+               WHERE trial_signup.organization_id = o.id
+                 AND trial_signup.plan_id = o.plan_id
+                 AND trial_signup.status = 'completed'
+                 AND (
+                   trial_signup.details @> '{"is_free_trial": true}'::jsonb
+                   OR COALESCE(trial_signup.details->>'trial_days_for_checkout', '0') ~ '^[1-9][0-9]*$'
+                 )
              )
-             OR EXISTS (
-               SELECT 1 FROM "OrganizationSubscriptions" os
-               WHERE os.organization_id = o.id
-                 AND os.status IN ('authenticated', 'active')
-                 AND os.start_at > now()
-                 AND p.trial_days > 0
+             AND NOT EXISTS (
+               SELECT 1 FROM "OrganizationSubscriptions" active_subscription
+               WHERE active_subscription.organization_id = o.id
+                 AND active_subscription.status IN ('active', 'authenticated')
              )
            ) AS is_trialing,
            EXISTS (

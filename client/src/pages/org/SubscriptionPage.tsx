@@ -361,15 +361,19 @@ export default function SubscriptionPage({
     }
   };
 
-  const handleRenewSubscription = async () => {
+  const handleRenewSubscription = async (restoreScheduledPlanChangeId?: string) => {
     setIsRenewingSubscription(true);
     try {
-      const checkout = await startRenewal().unwrap();
+      const checkout = await startRenewal(restoreScheduledPlanChangeId
+        ? { restore_scheduled_plan_change_id: restoreScheduledPlanChangeId }
+        : undefined).unwrap();
       if (checkout.completed) {
         setRenewDialogOpen(false);
         await Promise.all([refetchBilling(), refetchOrg()]);
         dispatch(authApi.util.invalidateTags(["Auth"]));
-        toast.success(`${checkout.plan_name} renewal is already authorized. Billing has been refreshed.`);
+        toast.success(checkout.restored_scheduled_plan_change
+          ? `${checkout.plan_name} renewal is ready. The scheduled upgrade has been cancelled.`
+          : `${checkout.plan_name} renewal is already authorized. Billing has been refreshed.`);
         setIsRenewingSubscription(false);
         return;
       }
@@ -399,11 +403,13 @@ export default function SubscriptionPage({
         handler: async (response: RazorpayCheckoutResponse) => {
           try {
             if (!response.razorpay_subscription_id) throw new Error("Razorpay did not return the subscription reference.");
-            await verifyRenewal({ renewal_id: checkout.renewal_id, ...response }).unwrap();
+            const verification = await verifyRenewal({ renewal_id: checkout.renewal_id, ...response }).unwrap();
             setRenewDialogOpen(false);
             await Promise.all([refetchBilling(), refetchOrg()]);
             dispatch(authApi.util.invalidateTags(["Auth"]));
-            toast.success("Your subscription renewal is authorized.");
+            toast.success(verification.restored_scheduled_plan_change
+              ? `${verification.current_plan_name ?? checkout.plan_name} will renew. The scheduled upgrade was cancelled.`
+              : "Your subscription renewal is authorized.");
           } catch (error) {
             const result = error as { data?: { message?: string } };
             toast.error(result.data?.message || "Could not verify your renewal. Please contact support before retrying.");
@@ -975,7 +981,7 @@ export default function SubscriptionPage({
     hasFutureSubscriptionAccess &&
     !billing?.subscription &&
     !isCustomOrFreePlan &&
-    (org.subscription_status === "trial" || Boolean(org.trial_days) || org.plan_type?.toLowerCase() === "basic")
+    org.subscription_status === "trial"
   );
   const isManualOverridePeriodActive = Boolean(
     !user?.billing_only &&
@@ -1594,7 +1600,7 @@ export default function SubscriptionPage({
                     </p>
                     {scheduledPlanChange.requires_current_plan_reauthorization && (
                       <p className="mt-2 text-xs leading-relaxed text-blue-900">
-                        Canceling this change stops the future {scheduledPlanChange.plan_name} subscription. Your {scheduledPlanChange.source_plan_name ?? "current"} plan remains available through this date but will not renew automatically. To keep it afterward, click Renew plan and authorize a new Razorpay subscription.
+                        Canceling this change requires authorizing a replacement {scheduledPlanChange.source_plan_name ?? "current plan"} subscription. The current plan will remain active through this date. Its regular renewal starts then; Razorpay may ask for a temporary mandate verification.
                       </p>
                     )}
                     {scheduledPlanChange.can_cancel ? (
@@ -1603,10 +1609,18 @@ export default function SubscriptionPage({
                         variant="outline"
                         size="sm"
                         className="mt-3 border-blue-300 bg-white"
-                        disabled={isCancellingScheduledPlanChange}
-                        onClick={() => void handleCancelScheduledPlanChange()}
+                        disabled={isCancellingScheduledPlanChange || isRenewingSubscription}
+                        onClick={() => void (scheduledPlanChange.requires_current_plan_reauthorization
+                          ? handleRenewSubscription(scheduledPlanChange.id)
+                          : handleCancelScheduledPlanChange())}
                       >
-                        {isCancellingScheduledPlanChange ? "Cancelling change…" : isIntervalChange ? "Cancel scheduled interval switch" : "Cancel scheduled upgrade"}
+                        {isRenewingSubscription
+                          ? "Opening Razorpay…"
+                          : isCancellingScheduledPlanChange
+                            ? "Cancelling change…"
+                            : scheduledPlanChange.requires_current_plan_reauthorization
+                              ? "Keep current plan & cancel upgrade"
+                              : isIntervalChange ? "Cancel scheduled interval switch" : "Cancel scheduled upgrade"}
                       </Button>
                     ) : (
                       <p className="mt-3 text-xs leading-relaxed text-blue-900">
@@ -2825,12 +2839,12 @@ export default function SubscriptionPage({
                   )}
                 </p>
                 <p className="border-t pt-3 text-xs text-muted-foreground">
-                  Razorpay first collects this prorated amount, then opens subscription authorization. Enterprise access starts only after both steps are confirmed; recurring Enterprise billing starts {formatInvoiceDate(replacementAuthorization.effectiveAt)}. The current plan remains paid through its current period, and its auto-renewal is stopped after the replacement is confirmed.
+                  Razorpay first collects this prorated amount, then opens subscription authorization. {replacementAuthorization.planName || "New plan"} access starts only after both steps are confirmed; recurring {replacementAuthorization.planName || "new plan"} billing starts {formatInvoiceDate(replacementAuthorization.effectiveAt)}. The current plan remains paid through its current period, and its auto-renewal is stopped after the replacement is confirmed.
                 </p>
               </>
             ) : (
               <p className="border-t pt-3 text-xs text-muted-foreground">
-                No Enterprise plan charge is collected today. Continuing authorizes recurring billing for {formatInvoiceDate(replacementAuthorization?.effectiveAt)}. {replacementAuthorization?.currency === "INR" ? "Razorpay may show a temporary ₹5 mandate-verification amount, which it automatically refunds." : "Razorpay may show a temporary mandate-verification amount and refund it."} Your current plan stays in effect through the end of this billing period.
+                No {replacementAuthorization?.planName || "new plan"} plan charge is collected today. Continuing authorizes recurring {replacementAuthorization?.planName || "new plan"} billing for {formatInvoiceDate(replacementAuthorization?.effectiveAt)}. {replacementAuthorization?.currency === "INR" ? "Razorpay may show a temporary ₹5 mandate-verification amount, which it automatically refunds." : "Razorpay may show a temporary mandate-verification amount and refund it."} Your current plan stays in effect through the end of this billing period.
               </p>
             )}
           </div>

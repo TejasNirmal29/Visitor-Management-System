@@ -347,6 +347,7 @@ export type ApiOrganizationBilling = {
     details_available?: boolean;
   };
   scheduled_plan_change: null | {
+    id: string;
     plan_name: string;
     plan_price: number;
     taxable_amount?: number;
@@ -1194,7 +1195,7 @@ export const platformApi = api.injectEndpoints({
     }),
 
     startMyOrganizationSubscriptionRenewal: builder.mutation<
-      | { completed: true; already_authorized: true; renewal_id: string; plan_name: string }
+      | { completed: true; already_authorized: true; restored_scheduled_plan_change?: boolean; renewal_id: string; plan_name: string }
       | {
           completed?: false;
           renewal_id: string; subscription_id: string; key_id: string; plan_name: string;
@@ -1202,12 +1203,12 @@ export const platformApi = api.injectEndpoints({
           taxable_amount: number; tax_rate_bps: number; tax_amount: number; gross_amount: number;
           quantity: number; start_at: number; prefill: { name: string; email: string; contact: string };
         },
-      void
+      { restore_scheduled_plan_change_id?: string } | void
     >({
-      query: () => ({ url: "/api/v1/admin/my-organization/subscription/renew", method: "POST" }),
+      query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/renew", method: "POST", body: body ?? {} }),
       invalidatesTags: ["Organizations"],
       transformResponse: (response: { data: {
-        completed: true; already_authorized: true; renewal_id: string; plan_name: string;
+        completed: true; already_authorized: true; restored_scheduled_plan_change?: boolean; renewal_id: string; plan_name: string;
       } | {
         completed?: false;
         renewal_id: string; subscription_id: string; key_id: string; plan_name: string;
@@ -1218,7 +1219,7 @@ export const platformApi = api.injectEndpoints({
     }),
 
     verifyMyOrganizationSubscriptionRenewal: builder.mutation<
-      { completed: boolean; scheduled?: boolean; applied_now?: boolean; plan_name?: string; effective_at?: number; proration_amount?: number },
+      { completed: boolean; scheduled?: boolean; applied_now?: boolean; restored_scheduled_plan_change?: boolean; plan_name?: string; current_plan_name?: string; effective_at?: number; proration_amount?: number },
       { renewal_id: string; razorpay_payment_id: string; razorpay_subscription_id: string; razorpay_signature: string }
     >({
       query: (body) => ({ url: "/api/v1/admin/my-organization/subscription/renew/verify", method: "POST", body }),

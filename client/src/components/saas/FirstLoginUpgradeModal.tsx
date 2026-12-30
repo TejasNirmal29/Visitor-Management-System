@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { selectUser } from "@/lib/features/auth/authSlice";
 import { useGetSignupPlansQuery, type CheckoutPlan } from "@/lib/features/auth/authApi";
+import { useGetMyOrganizationQuery } from "@/lib/features/platform/platformApi";
 import {
   Dialog,
   DialogContent,
@@ -64,10 +65,19 @@ export default function FirstLoginUpgradeModal() {
     }
   }, [storageKey]);
 
+  const { data: myOrg } = useGetMyOrganizationQuery(undefined, {
+    skip: !user || user.role !== "admin",
+  });
+  const orgPlanType = myOrg?.plan_type?.toLowerCase();
+  const isBasicTrialAccount = Boolean(
+    (user?.is_trial || user?.is_first_login) &&
+      orgPlanType === "basic" &&
+      myOrg?.subscription_status === "trial",
+  );
   const shouldOpen = Boolean(
     user &&
     user.role === "admin" &&
-    (user.is_trial || user.is_first_login) &&
+    isBasicTrialAccount &&
     !isDismissed
   );
 
