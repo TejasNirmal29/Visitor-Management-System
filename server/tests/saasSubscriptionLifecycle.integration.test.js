@@ -931,6 +931,238 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
       "Razorpay's target plan and effective cycle start apply target entitlements even though local now() is earlier");
   });
 
+  test("Cancelling a replacement upgrade is direct, retryable, preserves paid access, and leaves renewal opt-in", async () => {
+    const timestamp = Date.now();
+    const trial = await startOrganizationTrial({
+      name: `Direct Cancel Org ${timestamp}`,
+      slug: `direct-cancel-${timestamp}`,
+      email: `contact.${timestamp}@direct-cancel.example`,
+      phone: "9876543210",
+      country: "India",
+      admin_first_name: "Direct",
+      admin_last_name: "Cancel",
+      admin_email: `admin.${timestamp}@direct-cancel.example`,
+      admin_phone: "9876543210",
+      admin_password: "ValidPassword123!",
+    });
+    createdOrgIds.add(trial.organization_id);
+
+    const checkout = await startOrganizationSubscription(trial.organization_id, businessMonthlyPlan.id, "INR");
+    const sourceId = checkout.subscription_id;
+    const renewalEpoch = Math.floor(Date.now() / 1000) + 25 * 86400;
+    const source = mockRazorpaySubscriptions.get(sourceId);
+    Object.assign(source, {
+      status: "active",
+      current_start: Math.floor(Date.now() / 1000),
+      current_end: renewalEpoch,
+      charge_at: renewalEpoch,
+      notes: { visitmi_subscription_start_id: checkout.start_id },
+    });
+    mockRazorpaySubscriptions.set(sourceId, source);
+    const startPaymentId = `pay_direct_cancel_start_${timestamp}`;
+    await verifyOrganizationSubscriptionStart({
+      organizationId: trial.organization_id,
+      startId: checkout.start_id,
+      paymentId: startPaymentId,
+      subscriptionId: sourceId,
+      signature: signSubscriptionCheckout(startPaymentId, sourceId),
+    });
+
+    const scheduled = await startOrganizationPlanUpgrade(
+      trial.organization_id,
+      enterpriseMonthlyPlan.id,
+      "renewal",
+      { allowReplacement: true },
+    );
+    const replacement = mockRazorpaySubscriptions.get(scheduled.subscription_id);
+    replacement.status = "authenticated";
+    mockRazorpaySubscriptions.set(scheduled.subscription_id, replacement);
+    const upgradeEvent = Buffer.from(JSON.stringify({
+      id: `evt_direct_cancel_upgrade_${timestamp}`,
+      event: "subscription.authenticated",
+      created_at: Math.floor(Date.now() / 1000),
+      payload: {
+        subscription: { entity: replacement },
+        payment: { entity: { id: `pay_direct_cancel_upgrade_${timestamp}` } },
+      },
+    }));
+    await handleRazorpaySubscriptionWebhook(upgradeEvent, signWebhookPayload(upgradeEvent));
+
+    const [paidThroughBefore] = await sql`
+      SELECT plan_id, subscription_ends_on FROM "Organizations" WHERE id = ${trial.organization_id}
+    `;
+    assert.equal(paidThroughBefore.plan_id, businessMonthlyPlan.id);
+    assert.ok(paidThroughBefore.subscription_ends_on, "the current paid-through date is retained");
+    const [currentSourceBefore] = await sql`
+      SELECT cancel_at_cycle_end, current_end FROM "OrganizationSubscriptions"
+      WHERE organization_id = ${trial.organization_id} AND razorpay_subscription_id = ${sourceId}
+    `;
+    assert.equal(currentSourceBefore.cancel_at_cycle_end, true);
+
+    // Provider failure must leave the schedule visible and safe to retry.
+    failNextCancelForSubscriptionId = scheduled.subscription_id;
+    await assert.rejects(
+      cancelOrganizationScheduledPlanChange(trial.organization_id),
+      /Razorpay has not confirmed cancellation yet/,
+    );
+    const [changeAfterTimeout] = await sql`
+      SELECT status FROM "PendingOrganizationSubscriptionRenewals" WHERE id = ${scheduled.renewal_id}::uuid
+    `;
+    assert.equal(changeAfterTimeout.status, "completed");
+    assert.equal(mockRazorpaySubscriptions.get(scheduled.subscription_id).status, "authenticated");
+
+    // A charge or cycle start that wins the race is never cancelled.
+    replacement.paid_count = 1;
+    replacement.current_start = Math.floor(Date.now() / 1000);
+    mockRazorpaySubscriptions.set(scheduled.subscription_id, replacement);
+    const reconciled = await cancelOrganizationScheduledPlanChange(trial.organization_id);
+    assert.equal(reconciled.cancelled, false);
+    assert.equal(reconciled.already_activated, true);
+    assert.equal(
+      subscriptionCancelRequests.some((request) => request.id === scheduled.subscription_id),
+      false,
+      "an already-started replacement is left untouched for provider reconciliation",
+    );
+    replacement.paid_count = 0;
+    replacement.current_start = null;
+    replacement.charge_at = Math.floor(Date.now() / 1000) - 1;
+    mockRazorpaySubscriptions.set(scheduled.subscription_id, replacement);
+    const boundaryState = await cancelOrganizationScheduledPlanChange(trial.organization_id);
+    assert.equal(boundaryState.cancelled, false);
+    assert.equal(boundaryState.provider_state_uncertain, true,
+      "a due charge boundary is left pending until Razorpay confirms the resulting state");
+    replacement.charge_at = renewalEpoch;
+    mockRazorpaySubscriptions.set(scheduled.subscription_id, replacement);
+
+    const result = await cancelOrganizationScheduledPlanChange(trial.organization_id);
+    assert.equal(result.cancelled, true);
+    assert.equal(result.requires_current_plan_reauthorization, true);
+    assert.equal(result.current_plan_name, businessMonthlyPlan.name);
+    assert.equal(result.effective_at, renewalEpoch);
+    assert.equal(mockRazorpaySubscriptions.get(scheduled.subscription_id).status, "cancelled");
+    assert.equal(
+      subscriptionCancelRequests.some((request) => request.id === scheduled.subscription_id && request.body.cancel_at_cycle_end === false),
+      true,
+      "Razorpay receives an immediate cancellation for the upcoming replacement",
+    );
+    const [cancelledChange] = await sql`
+      SELECT status FROM "PendingOrganizationSubscriptionRenewals" WHERE id = ${scheduled.renewal_id}::uuid
+    `;
+    assert.equal(cancelledChange.status, "cancelled");
+    const [paidThroughAfter] = await sql`
+      SELECT plan_id, subscription_ends_on FROM "Organizations" WHERE id = ${trial.organization_id}
+    `;
+    assert.equal(paidThroughAfter.plan_id, paidThroughBefore.plan_id);
+    assert.equal(String(paidThroughAfter.subscription_ends_on), String(paidThroughBefore.subscription_ends_on));
+    const [currentSourceAfter] = await sql`
+      SELECT cancel_at_cycle_end, current_end FROM "OrganizationSubscriptions"
+      WHERE organization_id = ${trial.organization_id} AND razorpay_subscription_id = ${sourceId}
+    `;
+    assert.equal(currentSourceAfter.cancel_at_cycle_end, true);
+    assert.equal(String(currentSourceAfter.current_end), String(currentSourceBefore.current_end));
+
+    const repeated = await cancelOrganizationScheduledPlanChange(trial.organization_id);
+    assert.equal(repeated.cancelled, true);
+    assert.equal(repeated.already_cancelled, true, "lost responses can be retried idempotently");
+    const billing = await getOrganizationBillingService(trial.organization_id);
+    assert.equal(billing.scheduled_plan_change, null);
+    assert.equal(billing.cancelled_scheduled_plan_change_requires_current_plan_reauthorization, true);
+
+    // Renewal checkout is still available, but is created only by this
+    // explicit post-cancellation request and is not a restoration checkout.
+    const renewal = await startOrganizationSubscriptionRenewal(trial.organization_id);
+    assert.ok(renewal.subscription_id);
+    assert.equal(renewal.start_at, renewalEpoch);
+    const [renewalRow] = await sql`
+      SELECT restores_renewal_id, status FROM "PendingOrganizationSubscriptionRenewals"
+      WHERE id = ${renewal.renewal_id}::uuid
+    `;
+    assert.equal(renewalRow.restores_renewal_id, null);
+    assert.equal(renewalRow.status, "pending");
+
+    const other = await startOrganizationTrial({
+      name: `Other Direct Cancel Org ${timestamp}`,
+      slug: `other-direct-cancel-${timestamp}`,
+      email: `other.${timestamp}@direct-cancel.example`,
+      phone: "9876543211",
+      country: "India",
+      admin_first_name: "Other",
+      admin_last_name: "Admin",
+      admin_email: `other-admin.${timestamp}@direct-cancel.example`,
+      admin_phone: "9876543211",
+      admin_password: "ValidPassword123!",
+    });
+    createdOrgIds.add(other.organization_id);
+    await assert.rejects(
+      cancelOrganizationScheduledPlanChange(other.organization_id),
+      /There is no future plan change to cancel/,
+    );
+  });
+
+  test("Cancelling an in-place scheduled plan change keeps the current mandate renewing", async () => {
+    const timestamp = Date.now();
+    const trial = await startOrganizationTrial({
+      name: `In Place Cancel Org ${timestamp}`,
+      slug: `in-place-cancel-${timestamp}`,
+      email: `contact.${timestamp}@in-place-cancel.example`,
+      phone: "9876543210",
+      country: "India",
+      admin_first_name: "In Place",
+      admin_last_name: "Cancel",
+      admin_email: `admin.${timestamp}@in-place-cancel.example`,
+      admin_phone: "9876543210",
+      admin_password: "ValidPassword123!",
+    });
+    createdOrgIds.add(trial.organization_id);
+
+    const checkout = await startOrganizationSubscription(trial.organization_id, businessMonthlyPlan.id, "INR");
+    const sourceId = checkout.subscription_id;
+    const source = mockRazorpaySubscriptions.get(sourceId);
+    Object.assign(source, {
+      status: "active",
+      current_start: Math.floor(Date.now() / 1000),
+      current_end: Math.floor(Date.now() / 1000) + 25 * 86400,
+      charge_at: Math.floor(Date.now() / 1000) + 25 * 86400,
+      notes: { visitmi_subscription_start_id: checkout.start_id },
+    });
+    mockRazorpaySubscriptions.set(sourceId, source);
+    const paymentId = `pay_in_place_cancel_${timestamp}`;
+    await verifyOrganizationSubscriptionStart({
+      organizationId: trial.organization_id,
+      startId: checkout.start_id,
+      paymentId,
+      subscriptionId: sourceId,
+      signature: signSubscriptionCheckout(paymentId, sourceId),
+    });
+
+    const scheduled = await startOrganizationPlanUpgrade(trial.organization_id, enterpriseMonthlyPlan.id, "renewal");
+    assert.equal(scheduled.in_place, true);
+    const result = await cancelOrganizationScheduledPlanChange(trial.organization_id);
+    assert.equal(result.cancelled, true);
+    assert.equal(result.requires_current_plan_reauthorization, false);
+    const repeated = await cancelOrganizationScheduledPlanChange(trial.organization_id);
+    assert.equal(repeated.cancelled, true);
+    assert.equal(repeated.already_cancelled, true);
+    assert.equal(repeated.requires_current_plan_reauthorization, false);
+    assert.equal(mockRazorpaySubscriptions.get(sourceId).has_scheduled_changes, false);
+    assert.equal(mockRazorpaySubscriptions.get(sourceId).cancel_at_cycle_end, false);
+    assert.equal(
+      subscriptionCancelRequests.some((request) => request.id === sourceId && request.body.cancel_at_cycle_end === false),
+      false,
+      "cancelling an in-place change does not cancel the current subscription mandate",
+    );
+    const [sourceRow] = await sql`
+      SELECT cancel_at_cycle_end FROM "OrganizationSubscriptions"
+      WHERE organization_id = ${trial.organization_id} AND razorpay_subscription_id = ${sourceId}
+    `;
+    assert.equal(sourceRow.cancel_at_cycle_end, false);
+    await assert.rejects(
+      startOrganizationSubscriptionRenewal(trial.organization_id),
+      /not scheduled to end/,
+      "there is no unnecessary renewal checkout when the original mandate remains active",
+    );
+  });
+
   test("A failed source cancellation cancels the replacement mandate and prevents overlapping charges", async () => {
     const timestamp = Date.now();
     const trial = await startOrganizationTrial({

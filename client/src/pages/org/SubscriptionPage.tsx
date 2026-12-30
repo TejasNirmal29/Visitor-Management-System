@@ -347,11 +347,15 @@ export default function SubscriptionPage({
     try {
       const result = await cancelScheduledPlanChange().unwrap();
       await Promise.all([refetchBilling(), refetchOrg()]);
-      if (result.requires_current_plan_reauthorization) {
+      if (result.already_activated) {
+        toast.info(`Razorpay reports that the ${result.plan_name} change has already started. Billing was refreshed to show the provider-confirmed plan state.`);
+      } else if (result.provider_state_uncertain) {
+        toast.info(`Razorpay has not confirmed cancellation of the ${result.plan_name} change yet. Billing was refreshed; retry after its status settles.`);
+      } else if (result.requires_current_plan_reauthorization) {
         const effectiveDate = result.effective_at ? formatInvoiceDate(result.effective_at) : "the renewal date";
         const currentPlanName = result.current_plan_name ?? "current plan";
         toast.success(`The ${result.plan_name} upgrade was cancelled. ${currentPlanName} access continues through ${effectiveDate}.`);
-        toast.info(`To keep ${currentPlanName} after that date, choose Renew plan and authorize a new subscription. Razorpay may request a temporary verification amount; in Test Mode this was refunded.`);
+        toast.info(`To continue ${currentPlanName} after that date, choose Renew subscription in Billing.`);
       } else {
         toast.success(`The scheduled change to ${result.plan_name} was cancelled. Your current plan will continue.`);
       }
@@ -1600,7 +1604,7 @@ export default function SubscriptionPage({
                     </p>
                     {scheduledPlanChange.requires_current_plan_reauthorization && (
                       <p className="mt-2 text-xs leading-relaxed text-blue-900">
-                        Canceling this change requires authorizing a replacement {scheduledPlanChange.source_plan_name ?? "current plan"} subscription. The current plan will remain active through this date. Its regular renewal starts then; Razorpay may ask for a temporary mandate verification.
+                        Canceling this change will stop the upcoming subscription. Your {scheduledPlanChange.source_plan_name ?? "current plan"} stays available through this date. Use Renew subscription in Billing if you want it to continue afterward.
                       </p>
                     )}
                     {scheduledPlanChange.can_cancel ? (
@@ -1610,17 +1614,11 @@ export default function SubscriptionPage({
                         size="sm"
                         className="mt-3 border-blue-300 bg-white"
                         disabled={isCancellingScheduledPlanChange || isRenewingSubscription}
-                        onClick={() => void (scheduledPlanChange.requires_current_plan_reauthorization
-                          ? handleRenewSubscription(scheduledPlanChange.id)
-                          : handleCancelScheduledPlanChange())}
+                        onClick={() => void handleCancelScheduledPlanChange()}
                       >
-                        {isRenewingSubscription
-                          ? "Opening Razorpay…"
-                          : isCancellingScheduledPlanChange
-                            ? "Cancelling change…"
-                            : scheduledPlanChange.requires_current_plan_reauthorization
-                              ? "Keep current plan & cancel upgrade"
-                              : isIntervalChange ? "Cancel scheduled interval switch" : "Cancel scheduled upgrade"}
+                        {isCancellingScheduledPlanChange
+                          ? "Cancelling change…"
+                          : isIntervalChange ? "Cancel scheduled interval switch" : "Cancel scheduled upgrade"}
                       </Button>
                     ) : (
                       <p className="mt-3 text-xs leading-relaxed text-blue-900">
@@ -1836,7 +1834,7 @@ export default function SubscriptionPage({
                 )}
                 {!isUpgradeView && user?.role === "admin" && isOwner && canRenewScheduledSubscription && !billing?.scheduled_plan_change && (
                   <Button className="mt-3" size="sm" disabled={isRenewingSubscription} onClick={() => setRenewDialogOpen(true)}>
-                    Renew plan
+                    Renew subscription
                   </Button>
                 )}
                 {!isUpgradeView && user?.role === "admin" && isOwner && canUpgradeActiveSubscription && !scheduledPlanChange && (
@@ -2443,7 +2441,7 @@ export default function SubscriptionPage({
                   <>
                     <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
                       {cancellationScheduledForFuture
-                        ? "Your current plan will end on the date above. Use Renew plan to keep this plan after that date, or choose another plan after access ends."
+                        ? "Your current plan will end on the date above. Use Renew subscription to keep this plan after that date, or choose another plan after access ends."
                         : "Your billing period has ended. Choose a Basic, Business, or Enterprise plan to restore access."}
                     </p>
                     {billing?.cancelled_scheduled_plan_change_requires_current_plan_reauthorization && (
