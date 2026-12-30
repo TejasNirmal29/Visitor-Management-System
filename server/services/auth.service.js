@@ -86,7 +86,23 @@ const getMeService = async (id) => {
             ) AS billing_only,
             to_char(o.subscription_ends_on, 'YYYY-MM-DD') AS subscription_ends_on,
             CASE
-              WHEN p.is_public IS TRUE AND COALESCE(p.price, 0) > 0 AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
+              WHEN p.is_public IS TRUE AND COALESCE(p.price, 0) > 0
+                AND o.subscription_ends_on >= CURRENT_DATE
+                AND EXISTS (
+                  SELECT 1 FROM "PendingOrganizationSignups" trial_signup
+                  WHERE trial_signup.organization_id = o.id
+                    AND trial_signup.plan_id = o.plan_id
+                    AND trial_signup.status = 'completed'
+                    AND (
+                      trial_signup.details @> '{"is_free_trial": true}'::jsonb
+                      OR COALESCE(trial_signup.details->>'trial_days_for_checkout', '0') ~ '^[1-9][0-9]*$'
+                    )
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM "OrganizationSubscriptions" os
+                  WHERE os.organization_id = o.id
+                    AND os.status IN ('active', 'authenticated')
+                )
                 THEN GREATEST(0, (o.subscription_ends_on - CURRENT_DATE)::int)
               ELSE NULL
             END AS trial_days_remaining,
@@ -96,7 +112,16 @@ const getMeService = async (id) => {
               AND o.subscription_ends_on >= CURRENT_DATE
               AND p.is_public IS TRUE
               AND COALESCE(p.price, 0) > 0
-              AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
+              AND EXISTS (
+                SELECT 1 FROM "PendingOrganizationSignups" trial_signup
+                WHERE trial_signup.organization_id = o.id
+                  AND trial_signup.plan_id = o.plan_id
+                  AND trial_signup.status = 'completed'
+                  AND (
+                    trial_signup.details @> '{"is_free_trial": true}'::jsonb
+                    OR COALESCE(trial_signup.details->>'trial_days_for_checkout', '0') ~ '^[1-9][0-9]*$'
+                  )
+              )
               AND NOT EXISTS (
                 SELECT 1 FROM "OrganizationSubscriptions" os
                 WHERE os.organization_id = o.id
@@ -170,7 +195,23 @@ const loginUserService = async (email, password, ip) => {
             u.*,
             to_char(o.subscription_ends_on, 'YYYY-MM-DD') AS subscription_ends_on,
             CASE
-              WHEN p.is_public IS TRUE AND COALESCE(p.price, 0) > 0 AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
+              WHEN p.is_public IS TRUE AND COALESCE(p.price, 0) > 0
+                AND o.subscription_ends_on >= CURRENT_DATE
+                AND EXISTS (
+                  SELECT 1 FROM "PendingOrganizationSignups" trial_signup
+                  WHERE trial_signup.organization_id = o.id
+                    AND trial_signup.plan_id = o.plan_id
+                    AND trial_signup.status = 'completed'
+                    AND (
+                      trial_signup.details @> '{"is_free_trial": true}'::jsonb
+                      OR COALESCE(trial_signup.details->>'trial_days_for_checkout', '0') ~ '^[1-9][0-9]*$'
+                    )
+                )
+                AND NOT EXISTS (
+                  SELECT 1 FROM "OrganizationSubscriptions" os
+                  WHERE os.organization_id = o.id
+                    AND os.status IN ('active', 'authenticated')
+                )
                 THEN GREATEST(0, (o.subscription_ends_on - CURRENT_DATE)::int)
               ELSE NULL
             END AS trial_days_remaining,
@@ -180,7 +221,16 @@ const loginUserService = async (email, password, ip) => {
               AND o.subscription_ends_on >= CURRENT_DATE
               AND p.is_public IS TRUE
               AND COALESCE(p.price, 0) > 0
-              AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
+              AND EXISTS (
+                SELECT 1 FROM "PendingOrganizationSignups" trial_signup
+                WHERE trial_signup.organization_id = o.id
+                  AND trial_signup.plan_id = o.plan_id
+                  AND trial_signup.status = 'completed'
+                  AND (
+                    trial_signup.details @> '{"is_free_trial": true}'::jsonb
+                    OR COALESCE(trial_signup.details->>'trial_days_for_checkout', '0') ~ '^[1-9][0-9]*$'
+                  )
+              )
               AND NOT EXISTS (
                 SELECT 1 FROM "OrganizationSubscriptions" os
                 WHERE os.organization_id = o.id
@@ -383,7 +433,23 @@ const loginUserService = async (email, password, ip) => {
         ) AS billing_only,
         to_char(o.subscription_ends_on, 'YYYY-MM-DD') AS subscription_ends_on,
         CASE
-          WHEN p.is_public IS TRUE AND COALESCE(p.price, 0) > 0 AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
+          WHEN p.is_public IS TRUE AND COALESCE(p.price, 0) > 0
+            AND o.subscription_ends_on >= CURRENT_DATE
+            AND EXISTS (
+              SELECT 1 FROM "PendingOrganizationSignups" trial_signup
+              WHERE trial_signup.organization_id = o.id
+                AND trial_signup.plan_id = o.plan_id
+                AND trial_signup.status = 'completed'
+                AND (
+                  trial_signup.details @> '{"is_free_trial": true}'::jsonb
+                  OR COALESCE(trial_signup.details->>'trial_days_for_checkout', '0') ~ '^[1-9][0-9]*$'
+                )
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM "OrganizationSubscriptions" os
+              WHERE os.organization_id = o.id
+                AND os.status IN ('active', 'authenticated')
+            )
             THEN GREATEST(0, (o.subscription_ends_on - CURRENT_DATE)::int)
           ELSE NULL
         END AS trial_days_remaining,
@@ -393,7 +459,16 @@ const loginUserService = async (email, password, ip) => {
           AND o.subscription_ends_on >= CURRENT_DATE
           AND p.is_public IS TRUE
           AND COALESCE(p.price, 0) > 0
-          AND (COALESCE(p.trial_days, 0) > 0 OR LOWER(p.type) = 'basic')
+          AND EXISTS (
+            SELECT 1 FROM "PendingOrganizationSignups" trial_signup
+            WHERE trial_signup.organization_id = o.id
+              AND trial_signup.plan_id = o.plan_id
+              AND trial_signup.status = 'completed'
+              AND (
+                trial_signup.details @> '{"is_free_trial": true}'::jsonb
+                OR COALESCE(trial_signup.details->>'trial_days_for_checkout', '0') ~ '^[1-9][0-9]*$'
+              )
+          )
           AND NOT EXISTS (
             SELECT 1 FROM "OrganizationSubscriptions" os
             WHERE os.organization_id = o.id

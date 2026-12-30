@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 // Must be first — before any other imports that may read env vars
 dotenv.config({
   path:     process.env.NODE_ENV === "production" ? "./.env.production" : "./.env",
-  override: true,
+  override: process.env.NODE_ENV !== "test",
 });
 
 import sql  from "./db/database.js";
