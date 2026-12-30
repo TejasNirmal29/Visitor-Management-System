@@ -286,13 +286,22 @@ test("simulated end-to-end Authenticator MFA setup and disable lifecycle", async
   await assert.rejects(() => disableMfa(rawPassword, "999999"), /Invalid authenticator code/);
 
   const activeSecret = decryptSecret(user.totp_secret_enc, user.id);
-  const disableCode = authenticator.generate(activeSecret);
-  const disableResult = await disableMfa(rawPassword, disableCode);
-  assert.equal(user.is_2fa_enabled, false);
-  assert.equal(user.totp_secret_enc, null);
-  assert.equal(disableResult.sessionVersion, 3);
+  // Keep the generated code inside one TOTP step while bcrypt verification runs.
+  // Otherwise the test can cross a 30-second boundary and fail intermittently in CI.
+  const realDateNow = Date.now;
+  const stableTotpTime = realDateNow();
+  Date.now = () => stableTotpTime;
+  try {
+    const disableCode = authenticator.generate(activeSecret);
+    const disableResult = await disableMfa(rawPassword, disableCode);
+    assert.equal(user.is_2fa_enabled, false);
+    assert.equal(user.totp_secret_enc, null);
+    assert.equal(disableResult.sessionVersion, 3);
 
-  await assert.rejects(() => disableMfa(rawPassword, disableCode), /Authenticator is not enabled for this account/);
+    await assert.rejects(() => disableMfa(rawPassword, disableCode), /Authenticator is not enabled for this account/);
+  } finally {
+    Date.now = realDateNow;
+  }
 });
 
 test("setup cancellation clears pending secret without affecting account or MFA state", () => {
