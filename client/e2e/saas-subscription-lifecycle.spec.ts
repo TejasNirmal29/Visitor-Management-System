@@ -225,7 +225,10 @@ function makeSubscriptionForPlan(planId: string, overrides: Partial<Subscription
 }
 
 async function setupSaasHarness(page: Page, state: HarnessState) {
+  const calls = { cancelScheduledPlanChange: 0 };
   await page.addInitScript(() => {
+    const testWindow = window as Window & { __visitmiRazorpayOpenCount?: number };
+    testWindow.__visitmiRazorpayOpenCount = 0;
     window.Razorpay = class MockRazorpay {
       private options: {
         subscription_id?: string;
@@ -240,6 +243,8 @@ async function setupSaasHarness(page: Page, state: HarnessState) {
         this.options = options;
       }
       open() {
+        const testWindow = window as Window & { __visitmiRazorpayOpenCount?: number };
+        testWindow.__visitmiRazorpayOpenCount = (testWindow.__visitmiRazorpayOpenCount ?? 0) + 1;
         setTimeout(() => {
           void this.options.handler({
             razorpay_payment_id: "pay_test_ok",
@@ -554,12 +559,21 @@ async function setupSaasHarness(page: Page, state: HarnessState) {
     }
 
     if (path === "/api/v1/admin/my-organization/subscription/upgrade/cancel-scheduled" && method === "POST") {
+      calls.cancelScheduledPlanChange += 1;
       const prev = state.scheduledPlanChange;
       state.scheduledPlanChange = null;
+      if (prev?.requires_current_plan_reauthorization) {
+        state.subscriptionCancelAtCycleEnd = true;
+        if (state.subscription) {
+          state.subscription = { ...state.subscription, cancel_at_cycle_end: true };
+        }
+      }
       await json(route, {
         cancelled: true,
         plan_name: prev?.plan_name ?? "Enterprise",
         current_plan_name: "Business",
+        requires_current_plan_reauthorization: Boolean(prev?.requires_current_plan_reauthorization),
+        effective_at: prev?.effective_at,
       });
       return;
     }
@@ -571,6 +585,7 @@ async function setupSaasHarness(page: Page, state: HarnessState) {
 
     await json(route, {});
   });
+  return calls;
 }
 
 test("1. Expired subscription hides Cancel auto-renewal and Change card while showing Ended and Activate", async ({ page }) => {
@@ -600,7 +615,7 @@ test("1. Expired subscription hides Cancel auto-renewal and Change card while sh
   await expect(page.getByRole("button", { name: "Change card" })).toHaveCount(0);
 });
 
-test("2. Activate Business Monthly -> Cancel Auto-Renewal -> Upgrade page notice -> Renew Plan", async ({ page }) => {
+test("2. Activate Business Monthly -> Cancel Auto-Renewal -> Upgrade page notice -> Renew subscription", async ({ page }) => {
   const state: HarnessState = {
     role: "admin",
     userId: ownerId,
@@ -629,7 +644,7 @@ test("2. Activate Business Monthly -> Cancel Auto-Renewal -> Upgrade page notice
   await page.getByRole("button", { name: "Confirm cancellation" }).click();
 
   await expect(page.getByText("Cancels at period end")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Renew plan" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Renew subscription" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel auto-renewal" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Compare plans & upgrade" })).toHaveCount(0);
 
@@ -638,14 +653,14 @@ test("2. Activate Business Monthly -> Cancel Auto-Renewal -> Upgrade page notice
   await expect(page.getByText("Auto-renewal is cancelled")).toBeVisible();
   await page.getByRole("button", { name: "View Billing details" }).click();
 
-  // Renew plan
-  await expect(page.getByRole("button", { name: "Renew plan" })).toBeVisible();
-  await page.getByRole("button", { name: "Renew plan" }).click();
+  // Renew subscription
+  await expect(page.getByRole("button", { name: "Renew subscription" })).toBeVisible();
+  await page.getByRole("button", { name: "Renew subscription" }).click();
   await page.getByRole("button", { name: "Continue to Razorpay" }).click();
 
   await expect(page.getByText("Active", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel auto-renewal" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Renew plan" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Renew subscription" })).toHaveCount(0);
 });
 
 test("3. Platform Admin force_plan_override switches Business Monthly -> Yearly without mixing prices", async ({ page }) => {
@@ -774,6 +789,52 @@ test("5. Scheduled upgrade at renewal shows banner and cancels cleanly", async (
   await expect(page.getByRole("button", { name: "Cancel scheduled upgrade" })).toBeVisible();
   await page.getByRole("button", { name: "Cancel scheduled upgrade" }).click();
   await expect(page.getByRole("button", { name: "Compare plans & upgrade" })).toBeVisible();
+});
+
+test("Scheduled replacement cancellation does not open Razorpay and shows Renew subscription", async ({ page }) => {
+  const effectiveAt = Math.floor(Date.now() / 1000) + 30 * 86400;
+  const state: HarnessState = {
+    role: "admin",
+    userId: ownerId,
+    isMainAdmin: true,
+    billingOnly: false,
+    planId: PLAN_IDS.businessMonth,
+    subscriptionStatus: "active",
+    subscriptionEndsOn: null,
+    subscriptionCancelAtCycleEnd: true,
+    subscription: makeSubscriptionForPlan(PLAN_IDS.businessMonth, {
+      cancel_at_cycle_end: true,
+      current_end: effectiveAt,
+      charge_at: effectiveAt,
+    }),
+    scheduledPlanChange: {
+      id: "sched_replacement_1",
+      plan_id: PLAN_IDS.enterpriseMonth,
+      plan_name: "Enterprise",
+      plan_price: 4999,
+      taxable_amount: 4999,
+      tax_rate_bps: 1800,
+      tax_amount: 899.82,
+      gross_amount: 5898.82,
+      billing_interval: "month",
+      effective_at: effectiveAt,
+      can_cancel: true,
+      requires_current_plan_reauthorization: true,
+      source_plan_name: "Business",
+    },
+    paymentMethod: { method: "card", card: { network: "Visa", last4: "1111" } },
+  };
+  const calls = await setupSaasHarness(page, state);
+
+  await page.goto("/org/settings?section=billing");
+  await expect(page.getByRole("button", { name: "Cancel scheduled upgrade" })).toBeVisible();
+  await expect(page.getByText(/Use Renew subscription in Billing/)).toBeVisible();
+  await page.getByRole("button", { name: "Cancel scheduled upgrade" }).click();
+
+  await expect(page.getByRole("button", { name: "Renew subscription" })).toBeVisible();
+  await expect(page.getByText("Cancels at period end", { exact: true })).toBeVisible();
+  expect(calls.cancelScheduledPlanChange).toBe(1);
+  expect(await page.evaluate(() => (window as Window & { __visitmiRazorpayOpenCount?: number }).__visitmiRazorpayOpenCount ?? 0)).toBe(0);
 });
 
 test("6. Secondary organization admin sees Read-Only Billing View with financial actions hidden", async ({ page }) => {

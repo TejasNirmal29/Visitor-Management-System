@@ -3920,6 +3920,7 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
            target.type AS target_plan_type, source.plan_id AS source_plan_id,
            source_plan.type AS source_plan_type,
            source_plan.name AS source_plan_name, source_plan.trial_days AS source_trial_days,
+           source.cancel_at_cycle_end AS source_cancel_at_cycle_end,
            source.start_at AS source_start_at, source.current_start AS source_current_start,
            source.current_end AS source_current_end,
            COALESCE(target_tax_mapping.razorpay_plan_id, target_mapping.razorpay_plan_id,
@@ -3940,26 +3941,153 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
      AND target_tax_mapping.tax_rate_bps = COALESCE(change.tax_rate_bps, 0)
     WHERE change.organization_id = ${organizationId}
       AND change.status = 'completed'
-      AND change.start_at > now()
       AND organization.plan_id <> change.plan_id
       AND source.plan_id = organization.plan_id
     ORDER BY change.created_at DESC
     LIMIT 1
   `;
-  if (!change) throw new ApiError(404, "There is no future plan change to cancel.");
-  if (change.razorpay_subscription_id && change.razorpay_subscription_id !== change.source_subscription_id) {
-    // A replacement may already have caused the source mandate to be cancelled
-    // at its cycle end. Razorpay does not reliably expose that state here, so
-    // cancelling the replacement could leave the organization without renewal.
-    throw new ApiError(409, "This scheduled plan change cannot be cancelled online because the current subscription may already be set to end. Contact support to arrange renewal before cancelling the replacement.");
+  if (!change) {
+    // A client may retry after Razorpay cancellation and the database update
+    // succeeded but the HTTP response was lost. Treat the latest cancelled
+    // future replacement as the same completed operation, scoped to the
+    // organization's currently entitled source subscription.
+    const [alreadyCancelled] = await sql`
+      SELECT change.id, change.start_at, target.name AS plan_name,
+             source_plan.name AS source_plan_name,
+             (source.cancel_at_cycle_end AND change.razorpay_subscription_id IS NOT NULL
+               AND change.razorpay_subscription_id <> change.source_subscription_id) AS requires_current_plan_reauthorization
+      FROM "PendingOrganizationSubscriptionRenewals" change
+      JOIN "Organizations" organization ON organization.id = change.organization_id
+      JOIN "OrganizationSubscriptions" source
+        ON source.organization_id = change.organization_id
+       AND source.razorpay_subscription_id = change.source_subscription_id
+      JOIN "Plans" source_plan ON source_plan.id = source.plan_id
+      JOIN "Plans" target ON target.id = change.plan_id
+      WHERE change.organization_id = ${organizationId}
+        AND change.status = 'cancelled'
+        AND change.start_at > now()
+        AND organization.plan_id = source.plan_id
+      ORDER BY change.updated_at DESC
+      LIMIT 1
+    `;
+    if (!alreadyCancelled) throw new ApiError(404, "There is no future plan change to cancel.");
+    return {
+      cancelled: true,
+      already_cancelled: true,
+      plan_name: alreadyCancelled.plan_name,
+      current_plan_name: alreadyCancelled.source_plan_name,
+      requires_current_plan_reauthorization: Boolean(alreadyCancelled.requires_current_plan_reauthorization),
+      effective_at: Math.floor(new Date(alreadyCancelled.start_at).getTime() / 1000),
+    };
   }
-
   const current = await fetchRazorpaySubscription(change.source_subscription_id);
-  if (["cancelled", "completed", "expired"].includes(current.status)) {
+  if (["cancelled", "completed", "expired"].includes(current.status) &&
+      change.razorpay_subscription_id === change.source_subscription_id) {
     throw new ApiError(409, "The current subscription has already ended. Choose a plan from Billing instead.");
   }
-  if (current.plan_id === change.target_razorpay_plan_id) {
-    throw new ApiError(409, "The scheduled plan change has already taken effect. Refresh Billing to see the current plan.");
+  if (current.plan_id === change.target_razorpay_plan_id &&
+      change.razorpay_subscription_id === change.source_subscription_id) {
+    await reconcileOrganizationPlanUpgrade({ organizationId, renewalId: change.id });
+    return {
+      cancelled: false,
+      already_activated: true,
+      plan_name: change.plan_name,
+      current_plan_name: change.plan_name,
+      effective_at: Math.floor(new Date(change.start_at).getTime() / 1000),
+    };
+  }
+
+  const replacementId = change.razorpay_subscription_id && change.razorpay_subscription_id !== change.source_subscription_id
+    ? change.razorpay_subscription_id
+    : null;
+  if (replacementId) {
+    let replacement = await fetchRazorpaySubscription(replacementId).catch(() => null);
+    if (!replacement) throw new ApiError(502, "Could not confirm the scheduled replacement in Razorpay. Refresh Billing before retrying.");
+    const replacementStatus = String(replacement.status ?? "").toLowerCase();
+    const providerHasStarted = Boolean(replacement.current_start || Number(replacement.paid_count ?? 0) > 0 ||
+      replacementStatus === "completed");
+    if (providerHasStarted) {
+      await reconcileOrganizationPlanUpgrade({ organizationId, renewalId: change.id });
+      return {
+        cancelled: false,
+        already_activated: true,
+        plan_name: change.plan_name,
+        current_plan_name: change.plan_name,
+        effective_at: Math.floor(new Date(change.start_at).getTime() / 1000),
+      };
+    }
+    if (replacement.charge_at && Number(replacement.charge_at) <= Math.floor(Date.now() / 1000)) {
+      return {
+        cancelled: false,
+        provider_state_uncertain: true,
+        plan_name: change.plan_name,
+        current_plan_name: change.source_plan_name,
+        effective_at: Math.floor(new Date(change.start_at).getTime() / 1000),
+      };
+    }
+    if (replacementStatus === "active") {
+      return {
+        cancelled: false,
+        provider_state_uncertain: true,
+        plan_name: change.plan_name,
+        current_plan_name: change.source_plan_name,
+        effective_at: Math.floor(new Date(change.start_at).getTime() / 1000),
+      };
+    }
+    if (!["cancelled", "expired"].includes(replacementStatus)) {
+      try {
+        const cancelledReplacement = await cancelRazorpaySubscription(replacementId, { atCycleEnd: false });
+        replacement = cancelledReplacement?.status
+          ? cancelledReplacement
+          : await fetchRazorpaySubscription(replacementId);
+      } catch {
+        replacement = await fetchRazorpaySubscription(replacementId).catch(() => null);
+        if (!replacement || !["cancelled", "expired"].includes(String(replacement.status).toLowerCase())) {
+          const latestStatus = String(replacement?.status ?? "").toLowerCase();
+          const latestHasStarted = Boolean(replacement?.current_start || Number(replacement?.paid_count ?? 0) > 0 ||
+            latestStatus === "completed");
+          if (latestHasStarted) {
+            await reconcileOrganizationPlanUpgrade({ organizationId, renewalId: change.id });
+            return {
+              cancelled: false,
+              already_activated: true,
+              plan_name: change.plan_name,
+              current_plan_name: change.plan_name,
+              effective_at: Math.floor(new Date(change.start_at).getTime() / 1000),
+            };
+          }
+          throw new ApiError(502, "Razorpay has not confirmed cancellation yet. Refresh Billing before retrying.");
+        }
+      }
+      if (!["cancelled", "expired"].includes(String(replacement?.status).toLowerCase())) {
+        const latestHasStarted = Boolean(replacement?.current_start || Number(replacement?.paid_count ?? 0) > 0 ||
+          String(replacement?.status ?? "").toLowerCase() === "completed");
+        if (latestHasStarted) {
+          await reconcileOrganizationPlanUpgrade({ organizationId, renewalId: change.id });
+          return {
+            cancelled: false,
+            already_activated: true,
+            plan_name: change.plan_name,
+            current_plan_name: change.plan_name,
+            effective_at: Math.floor(new Date(change.start_at).getTime() / 1000),
+          };
+        }
+        throw new ApiError(502, "Razorpay has not confirmed cancellation yet. Refresh Billing before retrying.");
+      }
+    }
+    await sql`
+      UPDATE "PendingOrganizationSubscriptionRenewals"
+      SET status = 'cancelled', updated_at = now()
+      WHERE id = ${change.id}::uuid AND organization_id = ${organizationId} AND status = 'completed'
+    `;
+    return {
+      cancelled: true,
+      already_cancelled: false,
+      plan_name: change.plan_name,
+      requires_current_plan_reauthorization: Boolean(current.cancel_at_cycle_end || change.source_cancel_at_cycle_end),
+      current_plan_name: change.source_plan_name,
+      effective_at: Math.floor(new Date(change.start_at).getTime() / 1000),
+    };
   }
 
   const pending = await fetchRazorpayScheduledSubscriptionChanges(change.source_subscription_id)
@@ -3977,7 +4105,7 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
       SET status = 'cancelled', updated_at = now()
       WHERE id = ${change.id}::uuid AND status = 'completed'
     `;
-    return { cancelled: true, plan_name: change.plan_name };
+    return { cancelled: true, plan_name: change.plan_name, requires_current_plan_reauthorization: false };
   }
   if (pendingPlanId !== change.target_razorpay_plan_id) {
     throw new ApiError(409, "Razorpay no longer has this plan change scheduled. Refresh Billing before making another change.");
@@ -3996,7 +4124,7 @@ export const cancelOrganizationScheduledPlanChange = async (organizationId) => {
     SET status = 'cancelled', updated_at = now()
     WHERE id = ${change.id}::uuid AND status = 'completed'
   `;
-  return { cancelled: true, plan_name: change.plan_name };
+  return { cancelled: true, plan_name: change.plan_name, requires_current_plan_reauthorization: false };
 };
 
 export const verifyOrganizationPaymentMethodUpdate = async ({

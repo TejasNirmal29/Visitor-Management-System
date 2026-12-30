@@ -1164,7 +1164,7 @@ export const platformApi = api.injectEndpoints({
     }),
 
     cancelMyOrganizationScheduledPlanChange: builder.mutation<
-      { cancelled: boolean; plan_name: string; current_plan_name?: string; requires_basic_reauthorization?: boolean; requires_current_plan_reauthorization?: boolean; effective_at?: number },
+      { cancelled: boolean; already_cancelled?: boolean; already_activated?: boolean; provider_state_uncertain?: boolean; plan_name: string; current_plan_name?: string; requires_basic_reauthorization?: boolean; requires_current_plan_reauthorization?: boolean; effective_at?: number },
       void
     >({
       query: () => ({ url: "/api/v1/admin/my-organization/subscription/upgrade/cancel-scheduled", method: "POST" }),
