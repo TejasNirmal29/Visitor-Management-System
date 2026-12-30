@@ -850,7 +850,26 @@ describe("SaaS & Razorpay Subscription Lifecycle - Full Integration Suite", () =
     `;
     assert.ok(currentRestoredSubscription?.razorpay_subscription_id);
     const restoredSourceId = currentRestoredSubscription.razorpay_subscription_id;
-    await startOrganizationPlanUpgrade(trial.organization_id, enterpriseMonthlyPlan.id, "renewal");
+    const sourceNowActive = mockRazorpaySubscriptions.get(restoredSourceId);
+    sourceNowActive.status = "active";
+    sourceNowActive.current_start = Math.floor(Date.now() / 1000) - 86400;
+    sourceNowActive.current_end = renewalEpoch;
+    mockRazorpaySubscriptions.set(restoredSourceId, sourceNowActive);
+    await sql`
+      UPDATE "OrganizationSubscriptions"
+      SET status = 'active', current_start = ${new Date((renewalEpoch - 86400) * 1000)},
+          current_end = ${new Date(renewalEpoch * 1000)}
+      WHERE organization_id = ${trial.organization_id}
+        AND razorpay_subscription_id = ${restoredSourceId}
+    `;
+    const clockBoundarySchedule = await startOrganizationPlanUpgrade(
+      trial.organization_id,
+      enterpriseMonthlyPlan.id,
+      "renewal",
+    );
+    assert.equal(clockBoundarySchedule.mode, "renewal");
+    assert.equal(clockBoundarySchedule.in_place, true,
+      "an active card subscription can schedule a plan change in place");
     const [clockBoundaryChange] = await sql`
       SELECT id FROM "PendingOrganizationSubscriptionRenewals"
       WHERE organization_id = ${trial.organization_id}

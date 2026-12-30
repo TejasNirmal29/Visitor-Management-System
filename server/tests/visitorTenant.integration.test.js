@@ -93,6 +93,10 @@ before(async () => {
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL,
     status text, current_start timestamptz, current_end timestamptz, start_at timestamptz, created_at timestamptz DEFAULT now()
   )`;
+  await db`CREATE TABLE "PendingOrganizationSignups" (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL,
+    plan_id uuid NOT NULL, status text NOT NULL, details jsonb NOT NULL DEFAULT '{}'
+  )`;
   await db`CREATE TABLE "Users" (
     id uuid PRIMARY KEY, organization_id uuid NOT NULL REFERENCES "Organizations"(id),
     first_name text, last_name text, email text, phone text, password text,
